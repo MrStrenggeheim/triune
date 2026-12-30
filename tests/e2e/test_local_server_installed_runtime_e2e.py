@@ -28,8 +28,6 @@ _CLI_TIMEOUT_S = 240.0
 
 # Keep inherited credentials and state paths out of the test server.
 _ENV_TO_CLEAR = (
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_CONFIG_PROFILE",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "CLAUDE_CODE",

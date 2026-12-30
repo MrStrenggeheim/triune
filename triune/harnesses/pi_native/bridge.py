@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from triune.native import native_bridge_common
 from triune.util.json_types import JsonObject as _JsonObject
+from triune.util.server_url import ServerUrl
 
 if TYPE_CHECKING:
     from triune.inner.terminal import TerminalInstance
@@ -328,7 +329,7 @@ def enqueue_model_change(bridge_dir: Path, model: str) -> str:
 
     :param bridge_dir: Native Pi bridge directory.
     :param model: Model id to switch to, e.g.
-        ``"databricks-claude-sonnet-4-6"``.
+        ``"claude-sonnet-4-6"``.
     :returns: Opaque model-change id.
     """
     model_change_id = f"model_change_{uuid.uuid4().hex}"
@@ -399,7 +400,7 @@ def write_extension_files(
     bridge_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     payload: _JsonObject = {
         "sessionId": session_id,
-        "serverUrl": server_url.rstrip("/"),
+        "serverUrl": ServerUrl(api_base=server_url).api_base,
         "conversationUrl": conversation_url,
         "bridgeDir": str(bridge_dir),
         "inboxDir": str(bridge_dir / _INBOX_DIR),
@@ -425,12 +426,14 @@ def write_agent_instructions(bridge_dir: Path, instructions: str | None) -> Path
     return path
 
 
-def refresh_config_auth_headers(bridge_dir: Path, auth_headers: dict[str, str]) -> bool:
+def refresh_config_auth_headers(
+    bridge_dir: Path, auth_headers: dict[str, str], *, server_url: str | None = None
+) -> bool:
     """
     Merge fresh headers into the ``authHeaders`` of an existing extension config.
 
-    The bearer baked into ``config.json`` at launch dies with the ~1h
-    Databricks OAuth lifetime. The resident extension re-reads the config on
+    The launch bearer can expire during a session.
+    The resident extension re-reads the config on
     every outbound request (``freshAuthHeaders``), so refreshing this one key
     — e.g. at the start of each turn — keeps its ``/policies/evaluate`` and
     ``/mcp`` POSTs authenticated instead of failing closed mid-session.
@@ -445,6 +448,8 @@ def refresh_config_auth_headers(bridge_dir: Path, auth_headers: dict[str, str]) 
     :param bridge_dir: Native Pi bridge directory.
     :param auth_headers: Fresh outbound auth headers to merge in, e.g.
         ``{"Authorization": "Bearer <token>"}``.
+    :param server_url: Server that issued the bearer, including any proxy path.
+        Per-turn refreshes use the runner's server when omitted.
     :returns: ``True`` when the config was rewritten; ``False`` when
         *auth_headers* is empty (local/unauthenticated), the config is
         missing/unreadable, or the merged result is unchanged.
@@ -458,8 +463,20 @@ def refresh_config_auth_headers(bridge_dir: Path, auth_headers: dict[str, str]) 
         return False
     if not isinstance(payload, dict):
         return False
+    expected = server_url or os.environ.get("RUNNER_SERVER_URL")
+    if expected and payload.get("serverUrl") != ServerUrl(api_base=expected).api_base:
+        return False
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
+    from triune.telemetry.request_headers import INSTALLATION_ID_HEADER
+
     existing = payload.get("authHeaders") or {}
-    merged = {**existing, **auth_headers}
+    if not isinstance(existing, dict):
+        return False
+    # Recompute optional routing and telemetry headers, retaining the tunnel binding.
+    replaced: set[str] = {TRIUNE_SLICE_KEY_HEADER.lower(), INSTALLATION_ID_HEADER.lower()}
+    replaced.update(key.lower() for key in auth_headers)
+    merged = {key: value for key, value in existing.items() if key.lower() not in replaced}
+    merged.update(auth_headers)
     if merged == existing:
         return False
     payload["authHeaders"] = merged

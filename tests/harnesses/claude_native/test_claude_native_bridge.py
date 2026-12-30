@@ -498,9 +498,8 @@ def test_prepare_bridge_dir_drops_credential_proxy_instead_of_corrupting_it(
     ``dataclasses.asdict`` flattens the nested ``CredentialProxySpec`` to a
     plain dict, and a naive ``OSEnvSandboxSpec(**payload)`` on read has no
     way to tell that dict apart from a real one — it gets assigned straight
-    through, so any sandboxed code that later dereferences ``.entries`` /
-    ``.databricks`` on it crashes with ``AttributeError: 'dict' object has
-    no attribute ...``. ``credential_proxy`` is resolved parent-side only
+    through, so code reading its entries can fail. The credential
+    proxy is resolved parent-side only
     and was never meant to cross this boundary in the first place (see
     ``SandboxPolicy.to_jsonable``'s identical exclusion) — this locks in
     that it is dropped, not corrupted: the bridge config never carries it,
@@ -4140,8 +4139,8 @@ def test_augment_claude_args_materializes_api_key_helper(
 def test_augment_claude_args_threads_model_overrides_into_settings(tmp_path: Path) -> None:
     """``model_overrides`` is written into the invocation-local sidecar."""
     overrides = {
-        "claude-opus-4-8": "databricks-claude-opus-4-8",
-        "claude-opus-5": "databricks-claude-opus-5",
+        "claude-opus-4-8": "proxy-claude-opus-4-8",
+        "claude-opus-5": "proxy-claude-opus-5",
     }
 
     args = augment_claude_args(
@@ -8723,10 +8722,10 @@ def test_prepare_bridge_dir_stores_launch_model(
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         workspace=tmp_path,
-        launch_model="databricks-claude-opus-4-7",
+        launch_model="proxy-claude-opus-4-7",
     )
     config = json.loads((bridge_dir / "bridge.json").read_text(encoding="utf-8"))
-    assert config["launch_model"] == "databricks-claude-opus-4-7"
+    assert config["launch_model"] == "proxy-claude-opus-4-7"
 
 
 @pytest.mark.skipif(
@@ -8762,9 +8761,9 @@ def test_read_launch_model_returns_stored_value(
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         workspace=tmp_path,
-        launch_model="databricks-claude-sonnet-4-6",
+        launch_model="proxy-claude-sonnet-4-6",
     )
-    assert read_launch_model(bridge_dir) == "databricks-claude-sonnet-4-6"
+    assert read_launch_model(bridge_dir) == "proxy-claude-sonnet-4-6"
 
 
 @pytest.mark.skipif(
@@ -8811,17 +8810,17 @@ def test_model_env_round_trips_the_launch_vocabulary(
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         workspace=tmp_path,
-        launch_model="databricks-claude-opus-4-8",
+        launch_model="proxy-claude-opus-4-8",
         launch_env={
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
-            "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-sonnet-5",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
+            "ANTHROPIC_CUSTOM_MODEL_OPTION": "proxy-claude-sonnet-5",
             # Unrelated launch env must not be persisted.
             "ANTHROPIC_BASE_URL": "https://example.invalid",
         },
     )
     assert read_model_env(bridge_dir) == {
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
-        "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-sonnet-5",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
+        "ANTHROPIC_CUSTOM_MODEL_OPTION": "proxy-claude-sonnet-5",
     }
 
 
@@ -8853,20 +8852,20 @@ def test_record_model_vocabulary_backfills_a_runner_prepared_bridge(
     record_model_vocabulary(
         bridge_dir,
         launch_env={
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
             "ANTHROPIC_BASE_URL": "https://example.invalid",
         },
-        launch_model="databricks-claude-opus-4-8",
+        launch_model="proxy-claude-opus-4-8",
     )
     assert read_model_env(bridge_dir) == {
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
     }
-    assert read_launch_model(bridge_dir) == "databricks-claude-opus-4-8"
+    assert read_launch_model(bridge_dir) == "proxy-claude-opus-4-8"
 
     # A bare subscription launch records nothing and disturbs nothing.
     record_model_vocabulary(bridge_dir, launch_env=None, launch_model=None)
     assert read_model_env(bridge_dir) == {
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
     }
 
 
@@ -8896,7 +8895,7 @@ def test_record_model_vocabulary_never_materializes_an_unprepared_bridge(
         bridge_dir,
         launch_env=None,
         launch_model=None,
-        picker_values=["system.ai.glm-5-3"],
+        picker_values=["proxy.glm-5-3"],
     )
     assert not bridge_dir.exists()
 
@@ -8925,11 +8924,11 @@ def test_picker_values_round_trip_from_either_launch_path(
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         workspace=tmp_path,
-        picker_values=["system.ai.claude-opus-4-8[1m]", "system.ai.glm-5-3"],
+        picker_values=["proxy.claude-opus-4-8[1m]", "proxy.glm-5-3"],
     )
     assert read_model_picker_values(bridge_dir) == [
-        "system.ai.claude-opus-4-8[1m]",
-        "system.ai.glm-5-3",
+        "proxy.claude-opus-4-8[1m]",
+        "proxy.glm-5-3",
     ]
 
     # The runner path records the same values after preparing the bridge.
@@ -8939,12 +8938,12 @@ def test_picker_values_round_trip_from_either_launch_path(
         bridge_dir,
         launch_env=None,
         launch_model=None,
-        picker_values=["system.ai.glm-5-3"],
+        picker_values=["proxy.glm-5-3"],
     )
-    assert read_model_picker_values(bridge_dir) == ["system.ai.glm-5-3"]
+    assert read_model_picker_values(bridge_dir) == ["proxy.glm-5-3"]
     # A launch that learned no catalog leaves the recorded picker alone.
     record_model_vocabulary(bridge_dir, launch_env=None, launch_model=None)
-    assert read_model_picker_values(bridge_dir) == ["system.ai.glm-5-3"]
+    assert read_model_picker_values(bridge_dir) == ["proxy.glm-5-3"]
     record_model_vocabulary(bridge_dir, launch_env=None, launch_model=None, picker_values=[])
     assert read_model_picker_values(bridge_dir) == []
     assert read_model_picker_values(tmp_path / "nonexistent") == []
@@ -8953,7 +8952,7 @@ def test_picker_values_round_trip_from_either_launch_path(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-51a0298da5f655"
 )
-def test_model_env_is_empty_without_a_ucode_launch(
+def test_model_env_is_empty_without_a_provider_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -11007,7 +11006,6 @@ def test_wait_for_claude_prompt_ready_outlasts_base_budget_while_pane_alive(
 
 
 _SIGN_IN_PANE = (
-    "dbexec: launcher 1.2.3\n"
     "Logging in via SSO...\n"
     "If the browser does not open automatically, please open the following URL:\n"
     "\thttps://signin.example.com/oauth2/v1/authorize?client_id=abc&state=xyz\n"
@@ -11039,8 +11037,8 @@ def test_wait_for_claude_prompt_ready_fails_fast_with_the_sign_in_link(
             "claude:0.0",
             timeout_s=30.0,
         )
-    assert raised.value.code == "databricks_sign_in_pending"
-    assert raised.value.title == "Claude Code can't start until you sign in to Databricks"
+    assert raised.value.code == "sign_in_pending"
+    assert raised.value.title == "Claude Code can't start until you sign in"
     # The one-time address stays out of the error text; the card fetches the
     # live link from the host when clicked.
     assert "http" not in raised.value.remediation
@@ -11075,7 +11073,7 @@ def test_wait_for_claude_prompt_ready_reports_a_sign_in_running_elsewhere(
             "claude:0.0",
             timeout_s=30.0,
         )
-    assert raised.value.code == "databricks_sign_in_pending"
+    assert raised.value.code == "sign_in_pending"
     assert raised.value.remediation.startswith("Finish the sign-in that another session opened")
     assert not isinstance(raised.value, claude_native_bridge.ClaudePromptTimeout)
 
@@ -11680,8 +11678,8 @@ _MODEL_PICKER_PANE = """\
   Select model
   Switch between Claude models. Your pick becomes the default for new sessions.
     1. Default (recommended)         Use the default model (currently Opus 4.8) · $5/$25 per Mtok
-    2. databricks-claude-opus-4-8    Custom Opus model
-  ❯ 3. databricks-claude-sonnet-5 ✔  Custom Sonnet model
+    2. proxy-claude-opus-4-8    Custom Opus model
+  ❯ 3. proxy-claude-sonnet-5 ✔  Custom Sonnet model
     4. Haiku                         Haiku 4.5 · Fastest for quick answers · $1/$5 per Mtok
   ● High effort (default) ←/→ to adjust
   Enter to set as default · s to use this session only · Esc to cancel
@@ -12486,7 +12484,7 @@ def test_a_model_switch_types_the_argument_form_and_confirms(
         # one capture per delivery stage.
         [
             _IDLE_PANE,
-            _composer_pane("/model databricks-claude-sonnet-5"),
+            _composer_pane("/model proxy-claude-sonnet-5"),
             dialog,
             dialog,
             _IDLE_PANE,
@@ -12495,7 +12493,7 @@ def test_a_model_switch_types_the_argument_form_and_confirms(
 
     claude_native_bridge.inject_slash_command(
         bridge_dir,
-        command="/model databricks-claude-sonnet-5",
+        command="/model proxy-claude-sonnet-5",
         auto_confirm=True,
         confirm_hint=claude_native_bridge.SWITCH_MODEL_DIALOG_HINT,
     )
@@ -12503,7 +12501,7 @@ def test_a_model_switch_types_the_argument_form_and_confirms(
     assert [args[-1] for args in sends] == [
         "Space",
         _CLEAR_ONE_ROW_COMPOSER,
-        "/model databricks-claude-sonnet-5",
+        "/model proxy-claude-sonnet-5",
         "Enter",
         # The "Switch model?" confirmation, once it actually rendered.
         "Enter",
@@ -12514,7 +12512,7 @@ def test_a_model_switch_types_the_argument_form_and_confirms(
         "-l",
         "-t",
         "claude:0.0",
-        "/model databricks-claude-sonnet-5",
+        "/model proxy-claude-sonnet-5",
     ]
 
 
@@ -13506,7 +13504,7 @@ def test_inject_user_message_retries_a_swallowed_occupied_input_escape(
 
 
 # What the pane shows behind a launch wrapper before Claude Code draws its
-# input box (captured from ``isaac -- --resume <id>``).
+# input box when running a resumed session.
 _LAUNCHER_OUTPUT_PANE = """\
 Generating claude-code MCP client config...
 No changes made to /home/user/.claude.json.

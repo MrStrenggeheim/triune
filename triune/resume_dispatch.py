@@ -109,7 +109,7 @@ def _pick_conversation_for_resume(
     "no resume requested" and exits cleanly.
 
     :param server: Remote Triune server URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://chat.example.test"``.
     :returns: Selected conversation id, or ``None`` on cancel.
     """
     from triune.chat import _remote_headers

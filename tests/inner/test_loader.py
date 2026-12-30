@@ -3,15 +3,13 @@
 
 import asyncio
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
+from triune.errors import TriuneError
 from triune.inner.datamodel import ExecutorSpec, OSEnvSandboxSpec, OSEnvSpec
 from triune.inner.loader import load_agent_def
 from triune.inner.policies import FunctionPolicy, PromptPolicy
@@ -24,6 +22,56 @@ from triune.inner.tools import (
     MCPTool,
     SkillTool,
 )
+from triune.spec.types import ProviderAuth
+
+
+@pytest.mark.parametrize(
+    "executor",
+    [
+        "databricks/old",
+        {"model": "databricks-old"},
+        {"profile": "old"},
+        {"auth": {"type": "provider", "name": "local", "profile": "old"}},
+        {"auth": "old"},
+    ],
+)
+def test_stale_executor_settings_fail_before_credentials_can_fall_back(executor) -> None:
+    with pytest.raises(TriuneError):
+        load_agent_def({"name": "agent", "executor": executor})
+
+
+def test_stale_harness_cannot_be_inferred_from_the_model() -> None:
+    with pytest.raises(ValueError, match="Unsupported executor harness"):
+        load_agent_def({"name": "agent", "executor": {"harness": "databricks", "model": "m"}})
+
+
+def test_explicit_provider_auth_survives_nested_agent_loading() -> None:
+    agent = load_agent_def(
+        {
+            "name": "agent",
+            "tools": {
+                "child": {
+                    "type": "agent",
+                    "executor": {"model": "custom", "auth": {"type": "provider", "name": "local"}},
+                }
+            },
+        }
+    )
+    assert agent.tools["child"].executor.auth == ProviderAuth(name="local")
+
+
+@pytest.mark.parametrize("field", ["auth", "profile", "databricks_server"])
+def test_mcp_rejects_stale_credentials_even_with_explicit_url(field: str) -> None:
+    tool = {"type": "mcp", "url": "https://mcp.example", field: "old"}
+    with pytest.raises(TriuneError, match=field):
+        load_agent_def({"name": "agent", "tools": {"remote": tool}})
+
+
+@pytest.mark.parametrize("field", ["catalog_path", "warehouse_id"])
+def test_function_tool_rejects_obsolete_selectors(field: str) -> None:
+    tool = {"type": "function", "runtime": "client", field: "old"}
+    with pytest.raises(ValueError, match="catalog functions"):
+        load_agent_def({"name": "agent", "tools": {"remote": tool}})
 
 
 def _run(coro):
@@ -93,7 +141,7 @@ class TestLoadFromDict(unittest.TestCase):
                     "executor": {
                         "type": "triune",
                         "config": {"harness": "codex-native"},
-                        "model": "databricks-gpt-5-4-mini",
+                        "model": "gpt-5.4-mini",
                     },
                 }
             )
@@ -130,10 +178,10 @@ class TestLoadFromDict(unittest.TestCase):
     )
     def test_tools_function(self):
         a = load_agent_def(
-            {"name": "t", "tools": {"f": {"type": "function", "catalog_path": "a.b.c"}}}
+            {"name": "t", "tools": {"f": {"type": "function", "runtime": "client"}}}
         )
         self.assertIsInstance(a.tools["f"], FunctionTool)
-        self.assertEqual(a.tools["f"].catalog_path, "a.b.c")
+        self.assertEqual(a.tools["f"].runtime, "client")
 
     def test_tools_cancellable_function(self):
         a = load_agent_def(
@@ -184,9 +232,8 @@ class TestLoadFromDict(unittest.TestCase):
                         "type": "agent",
                         "prompt": "Help.",
                         "executor": {
-                            "model": "databricks-claude-sonnet-4",
+                            "model": "claude-sonnet-4",
                             "harness": "claude-sdk",
-                            "profile": "test-profile",
                         },
                     }
                 },
@@ -196,9 +243,8 @@ class TestLoadFromDict(unittest.TestCase):
         self.assertEqual(
             a.tools["h"].executor,
             ExecutorSpec(
-                model="databricks-claude-sonnet-4",
+                model="claude-sonnet-4",
                 harness="claude-sdk",
-                profile="test-profile",
             ),
         )
 
@@ -460,7 +506,6 @@ class TestLoadFromDict(unittest.TestCase):
                         "executor": {
                             "model": "gpt-5-mini",
                             "harness": "open-responses",
-                            "profile": "policy",
                         },
                     }
                 },
@@ -471,7 +516,6 @@ class TestLoadFromDict(unittest.TestCase):
             ExecutorSpec(
                 model="gpt-5-mini",
                 harness="open-responses",
-                profile="policy",
             ),
         )
 
@@ -645,7 +689,7 @@ name: data_analyst
 prompt: Answer questions using data.
 async: false
 executor:
-  model: databricks-claude-sonnet-4
+  model: claude-sonnet-4
 tools:
   sql_query:
     type: mcp
@@ -673,7 +717,8 @@ runtime: true
             try:
                 a = load_agent_def(f.name)
                 self.assertEqual(a.name, "data_analyst")
-                self.assertEqual(a.executor.model, "databricks-claude-sonnet-4")
+                assert a.executor is not None
+                self.assertEqual(a.executor.model, "claude-sonnet-4")
                 self.assertIsInstance(a.tools["sql_query"], MCPTool)
                 self.assertIsInstance(a.tools["table_search"], AgentTool)
                 self.assertIsInstance(a.tools["table_search"].tools["sql_query"], InheritedTool)

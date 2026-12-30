@@ -3,8 +3,10 @@ package io.github.mrstrenggeheim.triune.android
 
 import android.content.DialogInterface
 import android.content.Intent
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +36,30 @@ class UserConnectRequestsTest {
         assertTrue(UserConnectRequests.consume(token))
         // A restored activity is relaunched with the same intent: not a fresh tap.
         assertFalse(UserConnectRequests.consume(token))
+    }
+
+    @Test
+    fun `setup keeps an unsupported address editable and reconnects only after correction`() {
+        val activity = Robolectric.buildActivity(ConnectActivity::class.java).setup().get()
+        val field = activity.findViewById<EditText>(R.id.server_url)
+        val connect = activity.findViewById<Button>(R.id.connect)
+        val error = activity.findViewById<TextView>(R.id.error_text)
+        val rejected = "http://remote.example.test"
+        field.setText(rejected)
+        connect.performClick()
+        assertEquals(rejected, field.text.toString())
+        assertEquals(View.VISIBLE, error.visibility)
+        assertTrue(error.text.isNotBlank())
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertFalse(ServerStore(activity).hasServer())
+
+        val corrected = "https://remote.example.test"
+        field.setText(corrected)
+        connect.performClick()
+        assertEquals(View.GONE, error.visibility)
+        assertEquals(corrected, ServerStore(activity).currentServerUrl())
+        val started = shadowOf(activity).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, started.component!!.className)
     }
 
     @Test

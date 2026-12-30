@@ -3,7 +3,7 @@
 
 Warm pools prepare spare Pods before a session needs them. Triune claims a
 compatible Sandbox, delivers its managed-host identity to the waiting bootstrap,
-and starts repository preparation and the normal host. GitHub and Databricks
+and starts repository preparation and the normal host. GitHub
 credentials still come from the existing owner-bound broker and credential store.
 
 To reduce repository preparation after a claim, admins can also configure
@@ -90,7 +90,7 @@ Per-agent admission-time credential injection does not apply to an unlabeled
 shared pool. Do not relabel allocated Pods to trigger it: admission already ran
 when the Pod was created. Use `--agent-name NAME` for deployments that rely on
 that agent-specific admission behavior. Shared mode changes pool compatibility;
-GitHub and Databricks credentials remain scoped to the managed host's owner by
+GitHub credentials remain scoped to the managed host's owner by
 the existing broker.
 
 ### Initial-release constraint: allocated profiles stay fixed
@@ -122,7 +122,7 @@ sidecars. Account for both spare and allocated Pods when sizing node capacity.
 Generated templates set `networkPolicyManagement: Unmanaged` and use cluster
 DNS, preserving the existing direct provider's networking model. Operators must
 provide the production NetworkPolicies, including DNS and callback access to
-Triune and any private Git/Databricks endpoints. The template does not install
+Triune and any private Git endpoints. The template does not install
 a default isolation policy.
 
 Do not add environment variables or PVC overrides to individual claims: upstream
@@ -163,18 +163,12 @@ recovers. It deletes its session afterward. No model request or connected-accoun
 credentials are required; without the explicit opt-in flag, the test skips.
 
 Validate credential and lifecycle behavior separately in an authenticated test
-deployment. Connect test GitHub and Databricks accounts, create a pooled session
+deployment. Connect a test GitHub account, create a pooled session
 with a private repository, and check `git fetch` and `gh api user --jq .login`.
-For Databricks, make a small gateway request through a command-based Codex,
-Claude, or Pi harness using the connected workspace. The host's token-free
-Databricks profile supports those broker-backed gateway commands; the standalone
-Databricks CLI and MCP resolver still need their own supported authentication.
-Keep static provider credential Secrets out of the pool during broker validation
-so they cannot hide a failed connection lookup.
-Verify that the same workspace survives suspension and wake, and that both
-services still authenticate after activation refresh. Check account separation
-with two authenticated users and verify that disconnecting a service stops new
-broker requests from authenticating through that connection.
+Keep static credentials out of the pool so they cannot hide a failed connection lookup.
+After suspension and wake, check that the workspace survives and GitHub access still works.
+Verify account separation with two authenticated users.
+Disconnect one account and confirm new broker requests can no longer use it.
 
 For built-in agents, use `--shared` or a dedicated pool with the matching
 `--agent-name`; an unmarked unclassified pool selects direct provisioning for

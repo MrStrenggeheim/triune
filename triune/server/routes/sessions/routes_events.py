@@ -2002,7 +2002,7 @@ def register_events_routes(
         if body.type == _RETRY_SESSION_TYPE:
             retry_intent = await _validate_retry_session(body.data, user_id, session_id)
         # Tag the audit envelope end-event with the event kind so a message,
-        # interrupt, approval, stop, … are distinguishable in the audit table.
+        # interrupt, approval, stop, … are distinguishable in audit events.
         # Transient per-chunk echoes suppress the row entirely (they are the
         # firehose; the content is already on the SSE-event logger).
         add_audit_attrs(event_type=body.type)
@@ -4614,9 +4614,6 @@ def register_events_routes(
             if _agent
             else None,
             background_titles_enabled=background_session_titles_enabled(request.headers),
-            # Read only for the gateway-backing check that decides which router
-            # serves this turn; absent, routing keeps its default posture.
-            host_store=getattr(request.app.state, "host_store", None),
             # Read only to refuse a codex `/side` when the host is too old to fork
             # one; absent, the dispatch forwards as before.
             host_registry=getattr(request.app.state, "host_registry", None),

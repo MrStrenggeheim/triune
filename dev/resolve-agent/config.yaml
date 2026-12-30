@@ -23,8 +23,8 @@
 #     -p '{"ci_link":"https://github.com/example-org/example-repo/actions/runs/12345678901"}'
 #
 # The brain runs on the Claude Agent SDK, so configure a Claude provider first
-# (`triune setup` — an Anthropic key, a Claude subscription, an
-# OpenAI-compatible gateway, or a Databricks workspace). It reads the repro
+# (`triune setup` — an Anthropic key, a Claude subscription or
+# an Anthropic-compatible gateway). It reads the repro
 # session via sys_session_*, uses the shell for `git` / `gh` / running tests, and
 # writes the fix and its tests into this checkout.
 

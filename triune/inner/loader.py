@@ -11,6 +11,8 @@ from typing import Any, TypeAlias, cast
 
 import yaml
 
+from triune.llms.routing import validate_model_route
+
 from .datamodel import (
     AgentDef,
     ExecutorSpec,
@@ -417,7 +419,8 @@ def _parse_tool(name: str, data: str | YamlData, *, allow_dynamic_tools: bool) -
         )
 
     if tool_type == "function":
-        # Reject typos like ``runtime: clinet`` at load time.
+        if "catalog_path" in data or "warehouse_id" in data:
+            raise ValueError(f"Tool {name!r}: catalog functions are unsupported.")
         runtime_raw = data.get("runtime", "server")
         if runtime_raw not in ("server", "client"):
             raise ValueError(
@@ -426,11 +429,9 @@ def _parse_tool(name: str, data: str | YamlData, *, allow_dynamic_tools: bool) -
         tool = FunctionTool(
             name=name,
             description=data.get("description"),
-            catalog_path=data.get("catalog_path"),
             input_schema=data.get("parameters") or data.get("input_schema"),
             cancellable=bool(data.get("cancellable", False)),
             runtime=runtime_raw,
-            warehouse_id=data.get("warehouse_id"),
         )
         callable_path = data.get("callable")
         if callable_path and isinstance(callable_path, str):
@@ -464,15 +465,9 @@ def _parse_tool(name: str, data: str | YamlData, *, allow_dynamic_tools: bool) -
                 "with inline tools, or the session MCP picker/API; "
                 "older servers cannot read them in legacy agent YAML"
             )
-        # ``profile`` can be declared directly (``profile: myprof``)
-        # or inside an ``auth:`` block (``auth: {type: databricks,
-        # profile: myprof}``). The ``auth:`` block is the preferred
-        # form — it matches the executor auth shape.
-        mcp_profile = data.get("profile")
-        raw_auth = data.get("auth")
-        if mcp_profile is None and isinstance(raw_auth, dict):
-            if str(raw_auth.get("type", "")) == "databricks":
-                mcp_profile = raw_auth.get("profile")
+        from triune.spec.parser import _validate_mcp_connection
+
+        _validate_mcp_connection(name, data)
         return MCPTool(
             name=name,
             description=data.get("description"),
@@ -482,8 +477,6 @@ def _parse_tool(name: str, data: str | YamlData, *, allow_dynamic_tools: bool) -
             env=data.get("env"),
             tools=data.get("tools"),
             tool_name=data.get("tool_name"),
-            profile=mcp_profile,
-            databricks_server=data.get("databricks_server"),
             headers=data.get("headers"),
         )
 
@@ -670,6 +663,7 @@ def _parse_executor_spec(data: YamlData | str | bool | None) -> ExecutorSpec | N
     if not data:
         return None
     if isinstance(data, str):
+        validate_model_route(data)
         return ExecutorSpec(model=data)
     if isinstance(data, dict):
         # ``type:``/``config:`` are the bundle config.yaml nesting — skipped
@@ -684,22 +678,13 @@ def _parse_executor_spec(data: YamlData | str | bool | None) -> ExecutorSpec | N
                 "config.yaml format; this format spells the executor flat, "
                 "e.g. executor: {harness: codex-native, model: MODEL_ID}"
             )
-        # ``ExecutorSpec.{model,harness,profile}`` are ``str | None``;
-        # missing keys map to ``None`` directly. ``data.get`` happens to
-        # already return ``None`` for missing keys, so the assignment
-        # flows through unchanged.
-        #
-        # Parse ``executor.auth`` into a typed auth dataclass so that
-        # inline AgentTool sub-agents can declare auth (e.g. api_key +
-        # base_url for mock LLM routing) and have it flow through to the
-        # child spec's executor. Without this, auth blocks on inline
-        # sub-agent executors are silently dropped.
-        auth = None
-        raw_auth = data.get("auth")
-        if isinstance(raw_auth, dict):
-            from triune.spec.parser import _parse_executor_auth
+        from triune.spec.parser import _parse_executor_auth
 
-            auth = _parse_executor_auth(data, expand_env=True)
+        if str(data.get("harness", "")).strip().lower() == "databricks":
+            raise ValueError("Unsupported executor harness")
+        if isinstance(data.get("model"), str):
+            validate_model_route(data["model"])
+        auth = _parse_executor_auth(data, expand_env=True)
         context_files = data.get("context_files")
         if "context_files" in data and not isinstance(context_files, bool):
             raise ValueError("executor.context_files must be a boolean")
@@ -709,7 +694,6 @@ def _parse_executor_spec(data: YamlData | str | bool | None) -> ExecutorSpec | N
         return ExecutorSpec(
             model=data.get("model"),
             harness=data.get("harness"),
-            profile=data.get("profile"),
             auth=auth,
             context_files=context_files,
             system_prompt_mode=system_prompt_mode,

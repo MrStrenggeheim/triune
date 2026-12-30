@@ -680,10 +680,10 @@ async def test_identity_and_termination_run_off_event_loop_thread() -> None:
 class _OwnerLauncher(_RecordingLauncher):
     """An owner-identity launcher: each instance acts as whoever it is bound to."""
 
-    owner_credential_provider = "databricks"
+    owner_credential_provider = "owner-test"
 
     def __init__(self, built: list[_OwnerLauncher], connected: set[str] | None = None) -> None:
-        super().__init__("databricks")
+        super().__init__("owner-test")
         self.owner: str | None = None
         self.connected = connected
         built.append(self)
@@ -694,7 +694,7 @@ class _OwnerLauncher(_RecordingLauncher):
     def terminate(self, sandbox_id: str) -> None:
         # Like the real launcher, an unconnected owner is refused at first use.
         if self.connected is not None and self.owner not in self.connected:
-            raise OwnerCredentialMissingError("Connect Databricks first")
+            raise OwnerCredentialMissingError("Owner credential required")
         self.terminated.append(f"{self.owner}:{sandbox_id}")
 
 
@@ -705,7 +705,7 @@ def _alice_and_bob_stale_hosts(now: int) -> _FakeHostStore:
                 replace(
                     _host(
                         "h_a",
-                        provider="databricks",
+                        provider="owner-test",
                         sandbox_id="sb-a",
                         updated_at=now - 2 * _DAY_S,
                     ),
@@ -714,7 +714,7 @@ def _alice_and_bob_stale_hosts(now: int) -> _FakeHostStore:
                 replace(
                     _host(
                         "h_b",
-                        provider="databricks",
+                        provider="owner-test",
                         sandbox_id="sb-b",
                         updated_at=now - 3 * _DAY_S,
                     ),
@@ -747,11 +747,11 @@ def _owner_reaper(
                 server_url="https://s.example.com",
                 launcher_factory=lambda: _OwnerLauncher(built, connected),  # type: ignore[arg-type]
                 token_ttl_s=3600,
-                provider="databricks",
+                provider="owner-test",
             ),
         ),
         reaper=ManagedSandboxReaperConfig(enabled=True, terminate_after_offline_days=1),
-        owner_credentials={"databricks": resolve},
+        owner_credentials={"owner-test": resolve},
     )
     reaper = ManagedSandboxReaper(host_store=hosts, sandbox_config=deployment)  # type: ignore[arg-type]
     return reaper, current

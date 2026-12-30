@@ -40,8 +40,9 @@ def instructions_env(
 ) -> Iterator[dict[str, str]]:
     home = tmp_path / "home"
     config = home / ".triune"
-    config.mkdir(parents=True)
-    (config / "config.yaml").write_text("auth:\n  type: api_key\n", encoding="utf-8")
+    from tests.e2e._mock_provider import write_mock_provider
+
+    write_mock_provider(config, mock_credentials_env["OPENAI_BASE_URL"].removesuffix("/v1"))
     env = isolated_process_env(
         home,
         {

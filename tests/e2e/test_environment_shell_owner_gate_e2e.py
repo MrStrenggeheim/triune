@@ -87,7 +87,6 @@ def owned_shell_session(
         name=f"shell-owner-gate-{suffix}",
         harness="openai-agents",
         model=f"mock-shell-gate-{suffix}",
-        profile="",
         prompt="You are a terse assistant. Follow instructions exactly.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
         # An explicit unsandboxed environment so the runner materializes a

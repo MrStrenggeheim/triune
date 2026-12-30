@@ -94,41 +94,9 @@ def test_conversation_link_for_id_uses_base_url_when_provided() -> None:
     )
 
 
-def test_conversation_link_for_id_maps_workspace_hosted_server_to_ui_mount(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Workspace-hosted runners link to the SPA mount, not the API mount.
-
-    The runner threads ``RUNNER_SERVER_URL`` — the API proxy base
-    (``/api/2.0/triune``) — into the registry. A naive
-    ``{base}/c/<id>`` would put the JSON API path in the tmux status
-    bar; the link must instead land on the ``/triune`` SPA mount and
-    carry the ``?o=<org>`` selector ``triune login`` recorded, exactly
-    like the CLI's ``Web UI:`` line. Pins parity with
-    :func:`triune.conversation_browser.conversation_url`.
-
-    :param tmp_path: Pytest tmp dir for the stubbed auth-token file.
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr(
-        "triune.cli_auth._token_file_path",
-        lambda: tmp_path / "auth_tokens.json",
-    )
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_auth(
-        server,
-        "https://example.databricks.com",
-        org_id="4000000000000040",
-    )
-
-    assert (
-        conversation_link_for_id("conv_abc123", base_url=server)
-        == "https://example.databricks.com/triune/c/conv_abc123?o=4000000000000040"
-    )
+def test_conversation_link_for_id_preserves_a_nested_server_path() -> None:
+    base = "https://chat.example.test/team/app/"
+    assert conversation_link_for_id("conv_abc123", base_url=base) == base + "c/conv_abc123"
 
 
 async def test_close_unknown_triple_returns_false() -> None:

@@ -1,40 +1,19 @@
 # Modified for Triune.
-"""Phase 0 characterization test — qwen harness, one-shot prompt.
-
-Runs ``triune run hello_world.yaml --harness qwen --model
-<model> -p "..."`` as a real subprocess and snapshots structural
-observations (exit code, stderr cleanliness, assistant text
-length). Captured against current Triune; re-run unchanged
-in later phases to prove the integration preserves behavior for
-the qwen harness.
-
-**What breaks if this fails:**
-- Triune' ``QwenExecutor`` regresses (the ``qwen --acp``
-  subprocess lifecycle, the ACP JSON-RPC 2.0 event protocol).
-- The ``qwen`` CLI binary disappears from PATH or changes its
-  ``--acp`` startup contract.
-- ``triune.cli._run_agent`` for the ``-p`` one-shot path
-  stops printing assistant text to stdout on turn complete.
-
-Design reference: ``designs/TRIUNE_INTEGRATION.md`` §Phase 0
-per-harness suite.
-"""
+"""Run the real Qwen ACP client through a local Chat Completions provider."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from tests._model_pools import resolve_model
 from tests.e2e._harness_probes import cli_unavailable_reason
-from tests.e2e.triune._snapshot import compare_snapshot
+from tests.e2e.triune.conftest import configure_mock_llm
 
 # Model + harness are hardcoded because the test name advertises
 # "qwen harness".
-_MODEL = resolve_model("qwen/qwen-plus", key=__name__)
+_MODEL = "qwen-plus"
 _HARNESS = "qwen"
 _PROMPT = "say hi in 5 words"
 
@@ -60,7 +39,9 @@ pytestmark = pytest.mark.skipif(
 def test_per_harness_qwen_one_shot(
     triune_repo_root: Path,
     triune_python: Path,
-    triune_credentials_env: dict[str, str],
+    mock_credentials_env: dict[str, str],
+    mock_llm_server_url: str,
+    tmp_path: Path,
 ) -> None:
     """
     ``triune run hello_world.yaml --harness qwen -p <prompt>``
@@ -70,13 +51,18 @@ def test_per_harness_qwen_one_shot(
         installed and importable.
     :param triune_repo_root: Cwd for the subprocess so the
         YAML spec and example tool modules resolve on sys.path.
-    :param triune_credentials_env: Env vars with
-        ``OPENAI_API_KEY`` / ``OPENAI_BASE_URL`` /
-        ``DATABRICKS_CONFIG_PROFILE`` populated from
-        ``--llm-api-key``.
     """
     yaml_path = triune_repo_root / "tests" / "resources" / "examples" / "hello_world.yaml"
 
+    config_home = tmp_path / "config"
+    config_home.mkdir()
+    (config_home / "config.yaml").write_text(
+        "providers:\n  qwen-test:\n    kind: key\n    default: [openai]\n"
+        "    openai:\n      api_key: mock-key\n      wire_api: chat\n"
+        f"      base_url: {mock_llm_server_url}/v1\n      models: {{default: {_MODEL}}}\n"
+    )
+    marker = "QWEN_TEST_REPLY"
+    configure_mock_llm(mock_llm_server_url, [{"text": marker}], key=_MODEL)
     result = subprocess.run(
         [
             str(triune_python),
@@ -93,33 +79,18 @@ def test_per_harness_qwen_one_shot(
             "--no-log",
             "--no-session",
         ],
-        env=triune_credentials_env,
+        env={
+            **mock_credentials_env,
+            "TRIUNE_CONFIG_HOME": str(config_home),
+            "HOME": str(tmp_path),
+        },
         cwd=str(triune_repo_root),
         capture_output=True,
         text=True,
         timeout=_RUN_TIMEOUT_SEC,
     )
 
-    observed: dict[str, Any] = {
-        "exit_code": result.returncode,
-        "stderr_is_clean": result.stderr.strip() == "",
-        # Trimmed because whitespace around LLM output is noisy
-        # and not something we want the snapshot comparator to
-        # trip on.
-        "assistant_text": result.stdout.strip(),
-    }
-
-    # Full stderr surfaced on failure so CI logs show WHY the run
-    # went wrong — stderr here is opaque unless we dump it.
-    diffs = compare_snapshot("test_per_harness_qwen", observed)
-    assert diffs == [], (
-        "Snapshot mismatch for qwen run:\n"
-        + "\n".join(diffs)
-        + f"\n\nstdout:\n{result.stdout!r}\n\nstderr:\n{result.stderr!r}"
-    )
-    # Separate assertion so a length regression names the length
-    # check directly instead of being buried in the snapshot diff.
-    assert len(observed["assistant_text"]) >= _MIN_ASSISTANT_CHARS, (
-        f"Qwen assistant text shorter than {_MIN_ASSISTANT_CHARS} "
-        f"chars; got {observed['assistant_text']!r}"
-    )
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr.strip(), result.stderr
+    assert marker in result.stdout, result.stdout
+    assert len(result.stdout.strip()) >= _MIN_ASSISTANT_CHARS

@@ -14,6 +14,7 @@ import httpx
 
 from triune.host.daemon_launch import error_text
 from triune.util.http_retry import bounded_retry_after_seconds
+from triune.util.server_url import ServerUrl
 
 DAEMON_HOST_ONLINE_TIMEOUT_S = 30.0
 DAEMON_RUNNER_ONLINE_TIMEOUT_S = 60.0
@@ -163,14 +164,14 @@ def terminal_attach_url(base_url: str, session_id: str, terminal_id: str) -> str
     Build the terminal attach WebSocket URL.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.test/proxy"``.
     :param session_id: Session/conversation id, e.g.
         ``"conv_abc123"``.
     :param terminal_id: Terminal resource id, e.g.
         ``"terminal_claude_main"``.
     :returns: Fully-qualified attach WebSocket URL.
     """
-    parsed = urllib.parse.urlsplit(base_url)
+    parsed = urllib.parse.urlsplit(ServerUrl(api_base=base_url).api_base)
     scheme = "wss" if parsed.scheme == "https" else "ws"
     base_path = parsed.path.rstrip("/")
     path = (

@@ -10,6 +10,7 @@ Covers ``triune.host.local_server``: reuse-vs-respawn detection
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -22,6 +23,246 @@ import pytest
 
 import triune
 from triune.host import local_server
+
+
+@pytest.fixture
+def managed_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for key in list(os.environ):
+        if key.startswith(("TRIUNE_AUTH_", "TRIUNE_OIDC_", "TRIUNE_ACCOUNTS_")):
+            monkeypatch.delenv(key)
+    for key in ("TRIUNE_CONFIG", "TRIUNE_LOCAL_SINGLE_USER", "TRIUNE_DATABASE_URI"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "user"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_BASE_PATH_PATH", tmp_path / "base")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "settings,source,single_user",
+    [
+        ({}, "header", True),
+        ({"AUTH_ENABLED": "no"}, "header", True),
+        ({"LOCAL_SINGLE_USER": "0"}, "header", False),
+        ({"AUTH_PROVIDER": "header"}, "header", False),
+        ({"AUTH_PROVIDER": " HEADER ", "LOCAL_SINGLE_USER": "1"}, "header", False),
+        ({"AUTH_PROVIDER": "header", "AUTH_ENABLED": "0"}, "header", False),
+        ({"AUTH_ENABLED": "1"}, "accounts", False),
+        ({"AUTH_PROVIDER": "accounts", "LOCAL_SINGLE_USER": "1"}, "accounts", False),
+        ({"AUTH_ENABLED": "yes", "LOCAL_SINGLE_USER": "1"}, "oidc", False),
+    ],
+)
+def test_managed_child_authenticates_with_effective_policy(
+    managed_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, str],
+    source: str,
+    single_user: bool,
+) -> None:
+    from starlette.requests import HTTPConnection
+
+    from triune.cli import _apply_bind_auth_defaults
+    from triune.server.auth import (
+        create_auth_provider,
+        local_single_user_enabled,
+        resolve_auth_source,
+    )
+
+    for key, value in settings.items():
+        monkeypatch.setenv("TRIUNE_" + key, value)
+    monkeypatch.setenv("TRIUNE_AUTH_HEADER", "X-Proxy-User")
+    monkeypatch.setenv("TRIUNE_AUTH_HEADER_STRIP_PREFIX", "team:")
+    if source == "oidc":
+        for key, value in {
+            "ISSUER": "https://id.invalid",
+            "CLIENT_ID": "fixture",
+            "CLIENT_SECRET": "private-fixture",
+            "COOKIE_SECRET": "ab" * 32,
+            "REDIRECT_URI": "https://server.invalid/auth/callback",
+            "AUTHORIZATION_ENDPOINT": "https://id.invalid/authorize",
+            "TOKEN_ENDPOINT": "https://id.invalid/token",
+            "JWKS_URI": "https://id.invalid/keys",
+        }.items():
+            monkeypatch.setenv("TRIUNE_OIDC_" + key, value)
+    before = os.environ.get("TRIUNE_LOCAL_SINGLE_USER")
+    signature = local_server.server_config_signature()
+    with patch.object(local_server.subprocess, "Popen") as popen:
+        local_server._spawn_local_server(8765, "")
+    assert os.environ.get("TRIUNE_LOCAL_SINGLE_USER") == before
+    env = popen.call_args.kwargs["env"]
+    assert env["TRIUNE_LOCAL_SINGLE_USER"] == ("1" if single_user else "0")
+    cookie = managed_home / "data/accounts-cookie-secret"
+    assert cookie.exists() == (source == "accounts")
+    with patch.dict(os.environ, env, clear=True):
+        _apply_bind_auth_defaults("127.0.0.1")
+        assert resolve_auth_source() == source
+        assert local_single_user_enabled() is single_user
+        assert local_server.server_config_signature() == signature
+        provider = create_auth_provider()
+        for kind in ("http", "websocket"):
+            empty = HTTPConnection({"type": kind, "headers": []})
+            assert provider.get_user_id(empty) == ("local" if single_user else None)
+            if source == "header":
+                headers = [(b"x-proxy-user", b"team:alice")]
+                other = HTTPConnection({"type": kind, "headers": [(b"x-forwarded-email", b"bob")]})
+                assert provider.get_user_id(other) == ("local" if single_user else None)
+            else:
+                token = provider.mint_runner_token("alice", 60)
+                assert token
+                headers = [(b"authorization", f"Bearer {token}".encode())]
+            request = HTTPConnection({"type": kind, "headers": headers})
+            assert provider.get_user_id(request) == "alice"
+
+
+def test_managed_reuse_distinguishes_local_identity_and_proxy_settings(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default = local_server.server_config_signature()
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
+    assert local_server.server_config_signature() == default
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "0")
+    strict = local_server.server_config_signature()
+    assert strict != default
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "header")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
+    assert local_server.server_config_signature() == strict
+    monkeypatch.setenv("TRIUNE_AUTH_HEADER", "X-Proxy-User")
+    custom = local_server.server_config_signature()
+    assert custom != strict
+    monkeypatch.setenv("TRIUNE_AUTH_HEADER_STRIP_PREFIX", "team:")
+    assert local_server.server_config_signature() != custom
+
+
+def test_background_cli_replaces_local_identity_with_trusted_proxy(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the CLI, daemon reuse decision and effective child auth in agreement."""
+    from click.testing import CliRunner
+    from starlette.requests import HTTPConnection
+
+    from triune.cli import cli
+    from triune.server.auth import create_auth_provider
+
+    signature = managed_home / "signature"
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_SIG_PATH", signature)
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_PID_PATH", managed_home / "pid")
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_LOG_REF_PATH", managed_home / "log")
+    monkeypatch.setattr(local_server, "pick_local_port", lambda: 8765)
+    monkeypatch.setattr(local_server, "_foreign_port_owner", lambda *_: None)
+    monkeypatch.setattr(local_server, "_wait_for_local_triune_server", lambda *_: None)
+    monkeypatch.setattr(
+        local_server, "local_server_url_if_healthy", lambda: "http://127.0.0.1:8765"
+    )
+    signature.write_text(local_server.server_config_signature())
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "header")
+    monkeypatch.setenv("TRIUNE_AUTH_HEADER", "X-Proxy-User")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
+    with (
+        patch.object(local_server, "stop_local_triune_server") as stop,
+        patch.object(local_server.subprocess, "Popen") as popen,
+    ):
+        popen.return_value.pid = 9100
+        for _ in range(2):
+            result = CliRunner().invoke(cli, ["server", "--background"])
+            assert result.exit_code == 0, result.output
+        stop.assert_called_once_with()
+        popen.assert_called_once()
+    with patch.dict(os.environ, popen.call_args.kwargs["env"], clear=True):
+        assert signature.read_text().strip() == local_server.server_config_signature()
+        provider = create_auth_provider()
+        assert provider.get_user_id(HTTPConnection({"type": "http", "headers": []})) is None
+        proxy = HTTPConnection({"type": "http", "headers": [(b"x-proxy-user", b"alice")]})
+        assert provider.get_user_id(proxy) == "alice"
+
+
+def test_managed_child_uses_operator_file_before_user_defaults(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = managed_home / "user/config.yaml"
+    user.parent.mkdir()
+    user.write_text("allowed_domains: [user.invalid]\n")
+    operator = managed_home / "policy.yaml"
+    operator.write_text("allowed_domains: [team.invalid]\n")
+    monkeypatch.setenv("TRIUNE_CONFIG", str(operator))
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "oidc")
+    first = local_server.server_config_signature()
+    with patch.object(local_server.subprocess, "Popen") as popen:
+        local_server._spawn_local_server(8765, "")
+    argv = popen.call_args.args[0]
+    assert argv[argv.index("--config") + 1] == str(operator)
+    assert str(user) not in argv
+    operator.write_text("allowed_domains: [other.invalid]\n")
+    changed = local_server.server_config_signature()
+    assert changed != first
+    monkeypatch.setenv("TRIUNE_OIDC_ALLOWED_DOMAINS", "example.invalid")
+    assert local_server.server_config_signature() != changed
+
+
+@pytest.mark.parametrize("protected", ["header", "accounts", "oidc", "legacy"])
+def test_managed_restart_cannot_silently_grant_local_access(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch, protected: str
+) -> None:
+    from triune import cli
+
+    signature = managed_home / "signature"
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_SIG_PATH", signature)
+    if protected == "legacy":
+        signature.write_text("legacy-signature")
+    else:
+        monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", protected)
+        signature.write_text(local_server.server_config_signature())
+        monkeypatch.delenv("TRIUNE_AUTH_PROVIDER")
+    live = "http://127.0.0.1:8765"
+    monkeypatch.setattr(local_server, "local_server_url_if_healthy", lambda: live)
+    monkeypatch.setattr(cli, "local_server_url_if_healthy", lambda: live)
+    with (
+        patch.object(local_server, "stop_local_triune_server") as stop,
+        patch.object(cli, "_terminate_daemon") as terminate,
+        patch.object(cli, "stop_local_triune_server") as stop_unit,
+    ):
+        with pytest.raises(local_server.LocalServerStartupError, match="triune server stop"):
+            local_server.ensure_local_triune_server()
+        record = cli._HostDaemonRecord(
+            pid=9100, target="local", mode="local", server_url=None, log_path=None, started_at=1
+        )
+        with pytest.raises(local_server.LocalServerStartupError, match="triune server stop"):
+            cli._terminate_host_unit(record, reason="changed settings")
+        stop.assert_not_called()
+        terminate.assert_not_called()
+        stop_unit.assert_not_called()
+
+
+@pytest.mark.parametrize("fault", ["marker", "switch", "provider", "missing", "duplicate"])
+def test_managed_auth_error_before_reuse_or_spawn(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    if fault in ("missing", "duplicate"):
+        path = managed_home / "policy.yaml"
+        if fault == "duplicate":
+            path.write_text("admins: [private-fixture]\nadmins: []\n")
+        monkeypatch.setenv("TRIUNE_CONFIG", str(path))
+    else:
+        key = {
+            "marker": "LOCAL_SINGLE_USER",
+            "switch": "AUTH_ENABLED",
+            "provider": "AUTH_PROVIDER",
+        }
+        monkeypatch.setenv("TRIUNE_" + key[fault], "private-fixture")
+    with (
+        patch.object(local_server, "local_server_url_if_healthy") as health,
+        patch.object(local_server.subprocess, "Popen") as popen,
+    ):
+        for start in (
+            local_server.ensure_local_triune_server,
+            lambda: local_server._spawn_local_server(8765, ""),
+        ):
+            with pytest.raises(local_server.LocalServerStartupError) as error:
+                start()
+            assert "private-fixture" not in str(error.value)
+        health.assert_not_called()
+        popen.assert_not_called()
+    assert not (managed_home / "data").exists()
 
 
 def test_local_server_url_if_healthy_returns_url_when_alive_and_healthy(
@@ -165,9 +406,14 @@ def test_ensure_local_triune_server_respawns_on_config_drift(
     monkeypatch.setattr(
         local_server, "local_server_url_if_healthy", lambda: "http://127.0.0.1:8123"
     )
-    # Sidecar holds a signature that does not match this invocation's.
+    # A previous implicit single-user server cannot satisfy a proxy request.
+    monkeypatch.delenv("TRIUNE_AUTH_PROVIDER", raising=False)
+    monkeypatch.delenv("TRIUNE_AUTH_ENABLED", raising=False)
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "1")
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_BASE_PATH_PATH", tmp_path / "base")
     sig_file = tmp_path / "local_server.sig"
-    sig_file.write_text("stale-signature-0000\n")
+    sig_file.write_text(local_server.server_config_signature() + "\n")
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "header")
     monkeypatch.setattr(local_server, "_LOCAL_SERVER_SIG_PATH", sig_file)
     monkeypatch.setattr(
         local_server, "_LOCAL_SERVER_LOG_REF_PATH", tmp_path / "local_server.logpath"
@@ -185,6 +431,7 @@ def test_ensure_local_triune_server_respawns_on_config_drift(
         pid = 9100
 
         def __init__(self, args: list[str], *, env: dict[str, str], **_kwargs: object) -> None:
+            assert env["TRIUNE_LOCAL_SINGLE_USER"] == "0"
             spawned.append(True)
 
         def poll(self) -> None:
@@ -434,11 +681,9 @@ def test_ensure_local_triune_server_spawns_when_none_healthy(
     )
     # Point the persistent data dir at tmp so the test does not write to the
     # developer's real ~/.triune.
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_BASE_PATH_PATH", tmp_path / "base")
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-    # The spawned server inherits the parent env unmodified — there is no
-    # profile flag anymore, so an ambient DATABRICKS_CONFIG_PROFILE must
-    # pass through to the server env as-is (asserted below).
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "ambient")
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "header")
 
     captured: dict[str, object] = {}
 
@@ -480,9 +725,8 @@ def test_ensure_local_triune_server_spawns_when_none_healthy(
     assert sig_file.read_text().strip() == local_server.server_config_signature()
     env = captured["env"]
     assert isinstance(env, dict)
-    # Ambient passthrough, no injection: the spawned server sees the
-    # shell's own DATABRICKS_CONFIG_PROFILE, untouched.
-    assert env["DATABRICKS_CONFIG_PROFILE"] == "ambient"
+    assert env["TRIUNE_AUTH_PROVIDER"] == "header"
+    assert env["TRIUNE_LOCAL_SINGLE_USER"] == "0"
 
 
 @pytest.mark.parametrize("entrypoint", ["module", "console", "runner"])
@@ -897,6 +1141,7 @@ def test_ensure_local_triune_server_spawn_records_and_returns_log_path(
     monkeypatch.setattr(local_server, "_LOCAL_SERVER_SIG_PATH", sig_file)
     monkeypatch.setattr(local_server, "_LOCAL_SERVER_LOG_REF_PATH", log_ref)
     # Point the persistent data dir at tmp so logs/server lands under tmp.
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_BASE_PATH_PATH", tmp_path / "base")
     monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / ".triune"))
 
     class _Proc:

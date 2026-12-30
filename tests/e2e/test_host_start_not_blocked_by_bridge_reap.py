@@ -71,7 +71,7 @@ async def test_host_start_does_not_block_on_orphan_bridge_reap(
     )
 
     identity = HostIdentity(host_id="host_bridge_reap", name="repro-laptop")
-    host = HostProcess(identity, "https://app.example.databricks.com")
+    host = HostProcess(identity, "https://app.example.test")
     # Skip live capability discovery — irrelevant to this ordering and it would
     # otherwise probe local harnesses on startup.
     host._capabilities_initialized = True

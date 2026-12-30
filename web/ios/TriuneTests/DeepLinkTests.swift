@@ -24,6 +24,7 @@ final class DeepLinkTests: XCTestCase {
     for link in [
       "triune://user@server.test/c/session", "triune://server.test:0/c/session",
       "triune://server.test/c/a%5Cb",
+      "triune://server.test/c/session?o=123", "triune://server.test/c/session#fragment",
     ] {
       XCTAssertNil(DeepLink.parse(URL(string: link)!))
     }
@@ -201,16 +202,10 @@ final class DeepLinkTests: XCTestCase {
   }
 
   @MainActor
-  func testConversationURLPreservesWorkspaceQueryAndFragment() {
+  func testConversationURLPreservesServerMountAndEscaping() {
     for (base, expected) in [
-      (
-        "https://workspace.databricks.com/triune?o=123",
-        "https://workspace.databricks.com/triune/c/abc?o=123"
-      ),
-      (
-        "https://workspace.databricks.com/triune/?o=123#view",
-        "https://workspace.databricks.com/triune/c/abc?o=123#view"
-      ),
+      ("https://server.test/triune", "https://server.test/triune/c/abc"),
+      ("https://server.test/triune/", "https://server.test/triune/c/abc"),
       ("http://localhost:8000/", "http://localhost:8000/c/abc"),
       (
         "https://example.com/custom%20mount?view=chat",

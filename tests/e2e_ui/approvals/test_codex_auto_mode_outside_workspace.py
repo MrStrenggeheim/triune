@@ -20,14 +20,8 @@ Journey (all user-observable):
 3. the turn stops on an approval card instead of completing — despite the
    "auto" permission mode.
 
-With ``LLM_API_KEY`` set (CI / local dev) the real gateway model drives the
-journey — asked to create a file outside the workspace, it escalates the
-command itself, which is exactly the reported trigger. Without the key, the
-in-process mock LLM serves a scripted turn with the same escalated
-``exec_command``, so the journey stays deterministic. Either way the
-assertion encodes the DESIRED behavior — the turn completes with no
-approval card — so this test FAILS while the bug is live and passes once
-auto mode stops parking on approval.
+The mock Responses API scripts the escalated command.
+The turn should complete without an approval card.
 """
 
 from __future__ import annotations
@@ -77,12 +71,7 @@ def codex_auto_mode_mock_session(
 ) -> Iterator[tuple[str, str]]:
     """A codex-native session that ALWAYS runs against the mock Responses API.
 
-    Mirrors ``native_codex_mock_session``'s shape but always writes the mock
-    provider config, so environments without ``LLM_API_KEY`` get the scripted
-    escalated command below. When the runner resolves a real gateway (e.g.
-    ``LLM_API_KEY`` is set), the real model handles the same journey — the
-    out-of-workspace instruction makes it escalate on its own — and the mock
-    queue simply goes unconsumed.
+    The mock provider scripts the out-of-workspace command below.
     """
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])

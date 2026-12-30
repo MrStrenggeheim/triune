@@ -26,8 +26,8 @@ const meta = {
     showModels: true,
     modelPickerKind: "claude",
     codexModelOptions: [
-      { id: "opus", model: "system.ai.claude-opus-4-6", displayName: "Opus", isDefault: true },
-      { id: "sonnet", model: "system.ai.claude-sonnet-4-6", displayName: "Sonnet" },
+      { id: "opus", model: "team.claude-opus-4-6", displayName: "Opus", isDefault: true },
+      { id: "sonnet", model: "team.claude-sonnet-4-6", displayName: "Sonnet" },
     ],
     showCodexPlanMode: false,
   },
@@ -39,7 +39,7 @@ const meta = {
             seed={{
               conversationId: null,
               sessionHarness: "claude-native",
-              llmModel: "system.ai.claude-opus-4-6",
+              llmModel: "team.claude-opus-4-6",
               sessionReasoningEffort: "high",
               costControlModeOverride: null,
               pendingModelChange: null,

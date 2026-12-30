@@ -13,12 +13,7 @@ struct TriuneWebView: UIViewRepresentable {
   let loadSucceeded: () -> Void
   /// Return the shell to its "connect to server" setup page.
   let openServerSetup: () -> Void
-  var connectionIntent: DatabricksConnectionIntent = .connect
   var recoveryPageURL: URL?
-  var recoverWorkspace: ((URL) -> Void)?
-  var workspaceReady: (() -> Void)?
-  var reauthenticateWorkspace: ((URL) -> Void)?
-  var signedOut: ((DatabricksWebContext, Task<Void, Error>) -> Void)?
   /// The clean server URL (no conversation path); its mount locates the OIDC auth routes.
   var serverURL: URL?
   /// An OIDC session can't be renewed without the sign-in sheet: the page to return to and why.
@@ -36,8 +31,7 @@ struct TriuneWebView: UIViewRepresentable {
     contentController.addUserScript(
       WKUserScript(
         source: Self.nativeBridgeScript(
-          managesWorkspace: context.coordinator.webStore != nil,
-          storeRelease: ServerURL.usesCompanionInterface(for: initialURL)),
+          storeRelease: ServerURL.usesCompanionInterface(for: serverURL ?? initialURL)),
         injectionTime: .atDocumentStart,
         forMainFrameOnly: true
       )
@@ -98,9 +92,7 @@ struct TriuneWebView: UIViewRepresentable {
     coordinator.detach()
   }
 
-  static func nativeBridgeScript(
-    managesWorkspace: Bool, storeRelease: Bool = ServerURL.storeRelease
-  ) -> String {
+  static func nativeBridgeScript(storeRelease: Bool = ServerURL.storeRelease) -> String {
     """
     (() => {
       if (window.triuneNative && window.triuneNative.kind === "ios") return;
@@ -140,11 +132,7 @@ struct TriuneWebView: UIViewRepresentable {
           ].join(", ")
         );
       };
-      // A workspace-hosted page reassigns the whole `content` attribute after it
-      // mounts, dropping `viewport-fit=cover` — and with it every
-      // `env(safe-area-inset-*)` the web layer pads with, so content lands under the
-      // status bar. One-shot injection isn't enough: the host rewrites again on its
-      // own re-renders, so re-assert whenever the token goes missing.
+      // Keep safe-area insets when a page replaces the viewport tag after mounting.
       const hasViewportFitCover = () => {
         const meta = document.querySelector('meta[name="viewport"]');
         if (!meta) return false;
@@ -330,7 +318,6 @@ struct TriuneWebView: UIViewRepresentable {
           keyboardViewportCallbacks.add(callback);
           return () => keyboardViewportCallbacks.delete(callback);
         },
-        \(managesWorkspace ? "signOut() { window.webkit.messageHandlers.triuneNative.postMessage({ method: 'signOut' }); }," : "")
         signOutOfServer() {
           // Native answers true once it has taken over the sign-out, false when it can't.
           const pending = new Promise((resolve) => { signOutWaiters.add(resolve); });
@@ -364,17 +351,10 @@ struct TriuneWebView: UIViewRepresentable {
     private(set) var pinnedURL: URL?
     /// Only a server admitted by the current connection may use the bridge.
     private var pinnedOrigin: String?
-    private var pinnedAuthentication: ServerAuthentication {
-      ServerAuthentication(origin: pinnedOrigin)
-    }
-    /// Bare-root → mount bounces since the last app page loaded; see
-    /// `workspaceRootBounceTarget` for why they're capped.
-    private var rootBounces = 0
-    private static let maxRootBounces = 1
     private var urlObservation: NSKeyValueObservation?
     /// Legacy ticket sign-in for OIDC servers without native sign-in in their manifest.
     /// Deprecated: removal targeted for iOS 0.5.0.
-    private var oidcLoginManager = OidcLoginManager()
+    private var oidcLoginManager: OidcLoginManager?
     private let oidcCredentials = OidcCredentials.shared
     /// Set once a native-OIDC connect succeeds; the shell then owns the session's lifecycle.
     private var oidcConnection: OidcConnection?
@@ -390,38 +370,16 @@ struct TriuneWebView: UIViewRepresentable {
     private var oidcSignInRequired = false
     private var windowWaiter: (id: UUID, continuation: CheckedContinuation<UIWindow, Error>)?
     let websiteDataStore: WKWebsiteDataStore
-    private let contextResult: Result<DatabricksWebContext?, Error>
-    fileprivate let webStore: DatabricksWebStore?
-    private let workspaceBootstrap: DatabricksWorkspaceBootstrap
-    private var workspaceSession: DatabricksWebSession?
+    private let serverURL: URL
     private var authenticationTask: Task<Void, Never>?
     private var navigationID = UUID()
-    private var lastWorkspacePageURL: URL?
     private var activationObserver: NSObjectProtocol?
-    private var activationTask: Task<Void, Never>?
-    private var reportedWorkspaceReady = false
 
-    init(
-      _ parent: TriuneWebView, context: DatabricksWebContext? = nil,
-      bootstrap: DatabricksWorkspaceBootstrap? = nil
-    ) {
+    init(_ parent: TriuneWebView) {
       self.parent = parent
-      let result = Result { try context ?? DatabricksWebContext.resolve(parent.initialURL) }
-      contextResult = result
-      workspaceBootstrap = bootstrap ?? DatabricksWorkspaceBootstrap()
-      switch result {
-      case .success(let context?):
-        let store = DatabricksWebStore(identifier: context.storeIdentifier)
-        webStore = store
-        websiteDataStore = store.websiteDataStore
-      case .success(nil):
-        webStore = nil
-        websiteDataStore = WKWebsiteDataStore(
-          forIdentifier: DatabricksWebContext.serverStoreIdentifier(for: parent.initialURL))
-      case .failure:
-        webStore = nil
-        websiteDataStore = .nonPersistent()
-      }
+      let server = parent.serverURL ?? parent.initialURL
+      serverURL = server
+      websiteDataStore = WKWebsiteDataStore(forIdentifier: server.triuneStoreIdentifier)
     }
 
     func attach(_ webView: WKWebView) {
@@ -431,34 +389,14 @@ struct TriuneWebView: UIViewRepresentable {
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { [weak self] _ in
         Task { @MainActor in
-          self?.checkWorkspaceSessionOnActivation()
           self?.checkOidcSessionOnActivation()
         }
       }
-      // In-page navigation: the SPA swapped the URL with pushState / replaceState,
-      // or the user moved through history. No page is loaded, so no navigation
-      // delegate callback runs — KVO on `url` is the only way to observe the user
-      // routing client-side back to the workspace root.
+      // SPA history changes bypass navigation delegates. Remember the page for OIDC recovery.
       urlObservation = webView.observe(\.url) { [weak self] _, _ in
         Task { @MainActor in
           guard let self, let webView = self.webView else { return }
-          if let session = self.workspaceSession, let url = webView.url {
-            if session.isSignOutURL(url) {
-              self.requestSignOut()
-              return
-            }
-            if session.navigationURL(for: url) == nil {
-              if session.isAuthenticationURL(url) {
-                self.requestWorkspaceRecovery()
-              } else {
-                self.showWorkspaceFailure(DatabricksSessionError.workspaceChanged)
-              }
-              return
-            }
-            self.lastWorkspacePageURL = session.navigationURL(for: url)
-          }
           if let url = webView.url { self.rememberOidcPage(url) }
-          self.bounceIfWorkspaceRoot(webView)
         }
       }
     }
@@ -466,12 +404,9 @@ struct TriuneWebView: UIViewRepresentable {
     func detach() {
       webView?.scrollView.delegate = nil
       navigationID = UUID()
-      activationTask?.cancel()
-      activationTask = nil
       if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
       activationObserver = nil
       authenticationTask?.cancel()
-      workspaceBootstrap.cancel()
       let detachedWebView = webView
       (detachedWebView as? AccessoryFreeWebView)?.onWindowAvailable = nil
       detachedWebView?.stopLoading()
@@ -483,7 +418,6 @@ struct TriuneWebView: UIViewRepresentable {
         model.cancelAuthentication = nil
         model.signOut = nil
         #if DEBUG
-          model.injectDebugFault = nil
           model.injectOidcDebugFault = nil
         #endif
         model.webView = nil
@@ -496,42 +430,9 @@ struct TriuneWebView: UIViewRepresentable {
         }
       }
       urlObservation = nil
-      oidcLoginManager.cancel()
+      oidcLoginManager?.cancel()
       stopOidcSession()
       webView = nil
-    }
-
-    /// Send a landing on the bare Databricks workspace root to the SPA mount. The
-    /// root serves the Databricks landing page, so leaving the user there hides the
-    /// app and lets them wander into another workspace app with no way back.
-    private func bounceIfWorkspaceRoot(_ webView: WKWebView) {
-      guard let url = webView.url, url.triuneOrigin == pinnedOrigin,
-        let target = workspaceRootBounceTarget(for: url)
-      else {
-        return
-      }
-      bounce(webView, to: target)
-    }
-
-    /// The mount URL to bounce to when `url` is a bare Databricks workspace root, or
-    /// nil when there's nothing to do.
-    ///
-    /// Budgeted, and spent by the caller that acts on it: a workspace that answers
-    /// the mount with a redirect back to the root (e.g. it isn't enabled there)
-    /// would otherwise loop forever. One bounce per app page load, so a failed
-    /// bounce leaves the user on the root and `didFinish` re-arms the budget as soon
-    /// as an app page loads.
-    private func workspaceRootBounceTarget(for url: URL) -> URL? {
-      guard let target = WorkspaceURLExpander.workspaceUIURL(forBareRoot: url) else { return nil }
-      guard rootBounces < Self.maxRootBounces else { return nil }
-      rootBounces += 1
-      return target
-    }
-
-    /// Posted, never loaded inline: a load issued while WebKit is committing a
-    /// navigation can be dropped.
-    private func bounce(_ webView: WKWebView, to target: URL) {
-      DispatchQueue.main.async { webView.load(URLRequest(url: target)) }
     }
 
     // A left-edge swipe drives the web app's sidebar as an interactive drawer.
@@ -573,193 +474,43 @@ struct TriuneWebView: UIViewRepresentable {
 
     func load(_ url: URL, in webView: WKWebView) {
       navigationID = UUID()
-      activationTask?.cancel()
-      activationTask = nil
-      reportedWorkspaceReady = false
-      lastWorkspacePageURL = nil
       authenticationTask?.cancel()
       authenticationTask = nil
-      workspaceBootstrap.cancel()
-      oidcLoginManager.cancel()
-      oidcLoginManager = OidcLoginManager()
+      oidcLoginManager?.cancel()
+      oidcLoginManager = nil
       stopOidcSession()
       (webView as? AccessoryFreeWebView)?.onWindowAvailable = nil
       webView.stopLoading()
       // Another server's page must not stay usable while this one's manifest is read.
-      let coversPreviousPage =
-        contextResult.isGenericOidc(url)
-        && webView.url?.triuneOrigin.map { $0 != url.triuneOrigin } == true
+      let coversPreviousPage = webView.url.map { $0.triuneOrigin != url.triuneOrigin } ?? false
       pinnedURL = url
       pinnedOrigin = nil
-      workspaceSession = nil
-      rootBounces = 0
-      publishModelChanges { [weak self] model in
-        model.currentURL = self?.workspaceSession?.pageURL ?? url
-        model.isAuthenticating = self?.webStore != nil && self?.workspaceSession == nil
-        model.serverSwitcherHidden = !model.isAuthenticating
+      publishModelChanges { model in
+        model.currentURL = url
+        model.isAuthenticating = false
+        model.serverSwitcherHidden = true
         model.isLoading = true
         model.hidesPage = coversPreviousPage
         model.bottomBarVisible = false
-        model.signOut = self?.webStore == nil ? nil : { self?.requestSignOut() }
+        model.signOut = nil
+        model.cancelAuthentication = nil
         #if DEBUG
           model.injectOidcDebugFault = nil
-          model.injectDebugFault =
-            self?.webStore == nil
-            ? nil
-            : { [weak self] fault in
-              guard let self else { return "This workspace view is no longer attached." }
-              return await injectDebugFault(fault)
-            }
         #endif
-        if model.isAuthenticating {
-          model.cancelAuthentication = {
-            self?.showWorkspaceFailure(DatabricksSessionError.cancelled)
-          }
-        } else {
-          model.cancelAuthentication = nil
-        }
       }
-      if ServerURL.storeRelease {
-        guard ServerURL.permitsTransport(url) else {
-          showWorkspaceFailure(ServerURLError.insecureHTTPNotAllowed)
-          return
-        }
-        guard contextResult.isGenericOidc(url),
-          ServerURL.permitsStorePage(url, under: parent.serverURL ?? url)
-        else {
-          showWorkspaceFailure(ServerURLError.unsupportedServer)
-          return
-        }
-      }
-      switch contextResult {
-      case .success(nil) where contextResult.isGenericOidc(url):
-        connectOidcServer(url, in: webView)
-      case .success(nil):
-        pinnedOrigin = url.triuneOrigin
-        webView.load(URLRequest(url: url))
-      case .failure(let error):
-        showWorkspaceFailure(error)
-      case .success(let context?):
-        guard
-          let current = try? DatabricksWebContext(url: url, configuration: context.configuration),
-          current.storeIdentifier == context.storeIdentifier
-        else {
-          showWorkspaceFailure(DatabricksSessionError.workspaceChanged)
-          return
-        }
-        if let window = webView.window {
-          startWorkspace(current, in: webView, window: window)
-        } else if let hosted = webView as? AccessoryFreeWebView {
-          hosted.onWindowAvailable = { [weak self, weak webView] window in
-            guard let self, let webView else { return }
-            self.startWorkspace(current, in: webView, window: window)
-          }
-        } else {
-          showWorkspaceFailure(DatabricksSessionError.presentationUnavailable)
-        }
-      }
-    }
-
-    private func startWorkspace(
-      _ context: DatabricksWebContext, in webView: WKWebView, window: UIWindow
-    ) {
-      guard let webStore, authenticationTask == nil else { return }
-      let id = navigationID
-      authenticationTask = Task { [weak self, weak webView] in
-        guard let self, let webView else { return }
-        defer { if navigationID == id { authenticationTask = nil } }
-        do {
-          let session = try await workspaceBootstrap.prepare(
-            context: context, store: webStore, anchor: window,
-            intent: parent.connectionIntent, pageURL: parent.recoveryPageURL)
-          try Task.checkCancellation()
-          guard navigationID == id, self.webView === webView, parent.model.webView === webView
-          else { return }
-          workspaceSession = session
-          lastWorkspacePageURL = session.pageURL
-          pinnedOrigin = session.pageURL.triuneOrigin
-          parent.model.isAuthenticating = false
-          parent.model.cancelAuthentication = nil
-          parent.model.currentURL = session.pageURL
-          webView.load(URLRequest(url: session.pageURL))
-        } catch {
-          guard navigationID == id, self.webView === webView else { return }
-          if error as? DatabricksSessionError == .reauthenticationRequired,
-            let reauthenticate = parent.reauthenticateWorkspace
-          {
-            parent.model.isAuthenticating = false
-            parent.model.isLoading = false
-            parent.model.cancelAuthentication = nil
-            reauthenticate(parent.recoveryPageURL ?? context.pageURL)
-          } else {
-            showWorkspaceFailure(
-              error is CancellationError ? DatabricksSessionError.cancelled : error)
-          }
-        }
-      }
-    }
-
-    private func requestWorkspaceRecovery() {
-      guard let session = workspaceSession else { return }
-      let pageURL = lastWorkspacePageURL ?? session.pageURL
-      guard let recover = parent.recoverWorkspace else {
-        showWorkspaceFailure(DatabricksSessionError.recoveryExhausted)
+      // A server switch requires a new view with its own immutable data store.
+      guard (parent.serverURL ?? parent.initialURL) == serverURL,
+        ServerURL.permitsPage(url, under: serverURL)
+      else {
+        showConnectionFailure(ServerURLError.invalid)
         return
       }
-      navigationID = UUID()
-      activationTask?.cancel()
-      activationTask = nil
-      workspaceSession = nil
-      pinnedOrigin = nil
-      webView?.stopLoading()
-      recover(pageURL)
+      connectServer(url, in: webView)
     }
 
-    private func checkWorkspaceSessionOnActivation() {
-      guard activationTask == nil, authenticationTask == nil, let session = workspaceSession,
-        let webStore, let view = webView, isCurrent(view)
-      else { return }
+    /// Check the selected server's manifest before loading a page or accessing credentials.
+    private func connectServer(_ pageURL: URL, in webView: WKWebView) {
       let id = navigationID
-      let pageURL = lastWorkspacePageURL ?? session.pageURL
-      activationTask = Task { [weak self] in
-        let cookies = await webStore.cookies()
-        guard let self, !Task.isCancelled, navigationID == id, let view = webView, isCurrent(view)
-        else { return }
-        activationTask = nil
-        if !cookies.contains(where: {
-          $0.name == "DBAUTH" && !$0.value.isEmpty && $0.isSecure && $0.isHTTPOnly
-            && DatabricksSessionClient.cookie($0, appliesTo: pageURL)
-        }) {
-          requestWorkspaceRecovery()
-        }
-      }
-    }
-
-    private func requestSignOut() {
-      guard case .success(let context?) = contextResult, let webStore else { return }
-      do {
-        let cleanup = try workspaceBootstrap.beginSignOut(context: context, store: webStore)
-        let callback = parent.signedOut
-        pinnedOrigin = nil
-        workspaceSession = nil
-        detach()
-        if let callback {
-          callback(context, cleanup)
-        } else {
-          parent.loadFailed(parent.initialURL, nil)
-        }
-      } catch { showWorkspaceFailure(error) }
-    }
-
-    // MARK: Native OIDC sign-in
-
-    /// Reads the manifest, then either signs in natively before loading or loads as before.
-    private func connectOidcServer(_ pageURL: URL, in webView: WKWebView) {
-      let id = navigationID
-      let serverURL =
-        parent.serverURL.flatMap { $0.triuneOrigin == pageURL.triuneOrigin ? $0 : nil }
-        ?? pageURL
-      let interactive = parent.connectionIntent == .connect
       let returnURL =
         parent.recoveryPageURL.flatMap { OidcWebSession.isPage($0, of: serverURL) ? $0 : nil }
         ?? pageURL
@@ -769,19 +520,22 @@ struct TriuneWebView: UIViewRepresentable {
         guard let manifest = try? await ServerManifest.fetch(for: serverURL),
           navigationID == id, let webView, isCurrent(webView)
         else { return }
-        let companion = ServerURL.usesCompanionInterface(for: pageURL)
-        guard manifest.allowsConnection(storeRelease: companion) else {
-          showWorkspaceFailure(ServerURLError.unsupportedServer)
+        let companion = ServerURL.usesCompanionInterface(for: serverURL)
+        guard manifest.allowsConnection(to: serverURL, storeRelease: companion) else {
+          showConnectionFailure(ServerURLError.unsupportedServer)
           return
         }
         guard let cookieName = manifest.nativeSignInCookieName else {
-          pinnedOrigin = pageURL.triuneOrigin
+          if !companion, manifest.auth?.mode == .oidc {
+            oidcLoginManager = OidcLoginManager()
+          }
+          pinnedOrigin = serverURL.triuneOrigin
           webView.load(URLRequest(url: pageURL))
           return
         }
         let connection = OidcConnection(serverURL: serverURL, cookieName: cookieName)
         do {
-          try await ensureOidcSession(connection, interactive: interactive, in: webView, id: id)
+          try await ensureOidcSession(connection, in: webView, id: id)
           try Task.checkCancellation()
           guard navigationID == id, isCurrent(webView) else { return }
           oidcConnection = connection
@@ -802,27 +556,17 @@ struct TriuneWebView: UIViewRepresentable {
           scheduleOidcRenewal()
         } catch {
           guard navigationID == id, self.webView === webView else { return }
-          if !interactive, !OidcWebSession.isNetworkFailure(error), !(error is CancellationError),
-            let requireSignIn = parent.requireSignIn
-          {
-            endOidcProgress()
-            requireSignIn(
-              returnURL,
-              OidcWebSession.reauthenticationMessage(for: error, host: connection.host))
-          } else {
-            if OidcWebSession.stopsAutoOpening(after: error) {
-              parent.settings.suppressAutoOpening(oidcServer: connection.serverURL)
-            }
-            showWorkspaceFailure(error)
+          if OidcWebSession.stopsAutoOpening(after: error) {
+            parent.settings.suppressAutoOpening(oidcServer: connection.serverURL)
           }
+          showConnectionFailure(error)
         }
       }
     }
 
-    /// Reuses an accepted session cookie, else renews from the stored grant, else (only when
-    /// `interactive`) signs in through the system sheet. Leaves an accepted cookie installed.
+    /// Reuse an accepted cookie, renew from the grant or present the system sign-in sheet.
     private func ensureOidcSession(
-      _ connection: OidcConnection, interactive: Bool, in webView: WKWebView, id: UUID
+      _ connection: OidcConnection, in webView: WKWebView, id: UUID
     ) async throws {
       let store = webView.configuration.websiteDataStore.httpCookieStore
       if let existing = OidcWebSession.liveSessionCookie(
@@ -841,14 +585,14 @@ struct TriuneWebView: UIViewRepresentable {
       model.isAuthenticating = true
       model.serverSwitcherHidden = false
       model.cancelAuthentication = { [weak self] in
-        self?.showWorkspaceFailure(CancellationError())
+        self?.showConnectionFailure(CancellationError())
       }
       let renewalError: Error
       do {
         try await renewOidcCookie(connection, in: store)
         return
       } catch {
-        if !interactive || error is CancellationError || OidcWebSession.isNetworkFailure(error) {
+        if error is CancellationError || OidcWebSession.isNetworkFailure(error) {
           throw error
         }
         renewalError = error
@@ -1085,7 +829,7 @@ struct TriuneWebView: UIViewRepresentable {
       guard !OidcWebSession.isNetworkFailure(error), !(error is CancellationError),
         let requireSignIn = parent.requireSignIn
       else {
-        showWorkspaceFailure(error)
+        showConnectionFailure(error)
         return
       }
       oidcSignInRequired = true
@@ -1159,36 +903,19 @@ struct TriuneWebView: UIViewRepresentable {
       }
     #endif
 
-    #if DEBUG
-      /// Break the live session on request so a tester can watch recovery, refresh, and the sign-in
-      /// prompt without waiting for a real expiry. Returns what to expect next. Debug builds only.
-      private func injectDebugFault(_ fault: DatabricksDebugFault) async -> String {
-        guard case .success(let context?) = contextResult, let webStore else {
-          return "This server does not use native workspace sign-in."
-        }
-        do {
-          guard try await workspaceBootstrap.inject(fault, context: context, store: webStore) else {
-            return "No saved credentials for this workspace. Sign in first."
-          }
-          return fault.expectation
-        } catch { return error.localizedDescription }
-      }
-    #endif
-
-    static func workspaceErrorMessage(_ error: Error) -> String? {
-      if error is CancellationError || error as? DatabricksSessionError == .cancelled { return nil }
+    static func connectionErrorMessage(_ error: Error) -> String? {
+      if error is CancellationError { return nil }
       return error.localizedDescription
     }
 
-    /// Also ends a native-OIDC connection or attempt, which shares the same return to setup.
-    private func showWorkspaceFailure(_ error: Error) {
+    private func showConnectionFailure(_ error: Error) {
       navigationID = UUID()
       pinnedOrigin = nil
-      workspaceSession = nil
       let id = navigationID
       authenticationTask?.cancel()
       authenticationTask = nil
-      workspaceBootstrap.cancel()
+      oidcLoginManager?.cancel()
+      oidcLoginManager = nil
       stopOidcSession()
       (webView as? AccessoryFreeWebView)?.onWindowAvailable = nil
       webView?.stopLoading()
@@ -1199,7 +926,7 @@ struct TriuneWebView: UIViewRepresentable {
         parent.model.isLoading = false
         parent.model.hidesPage = false
         parent.model.cancelServerSwitcherWatchdog()
-        parent.loadFailed(parent.initialURL, Self.workspaceErrorMessage(error))
+        parent.loadFailed(parent.initialURL, Self.connectionErrorMessage(error))
       }
     }
 
@@ -1229,10 +956,8 @@ struct TriuneWebView: UIViewRepresentable {
       case "setDocumentScrollEnabled":
         guard let enabled = body["enabled"] as? Bool else { return }
         webView?.scrollView.isScrollEnabled = enabled
-      case "signOut":
-        requestSignOut()
       case "signOutOfServer":
-        // The same sign-out as the native menu, for workspaces and native-OIDC servers.
+        // Only native OIDC sessions have a sign-out action. Accounts use the website.
         guard let signOut = parent.model.signOut else {
           parent.model.emitSignOutResult(false)
           return
@@ -1244,7 +969,6 @@ struct TriuneWebView: UIViewRepresentable {
           let source = ThemeSource(rawValue: scheme)
         else { return }
         ThemeController.shared.apply(source)
-        markWorkspaceReady()
       case "setBadgeCount":
         let count = (body["count"] as? NSNumber)?.intValue ?? 0
         NativeNotificationManager.shared.setBadgeCount(count)
@@ -1267,7 +991,6 @@ struct TriuneWebView: UIViewRepresentable {
       case "openServerSetup":
         parent.openServerSetup()
       case "setViewMode":
-        markWorkspaceReady()
         let mode: WebViewMode = (body["mode"] as? String) == "terminal" ? .terminal : .chat
         parent.model.viewMode = mode
         parent.model.terminalEnabled = (body["terminalEnabled"] as? NSNumber)?.boolValue ?? false
@@ -1279,40 +1002,11 @@ struct TriuneWebView: UIViewRepresentable {
       }
     }
 
-    private func markWorkspaceReady() {
-      guard workspaceSession != nil, !reportedWorkspaceReady else { return }
-      reportedWorkspaceReady = true
-      parent.workspaceReady?()
-    }
-
-    private func acceptWorkspaceNavigation(_ url: URL, in webView: WKWebView) -> Bool {
-      guard let session = workspaceSession,
-        ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-      else { return true }
-      if session.isSignOutURL(url) {
-        webView.stopLoading()
-        requestSignOut()
-        return false
-      }
-      if session.navigationURL(for: url) != nil { return true }
-      webView.stopLoading()
-      if session.isAuthenticationURL(url) || url.triuneOrigin != pinnedOrigin {
-        requestWorkspaceRecovery()
-      } else {
-        showWorkspaceFailure(DatabricksSessionError.workspaceChanged)
-      }
-      return false
-    }
-
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-      guard isCurrent(webView) else { return }
-      guard webStore == nil || workspaceSession != nil else { return }
-      if let url = webView.url, !acceptWorkspaceNavigation(url, in: webView) { return }
+      guard isCurrent(webView), let pinnedOrigin else { return }
       if let url = webView.url,
         ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-        url.triuneOrigin != pinnedOrigin,
-        pinnedAuthentication == .oidc,
-        webStore == nil
+        url.triuneOrigin != pinnedOrigin
       {
         webView.stopLoading()
         if oidcConnection != nil {
@@ -1337,47 +1031,17 @@ struct TriuneWebView: UIViewRepresentable {
       guard isCurrent(webView) else { return }
       // Failed or cancelled provisional loads leave the old document's lock intact.
       webView.scrollView.isScrollEnabled = true
-      guard webStore == nil || workspaceSession != nil else { return }
-      if let url = webView.url, !acceptWorkspaceNavigation(url, in: webView) { return }
-      if let session = workspaceSession, let url = webView.url,
-        session.navigationURL(for: url) != nil
-      {
-        pinnedOrigin = url.triuneOrigin
-        lastWorkspacePageURL = session.navigationURL(for: url)
-      }
       if let url = webView.url { rememberOidcPage(url) }
       parent.model.hidesPage = false
       parent.model.currentURL = webView.url ?? parent.model.currentURL
-      // Workspace roots are caught here too, not only in decidePolicyFor: that
-      // callback is skipped for loads the shell starts itself, and the Databricks
-      // login chain hands the session back with a form POST landing on the root.
-      // didCommit sees every committed main-frame load.
-      bounceIfWorkspaceRoot(webView)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      guard isCurrent(webView), webStore == nil || workspaceSession != nil else { return }
+      guard isCurrent(webView) else { return }
       parent.model.isLoading = false
       parent.model.currentURL = webView.url ?? parent.model.currentURL
-      // A page other than the bare root finished loading, so the last bounce (if
-      // any) got us somewhere: re-arm the budget for the next landing on the root.
-      // Deliberately loose — an auth page also re-arms, which at worst costs one
-      // extra bounce attempt rather than stranding the user on the root.
-      if let url = webView.url, url.triuneOrigin == pinnedOrigin,
-        WorkspaceURLExpander.workspaceUIURL(forBareRoot: url) == nil
-      {
-        rootBounces = 0
-      }
-      // Databricks workspace-hosted Triune renders inside the workspace's
-      // top-nav chrome (the SPA is a workspace page). Hide it by overlaying
-      // Triune's own root — see WorkspaceChromeScript, which also explains why
-      // this is keyed on the pinned origin and never on the URL's path.
-      // Re-applied on every full load (a server switch is a fresh document); the
-      // SPA's client-side routing keeps the same document, so the injected
-      // stylesheet persists across in-app navigation.
       if webView.url.map(isAdmittedPage) == true {
         (webView as? AccessoryFreeWebView)?.emitKeyboardViewport(force: true)
-        if webStore != nil { webView.evaluateJavaScript(WorkspaceChromeScript.source) }
         parent.loadSucceeded()
       }
     }
@@ -1414,61 +1078,16 @@ struct TriuneWebView: UIViewRepresentable {
         return
       }
 
-      if ServerURL.storeRelease, ["http", "https"].contains(scheme),
-        !ServerURL.permitsTransport(url, storeRelease: true)
-      {
+      if ["http", "https"].contains(scheme), !ServerURL.permitsTransport(url) {
         decisionHandler(.cancel)
         if navigationAction.targetFrame?.isMainFrame == true {
-          showWorkspaceFailure(ServerURLError.invalid)
+          showConnectionFailure(ServerURLError.invalid)
         }
         return
       }
       if navigationAction.targetFrame == nil {
         openExternal(url)
         decisionHandler(.cancel)
-        return
-      }
-
-      if webStore != nil, navigationAction.targetFrame?.isMainFrame == true,
-        ["http", "https"].contains(scheme)
-      {
-        if let session = workspaceSession, session.isSignOutURL(url) {
-          decisionHandler(.cancel)
-          requestSignOut()
-          return
-        }
-        guard let session = workspaceSession, let destination = session.navigationURL(for: url)
-        else {
-          decisionHandler(.cancel)
-          if workspaceSession?.isAuthenticationURL(url) == true {
-            requestWorkspaceRecovery()
-          } else if navigationAction.navigationType == .linkActivated {
-            openExternal(url)
-          } else if workspaceSession != nil, url.triuneOrigin != pinnedOrigin {
-            requestWorkspaceRecovery()
-          } else {
-            showWorkspaceFailure(DatabricksSessionError.workspaceChanged)
-          }
-          return
-        }
-        if destination != url {
-          decisionHandler(.cancel)
-          bounce(webView, to: destination)
-          return
-        }
-        lastWorkspacePageURL = destination
-        // Native bootstrap already established this workspace's allowed page origins.
-        decisionHandler(.allow)
-        return
-      }
-
-      // A main-frame landing on the bare workspace root belongs to Databricks
-      // rather than the app — cancel it and load the SPA mount instead.
-      if navigationAction.targetFrame?.isMainFrame == true, url.triuneOrigin == pinnedOrigin,
-        let target = workspaceRootBounceTarget(for: url)
-      {
-        decisionHandler(.cancel)
-        bounce(webView, to: target)
         return
       }
 
@@ -1489,19 +1108,6 @@ struct TriuneWebView: UIViewRepresentable {
         ["http", "https"].contains(scheme),
         url.triuneOrigin != pinnedOrigin
       {
-        if pinnedAuthentication.usesInWebViewAuth {
-          // Apps still use inline platform SSO; links tapped on the app page remain external.
-          if webView.url?.triuneOrigin == pinnedOrigin,
-            navigationAction.navigationType == .linkActivated
-          {
-            openExternal(url)
-            decisionHandler(.cancel)
-          } else {
-            decisionHandler(.allow)
-          }
-          return
-        }
-
         if navigationAction.navigationType == .linkActivated {
           openExternal(url)
         } else if oidcConnection != nil {
@@ -1514,14 +1120,14 @@ struct TriuneWebView: UIViewRepresentable {
         return
       }
 
-      if ServerURL.storeRelease, navigationAction.targetFrame?.isMainFrame == true,
-        ["https", "about", "blob", "data"].contains(scheme), !isAdmittedPage(url)
+      if navigationAction.targetFrame?.isMainFrame == true,
+        ["http", "https", "about", "blob", "data"].contains(scheme), !isAdmittedPage(url)
       {
         decisionHandler(.cancel)
-        if scheme == "https", navigationAction.navigationType == .linkActivated {
+        if ["http", "https"].contains(scheme), navigationAction.navigationType == .linkActivated {
           openExternal(url)
         } else {
-          showWorkspaceFailure(ServerURLError.unsupportedServer)
+          showConnectionFailure(ServerURLError.unsupportedServer)
         }
         return
       }
@@ -1549,37 +1155,18 @@ struct TriuneWebView: UIViewRepresentable {
         decisionHandler(.cancel)
         return
       }
-      if ServerURL.storeRelease, response.isForMainFrame,
+      if response.isForMainFrame,
         response.response.url.map(isAdmittedPage) != true
       {
         decisionHandler(.cancel)
-        showWorkspaceFailure(ServerURLError.unsupportedServer)
+        showConnectionFailure(ServerURLError.unsupportedServer)
         return
       }
       if ServerURL.storeRelease, response.response.url?.scheme?.lowercased() == "http" {
         decisionHandler(.cancel)
         return
       }
-      if response.isForMainFrame, let http = response.response as? HTTPURLResponse,
-        handleWorkspaceHTTPStatus(http.statusCode)
-      {
-        decisionHandler(.cancel)
-        return
-      }
       decisionHandler(.allow)
-    }
-
-    func handleWorkspaceHTTPStatus(_ status: Int) -> Bool {
-      guard webStore != nil else { return false }
-      if status == 401 {
-        requestWorkspaceRecovery()
-        return true
-      }
-      if status == 403 {
-        showWorkspaceFailure(DatabricksSessionError.rejected(status))
-        return true
-      }
-      return false
     }
 
     func webView(
@@ -1624,8 +1211,7 @@ struct TriuneWebView: UIViewRepresentable {
 
     private func isAdmittedPage(_ url: URL) -> Bool {
       guard let pinnedOrigin, url.triuneOrigin == pinnedOrigin else { return false }
-      return !ServerURL.storeRelease
-        || ServerURL.permitsStorePage(url, under: parent.serverURL ?? parent.initialURL)
+      return ServerURL.permitsPage(url, under: serverURL)
     }
 
     private func isTrustedBridgeMessage(_ message: WKScriptMessage) -> Bool {
@@ -1634,11 +1220,6 @@ struct TriuneWebView: UIViewRepresentable {
         message.frameInfo.securityOrigin.triuneOrigin == pinnedOrigin
       else { return false }
       guard webView.url.map(isAdmittedPage) == true else { return false }
-      if let session = workspaceSession, let url = webView.url,
-        session.navigationURL(for: url) == nil
-      {
-        return false
-      }
       return message.frameInfo.isMainFrame
     }
 
@@ -1658,13 +1239,15 @@ struct TriuneWebView: UIViewRepresentable {
 
     /// The legacy ticket flow. Deprecated: removal targeted for iOS 0.5.0.
     private func startLogin(in webView: WKWebView) {
-      guard let pinnedOrigin, let server = parent.serverURL ?? URL(string: pinnedOrigin),
-        server.triuneOrigin == pinnedOrigin
-      else { return }
+      guard let pinnedOrigin, serverURL.triuneOrigin == pinnedOrigin else { return }
+      guard let oidcLoginManager else {
+        showConnectionFailure(ServerURLError.unsupportedServer)
+        return
+      }
       // The page is left as it is while Safari signs in, so nothing should cover it.
       parent.model.hidesPage = false
       oidcLoginManager.start(
-        serverURL: server,
+        serverURL: serverURL,
         cookieStore: webView.configuration.websiteDataStore.httpCookieStore
       ) { [weak self, weak webView] in
         guard let self, let webView, let pinnedURL = self.pinnedURL else { return }
@@ -1673,7 +1256,7 @@ struct TriuneWebView: UIViewRepresentable {
     }
 
     private func promptForExternalURL(_ url: URL, scheme: String) {
-      let onPinnedServer = pinnedOrigin != nil && webView?.url?.triuneOrigin == pinnedOrigin
+      let onPinnedServer = webView?.url.map(isAdmittedPage) == true
 
       if let pinnedOrigin, onPinnedServer,
         parent.settings.isProtocolAllowed(scheme, from: pinnedOrigin)
@@ -1712,10 +1295,6 @@ struct TriuneWebView: UIViewRepresentable {
       guard isCurrent(webView) else { return }
       let nsError = error as NSError
       guard nsError.code != NSURLErrorCancelled else { return }
-      if webStore != nil {
-        showWorkspaceFailure(DatabricksSessionError.networkUnavailable)
-        return
-      }
       parent.model.isLoading = false
       parent.model.hidesPage = false
       parent.model.cancelServerSwitcherWatchdog()
@@ -1748,16 +1327,6 @@ struct TriuneWebView: UIViewRepresentable {
       let root = scene?.windows.first { $0.isKeyWindow }?.rootViewController
       return root?.triuneTopViewController
     }
-  }
-}
-
-extension Result where Success == DatabricksWebContext?, Failure == Error {
-  /// A server that isn't a Databricks host, so its manifest decides how it signs in.
-  fileprivate func isGenericOidc(_ url: URL) -> Bool {
-    if case .success(nil) = self {
-      return ServerAuthentication(origin: url.triuneOrigin) == .oidc
-    }
-    return false
   }
 }
 

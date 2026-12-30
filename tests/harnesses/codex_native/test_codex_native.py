@@ -44,16 +44,6 @@ from triune.spec import load
 _AUTO_REVIEW_ARGS = ["-c", 'approvals_reviewer="auto_review"']
 
 
-@pytest.fixture(autouse=True)
-def _stub_catalog_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "triune.models.model_catalog.resolve_catalog_model",
-        lambda provider_name, *, family, **kwargs: SimpleNamespace(
-            model_id=f"catalog-{provider_name}-{family}-default"
-        ),
-    )
-
-
 def _write_codex_auth(path: Path, payload: object) -> None:
     """Write a test Codex auth.json payload."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +61,7 @@ def _point_codex_auth_check_at(
     """Redirect Codex availability checks away from the real machine state.
 
     ``launch`` pins what :func:`resolve_native_codex_launch` returns; the default
-    is the defer-to-Codex-login shape (``profile=None``, ``model_provider`` not
+    is the defer-to-Codex-login shape (``model_provider`` not
     set → resolves to ``"openai"``), which is exactly the case where
     ``auth.json`` is the credential that decides availability. Provider-routed
     tests pass an explicit launch.
@@ -80,9 +70,7 @@ def _point_codex_auth_check_at(
     means only ``auth.json`` can carry a credential.
     """
     if launch is None:
-        launch = codex_native_app_server.NativeCodexLaunch(
-            config_overrides=[], model=None, profile=None
-        )
+        launch = codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None)
     # Isolate the shared codex config.toml the config-default launch reads, so a
     # defer-to-login test doesn't pick up the real machine's provider default.
     monkeypatch.setenv("CODEX_HOME", str(auth_path.parent))
@@ -202,31 +190,13 @@ def test_codex_auth_unavailable_reason_malformed_auth_needs_auth(
     assert codex_native._codex_auth_unavailable_reason() == "needs-auth"
 
 
-def test_codex_auth_unavailable_reason_databricks_profile_available(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A Databricks-profile launch is available even with an EMPTY auth.json.
-
-    The reported bug: the launch mints its bearer via ``databricks auth token``
-    and never reads ``auth.json``, so gating on it is a false negative. auth.json
-    is deliberately absent here — availability must come from the launch.
-    """
-    auth_path = tmp_path / "codex-home" / "auth.json"  # never created
-    launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=[], model=None, profile="my-profile"
-    )
-    _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
-
-    assert codex_native._codex_auth_unavailable_reason() is None
-
-
 def test_codex_auth_unavailable_reason_provider_override_available(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A launch pinning a non-openai model_provider is available sans auth.json."""
     auth_path = tmp_path / "codex-home" / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="triune_databricks"'], model=None, profile=None
+        config_overrides=['model_provider="triune_provider"'], model=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
 
@@ -238,9 +208,9 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
 ) -> None:
     """An empty-override launch routed by the config.toml provider default is ready.
 
-    triune pins no provider (empty overrides, profile None, meta "openai") but
+    Triune pins no provider (empty overrides, meta "openai") but
     defers to Codex's own config.toml top-level ``model_provider`` default — a
-    Databricks AIGW provider. auth.json is deliberately absent; availability must
+    custom proxy provider. auth.json is deliberately absent; availability must
     come from the resolvable launch base URL.
     """
     codex_home = tmp_path / "codex-home"
@@ -251,8 +221,8 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
     (codex_home / "config.toml").write_text(
-        'model_provider = "Databricks"\n[model_providers.Databricks]\n'
-        'base_url = "https://example.cloud.databricks.com/ai-gateway/codex/v1"\n',
+        'model_provider = "Proxy"\n[model_providers.Proxy]\n'
+        'base_url = "https://proxy.example.test/v1"\n',
         encoding="utf-8",
     )
 
@@ -264,14 +234,14 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
 ) -> None:
     """An explicit ``model_provider="openai"`` launch still gates on auth.json.
 
-    Even with a Databricks provider default in config.toml, an explicit openai
+    Even with a Proxy provider default in config.toml, an explicit openai
     pin is Codex's built-in login — a logged-out openai user must report
     needs-auth, never read the config default.
     """
     codex_home = tmp_path / "codex-home"
     auth_path = codex_home / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="openai"'], model=None, profile=None
+        config_overrides=['model_provider="openai"'], model=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
     from triune.onboarding import detected
@@ -279,8 +249,8 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
     (codex_home / "config.toml").write_text(
-        'model_provider = "Databricks"\n[model_providers.Databricks]\n'
-        'base_url = "https://example.cloud.databricks.com/ai-gateway/codex/v1"\n',
+        'model_provider = "Proxy"\n[model_providers.Proxy]\n'
+        'base_url = "https://proxy.example.test/v1"\n',
         encoding="utf-8",
     )
 
@@ -291,15 +261,11 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
     ("launch", "expected"),
     [
         (
-            codex_native_app_server.NativeCodexLaunch([], None, None),
+            codex_native_app_server.NativeCodexLaunch([], None),
             False,
         ),
         (
-            codex_native_app_server.NativeCodexLaunch([], None, "profile"),
-            True,
-        ),
-        (
-            codex_native_app_server.NativeCodexLaunch(['model_provider="openai"'], None, None),
+            codex_native_app_server.NativeCodexLaunch(['model_provider="openai"'], None),
             True,
         ),
     ],
@@ -484,7 +450,7 @@ def test_codex_auth_unavailable_reason_dismissed_config_provider_needs_auth(
     """
     auth_path = tmp_path / "codex-home" / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="openai"'], model=None, profile=None
+        config_overrides=['model_provider="openai"'], model=None
     )
     _point_codex_auth_check_at(
         monkeypatch,
@@ -540,16 +506,16 @@ def test_codex_auth_unavailable_reason_local_auth_failure_needs_auth(
 def test_codex_auth_unavailable_reason_resolver_failure_falls_back_to_auth_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A resolver blow-up fails safe onto the auth.json check (never raises)."""
+    """A failed provider resolution cannot use an unrelated login as readiness."""
     auth_path = tmp_path / "codex-home" / "auth.json"
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True)
+    _write_codex_auth(auth_path, {"OPENAI_API_KEY": "unused-local-key"})
 
     def _boom(model: object = None) -> object:
         raise RuntimeError("corrupt config")
 
     monkeypatch.setattr(codex_native, "resolve_native_codex_launch", _boom)
 
-    # No auth.json → falls through to needs-auth rather than propagating.
     assert codex_native._codex_auth_unavailable_reason() == "needs-auth"
 
 
@@ -1710,9 +1676,9 @@ def test_build_codex_remote_args_passes_transport_verbatim(
             None,
             [
                 "-c",
-                'model="catalog-databricks-openai-default"',
+                'model="gpt-5.5"',
                 "-c",
-                'model_provider="triune_databricks"',
+                'model_provider="triune_provider"',
                 *_AUTO_REVIEW_ARGS,
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -1724,9 +1690,9 @@ def test_build_codex_remote_args_passes_transport_verbatim(
             "thread_host",
             [
                 "-c",
-                'model="catalog-databricks-openai-default"',
+                'model="gpt-5.5"',
                 "-c",
-                'model_provider="triune_databricks"',
+                'model_provider="triune_provider"',
                 "resume",
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -1763,8 +1729,8 @@ def test_build_codex_remote_args_emits_config_overrides_before_subcommand(
             thread_id=thread_id,
             remote_url="ws://127.0.0.1:9876",
             config_overrides=(
-                'model="catalog-databricks-openai-default"',
-                'model_provider="triune_databricks"',
+                'model="gpt-5.5"',
+                'model_provider="triune_provider"',
             ),
         )
         == expected
@@ -1982,7 +1948,6 @@ def test_build_codex_native_server_does_not_trust_project_by_default(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path / "workspace",
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path="/opt/codex/bin/codex",
     )
@@ -8759,7 +8724,7 @@ async def test_create_codex_session_retries_429(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr("triune.native.native_terminal._sleep", _fake_sleep)
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         session_id = await codex_native._create_codex_session(
@@ -11827,13 +11792,20 @@ def test_clone_codex_rollout_returns_none_for_unsafe_target_id(
     ("recorded_models", "clone_model", "cloned"),
     [
         # Codex would compact on the source's last model before the clone's first turn.
-        (["system.ai.gpt-6-1-sol", "system.ai.gpt-6-astra"], "system.ai.gpt-6-1-sol", False),
-        # Only the last turn matters, and gateway and Codex spellings compare equal.
-        (["system.ai.gpt-6-astra", "system.ai.gpt-6-1-sol"], "gpt-6.1-sol", True),
-        ([], "system.ai.gpt-6-1-sol", True),
-        (["system.ai.gpt-6-astra"], None, True),
+        (["proxy.gpt-6-1-sol", "proxy.gpt-6-astra"], "proxy.gpt-6-1-sol", False),
+        # The last model accepts Codex's dotted spelling within the same namespace.
+        (["proxy.gpt-6-astra", "proxy.gpt-6-1-sol"], "proxy.gpt-6.1-sol", True),
+        (["proxy.gpt-6-astra"], "gpt-6-astra", False),
+        ([], "proxy.gpt-6-1-sol", True),
+        (["proxy.gpt-6-astra"], None, True),
     ],
-    ids=["last-turn-other-model", "last-turn-same-model", "no-recorded-model", "no-clone-model"],
+    ids=[
+        "last-turn-other-model",
+        "last-turn-same-model",
+        "other-namespace",
+        "no-recorded-model",
+        "no-clone-model",
+    ],
 )
 def test_clone_codex_rollout_declines_source_whose_last_turn_used_another_model(
     tmp_path: Path,
@@ -11932,7 +11904,7 @@ async def test_ensure_local_codex_resume_rollout_replays_before_history_fetch(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=tmp_path.resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -11990,7 +11962,7 @@ async def test_ensure_local_codex_resume_rollout_restores_a_zip_outside_the_work
                 external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
                 codex_home=codex_home,
                 workspace=workspace,
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
             assert expected.read_bytes() == zip_bytes
@@ -12103,7 +12075,7 @@ async def test_ensure_local_codex_resume_rollout_synthesizes_triune_history(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=workspace.resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -12132,7 +12104,7 @@ async def test_ensure_local_codex_resume_rollout_synthesizes_triune_history(
     # when model_provider is absent (verified against codex 0.136.0).
     assert records[0]["payload"]["timestamp"] == records[0]["timestamp"]
     assert records[0]["payload"]["cli_version"] == "0.0.0"
-    assert records[0]["payload"]["model_provider"] == "triune_databricks"
+    assert records[0]["payload"]["model_provider"] == "triune_provider"
     assert records[1]["payload"]["turn_id"] == "turn_1"
     assert records[1]["payload"]["cwd"] == str(workspace.resolve())
     assert records[2]["payload"] == {
@@ -12248,7 +12220,7 @@ async def test_ensure_local_codex_resume_rollout_refreshes_existing_from_server(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=workspace,
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -12286,7 +12258,7 @@ async def test_ensure_local_codex_resume_rollout_empty_server_history_wins(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=(tmp_path / "workspace").resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -12343,7 +12315,7 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12382,7 +12354,7 @@ async def test_ensure_local_codex_resume_rollout_requests_retry_when_server_unav
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12416,7 +12388,7 @@ async def test_ensure_local_codex_resume_rollout_does_not_fallback_on_4xx(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12454,7 +12426,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_invalid_local_fallback(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12488,7 +12460,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_non_object_server_item(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12588,7 +12560,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_malformed_tool_history(
                 external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
                 codex_home=tmp_path / "codex-home",
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -12626,7 +12598,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_unsafe_thread_id(
                 external_session_id="../../etc/passwd",
                 codex_home=tmp_path / "codex-home",
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -13175,9 +13147,7 @@ def test_rollout_records_use_terminal_launch_permission_args(
 )
 def test_native_codex_launch_summary_defaults_empty() -> None:
     """The new summary field defaults to empty so existing call sites stay valid."""
-    launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=[], model=None, profile=None
-    )
+    launch = codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None)
     assert launch.summary == ""
 
 
@@ -13200,103 +13170,8 @@ def test_resolve_native_codex_launch_no_provider_sets_login_fallback_summary(
 
     launch = codex_native_app_server.resolve_native_codex_launch(model=None)
 
-    assert launch.profile is None
     assert "no provider configured" in launch.summary
     assert "sign-in" in launch.summary
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5730491c16568e"
-)
-def test_resolve_native_codex_launch_databricks_provider_sets_summary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A Databricks provider default -> summary names the ucode profile (#2745)."""
-    from triune.onboarding import ambient, detected, provider_config
-
-    entry = SimpleNamespace(kind=provider_config.DATABRICKS_KIND, profile="my-profile")
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(
-        provider_config, "default_provider_for_harness", lambda cfg, harness: entry
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model="gpt-5.5")
-
-    assert launch.profile == "my-profile"
-    assert launch.summary == "Databricks ucode profile 'my-profile'"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b7422a279dc24e"
-)
-def test_resolve_native_codex_launch_connect_broker_managed_host(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No configured provider, but a managed connect host (host-only [triune]
-    profile + broker sidecar) routes Codex through the gateway with broker auth."""
-    from triune.inner import databricks_executor
-    from triune.onboarding import ambient, detected, provider_config
-    from triune.runtime import workflow
-
-    # Everything unconfigured, so resolution reaches the last-resort branch.
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(detected, "effective_config_with_detected", lambda cfg: {})
-    monkeypatch.setattr(provider_config, "default_provider_for_harness", lambda cfg, harness: None)
-    monkeypatch.setattr(workflow, "_load_global_auth", lambda: None)
-    # Managed connect signal: [triune] profile host + broker sidecar present.
-    monkeypatch.setattr(
-        databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
-    )
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.broker_token_command",
-        lambda host, *a, **k: "python3 -m triune.host.databricks_credential token --coords /x",
-    )
-    monkeypatch.setattr(
-        codex_native_app_server,
-        "_resolve_databricks_codex_model",
-        lambda host, profile, model: "system.ai.gpt-6-astra",
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model=None)
-
-    assert launch.profile is None
-    assert launch.model == "system.ai.gpt-6-astra"  # ucode-served model
-    assert launch.config_overrides  # gateway provider table (base_url + broker auth)
-    assert "managed connect host" in launch.summary
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e098890518bf5"
-)
-def test_resolve_native_codex_launch_no_broker_sidecar_falls_back_to_login(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No broker sidecar (e.g. a laptop) → connect-broker branch is skipped and
-    Codex falls back to CLI login, so non-sandbox auth is untouched."""
-    from triune.inner import databricks_executor
-    from triune.onboarding import ambient, detected, provider_config
-    from triune.runtime import workflow
-
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(detected, "effective_config_with_detected", lambda cfg: {})
-    monkeypatch.setattr(provider_config, "default_provider_for_harness", lambda cfg, harness: None)
-    monkeypatch.setattr(workflow, "_load_global_auth", lambda: None)
-    monkeypatch.setattr(
-        databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
-    )
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.broker_token_command", lambda host, *a, **k: None
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model=None)
-
-    assert "no provider configured" in launch.summary  # CLI-login fallback, not the gateway
 
 
 @pytest.mark.skipif(

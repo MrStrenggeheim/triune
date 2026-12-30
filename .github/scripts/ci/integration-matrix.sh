@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Modified for Triune.
 # Emits the integration-test harness matrix as `matrix=<json>` on $GITHUB_OUTPUT.
 #
 # Returns {"include":[]} when skipped. The consuming job must guard this value
@@ -6,11 +7,7 @@
 #
 # Skips draft PRs and scopes without consumers in this suite.
 #
-# Single openai-agents leg: all tests now run against the mock LLM server.
-# claude-sdk and codex reject "mock-model" as an unknown model (they validate
-# against the Databricks model catalog even when mock_llm_base_url is set), so
-# only openai-agents works without real credentials. The model name is unused
-# in mock mode (model_name fixture returns "mock-model" regardless).
+# Run the OpenAI Agents harness against the same mock model as the integration fixtures.
 #
 # Env in:  EVENT_NAME (github.event_name), IS_DRAFT, RUN_TESTS (defaults to true).
 # Out:     matrix={"include":[{"name":..,"harness":..,"model":..,"workers":..}, ...]}

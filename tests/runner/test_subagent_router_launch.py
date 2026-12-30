@@ -12,13 +12,11 @@ from typing import Any
 
 import pytest
 
-from triune.inner.codex_executor import CODEX_EXTENDED_CATALOG_ENV_VAR
 from triune.inner.hook_scripts.subagent_router import read_router_endpoint
 from triune.runner import subagent_routing
-from triune.runner.app import _build_spawn_env_from_spec, _ensure_session_subagent_router
+from triune.runner.app import _ensure_session_subagent_router
 from triune.runner.native.orchestration import _start_subagent_router_for_native_session
 from triune.runner.subagent_routing import SessionRoutingClass
-from triune.spec.types import AgentSpec, ExecutorSpec
 
 # The three session classes the codex launch paths distinguish.
 _PLAIN = SessionRoutingClass()
@@ -268,91 +266,6 @@ async def test_an_unknown_session_reads_as_plain() -> None:
         server_client=_DeadClient(),  # type: ignore[arg-type]
     )
     assert "conv_sdk_launch" not in subagent_routing._session_routers
-
-
-@pytest.mark.parametrize(
-    ("routing_class", "expected"),
-    [
-        # A plain codex session keeps codex's bundled catalog, so it never pays
-        # the ~10 s ``codex debug models`` probe at boot.
-        (_PLAIN, None),
-        # A pinned Smart Routing session's routed turn can land on a gateway arm
-        # that catalog has no entry for, which codex then refuses client-side.
-        (_PINNED, "1"),
-        (_AUTO, "1"),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d15834b8a1efd"
-)
-def test_the_codex_spawn_env_carries_the_catalog_flag_per_session_class(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    routing_class: SessionRoutingClass,
-    expected: str | None,
-) -> None:
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    (tmp_path / "config.yaml").write_text(
-        "providers:\n"
-        "  openai:\n"
-        "    kind: key\n"
-        "    default: true\n"
-        "    openai:\n"
-        "      base_url: https://api.openai.com/v1\n"
-        "      api_key: $OPENAI_API_KEY\n"
-        "      models:\n"
-        "        default: gpt-5-4\n"
-    )
-    spec = AgentSpec(
-        spec_version=1,
-        name="x",
-        executor=ExecutorSpec(type="triune", config={"harness": "codex"}),
-    )
-    subagent_routing.remember_session_routing_class("conv_spawn_env", routing_class)
-    try:
-        env = _build_spawn_env_from_spec(spec, "codex", session_id="conv_spawn_env")
-    finally:
-        subagent_routing.forget_session_routing_class("conv_spawn_env")
-
-    assert env is not None
-    assert env.get(CODEX_EXTENDED_CATALOG_ENV_VAR) == expected
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e084ee8c81a7f"
-)
-def test_the_claude_spawn_env_never_carries_the_codex_catalog_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    (tmp_path / "config.yaml").write_text(
-        "providers:\n"
-        "  anthropic:\n"
-        "    kind: key\n"
-        "    default: true\n"
-        "    anthropic:\n"
-        "      base_url: https://api.anthropic.com\n"
-        "      api_key: $ANTHROPIC_API_KEY\n"
-        "      models:\n"
-        "        default: test-default\n"
-    )
-    spec = AgentSpec(
-        spec_version=1,
-        name="x",
-        executor=ExecutorSpec(type="triune", config={"harness": "claude-sdk"}),
-    )
-    subagent_routing.remember_session_routing_class("conv_spawn_env", _AUTO)
-    try:
-        env = _build_spawn_env_from_spec(spec, "claude-sdk", session_id="conv_spawn_env")
-    finally:
-        subagent_routing.forget_session_routing_class("conv_spawn_env")
-
-    assert env is not None
-    assert CODEX_EXTENDED_CATALOG_ENV_VAR not in env
 
 
 @pytest.mark.skipif(

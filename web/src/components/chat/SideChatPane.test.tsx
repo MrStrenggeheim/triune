@@ -23,7 +23,7 @@ import * as filesApi from "@/lib/filesApi";
 import * as identity from "@/lib/identity";
 import { readQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
-import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
+import * as capabilities from "@/lib/capabilities";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
 import { ATTACHMENT_SIZE_LIMITS_MB } from "@/lib/attachments";
 import * as sessionsApi from "@/lib/sessionsApi";
@@ -855,7 +855,7 @@ describe("side-chat selection reply", () => {
       const restrictedPane = (
         <CapabilitiesProvider
           info={{
-            ...FALLBACK_SERVER_INFO,
+            ...capabilities.FALLBACK_SERVER_INFO,
             filesystem_attachments: { extensions: [], all_types: false },
           }}
         >
@@ -1163,10 +1163,10 @@ describe("side-chat interrupt", () => {
     await waitFor(() => expect(sessionsApi.interrupt).toHaveBeenCalledTimes(2));
   });
 
-  async function enableLocalQueue() {
+  async function enableLocalQueue(storage = true) {
     // Without a server queue, the composer waits for the viewer's IndexedDB backup.
     const child = conversationRegistry.acquire(childId).getState();
-    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("indexedDB", storage ? new IDBFactory() : undefined);
     vi.spyOn(identity, "getCurrentUserId").mockReturnValue("side-writer");
     initChatStore(queryClient);
     conversationRegistry.acquire(childId).setState(child);
@@ -1213,12 +1213,85 @@ describe("side-chat interrupt", () => {
     expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
   });
 
+  it.each(["keep this follow-up", "/compact"])(
+    "retains %s after two attempts without either queue owner",
+    async (text) => {
+      await enableLocalQueue(false);
+      renderPane(<SideChatPane childId={childId} />);
+      const input = screen.getByTestId("side-chat-input");
+      fireEvent.change(input, { target: { value: text } });
+      const attempt = async () => {
+        await act(async () => {
+          fireEvent.keyDown(input, { key: "Enter" });
+        });
+        expect(input).toHaveValue(text);
+        expect(getSessionDraft(childId)?.text).toBe(text);
+        expect(useChatStore.getState().queuedMessages).toEqual([]);
+      };
+      await attempt();
+      await attempt();
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        conversationRegistry.acquire(childId).setState({ sessionStatus: "idle" });
+      });
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("waits for the child server queue receipt when browser storage is absent", async () => {
+    await enableLocalQueue(false);
+    vi.spyOn(capabilities, "getCachedServerInfo").mockReturnValue({
+      ...capabilities.FALLBACK_SERVER_INFO,
+      durable_message_queue: true,
+    });
+    queryClient.setQueryData(["session", childId], { id: childId, queueBinding: "child" });
+    onTestFinished(() => queryClient.removeQueries({ queryKey: ["session", childId] }));
+    const path = `/v1/sessions/${childId}/queued-messages`;
+    const posts: RequestInit[] = [];
+    let acknowledge!: () => void;
+    let rows: unknown[] = [];
+    vi.spyOn(identity, "authenticatedFetch").mockImplementation(async (url, init) => {
+      if (String(url) !== path) throw new Error(`Unexpected request to ${url}`);
+      if (init?.method !== "POST") return Response.json({ data: rows });
+      posts.push(init);
+      await new Promise<void>((resolve) => {
+        acknowledge = resolve;
+      });
+      rows = [JSON.parse(String(init.body))];
+      return Response.json({ data: rows });
+    });
+    renderPane(<SideChatPane childId={childId} />);
+    const input = screen.getByTestId("side-chat-input");
+    fireEvent.change(input, { target: { value: "wait for receipt" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new Headers(posts[0].headers).get("X-Triune-Expected-Queue-Binding")).toBe("child");
+    expect(input).toHaveValue("wait for receipt");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () => acknowledge());
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(useChatStore.getState().queuedMessages).toMatchObject([
+      { conversationId: childId, text: "wait for receipt", serverState: "accepted" },
+    ]);
+    expect(posts).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("drains a queued follow-up after its side-chat tab unmounts", async () => {
+    await enableLocalQueue();
     const view = renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.change(input, { target: { value: "Send after I switch tabs" } });
     fireEvent.keyDown(input, { key: "Enter" });
     view.unmount();
+    await waitFor(() =>
+      expect(useChatStore.getState().queuedMessages).toMatchObject([
+        { conversationId: childId, text: "Send after I switch tabs" },
+      ]),
+    );
+    expect(getSessionDraft(childId)).toBeUndefined();
+    const [saved] = await readQueuedMessages(sessionsApi.sessionMetadataAuthority());
+    expect(saved).toMatchObject({ conversationId: childId, text: "Send after I switch tabs" });
     expect(send).not.toHaveBeenCalled();
 
     conversationRegistry.acquire(childId).setState({ sessionStatus: "idle" });
@@ -1227,7 +1300,7 @@ describe("side-chat interrupt", () => {
       "Send after I switch tabs",
       "agent_side",
       undefined,
-      expect.objectContaining({ pinnedConversationId: childId }),
+      expect.objectContaining({ pinnedConversationId: childId, stableId: saved.stableId }),
     );
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
@@ -1262,7 +1335,9 @@ describe("side-chat interrupt", () => {
     );
 
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
-    expect(send.mock.calls.map(([text]) => text)).toEqual(["first", "second", "third"]);
+    await waitFor(() =>
+      expect(send.mock.calls.map(([text]) => text)).toEqual(["first", "second", "third"]),
+    );
     await waitFor(() => expect(input).toHaveValue(""));
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
@@ -1297,12 +1372,18 @@ describe("side-chat interrupt", () => {
     expect(useChatStore.getState().queuedMessages).toEqual([]);
   });
 
-  it("queues /compact for a running Codex side chat with Always steer off", () => {
+  it("queues /compact for a running Codex side chat with Always steer off", async () => {
+    await enableLocalQueue();
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.change(input, { target: { value: "/compact" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
+    expect(input).toHaveValue("/compact");
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(await readQueuedMessages(sessionsApi.sessionMetadataAuthority())).toMatchObject([
+      { text: "/compact", command: "compact", conversationId: childId },
+    ]);
     expect(send).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
     expect(useChatStore.getState().queuedMessages).toEqual([

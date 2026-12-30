@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared shape for the routing-identity fields that ride alongside a routing
 // decision's `model`/`applied`/`rationale`/`agent`.
 //
@@ -19,7 +20,7 @@ export interface RoutingDecisionExtras {
   rawModel?: string | null;
   /** Model the spawn asked for and the router overrode, when there was one. */
   attemptedOverride?: string | null;
-  /** Which router answered — `"databricks-aigw"` or `"oss-llm"`; absent on legacy rows. */
+  /** Which router answered — `"external"` or `"oss-llm"`; absent on legacy rows. */
   routerSource?: string | null;
   /**
    * Human label of the task the decision governed, e.g. `"Research auth

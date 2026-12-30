@@ -72,7 +72,7 @@ def _run_claude_with_broken_pyexpat(tmp_path: Path) -> subprocess.CompletedProce
     data_dir.mkdir()
 
     env = dict(os.environ)
-    for stale in ("TRIUNE_REMOTE_AUTH_TOKEN", "DATABRICKS_TOKEN", "ANTHROPIC_API_KEY"):
+    for stale in ("TRIUNE_REMOTE_AUTH_TOKEN", "ANTHROPIC_API_KEY"):
         env.pop(stale, None)
     pythonpath_parts = [str(shim_dir), *(str(p) for p in _PYTHONPATH_DIRS)]
     if env.get("PYTHONPATH"):

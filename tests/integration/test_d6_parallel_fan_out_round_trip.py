@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mock-LLM sessions coverage for re-homed D6 parallel dispatch paths.
 
 These tests replace two suppressed e2e tests that only stayed red because
@@ -56,6 +57,8 @@ from tests.e2e.conftest import (
     register_inline_agent,
     send_user_message_to_session,
 )
+
+pytestmark = pytest.mark.mock_only
 
 _COMPUTE_TOOL: dict[str, Any] = {
     "type": "function",
@@ -214,7 +217,6 @@ def terminal_mock_agent(
     live_runner_id: str,
     harness_name: str,
     model_name: str,
-    request: pytest.FixtureRequest,
     mock_llm_server_url: str | None,
 ) -> Iterator[tuple[str, str, str]]:
     """Register a mock-LLM agent with ``sys_terminal_*`` tools enabled."""
@@ -226,7 +228,6 @@ def terminal_mock_agent(
         name=f"terminal-parallel-{uuid.uuid4().hex[:6]}",
         harness=harness_name,
         model=model_name,
-        profile=request.config.getoption("--profile"),
         prompt=(
             "You are a terminal test assistant. Follow the scripted mock LLM tool calls exactly."
         ),

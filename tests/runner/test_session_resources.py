@@ -1180,7 +1180,7 @@ async def test_create_terminal_threads_agent_parent_os_env_through(
             sandbox=OSEnvSandboxSpec(
                 type="darwin_seatbelt",
                 egress_rules=["* api.github.com/**"],
-                env_passthrough=["DATABRICKS_TOKEN"],
+                env_passthrough=["SERVICE_TOKEN"],
             ),
         ),
     )

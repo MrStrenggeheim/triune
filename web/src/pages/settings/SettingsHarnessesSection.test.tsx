@@ -150,8 +150,7 @@ vi.mock("./HarnessFixDialog", async (importActual) => {
               onClick={() => {
                 props.onFixed({
                   configuredHarnesses: { [props.harness]: true },
-                  credentialKind: "isaac",
-                  gatewayInference: { [props.harness]: true },
+                  credentialKind: "personal",
                 });
                 props.onOpenChange(false);
               }}
@@ -432,7 +431,6 @@ describe("Harnesses grid", () => {
     await user.click(add.getByTestId("harness-credential-save"));
     expect(add.getByRole("button", { name: "Back to harnesses" })).toBeDisabled();
     expect(add.getByRole("button", { name: "Close" })).toBeDisabled();
-    expect(add.getByRole("button", { name: /Use Isaac/ })).toBeDisabled();
     await user.keyboard("{Escape}");
     fireEvent.pointerDown(document.body);
     expect(screen.getByRole("dialog", { name: "Set up Codex" })).toBeVisible();
@@ -679,7 +677,7 @@ describe("Harnesses grid", () => {
 
   // TRIUNE-FULL-AUDIT-d459275765cf87
   it.skip("uses the existing inventory label instead of guessing a personal subscription", () => {
-    hosts = [{ ...ONLINE, gateway_inference: { "claude-native": false } }];
+    hosts = [ONLINE];
     renderHarnesses();
 
     expect(within(card("claude-native")).queryByText("· Signed in")).toBeNull();
@@ -890,28 +888,16 @@ describe("Harness card navigation", () => {
 });
 
 describe("Harness details", () => {
-  it("shows the header, gateway credential, and launch settings for an installed harness", () => {
-    hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
+  it("shows the header and launch settings for an installed harness", () => {
+    hosts = [ONLINE];
     renderHarnesses("claude-native");
 
     expect(screen.getByRole("heading", { name: "Claude Code" })).toBeTruthy();
     expect(screen.getAllByRole("tab")).toHaveLength(1);
-    expect(screen.getByText("Isaac")).toBeTruthy();
-    expect(screen.getByText("Databricks-managed credential via the Unity Gateway")).toBeTruthy();
     expect(screen.getByText("/opt/bin/claude")).toBeTruthy();
     for (const arg of STARTUP.args ?? []) expect(screen.getAllByText(arg)).toHaveLength(1);
     expect(screen.getByText(/Sessions and workspaces may override/)).toBeTruthy();
     expect(screen.getByText(/harness.claude-native in ~\/.triune\/config.yaml/)).toBeTruthy();
-  });
-
-  it("keeps the Isaac label", () => {
-    hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
-    renderHarnesses();
-
-    expect(within(card("claude-native")).getByText("· Isaac")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("harness-settings-claude-native"));
-    expect(screen.getByText("Isaac")).toBeTruthy();
-    expect(screen.getByText("Databricks-managed credential via the Unity Gateway")).toBeTruthy();
   });
 
   it("checks the machine login before showing cached success and keeps profiles reachable", async () => {
@@ -1113,13 +1099,10 @@ describe("Harness details", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set up" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete fix" }));
 
-    expect(screen.getByText("· Isaac")).toBeTruthy();
+    expect(screen.getByText("· Personal subscription")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reconfigure" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reconfigure credential" })).toBeNull();
     expect(queryClient.getQueryData<Host[]>(hostsKey)?.[0].configured_harnesses).toEqual({
-      "codex-native": true,
-    });
-    expect(queryClient.getQueryData<Host[]>(hostsKey)?.[0].gateway_inference).toEqual({
       "codex-native": true,
     });
   });
@@ -1141,11 +1124,10 @@ describe("Harness details", () => {
   // TRIUNE-FULL-AUDIT-101cd7c222d0de
   it.skip("keeps the working detail unchanged when harness_install is disabled", () => {
     harnessInstall = false;
-    hosts = [{ ...ONLINE, gateway_inference: { "claude-native": true } }];
+    hosts = [ONLINE];
     renderHarnesses("claude-native");
 
-    expect(screen.getByText("Unity Gateway")).toBeTruthy();
-    expect(screen.queryByText("Isaac")).toBeNull();
+    expect(screen.getByText("Signed in")).toBeTruthy();
     expect(screen.queryByText("Machine")).toBeNull();
   });
 
@@ -1174,8 +1156,8 @@ describe("Launch settings compatibility", () => {
       hosts = [{ ...ONLINE, configured_harnesses: { [harness]: true } }];
       startupData = {
         ...STARTUP,
-        command: "isaac",
-        resolved_path: "/opt/bin/isaac",
+        command: "wrapper",
+        resolved_path: "/opt/bin/wrapper",
         args: ["codex", "--", ""],
         configured_command: "/usr/bin/env",
         configured_args: [
@@ -1184,7 +1166,7 @@ describe("Launch settings compatibility", () => {
           "REMOVED",
           "TOKEN=synthetic-secret=with spaces",
           "EMPTY=",
-          "isaac",
+          "wrapper",
           "codex",
           "--",
           "",
@@ -1204,7 +1186,7 @@ describe("Launch settings compatibility", () => {
           .getAllByRole("heading", { level: 3 })
           .map((heading) => heading.textContent),
       ).toEqual(["Command", "Environment", "Arguments"]);
-      expect(within(startupSection).getByText("/opt/bin/isaac")).toBeTruthy();
+      expect(within(startupSection).getByText("/opt/bin/wrapper")).toBeTruthy();
       const envSection = within(startupSection)
         .getByRole("heading", { name: "Environment" })
         .closest("div")!;
@@ -1238,9 +1220,9 @@ describe("Launch settings compatibility", () => {
       ...STARTUP,
       command: "/usr/bin/env",
       resolved_path: "/usr/bin/env",
-      args: ["-S", "TOKEN=synthetic-secret isaac codex --"],
+      args: ["-S", "TOKEN=synthetic-secret wrapper codex --"],
       configured_command: "/usr/bin/env",
-      configured_args: ["-S", "TOKEN=synthetic-secret isaac codex --"],
+      configured_args: ["-S", "TOKEN=synthetic-secret wrapper codex --"],
       environment: null,
     };
     renderHarnesses("claude-native");
@@ -1248,7 +1230,7 @@ describe("Launch settings compatibility", () => {
     expect(screen.getByText("/usr/bin/env")).toBeTruthy();
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "-S",
-      "TOKEN=synthetic-secret isaac codex --",
+      "TOKEN=synthetic-secret wrapper codex --",
     ]);
     expect(screen.queryByText("Inherited values are not listed.")).toBeNull();
     expect(screen.queryByText("Configured invocation")).toBeNull();

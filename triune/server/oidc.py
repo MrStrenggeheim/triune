@@ -74,8 +74,7 @@ def mint_session_token(
         ``"alice@example.com"``.
     :param cookie_secret: HMAC key for HS256 signing.
     :param ttl_seconds: Token lifetime in seconds.
-    :param provider: Identity provider name, e.g. ``"google"`` or
-        ``"accounts"``. Stored as an informational claim.
+    :param provider: Active sign-in provider (``"oidc"``, ``"github"`` or ``"accounts"``).
     :param cli_login_ticket: Ticket authenticated by the browser callback,
         never included in runner, refresh, or CLI-issued credentials.
     :returns: An HS256-signed JWT string.
@@ -109,8 +108,7 @@ def mint_session_cookie(
         ``"alice@example.com"``.
     :param cookie_secret: HMAC key for HS256 signing.
     :param ttl_hours: Session lifetime in hours.
-    :param provider: Identity provider name, e.g. ``"google"``
-        or ``"github"``. Stored as an informational claim.
+    :param provider: Active sign-in provider (``"oidc"``, ``"github"`` or ``"accounts"``).
     :param cli_login_ticket: Ticket authenticated by the browser callback.
     :returns: An HS256-signed JWT string.
     """

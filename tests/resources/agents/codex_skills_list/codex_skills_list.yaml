@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Codex skills e2e fixture — `skills: [<one-name>]`.
 #
 # Same bundle layout as the other codex_skills_* fixtures (two
@@ -17,4 +18,4 @@ skills:
   - codex_e2e_xyz_greet_a3f9c2
 executor:
   harness: codex
-  model: databricks-gpt-5-4-mini
+  model: gpt-5.4-mini

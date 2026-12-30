@@ -86,11 +86,7 @@ def conversation_link_for_id(
     """
     if base_url is None or not base_url.strip():
         return f"/c/{quote(conversation_id, safe='')}"
-    # Delegate to the shared builder so workspace-hosted servers get the
-    # API→UI mount swap (``/api/2.0/triune`` → ``/triune``) and the
-    # ``?o=<org>`` selector — keeping the terminal status-bar link in
-    # lockstep with the CLI's ``Web UI:`` link instead of pointing at the
-    # JSON API mount.
+    # Use the same reverse proxy and local path rules as the CLI.
     from triune.conversation_browser import conversation_url
 
     return conversation_url(base_url.strip(), conversation_id)

@@ -128,7 +128,7 @@ async def test_prepare_codex_terminal_forwards_profile_to_launch_resolution(
 
     def _fake_resolve_launch(**kwargs: Any) -> NativeCodexLaunch:
         resolved.update(kwargs)
-        return NativeCodexLaunch([], None, None)
+        return NativeCodexLaunch([], None)
 
     def _fake_build_codex_native_server(**kwargs: object) -> object:
         captured.update(kwargs)
@@ -156,18 +156,16 @@ async def test_prepare_codex_terminal_forwards_profile_to_launch_resolution(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("profile", "overrides", "expected_provider"),
+    ("overrides", "expected_provider"),
     [
-        ("configured-workspace", [], "triune_databricks"),
-        (None, ['model_provider="custom-provider"'], "custom-provider"),
-        (None, ['model_provider="openai"'], "openai"),
-        (None, [], None),
+        (['model_provider="custom-provider"'], "custom-provider"),
+        (['model_provider="openai"'], "openai"),
+        ([], None),
     ],
 )
 async def test_prepare_codex_terminal_resumes_with_launch_provider(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    profile: str | None,
     overrides: list[str],
     expected_provider: str | None,
 ) -> None:
@@ -194,7 +192,7 @@ async def test_prepare_codex_terminal_resumes_with_launch_provider(
     monkeypatch.setattr(
         codex_native,
         "resolve_native_codex_launch",
-        lambda **_kwargs: NativeCodexLaunch(overrides, "test-model", profile),
+        lambda **_kwargs: NativeCodexLaunch(overrides, "test-model"),
     )
     monkeypatch.setattr(codex_native, "build_codex_native_server", lambda **_kwargs: server)
     monkeypatch.setattr(codex_native, "preload_codex_thread_for_resume", preload)

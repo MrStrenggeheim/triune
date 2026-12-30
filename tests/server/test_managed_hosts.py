@@ -328,13 +328,13 @@ def test_parse_valid_modal_config_builds_image_parameterized_factory(
             "provider": "modal",
             # Trailing slash is normalized: the URL is interpolated into
             # `triune host --server <url>` and double slashes break joins.
-            "server_url": "https://srv.example.com/",
+            "server_url": "https://srv.example.com/proxy/triune/",
             "modal": {"image": "docker.io/me/triune-host:latest"},
         }
     )
     assert cfg is not None
     cfg = cfg.default
-    assert cfg.server_url == "https://srv.example.com"
+    assert cfg.server_url == "https://srv.example.com/proxy/triune"
     assert cfg.token_ttl_s == MODAL_MANAGED_TOKEN_TTL_S
     assert cfg.managed_launch_supported is True
     # The parsed provider is carried through so /v1/info can label the
@@ -372,24 +372,6 @@ def test_parse_modal_without_image_defaults_to_official(
     # image=None → the launcher's own resolution (env var → official
     # default) applies, rather than a config-pinned ref.
     assert fake.image is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-088156c94057b8"
-)
-def test_parse_databricks_provider_builds_managed_launcher() -> None:
-    from triune.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
-
-    cfg = parse_sandbox_config(
-        {
-            "provider": "databricks",
-            "server_url": "https://s.example.com",
-            "databricks": {"workspace_host": "https://example.cloud.databricks.com"},
-        }
-    )
-    assert cfg is not None
-    assert cfg.launchable_providers() == ("databricks",)
-    assert isinstance(cfg.default.launcher_factory(), DatabricksSandboxLauncher)
 
 
 @pytest.mark.skipif(
@@ -1846,6 +1828,8 @@ def test_parse_microsandbox_public_server_keeps_explicit_host_ports(
         # Missing / empty server_url.
         ({"provider": "modal", "modal": {"image": "x"}}, "server_url"),
         ({"provider": "modal", "server_url": "  ", "modal": {"image": "x"}}, "server_url"),
+        ({"provider": "modal", "server_url": "https://user:pass@s"}, "credentials"),
+        ({"provider": "modal", "server_url": "https://s?o=42"}, "selectors"),
         # modal section present but malformed.
         ({"provider": "modal", "server_url": "https://s", "modal": "x"}, "sandbox.modal"),
         (
@@ -2455,6 +2439,7 @@ def _capability_probe_app(
     sandbox_config: ManagedSandboxDeployment | None,
     *,
     host_store: HostStore | None = None,
+    github_store: object | None = None,
 ) -> FastAPI:
     """
     Build a real app wired with *sandbox_config* to probe ``GET /v1/info``.
@@ -2467,8 +2452,11 @@ def _capability_probe_app(
     :param sandbox_config: The sandbox config under test, or ``None``
         when managed hosts are not configured.
     :param host_store: Optional managed-host store for lifespan tests.
+    :param github_store: Optional connection store for owner credential tests.
     :returns: The assembled FastAPI app.
     """
+    from tests.server.github_app_fixtures import make_config
+
     artifact_store = LocalArtifactStore(str(tmp_path / "artifacts"))
     return create_app(
         agent_store=SqlAlchemyAgentStore(db_uri),
@@ -2478,7 +2466,47 @@ def _capability_probe_app(
         agent_cache=AgentCache(artifact_store=artifact_store, cache_dir=tmp_path / "cache"),
         host_store=host_store,
         sandbox_config=sandbox_config,
+        github_config=make_config() if github_store is not None else None,
+        github_store=github_store,
     )
+
+
+@pytest.mark.parametrize("configured", [False, True])
+async def test_app_binds_only_configured_owner_resolvers(
+    db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    from tests.server.test_github_store import _store
+    from triune.server import connections_registry
+    from triune.server.github_app import GitHubTokenSet
+
+    # An embedding can opt its provider into owner-bound launches.
+    github = next(p for p in connections_registry.connection_providers() if p.name == "github")
+    provider = replace(github, owner_identity_resolver=github.credential_resolver)
+    monkeypatch.setattr(connections_registry, "connection_providers", lambda: [provider])
+    store = _store(db_uri)
+    store.upsert(
+        _OWNER,
+        github_login="alice",
+        github_user_id=42,
+        tokens=GitHubTokenSet("alice-token", None, None, None, "repo"),
+    )
+    app = _capability_probe_app(
+        db_uri,
+        tmp_path,
+        _injected_config(FakeSandboxLauncher()),
+        github_store=store if configured else None,
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        info = await client.get("/v1/info")
+    assert info.status_code == 200
+    assert info.json()["enabled_connections"] == (["github"] if configured else [])
+    resolvers = app.state.sandbox_config.owner_credentials
+    if configured:
+        assert set(resolvers) == {"github"}
+        assert (await asyncio.to_thread(resolvers["github"], _OWNER))["token"] == "alice-token"
+        assert await asyncio.to_thread(resolvers["github"], "bob@example.test") is None
+    else:
+        assert not resolvers
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -2593,7 +2621,7 @@ async def test_info_reports_enabled_for_injected_custom_launcher(
 
 @pytest.mark.parametrize("requested_host_id", [None, "0123456789abcdef0123456789abcdef"])
 async def test_launch_success_registers_host_and_returns_workspace(
-    db_uri: str, requested_host_id: str | None
+    db_uri: str, requested_host_id: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
     Golden path: provision → pre-register the host row with its token
@@ -2606,6 +2634,7 @@ async def test_launch_success_registers_host_and_returns_workspace(
     (``upsert_on_connect`` against the pre-registered row), so the
     online poll observes a genuine hosts-table transition.
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     host_store = HostStore(db_uri)
 
     def _register(invocation: HostStartInvocation) -> None:
@@ -2769,7 +2798,9 @@ async def test_launch_materializes_host_config_before_host_start(db_uri: str) ->
     assert write_index < host_index
 
 
-async def test_resume_rematerializes_host_config_before_host_restart(db_uri: str) -> None:
+async def test_resume_rematerializes_host_config_before_host_restart(
+    db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     Waking a dormant sandbox re-runs the config write before re-execing the
     host — resume_managed_host bypasses _register_and_start_host, so this is a
@@ -2778,6 +2809,7 @@ async def test_resume_rematerializes_host_config_before_host_restart(db_uri: str
     also re-materializes the host's keying, which the caller derives from the
     session.
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     host_store = HostStore(db_uri)
 
     def _register(invocation: HostStartInvocation) -> None:
@@ -3306,7 +3338,9 @@ async def test_relaunch_rejects_pending_reused_id_then_allows_retry(db_uri: str)
     assert current.terminating_sandbox_id is None
 
 
-async def test_relaunch_rolls_sandbox_generation_under_same_host(db_uri: str) -> None:
+async def test_relaunch_rolls_sandbox_generation_under_same_host(
+    db_uri: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     A relaunch terminates the dead generation, provisions a fresh
     sandbox, and re-arms the SAME host row: identity (host_id, name,
@@ -3314,6 +3348,7 @@ async def test_relaunch_rolls_sandbox_generation_under_same_host(db_uri: str) ->
     while the old one no longer does — a stale token resolving would
     let a dead sandbox's leaked credential impersonate the new host.
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     host_store = HostStore(db_uri)
 
     def _register(invocation: HostStartInvocation) -> None:
@@ -4813,64 +4848,46 @@ async def test_launch_defaults_to_first_provider(db_uri: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("server_url", "host_config", "enabled", "expected"),
+    ("opt_in", "configured", "requested", "expected"),
     [
-        ("https://srv.example.com", None, False, None),
-        ("https://srv.example.com", None, True, {"host": {"slice_key_enabled": True}}),
-        ("https://ws.example.com/api/2.0/triune", None, True, None),
-        (
-            "https://ws.example.com/api/2.0/triune",
-            None,
-            False,
-            {"host": {"slice_key_enabled": False}},
-        ),
-        # An explicit deployment value that contradicts the launch is overwritten,
-        # whichever way the URL's default points.
-        (
-            "https://ws.example.com/api/2.0/triune",
-            {"host": {"slice_key_enabled": False}},
-            True,
-            {"host": {"slice_key_enabled": True}},
-        ),
-        (
-            "https://srv.example.com",
-            {"host": {"slice_key_enabled": True}},
-            False,
-            {"host": {"slice_key_enabled": False}},
-        ),
-        # One that already agrees with the launch is passed through unchanged.
-        (
-            "https://srv.example.com",
-            {"host": {"slice_key_enabled": True}},
-            True,
-            {"host": {"slice_key_enabled": True}},
-        ),
+        (None, None, False, None),
+        (None, None, True, None),
+        ("true", None, True, None),
+        ("0", True, True, False),
+        ("1", None, True, True),
+        ("1", False, True, True),
+        ("1", True, False, False),
+        ("1", True, True, True),
     ],
 )
-def test_host_slice_key_is_injected_only_to_override_the_hosts_default(
-    server_url: str,
-    host_config: dict[str, object] | None,
-    enabled: bool,
-    expected: dict[str, object] | None,
+def test_host_slice_key_requires_opt_in_and_requested_id(
+    monkeypatch: pytest.MonkeyPatch,
+    opt_in: str | None,
+    configured: bool | None,
+    requested: bool,
+    expected: bool | None,
 ) -> None:
-    """
-    A host keys by default only on the workspace mount, so a launch adds the
-    setting only to change what the host would otherwise do, leaving legacy
-    launchers an unchanged call; an explicit deployment value never wins over
-    the launch's decision.
-    """
     from triune.server.managed_hosts import _with_host_slice_key
 
-    assert _with_host_slice_key(host_config, enabled, server_url) == expected
+    if opt_in is None:
+        monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", opt_in)
+    config = None if configured is None else {"host": {"slice_key_enabled": configured}}
+    result = _with_host_slice_key(config, requested)
+    assert result == (None if expected is None else {"host": {"slice_key_enabled": expected}})
 
 
-def test_host_slice_key_keeps_the_deployments_host_section() -> None:
+def test_host_slice_key_keeps_the_deployments_host_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The setting joins an operator's ``host`` section without mutating it."""
     from triune.server.managed_hosts import _with_host_slice_key
 
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     config = {"host": {"name": "kept"}, "runner": {"idle_timeout_s": 60}}
 
-    assert _with_host_slice_key(config, True, "https://srv.example.com") == {
+    assert _with_host_slice_key(config, True) == {
         "host": {"name": "kept", "slice_key_enabled": True},
         "runner": {"idle_timeout_s": 60},
     }
@@ -5990,11 +6007,17 @@ def test_unknown_provider_is_still_rejected(contributed_acme_provider: None) -> 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f118ff5b9ef5a"
 )
-def test_registry_cannot_bypass_builtin_workspace_validation(
+def test_registry_cannot_bypass_builtin_endpoint_validation(
     contributed_acme_provider: None,
 ) -> None:
-    with pytest.raises(ValueError, match=r"sandbox\.databricks\.workspace_host"):
-        parse_sandbox_config({"provider": "databricks", "server_url": "https://s.example.com"})
+    with pytest.raises(ValueError, match=r"sandbox\.boxlite\.cloud\.endpoint"):
+        parse_sandbox_config(
+            {
+                "provider": "boxlite",
+                "server_url": "https://s.example.com",
+                "boxlite": {"cloud": {}},
+            }
+        )
 
 
 def test_agent_sandbox_reuses_the_kubernetes_config_block() -> None:

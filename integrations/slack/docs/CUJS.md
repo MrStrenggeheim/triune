@@ -1,20 +1,12 @@
 # Critical User Journeys — Triune Slack bot
 <!-- Modified for Triune. -->
 
-The user-facing journeys the bot supports, with the canonical Triune terms and
-pointers to the code that implements each. This is the behaviour contract; the
-architecture and auth internals live in the [README](../README.md) and
-[`DATABRICKS_APP_WEBAUTH_DESIGN.md`](DATABRICKS_APP_WEBAUTH_DESIGN.md).
+See the [operator guide](../README.md) for authentication and [design notes](../DESIGN.md) for the implementation.
 
 ## Terminology
 
-Terms used the way the Triune codebase uses them:
-
-- **Enrollment** — linking a Slack user to their own **Triune identity** on the
-  operator-fixed server, yielding a **delegated token** (an access + refresh
-  bearer) the bot stores encrypted and presents on that user's behalf. Not
-  "login/account creation" — the Triune account already exists; enrollment
-  authorizes the bot to act as it.
+- **Enrollment** links a Slack workspace and user to their approved Triune identity on the operator's server.
+  The bot keeps tokens in memory or encrypts them on disk.
 - **Session** — one Triune conversation. The bot maps **one Slack thread → one
   session** (`ThreadKey`, keyed on `(team_id, channel_id, thread_ts)`), in both
   channels and DMs. A session has an **`owner_user_id`** — the Slack user who
@@ -27,20 +19,15 @@ Terms used the way the Triune codebase uses them:
 - **SessionActivity** — the server-authoritative send-gate snapshot:
   **`is_busy`** (a turn is running/waiting) and **`needs_user_action`** (parked
   on a pending elicitation).
-- **Auth wall** — a response meaning the delegated token was rejected (a `401`,
-  or a Databricks-proxy `3xx`→login). Triggers a token **refresh**; a dead grant
-  drops the token and prompts re-enrollment.
+- **Auth wall** means a 401 or a redirect to login.
+  The bot tries one refresh for a device grant and requests new approval for a rejected grant or expired OIDC session.
 
 ---
 
 ## 1. Setup (enrollment)
 
-Link a Slack user to their Triune identity on the server, so the bot can run
-turns as them. Implemented in `setup.py` (modal flow) + `auth_manager.py` /
-`oauth.py` / `webauth.py` (the auth flows). The exact flow depends on the
-server's auth mode (`TRIUNE_SLACK_SERVER_AUTH`): `auto` drives the server's
-device-grant / OIDC-ticket login; `databricks` drives a custom U2M OAuth app
-(authorization code + PKCE) — see the design doc.
+`setup.py` opens the Slack modal.
+`auth_manager.py` and `oauth.py` handle device authorization for accounts and PKCE-bound tickets for OIDC.
 
 - **First interaction triggers setup.** An unconfigured user who `@`-mentions the
   bot in a channel or DMs it is prompted into the setup modal
@@ -51,10 +38,9 @@ device-grant / OIDC-ticket login; `databricks` drives a custom U2M OAuth app
   (re-)enroll or change the chosen agent / host / workspace
   (`_handle_config_command`). The server is operator-fixed, so there is no URL to
   change.
-- **`/triune logout` unlinks the Slack user.** Revokes the grant on the server
-  (best-effort) and clears all stored state for that user — delegated token,
-  agent/host/workspace config, and thread→session mappings
-  (`_handle_logout` → `AuthManager.logout_all` + `store.clear_user_data`).
+- **`/triune logout` unlinks the Slack user.**
+  The bot cancels pending logins and attempts to revoke the device grant on the configured server.
+  It clears saved tokens, setup choices and thread mappings for that Slack workspace and user.
 
 ## 2. DM — direct conversation
 

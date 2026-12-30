@@ -591,8 +591,7 @@ export function browseLocationSegment(location: string): string {
   // absolute location's leading slash is stripped here and re-added by the
   // server, exactly as the host filesystem endpoint does; its base is named
   // out of band via `?base=host` (see `browseLocationBase`). A "%2F" leading
-  // marker would decode to a "//" that reverse proxies — the Databricks Apps
-  // front door among them — merge back to a single "/", silently turning an
+  // marker would decode to a "//" that reverse proxies can merge into "/", turning an
   // absolute path into a workspace-relative one and listing a nonexistent
   // path under the workspace.
   return location.replace(/^\//, "").split("/").map(encodeURIComponent).join("/");

@@ -10,6 +10,7 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import { type CSSProperties, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { AnimatedTriunePanel } from "@/components/onboarding/AnimatedTriunePanel";
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,12 +31,12 @@ import {
   ServerSelectStep,
 } from "@/pages/onboarding/ServerSelectStep";
 import { SetupTerminalStep } from "@/pages/onboarding/SetupTerminalStep";
+import { INVALID_SERVER_URL, isServerTarget } from "./serverTargets";
 import { CliInstallStep } from "@/pages/onboarding/CliInstallStep";
 
 /**
  * Outcome of a connect attempt. `error` → the connect was rejected and the
- * message should be shown; `cancelled` → the user backed out (Cancel, or closed
- * the workspace picker); otherwise navigation is underway.
+ * message should be shown. Cancellation leaves the current page open.
  */
 export interface ConnectResult {
   error?: string;
@@ -74,6 +75,7 @@ export interface ServerSelectorV2Setup {
   installed?: boolean;
   /** Whether the shell can install the CLI automatically. */
   installSupported?: boolean;
+  localLaunchSupported?: boolean;
   /** Refresh CLI status after a manual install; true when detected. */
   onRecheckCli?: () => Promise<boolean>;
   /** Has connected to any server before (returning user). The shell counts MDM
@@ -82,10 +84,8 @@ export interface ServerSelectorV2Setup {
   /** start-local would reuse a healthy server (checked at load) → the local
    *  intro and its terminal read "Open"/"Opening" rather than "Start". */
   localServerRunning?: boolean;
-  /** Mocks only: route Join / Install actions to the terminal step (which runs
-   *  the mocked local-server flow) instead of the no-op connect, so the install
-   *  screen is reachable from every path. Never set by the real shell. */
-  mockInstall?: boolean;
+  /** Verified loopback address, including a custom port when one is in use. */
+  localServerUrl?: string | null;
   /** Persist + navigate to a server URL. Resolves `{error}` when the connect
    *  was rejected — so the step can show it rather than silently doing nothing.
    *  Navigation on success replaces this page. `onPhase` reports progress. */
@@ -106,8 +106,6 @@ export interface ServerSelectorV2Setup {
   onInstallCli?: () => Promise<{ ok: boolean; error?: string }>;
   /** Subscribe to the CLI installer's output lines; returns an unsubscribe. */
   onInstallLog?: (cb: (line: string) => void) => () => void;
-  /** A bundled laptop CLI skips the install step. */
-  getRunnerOptions?: (url: string) => Promise<{ bundledCli?: boolean }>;
   /** Connect the picked runner to `url` before opening it. Absent → the runner
    *  step just opens the server. */
   onConnectRunner?: (url: string, runner: Runner) => Promise<{ ok: boolean; error?: string }>;
@@ -150,40 +148,41 @@ const CARD: Record<Step, { height: number; panelHeight: number }> = {
 };
 
 export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
-  // With MDM presets everyone starts on the landing: its dropdown holds recents
-  // and a URL field, and it shows connect errors itself.
-  const mdm = setup.managedServers.length > 0;
+  const mobile = useIsMobileViewport();
+  // Presets appear on the landing unless the shell requests recovery or a new connection.
+  const managedServers = setup.managedServers.filter((url) => isServerTarget(url, true));
+  const recentServers = setup.recentServers.filter(
+    (url) => isServerTarget(url) && !managedServers.includes(url),
+  );
+  const invalidList =
+    managedServers.length !== setup.managedServers.length ||
+    setup.recentServers.some((url) => !isServerTarget(url));
+  const invalidInitial =
+    (!!setup.initialUrl && !isServerTarget(setup.initialUrl)) ||
+    (!!setup.localServerUrl && !isServerTarget(setup.localServerUrl));
+  const setupError = invalidInitial || invalidList ? INVALID_SERVER_URL : setup.error;
+  const mdm = managedServers.length > 0;
+  const localServerUrl = invalidInitial ? null : setup.localServerUrl;
   // A failed connect reloads with an error (?error=&url=) whose banner lives on
   // the server step, so open there; "Connect to new server…" too (initialStep).
-  const failedOrForced = setup.error !== undefined || setup.initialStep === "server";
+  const failedOrForced = setupError !== undefined || setup.initialStep === "server";
   // Returning users land on the server list when it has something to pick; new
   // users — or one who cleared every server — land on the welcome.
-  const returning = setup.connectedBefore === true || setup.recentServers.length > 0;
-  const hasServers = setup.recentServers.length > 0 || mdm;
+  const returning = setup.connectedBefore === true || recentServers.length > 0;
+  const hasServers = recentServers.length > 0 || mdm;
   const [step, setStep] = useState<Step>(
-    !mdm && (failedOrForced || (returning && hasServers)) ? "server" : "landing",
+    failedOrForced || (!mdm && returning && hasServers) ? "server" : "landing",
   );
-  const [landingError, setLandingError] = useState(setup.error);
+  const [landingError, setLandingError] = useState<string>();
   // Wizard color scheme radio. Seeded from the shell's current source (which
   // survives navigation), defaulting to "system" when the shell doesn't report.
   const [colorScheme, setColorScheme] = useState<"system" | "light" | "dark">(
     setup.initialColorScheme ?? "system",
   );
-  const [runnerTarget, setRunnerTarget] = useState<{
-    url: string;
-    bundledCli: boolean;
-  } | null>(null);
+  const [runnerTarget, setRunnerTarget] = useState<string | null>(null);
   const [runnerError, setRunnerError] = useState<string>();
-  // Bumped per pick, so a slow lookup can't replace a newer pick's runner step.
-  const runnerPick = useRef(0);
-  const pickRunnerFor = async (url: string) => {
-    const pick = ++runnerPick.current;
-    const options = await setup.getRunnerOptions?.(url).catch(() => undefined);
-    if (pick !== runnerPick.current) return;
-    setRunnerTarget({
-      url,
-      bundledCli: options?.bundledCli === true,
-    });
+  const pickRunnerFor = (url: string) => {
+    setRunnerTarget(url);
     setRunnerError(undefined);
     setStep("runner");
   };
@@ -197,9 +196,9 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
   // Install runs in the terminal step only when the CLI is missing AND in-app
   // install is actually offered (macOS — onInstallCli is present). An installed
   // CLI skips installation; unsupported platforms show manual instructions
-  // for local setup. Mocks force the install screen to show.
+  // for local setup.
   const needsInstall =
-    setup.mockInstall === true || (setup.installed === false && setup.onInstallCli != null);
+    setup.installed === false && setup.installSupported !== false && setup.onInstallCli != null;
 
   // The shell's progress on an in-flight onConnect (null when idle), shown by
   // whichever step started it so a long browser sign-in never looks frozen.
@@ -210,11 +209,12 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
   const shellPhase = useRef<ConnectPhase>("connecting");
   const confirmedHttpUrl = useRef<string | undefined>(undefined);
   const confirmServer = (url: string) => {
-    if (!globalThis.triuneUrl.isPlainHttpRemote(url) || confirmedHttpUrl.current === url)
-      return true;
+    if (confirmedHttpUrl.current === url) return true;
+    confirmedHttpUrl.current = undefined;
+    if (!globalThis.triuneUrl.isPlainHttpRemote(url)) return true;
     if (
       !window.confirm(
-        `The connection to ${new URL(url).host} uses unencrypted HTTP. ` +
+        `The connection to ${url} uses unencrypted HTTP. ` +
           "Anyone on the network path can act as this server. Continue?",
       )
     )
@@ -223,6 +223,7 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
     return true;
   };
   const connectToServer = async (url: string): Promise<ConnectResult> => {
+    if (!isServerTarget(url)) return { error: INVALID_SERVER_URL };
     if (connecting.current) return { cancelled: true };
     if (!confirmServer(url)) return { cancelled: true };
     connecting.current = true;
@@ -253,29 +254,41 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
       }
     : undefined;
 
-  // Opening a remote server needs no local CLI. Only explicit laptop setup
-  // (including older shells without onConnectRunner) requests installation.
-  const connect = async (
-    url: string,
-    back: Step = "server",
-    installCli = false,
-  ): Promise<ConnectResult> => {
-    // The local install is checked in the terminal step, so a stopped one starts.
-    if (isLocalInstall(url)) {
-      setTerminalTarget({ kind: "local", back, url });
-      setStep("terminal");
-      return {};
+  const connect = async (url: string, back: Step = "server"): Promise<ConnectResult> => {
+    if (!isServerTarget(url)) return { error: INVALID_SERVER_URL };
+    if (!isLocalInstall(url)) return connectToServer(url);
+    // Opening an existing server never requires local installation.
+    if (!setup.installed) {
+      if (connecting.current) return { cancelled: true };
+      connecting.current = true;
+      setConnection({ phase: "connecting" });
+      let reachable;
+      try {
+        reachable = (await setup.onCheckServer(url)).status !== "unreachable";
+      } catch {
+        return { error: "Could not check the local server. Please try again." };
+      } finally {
+        connecting.current = false;
+        setConnection(null);
+      }
+      if (reachable) return connectToServer(url);
     }
-    if (installCli || setup.mockInstall) {
-      setTerminalTarget({ kind: "connect", back, url });
-      setStep("terminal");
-      return {};
-    }
-    return connectToServer(url);
+    setTerminalTarget({ kind: "local", back, url });
+    setStep("terminal");
+    return {};
   };
-  // MDM landing: a new user picks a runner first; a returning user just opens it.
   const joinFromLanding = async (url: string) => {
-    if (!returning) return pickRunnerFor(url);
+    if (!isServerTarget(url)) {
+      setLandingError(INVALID_SERVER_URL);
+      return;
+    }
+    if (
+      !returning &&
+      setup.onConnectRunner &&
+      setup.localLaunchSupported !== false &&
+      !isLocalInstall(url)
+    )
+      return pickRunnerFor(url);
     setLandingError(undefined);
     const result = await connect(url, "landing");
     if (result.error) setLandingError(result.error);
@@ -291,6 +304,8 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
   // that exact URL; one that's down starts like "Get started locally".
   const runTerminal = async () => {
     const t = terminalTarget;
+    if (t.url !== undefined && !isServerTarget(t.url))
+      return { ok: false, error: INVALID_SERVER_URL };
     if (t.kind === "connect" && t.runner && setup.onConnectRunner) {
       if (!confirmServer(t.url)) return { ok: false, error: "Connection cancelled." };
       const res = await setup.onConnectRunner(t.url, t.runner);
@@ -303,8 +318,7 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
   };
   const terminalRunner = terminalTarget.kind === "connect" ? terminalTarget.runner : undefined;
   const skipInstall = terminalTarget.kind === "connect" && terminalTarget.skipInstall === true;
-  const manualInstall =
-    setup.installed === false && setup.installSupported === false && !skipInstall;
+  const manualInstall = !skipInstall && !setup.installed && !needsInstall;
   const terminalUrl = terminalTarget.url;
   const connectAnyway =
     terminalUrl !== undefined && (terminalTarget.kind === "local" || manualInstall)
@@ -395,16 +409,24 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
 
       <AnimatedTriunePanel
         height={height}
+        autoHeight={step === "runner" && mobile}
         panelHeight={panelHeight}
         bandContent={bandContent}
         contracted={step === "server" && !serverAddMode}
       >
+        {/* Keep a typed server selected when Back returns from laptop setup. */}
         {step === "landing" && (
           <LandingStep
-            managedServers={setup.managedServers}
+            initialUrl={
+              runnerTarget ??
+              (managedServers.includes(setup.initialUrl) || recentServers.includes(setup.initialUrl)
+                ? setup.initialUrl
+                : undefined)
+            }
+            managedServers={managedServers}
             managedServerNames={setup.managedServerNames}
             serverNames={setup.serverNames}
-            recentServers={setup.recentServers}
+            recentServers={recentServers}
             error={landingError}
             connection={connection}
             onCancelConnect={cancelConnect}
@@ -416,36 +438,40 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
         )}
         {step === "local" && (
           <LocalIntroStep
-            installed={setup.installed}
+            installed={setup.installed || !!localServerUrl}
             startsLocal={!setup.localServerRunning}
             onBack={() => setStep("landing")}
             onInstall={() => {
-              setTerminalTarget({ kind: "local", back: "local" });
+              setTerminalTarget(
+                localServerUrl
+                  ? { kind: "connect", back: "local", url: localServerUrl, skipInstall: true }
+                  : { kind: "local", back: "local" },
+              );
               setStep("terminal");
             }}
           />
         )}
         {step === "runner" && runnerTarget !== null && (
           <RunnerStep
-            // A bundled host CLI skips the install, so the action only opens.
-            installed={setup.installed || runnerTarget.bundledCli}
+            key={runnerTarget}
+            runnerTarget={runnerTarget}
+            installed={setup.installed}
             error={runnerError}
             connection={connection}
             onCancelConnect={cancelConnect}
             onBack={() => setStep("landing")}
             onInstall={async (runner) => {
-              if (!setup.onConnectRunner) {
+              if (!runner) {
                 setRunnerError(undefined);
-                const result = await connect(runnerTarget.url, "runner", needsInstall);
+                const result = await connectToServer(runnerTarget);
                 if (result.error) setRunnerError(result.error);
                 return;
               }
               setTerminalTarget({
                 kind: "connect",
                 back: "runner",
-                url: runnerTarget.url,
+                url: runnerTarget,
                 runner,
-                skipInstall: runnerTarget.bundledCli,
               });
               setStep("terminal");
             }}
@@ -455,6 +481,7 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
           (manualInstall ? (
             <CliInstallStep
               onBack={() => setStep(terminalTarget.back)}
+              localLaunchSupported={setup.localLaunchSupported}
               onRecheck={setup.onRecheckCli}
               onConnectAnyway={connectAnyway}
             />
@@ -476,10 +503,11 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
           ))}
         {step === "server" && (
           <ServerSelectStep
-            initialUrl={setup.initialUrl}
-            error={setup.error}
-            recentServers={setup.recentServers}
-            managedServers={setup.managedServers}
+            initialUrl={setupError === INVALID_SERVER_URL ? "" : setup.initialUrl}
+            error={setupError}
+            confirmServer={confirmServer}
+            recentServers={recentServers}
+            managedServers={managedServers}
             managedServerNames={setup.managedServerNames}
             serverNames={setup.serverNames}
             installed={setup.installed}

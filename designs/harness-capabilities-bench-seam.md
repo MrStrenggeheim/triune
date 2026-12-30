@@ -66,7 +66,7 @@ Replaces the hand-typed `manifest._STATIC`:
 | `manifest._STATIC` column | Capability field | Note |
 |---|---|---|
 | `implementation` | `integration_mode` | e.g. `SDK_IN_PROCESS` → "SDK in-process". Map enum→prose in one helper. |
-| `auth` | `auth` | `TRIUNE_CREDENTIAL` / `OWN_AUTH` / `SESSION_SCOPED_CONFIG`. The old free-text ("Anthropic key / Databricks gateway") is richer prose; keep a small enum→string map if you want the exact wording, or simplify. |
+| `auth` | `auth` | `TRIUNE_CREDENTIAL` / `OWN_AUTH` / `SESSION_SCOPED_CONFIG` |
 | *(new columns available for free)* | `model_family`, `effort`, `resume`, `elicitation`, `subagents` | Pure metadata the report can now show without new plumbing. |
 
 ### B. Declared verdicts → derive where a capability backs the probe

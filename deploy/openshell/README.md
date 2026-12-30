@@ -15,7 +15,7 @@ This guide covers the Triune-specific OpenShell setup:
 - configure CLI-launched or server-managed sandboxes.
 
 ```bash
-uv pip install 'triune[openshell]'
+uv pip install ./sdks/python-client ./sdks/ui '.[openshell]'  # from the repository root
 ```
 
 Triune uses OpenShell two ways:
@@ -29,18 +29,12 @@ Triune uses OpenShell two ways:
 
 This is a sandbox-provider guide, not a server deploy target.
 
-Two traits shape the rest of this guide:
-
 - **gRPC, and a gateway you select — not an API key.** Triune connects through
   the OpenShell gateway you've made active with `openshell gateway select`. The
   SDK's `from_active_cluster()` resolves that gateway's endpoint, TLS material,
   and OIDC token from `$OPENSHELL_GATEWAY` / `~/.config/openshell/active_gateway`.
   There is no base-URL or token knob in Triune — gateway setup and auth are an
   OpenShell concern.
-- **No local port forward.** OpenShell has no sandbox→laptop callback path, so
-  the interactive in-sandbox `triune login` / App OAuth step is skipped
-  automatically (as on Modal, Daytona, and CoreWeave) — fine for token/OIDC-auth
-  servers.
 
 ## Prerequisites
 
@@ -100,11 +94,8 @@ automatically — Triune needs no extra configuration.
 
 ## The host image
 
-Sandboxes boot from `ghcr.io/mrstrenggeheim/triune-host:latest`, built
-from the `host` target of [`deploy/docker/Dockerfile`](../docker/Dockerfile) with
-Triune and its dependencies preinstalled — including the coding-harness CLIs
-(`claude`, `codex`, `pi`, `kiro-cli`), so agents on any harness run without an in-sandbox
-install. OpenShell injects its own supervisor as the container entrypoint.
+Use the `host` target of [`deploy/docker/Dockerfile`](../docker/Dockerfile) and replace the example registry reference throughout this guide.
+OpenShell injects its own supervisor as the container entrypoint.
 
 The `host` target also carries the two things OpenShell's image contract requires
 (and which are inert for the root-based providers): a non-root **`sandbox`
@@ -118,7 +109,7 @@ Before using an image with OpenShell, smoke-test that contract from the same
 Docker daemon the gateway uses:
 
 ```bash
-docker run --rm --entrypoint sh ghcr.io/mrstrenggeheim/triune-host:latest \
+docker run --rm --entrypoint sh registry.example.com/team/triune-host:your-version \
   -lc 'id sandbox && command -v ip && command -v nft'
 ```
 
@@ -129,8 +120,8 @@ where the gateway's driver can pull from:
 ```bash
 docker build -f deploy/docker/Dockerfile --target host \
   --platform linux/amd64 \
-  -t docker.io/<you>/triune-host:latest .
-docker push docker.io/<you>/triune-host:latest
+  -t registry.example.com/team/triune-host:your-version .
+docker push registry.example.com/team/triune-host:your-version
 ```
 
 Then point Triune at it with `TRIUNE_OPENSHELL_HOST_IMAGE`.
@@ -142,21 +133,23 @@ Then point Triune at it with `TRIUNE_OPENSHELL_HOST_IMAGE`.
 
 ## CLI-launched sandboxes
 
-With a gateway selected, provision a sandbox and ship your local checkout into
-it:
+Select your OpenShell gateway first.
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider openshell --server https://your-host
+export TRIUNE_OPENSHELL_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider openshell --server https://triune.example.com/team
 ```
 
-This creates a sandbox from the host image, builds wheels from your local
-checkout, and overlays them on top — so the sandbox runs *your* code, not
-whatever the image was built from. Then register it as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+If the sandbox cannot complete the required login, use a server-managed sandbox.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider openshell \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox and holds the connection open
@@ -175,7 +168,7 @@ sandbox):
 
 ```bash
 export TRIUNE_OPENSHELL_SANDBOX_ENV=ANTHROPIC_API_KEY,GIT_TOKEN
-triune sandbox create --provider openshell --server https://your-host
+triune sandbox create --provider openshell --server https://triune.example.com/team
 ```
 
 ## Server-managed sandboxes
@@ -187,6 +180,8 @@ or `<data_dir>/config.yaml`):
 sandbox:
   provider: openshell
   server_url: https://your-host    # public URL sandboxes dial back to
+  openshell:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
 A top-level `sandbox.host_config:` (provider-agnostic) holds verbatim
@@ -230,7 +225,7 @@ sandbox:
   provider: openshell
   server_url: https://your-host
   openshell:
-    image: docker.io/<you>/triune-host:latest         # default: official image
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, ANTHROPIC_API_KEY, GIT_TOKEN]  # server env var NAMES to inject
     cluster: my-gateway                                  # default: active gateway
 ```
@@ -380,7 +375,7 @@ match the [Modal git guide](../modal/README.md#git-credentials-private-repositor
 | Variable | Where it's read | Purpose |
 |---|---|---|
 | `OPENSHELL_GATEWAY` | CLI machine / server | Gateway name to use; overrides `~/.config/openshell/active_gateway` (read by the SDK). `sandbox.openshell.cluster` takes precedence for managed. |
-| `TRIUNE_OPENSHELL_HOST_IMAGE` | CLI machine | Override the host image ref (default `ghcr.io/mrstrenggeheim/triune-host:latest`); `sandbox.openshell.image` is the managed equivalent |
+| `TRIUNE_OPENSHELL_HOST_IMAGE` | CLI machine / server | Host image to pull unless `sandbox.openshell.image` is configured |
 | `TRIUNE_OPENSHELL_SANDBOX_ENV` | CLI machine | Comma-separated launcher-side env var names to inject into the sandbox; `sandbox.openshell.env` is the managed equivalent |
 | `TRIUNE_RUNNER_ENV_PASSTHROUGH` | inside the sandbox (injected) | Extra env var names the host forwards to runners |
 | `GIT_TOKEN` / `GIT_USERNAME` | inside the sandbox (injected) | HTTPS credentials for private repository clone / fetch / push |

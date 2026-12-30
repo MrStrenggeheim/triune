@@ -117,16 +117,14 @@ def test_enqueue_model_change_payload_shape(tmp_path: Path) -> None:
     bridge_dir = tmp_path / "bridge"
     (bridge_dir / "inbox").mkdir(parents=True)
 
-    model_change_id = pi_native_bridge.enqueue_model_change(
-        bridge_dir, "databricks-claude-sonnet-4-6"
-    )
+    model_change_id = pi_native_bridge.enqueue_model_change(bridge_dir, "claude-sonnet-4-6")
 
     (path,) = list((bridge_dir / "inbox").glob("*.json"))
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["id"] == model_change_id
     assert model_change_id.startswith("model_change_")
     assert payload["type"] == "model_change"
-    assert payload["model"] == "databricks-claude-sonnet-4-6"
+    assert payload["model"] == "claude-sonnet-4-6"
     assert isinstance(payload["created_at"], (int, float))
 
 
@@ -271,7 +269,7 @@ def test_write_extension_files_defaults_tools_to_empty(tmp_path: Path) -> None:
 def test_refresh_config_auth_headers_replaces_only_auth(tmp_path: Path) -> None:
     """Refreshing the bearer rewrites only ``authHeaders``, leaving the rest.
 
-    The baked launch token dies with the ~1h Databricks OAuth lifetime; the
+    The baked launch token dies with the ~1h server token lifetime; the
     runner re-mints it into ``config.json`` each turn and the extension
     re-reads per request. The rewrite must touch only ``authHeaders`` so
     ``serverUrl`` / ``tools`` (read once at startup) stay intact.

@@ -53,7 +53,7 @@ export interface HarnessReadinessExplanation {
   description: string;
 }
 
-export type HarnessCredentialKind = "isaac" | "personal";
+export type HarnessCredentialKind = "personal";
 
 export const DEEPSEEK_HARNESS_ID = "deepseek-harness";
 export const DEEPSEEK_NODE_REQUIREMENT = "Node.js 24.9 or later";
@@ -63,10 +63,6 @@ export function harnessUsesOnlyApiKey(harness: string | null | undefined): boole
 }
 
 export const HARNESS_CREDENTIAL_COPY: Record<HarnessCredentialKind, HarnessReadinessExplanation> = {
-  isaac: {
-    label: "Isaac",
-    description: "Databricks-managed credential via the Unity Gateway",
-  },
   personal: {
     label: "Personal subscription",
     description: "Your own plan (e.g. Claude Pro/Max, ChatGPT Plus)",

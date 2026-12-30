@@ -3185,13 +3185,13 @@ describe("NewChatLandingScreen create flow", () => {
     vi.mocked(useHostModelOptions).mockReturnValue({
       data: [
         {
-          id: "triune-openai/system.ai.gpt-5-6-sol",
-          model: "triune-openai/system.ai.gpt-5-6-sol",
+          id: "triune-openai/team.gpt-5-6-sol",
+          model: "triune-openai/team.gpt-5-6-sol",
           displayName: "GPT 5.6 Sol",
         },
         {
-          id: "triune/databricks-claude-sonnet-4-6",
-          model: "triune/databricks-claude-sonnet-4-6",
+          id: "triune/claude-sonnet-4-6",
+          model: "triune/claude-sonnet-4-6",
           displayName: "Claude Sonnet 4.6",
         },
       ],
@@ -3206,11 +3206,11 @@ describe("NewChatLandingScreen create flow", () => {
     await waitForWorkspaceSeed();
     openAgentModels("ag_pi");
     const fullNameRow = document.querySelector(
-      '[data-testid="new-chat-landing-agent-model-triune-openai/system.ai.gpt-5-6-sol"]',
+      '[data-testid="new-chat-landing-agent-model-triune-openai/team.gpt-5-6-sol"]',
     );
     expect(fullNameRow).not.toBeNull();
     expect(fullNameRow).toHaveTextContent("GPT 5.6 Sol");
-    expect(fullNameRow).toHaveAttribute("title", "triune-openai/system.ai.gpt-5-6-sol");
+    expect(fullNameRow).toHaveAttribute("title", "triune-openai/team.gpt-5-6-sol");
     fireEvent.change(screen.getByTestId("new-chat-landing-agent-model-search"), {
       target: { value: "gpt sol" },
     });
@@ -3224,12 +3224,12 @@ describe("NewChatLandingScreen create flow", () => {
     await waitFor(() => expect(authenticatedFetch).toHaveBeenCalledTimes(1));
     const [, init] = vi.mocked(authenticatedFetch).mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.model_override).toBe("triune-openai/system.ai.gpt-5-6-sol");
+    expect(body.model_override).toBe("triune-openai/team.gpt-5-6-sol");
     expect(body.reasoning_effort).toBeUndefined();
     expect(body.labels?.["triune.wrapper"]).toBe("pi-native-ui");
     expect(
       JSON.parse(localStorage.getItem("triune:last-mode-by-harness") ?? "{}")["pi-native"]?.model,
-    ).toBe("triune-openai/system.ai.gpt-5-6-sol");
+    ).toBe("triune-openai/team.gpt-5-6-sol");
   });
 
   // TRIUNE-FULL-AUDIT-e1ec299d952180

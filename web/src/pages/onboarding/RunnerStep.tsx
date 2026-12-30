@@ -1,5 +1,7 @@
 // Modified for Triune.
 // Confirm laptop access before connecting to a preset server.
+import { useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Laptop } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import type { ConnectProgress } from "@/pages/onboarding/ServerSelectorV2";
@@ -14,6 +16,7 @@ import {
 export type Runner = "local";
 
 export function RunnerStep({
+  runnerTarget,
   installed,
   error,
   connection = null,
@@ -21,6 +24,7 @@ export function RunnerStep({
   onBack,
   onInstall,
 }: {
+  runnerTarget: string;
   /** Returning user (CLI installed) → "Open Triune"; new → "Install Triune". */
   installed?: boolean;
   /** A connect error to show above the actions. */
@@ -29,57 +33,61 @@ export function RunnerStep({
   connection?: ConnectProgress | null;
   onCancelConnect?: () => void;
   onBack: () => void;
-  onInstall: (runner: Runner) => void;
+  onInstall: (runner?: Runner) => void;
 }) {
+  const [shareLaptop, setShareLaptop] = useState(false);
+  const { origin, pathname } = new URL(runnerTarget);
   return (
     <div className="flex h-full flex-col px-2 pb-1 pt-3">
-      <OnboardingHeading>Where do you work today?</OnboardingHeading>
+      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2">
+        <OnboardingHeading>Where do you work today?</OnboardingHeading>
 
-      <div className="mt-2" />
-      <label htmlFor="runner-local">
-        <Card className="cursor-pointer flex-row pl-4 items-center shadow-card">
-          <input
-            id="runner-local"
-            type="radio"
-            name="runner"
-            checked
-            readOnly
-            className="size-[13px] shrink-0 appearance-none rounded-full border border-foreground text-foreground checked:bg-[radial-gradient(circle_at_center,currentColor_0_3px,transparent_3.5px)]"
-          />
-          <div className="flex flex-col">
-            <span className="flex items-center justify-start gap-1">
-              <Laptop className="size-4" aria-hidden />
-              My laptop
-            </span>
+        <p id="runner-destination" className="mb-2 text-center text-base wrap-anywhere">
+          <span className="sr-only">Server</span> <bdi dir="ltr">{origin + pathname}</bdi>
+        </p>
+        <label htmlFor="runner-local">
+          <Card className="cursor-pointer flex-row pl-4 items-center shadow-card">
+            <Checkbox
+              id="runner-local"
+              aria-describedby="runner-destination"
+              checked={shareLaptop}
+              onCheckedChange={(checked) => setShareLaptop(checked === true)}
+              disabled={connection !== null}
+            />
+            <div className="flex flex-col">
+              <span className="flex items-center justify-start gap-1">
+                <Laptop className="size-4" aria-hidden />
+                My laptop
+              </span>
 
-            <span className="text-center text-sm text-muted-foreground">
-              The server will be able to run agents on this laptop.
-            </span>
+              <span className="text-center text-sm text-muted-foreground">
+                The server will be able to run agents on this laptop.
+              </span>
+            </div>
+          </Card>
+        </label>
+
+        <p className="mx-auto mt-4 max-w-sm text-center text-base text-muted-foreground">
+          Leave My laptop unchecked to open the server without granting access to this computer.
+        </p>
+
+        {error && (
+          <div role="alert" className="text-base wrap-anywhere text-destructive">
+            <span className="font-medium">Couldn&apos;t connect to the server: </span>
+            {error}
           </div>
-        </Card>
-      </label>
+        )}
 
-      <p className="mx-auto mt-4 max-w-sm flex-1 text-center text-base text-muted-foreground">
-        Automatically carry over your existing setup. Share sessions with your teammates. Use from
-        any device. Keep sessions running in the cloud.
-      </p>
-
-      {error && (
-        <div role="alert" className="text-base text-destructive">
-          <span className="font-medium">Couldn&apos;t connect to the server: </span>
-          {error}
-        </div>
-      )}
-
-      <ConnectStatus connection={connection} onCancel={onCancelConnect} />
+        <ConnectStatus connection={connection} onCancel={onCancelConnect} />
+      </div>
 
       <OnboardingRail>
         <OnboardingBackButton onClick={onBack} disabled={connection !== null} />
         <InstallActionButton
-          installed={installed}
+          installed={!shareLaptop || installed}
           disabled={connection !== null}
           loading={connection !== null && connection.phase !== "authenticating"}
-          onClick={() => onInstall("local")}
+          onClick={() => onInstall(shareLaptop ? "local" : undefined)}
         />
       </OnboardingRail>
     </div>

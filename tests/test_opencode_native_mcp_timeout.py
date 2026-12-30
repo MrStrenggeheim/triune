@@ -115,7 +115,6 @@ def test_build_mcp_block_propagates_server_timeout() -> None:
             env={},
             url=None,
             headers={},
-            databricks_profile=None,
             timeout=300,  # MCPServerConfig.timeout set by spec author
         ),
         N(
@@ -126,7 +125,6 @@ def test_build_mcp_block_propagates_server_timeout() -> None:
             env={},
             url=None,
             headers={},
-            databricks_profile=None,
             timeout=None,  # no override → no timeout key expected
         ),
     ]

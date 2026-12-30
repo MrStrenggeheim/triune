@@ -1,35 +1,11 @@
 # Modified for Triune.
-"""E2E: a stale ambient ``DATABRICKS_BEARER`` must not poison codex gateway auth.
-
-Reproduces the poisoned-auth journey: the codex harness's generated
-Databricks ``auth.command`` prefers an ambient ``DATABRICKS_BEARER`` env var
-verbatim over the configured profile. A stale bearer exported in the user's
-shell (these tokens have a ~1h TTL) then poisons every turn with
-``403 Forbidden: Invalid Token``, and ``databricks auth login --profile <p>``
-does not help because the profile mint is never consulted.
-
-The journey is the user's own, driven end to end through a real codex CLI:
-
-1. The user's profile is healthy -- ``databricks auth token --profile oss``
-   mints a token the gateway accepts (the fake ``databricks`` CLI on PATH
-   stands in for a workspace the user just re-logged into).
-2. A stale ``DATABRICKS_BEARER`` sits exported in the environment.
-3. The user runs a codex turn on the Databricks gateway.
-
-Expected: the turn completes -- a stale ambient credential must not shadow a
-working configured auth source. Before the fix codex sent the dead bearer,
-the gateway rejected every attempt with 403, and the turn errored out.
-
-Self-contained: mocks only the gateway HTTP endpoint and the ``databricks``
-CLI binary; the codex CLI, the executor, and the generated auth command are
-all real. Requires no server, no credentials, and no network.
-"""
+"""An explicit Codex credential command takes precedence over stale shell keys."""
 
 from __future__ import annotations
 
 import http.server
 import json
-import os
+import shlex
 import threading
 from pathlib import Path
 from typing import Any
@@ -42,16 +18,11 @@ from triune.inner.executor import ExecutorError, TurnComplete
 from triune.spec.types import RetryPolicy
 
 STALE_BEARER = "stale-shell-bearer-token"
-FRESH_TOKEN = "fresh-profile-token"
+FRESH_TOKEN = "fresh-command-token"
 
 
 class _FakeGateway(http.server.ThreadingHTTPServer):
-    """Loopback stand-in for the Databricks Unity Gateway.
-
-    Accepts only ``Bearer <FRESH_TOKEN>`` (what the profile mints); any other
-    Authorization header gets the workspace's real-world rejection shape:
-    ``403 {"error_code": "403", "message": "Invalid Token"}``.
-    """
+    """Loopback Responses endpoint that accepts only the command credential."""
 
     def __init__(self) -> None:
         self.auth_headers_seen: list[str] = []
@@ -124,42 +95,13 @@ def _sse_text_response(text: str) -> bytes:
     ).encode()
 
 
-def _install_healthy_profile(tmp_path: Path, host: str) -> tuple[Path, Path, Path]:
-    """Set up the post-re-login state: a profile whose mint always works.
-
-    Returns (bin dir with the fake ``databricks`` CLI, cfg path, a marker file
-    the fake CLI touches so the test can tell whether the mint was consulted).
-    """
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    mint_marker = tmp_path / "mint-consulted"
-    fake_cli = bindir / "databricks"
-    fake_cli.write_text(
-        "#!/bin/sh\n"
-        f": >> {mint_marker}\n"
-        'case "$*" in *--help*) echo "usage"; exit 0;; esac\n'
-        f'echo \'{{"access_token":"{FRESH_TOKEN}"}}\'\n'
-    )
-    fake_cli.chmod(0o755)
-    cfg = tmp_path / "databrickscfg"
-    cfg.write_text(f"[oss]\nhost = {host}\n")
-    return bindir, cfg, mint_marker
-
-
 @pytest.mark.posix_only
 @pytest.mark.timeout(120)
 async def test_stale_ambient_bearer_does_not_poison_codex_gateway_auth(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A codex gateway turn must survive a stale ``DATABRICKS_BEARER`` in the shell.
-
-    The profile is healthy and the gateway accepts its freshly minted token,
-    so the only way this turn can fail is the ambient stale bearer shadowing
-    the profile -- the regression this guards: an auth.command that
-    short-circuits on ``DATABRICKS_BEARER`` never falls back to the working
-    mint, and the turn dies with the gateway's 403 "Invalid Token".
-    """
+    """Only the credential command can supply the token accepted by the gateway."""
     reason = cli_unavailable_reason("codex")
     if reason is not None:
         pytest.skip(f"requires a runnable 'codex' CLI; {reason}")
@@ -167,21 +109,15 @@ async def test_stale_ambient_bearer_does_not_poison_codex_gateway_auth(
     gateway = _FakeGateway()
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
     try:
-        bindir, cfg, mint_marker = _install_healthy_profile(tmp_path, gateway.host)
+        mint_marker = tmp_path / "command-used"
+        command = f"touch {shlex.quote(str(mint_marker))} && printf %s {FRESH_TOKEN}"
 
         workspace = tmp_path / "workspace"
         workspace.mkdir()
         codex_home = tmp_path / "codex-home"
         codex_home.mkdir()
 
-        # The user's shell state: a bearer exported long ago, now expired.
-        monkeypatch.setenv("DATABRICKS_BEARER", STALE_BEARER)
-        # Isolate from any ambient Databricks state on the test machine.
-        monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg))
-        monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-        monkeypatch.delenv("DATABRICKS_HOST", raising=False)
-        monkeypatch.delenv("DATABRICKS_TOKEN", raising=False)
-        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("OPENAI_API_KEY", STALE_BEARER)
         monkeypatch.setenv("CODEX_HOME", str(codex_home))
         # Keep any corporate proxy out of the loopback gateway path.
         monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -190,7 +126,8 @@ async def test_stale_ambient_bearer_does_not_poison_codex_gateway_auth(
         executor = CodexExecutor(
             cwd=str(workspace),
             gateway=True,
-            databricks_profile="oss",
+            base_url_override=f"{gateway.host}/v1",
+            gateway_auth_command=command,
             model="mock-model",
             enable_web_search=False,
             skills_filter="none",
@@ -210,12 +147,9 @@ async def test_stale_ambient_bearer_does_not_poison_codex_gateway_auth(
 
         errors = [e for e in events if isinstance(e, ExecutorError)]
         completions = [e for e in events if isinstance(e, TurnComplete)]
-        assert not errors, (
-            "codex gateway turn failed with a healthy profile because the stale "
-            f"ambient DATABRICKS_BEARER shadowed it: {errors[0].message!r}; "
-            f"profile mint consulted: {mint_marker.exists()}; "
-            f"gateway saw auth headers: {sorted(set(gateway.auth_headers_seen))}"
-        )
+        assert not errors, errors
+        assert mint_marker.exists()
+        assert f"Bearer {STALE_BEARER}" not in gateway.auth_headers_seen
         assert len(completions) == 1, events
         assert completions[0].response == "gateway says hello"
         # The completed turn must have authenticated with a working token,

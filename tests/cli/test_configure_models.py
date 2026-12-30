@@ -24,11 +24,8 @@ credential opens level 3 — ``Make default`` (only when not already the
 default), ``Remove``, and ``← Back``. Going back / exiting is also Esc on a TTY
 or ``q`` on the numbered fallback. Under ``CliRunner`` stdin is not a TTY, so
 the selector routes through the **numbered fallback** (1-based; ``q`` aborts).
-The add menu is scoped to the
-harness entered (Claude → Anthropic key / Claude sub / gateway / databricks;
-Codex → OpenAI key / ChatGPT sub / OpenRouter key / gateway / other /
-databricks). The add flow no longer asks "make default?": a credential
-auto-becomes the default for any family with no existing default.
+The add menu is scoped to the selected harness.
+A credential becomes the default for any family with no existing default.
 
 The per-family-default invariant (a Claude default and a Codex default
 coexist; selecting a provider sets only its harness's default) is the most
@@ -41,7 +38,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tomllib
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -91,7 +87,6 @@ def isolated_config(tmp_path, monkeypatch):
         "GEMINI_API_KEY",
         "ANTIGRAVITY_API_KEY",
         "OPENROUTER_API_KEY",
-        "DATABRICKS_TOKEN",
         "CURSOR_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
@@ -360,7 +355,7 @@ def test_configure_models_add_gateway_openrouter_chat_wire(isolated_config) -> N
     """
     # L1 2=Codex → L2 1=+Add → scoped openai menu 3="Gateway — custom base
     # URL + key" (order: OpenAI key, ChatGPT sub, Gateway, OpenRouter,
-    # Databricks, Other) → name; base_url; key; surfaces select 2="Codex /
+    # Other) → name; base_url; key; surfaces select 2="Codex /
     # OpenAI only"; wire 2=Chat; default model "qwen/q" → L2 q=back → L1 q=exit.
     stdin = (
         "\n".join(
@@ -570,18 +565,211 @@ def test_add_menu_options_are_friendly_and_credential_aware() -> None:
     assert other.kind == "key" and other.provider is None
 
 
-def test_add_menu_options_ordering() -> None:
-    """The add menu orders: API key → subscription → extras → Databricks → Other.
+@pytest.mark.parametrize("family", [ANTHROPIC_FAMILY, OPENAI_FAMILY, GEMINI_FAMILY, "pi"])
+def test_add_menu_can_be_cancelled_without_changes(isolated_config, family) -> None:
+    from triune.cli_config import _configure_harness_add
 
-    Proves the user-requested ordering, in both the full menu and each
-    family-scoped subset (the menu actually shown after drilling into a
-    harness): the first-party API key(s) and subscription(s) lead, the
-    cross-vendor extras follow alphabetically (Gateway before OpenRouter),
-    and Databricks sits just above the catch-all "Other". A regression to
-    the old interleaved order (or Other above Databricks) fails here.
-    """
-    # Full menu: first-party keys (OpenAI, Anthropic, Gemini), then
-    # subscriptions, then Gateway, OpenRouter, Databricks, Other.
+    with CliRunner().isolation(input="q\n"):
+        assert _configure_harness_add(family) is None
+    assert not (isolated_config / "config.yaml").exists()
+
+
+def test_invalid_model_route_does_not_replace_saved_key(isolated_config) -> None:
+    import click
+
+    from triune.cli_config import _configure_harness_add
+
+    secrets.store_secret("openai", "original")
+    with (
+        CliRunner().isolation(input="1\nreplacement\nsystem.ai.invalid\n"),
+        pytest.raises(click.ClickException, match="Unsupported model route"),
+    ):
+        _configure_harness_add(OPENAI_FAMILY)
+    assert secrets.load_secret("openai") == "original"
+    assert not (isolated_config / "config.yaml").exists()
+
+
+@pytest.mark.parametrize("prefix", ["", "TRIUNE_"])
+@pytest.mark.parametrize(
+    "vendor, family, choice, endpoint, wire",
+    [
+        ("openai", "openai", "1", "https://gateway.invalid/team/v1", None),
+        ("anthropic", "anthropic", "1", "https://gateway.invalid/team", None),
+        ("openrouter", "openai", "4", "https://openrouter.ai/api/v1", "chat"),
+        ("gemini", "gemini", "1", "https://gateway.invalid/gemini", None),
+    ],
+)
+def test_add_and_readd_detected_key_keeps_destination(
+    isolated_config, monkeypatch, prefix, vendor, family, choice, endpoint, wire
+) -> None:
+    from triune.cli_config import _configure_harness_add
+
+    key = prefix + vendor.upper() + "_API_KEY"
+    monkeypatch.setenv(key, "synthetic-private")
+    companion = "GOOGLE_GEMINI" if vendor == "gemini" else family.upper()
+    monkeypatch.setenv(
+        prefix + companion + "_BASE_URL",
+        "https://unrelated.invalid" if vendor == "openrouter" else endpoint,
+    )
+    monkeypatch.setenv(prefix + "ANTHROPIC_MODEL", "gateway-model")
+    path = isolated_config / "config.yaml"
+    path.write_text(f"dismissed_detections: [other, {vendor}]\n")
+    for typed in ("", "user-choice"):
+        with CliRunner().isolation(input=f"{choice}\ny\n{typed}\n"):
+            assert _configure_harness_add(family)
+        config = _config_yaml(isolated_config)
+        assert config["dismissed_detections"] == ["other"]
+        providers = load_providers(config)
+        assert list(providers) == [vendor]
+        block = providers[vendor].families[family]
+        assert block.base_url == endpoint
+        assert block.api_key_ref == f"env:{key}"
+        assert block.wire_api == wire
+        if typed or family == "anthropic":
+            assert block.models["default"] == (typed or "gateway-model")
+        assert "synthetic-private" not in path.read_text()
+        assert not (isolated_config / "secrets.json").exists()
+
+
+@pytest.mark.parametrize("operation", ["adopt", "paste"])
+@pytest.mark.parametrize(
+    "original",
+    ["api_key: [synthetic-private", "[]", "providers: false", "null"],
+)
+def test_cli_rejects_malformed_config_before_mutation(
+    isolated_config, monkeypatch, operation, original
+) -> None:
+    import click
+
+    from triune.cli_config import _adopt_detected_providers, _configure_harness_add
+
+    path = isolated_config / "config.yaml"
+    path.write_text(original)
+    if operation == "adopt":
+        monkeypatch.setenv("OPENAI_API_KEY", "synthetic-private")
+    with (
+        CliRunner().isolation(input="1\nreplacement\nmodel\n"),
+        pytest.raises(click.ClickException) as exc,
+    ):
+        if operation == "adopt":
+            _adopt_detected_providers()
+        else:
+            _configure_harness_add(OPENAI_FAMILY)
+    assert "synthetic-private" not in str(exc.value)
+    assert path.read_text() == original
+    assert not (isolated_config / "secrets.json").exists()
+
+
+def test_cli_gateway_rotation_rolls_back_after_failed_replace(isolated_config, monkeypatch):
+    import click
+
+    from triune.cli_config import _configure_harness_add
+
+    def add(endpoint, token):
+        with CliRunner().isolation(input=f"3\nteam\n{endpoint}\n{token}\n1\n2\nmodel\nmodel\n"):
+            assert _configure_harness_add(OPENAI_FAMILY)
+
+    add("https://old.invalid", "previous")
+    path = isolated_config / "config.yaml"
+    before = path.read_bytes()
+    slots = isolated_config / "secrets.json"
+    old_secrets = slots.read_bytes()
+
+    def fail(source, target):
+        assert target == path
+        assert secrets.load_secret("team") == "previous"
+        raise OSError("synthetic-private")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, "replace", fail)
+        with pytest.raises(click.ClickException) as exc:
+            add("https://new.invalid", "synthetic-private")
+    assert "synthetic-private" not in str(exc.value)
+    assert path.read_bytes() == before and slots.read_bytes() == old_secrets
+    assert not list(isolated_config.glob(".config.yaml.*"))
+    add("https://new.invalid", "replacement")
+    provider = load_providers(_config_yaml(isolated_config))["team"]
+    assert secrets.load_secret("team") == "previous"
+    assert provider.default_families == {"anthropic", "openai"}
+    for family in ("openai", "anthropic"):
+        resolved = provider.family(family)
+        assert resolved.base_url == "https://new.invalid"
+        assert resolved.api_key == "replacement"
+
+
+def test_repeated_key_rotation_keeps_one_provider(isolated_config):
+    from triune.cli_config import _configure_harness_add
+
+    for token in ("first", "second", "third"):
+        with CliRunner().isolation(input=f"1\n{token}\nmodel\n"):
+            assert _configure_harness_add(OPENAI_FAMILY)
+        providers = load_providers(_config_yaml(isolated_config))
+        assert list(providers) == ["openai"]
+        resolved = providers["openai"].family("openai")
+        assert resolved is not None and resolved.api_key == token
+
+
+def test_failed_detection_preserves_existing_destination(isolated_config, monkeypatch):
+    from triune.cli_config import _configure_harness_add
+    from triune.onboarding.harness_auth import adopt_env_credential
+
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-private")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.invalid/v1")
+    assert adopt_env_credential(family="openai", env_var="OPENAI_API_KEY").stored
+    path = isolated_config / "config.yaml"
+    before = path.read_bytes()
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://user:synthetic-private@gateway.invalid")
+    result = adopt_env_credential(family="openai", env_var="OPENAI_API_KEY")
+    assert not result.stored and "synthetic-private" not in str(result)
+    with CliRunner().isolation(input="1\ny\n") as streams:
+        assert _configure_harness_add(OPENAI_FAMILY) is None
+        assert b"synthetic-private" not in streams[0].getvalue()
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "name, setter, prefix",
+    [
+        ("cursor", "_set_cursor_api_key", "crsr_"),
+        ("antigravity", "_set_antigravity_api_key", "AIza"),
+        ("copilot", "_set_copilot_github_token", "gho_"),
+    ],
+)
+def test_sdk_key_rotation_failure_leaves_previous_slot(
+    isolated_config, monkeypatch, name, setter, prefix
+):
+    import click
+
+    from triune import cli_config
+
+    path = isolated_config / "config.yaml"
+    path.write_text("copilot: {github_host: team.invalid}\nantigravity: {model: gemini-test}\n")
+    for var in ("COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    set_key = getattr(cli_config, setter)
+    with CliRunner().isolation(input=f"{prefix}previous\n"):
+        assert set_key()
+    before = path.read_bytes()
+    assert _config_yaml(isolated_config)["copilot"]["github_host"] == "team.invalid"
+    assert _config_yaml(isolated_config)["antigravity"]["model"] == "gemini-test"
+
+    def fail(*args):
+        raise OSError("synthetic-private")
+
+    monkeypatch.setattr(cli_config, "_save_global_config", fail)
+    with (
+        CliRunner().isolation(input=f"{prefix}synthetic-private\n"),
+        pytest.raises(click.ClickException) as exc,
+    ):
+        set_key()
+    assert "synthetic-private" not in str(exc.value)
+    assert secrets.load_secret(name) == prefix + "previous"
+    assert "synthetic-private" not in (isolated_config / "secrets.json").read_text()
+    assert path.read_bytes() == before
+
+
+def test_add_menu_options_ordering() -> None:
+    """Keep the supported credentials in their established order."""
     full = [o.label.split(None, 1)[1] for o in add_menu_options()]
     assert full == [
         "OpenAI — API key",
@@ -592,33 +780,25 @@ def test_add_menu_options_ordering() -> None:
         "Pi — original auth",
         "Gateway — custom base URL + key",
         "OpenRouter — API key",
-        "Databricks — workspace",
         "Other provider — API key",
         # Bedrock is appended last so it never shifts the established order.
         "AWS Bedrock — API key",
     ]
 
-    # Codex (openai) scoped: API key, subscription, Gateway, OpenRouter,
-    # Databricks, Other — Databricks immediately above Other.
     codex = [o.label.split(None, 1)[1] for o in add_menu_options_for_family(OPENAI_FAMILY)]
     assert codex == [
         "OpenAI — API key",
         "ChatGPT — subscription",
         "Gateway — custom base URL + key",
         "OpenRouter — API key",
-        "Databricks — workspace",
         "Other provider — API key",
     ]
-    assert codex.index("Databricks — workspace") < codex.index("Other provider — API key")
 
-    # Claude (anthropic) scoped: API key, subscription, Gateway, Databricks
-    # (no OpenRouter / Other — those are openai-family).
     claude = [o.label.split(None, 1)[1] for o in add_menu_options_for_family(ANTHROPIC_FAMILY)]
     assert claude == [
         "Anthropic — API key",
         "Claude — subscription (Pro/Max)",
         "Gateway — custom base URL + key",
-        "Databricks — workspace",
         "AWS Bedrock — API key",
     ]
 
@@ -626,115 +806,21 @@ def test_add_menu_options_ordering() -> None:
     assert gemini == [
         "Gemini — API key",
         "Gemini API gateway — URL + key",
-        "Databricks — profile",
     ]
 
 
-def test_add_menu_databricks_option_gated_on_extra(monkeypatch) -> None:
-    """The Databricks option stays visible without the SDK, with the hint.
-
-    The `databricks` extra (databricks-sdk) is no longer a default
-    dependency, so the add menu gates the Databricks flow on it: the option
-    is never hidden (discoverability), but its description switches from
-    the routing explanation to the install hint when the SDK is absent.
-    A failure means a bare-OSS user either loses the option entirely or
-    sees the routing description for a flow that would abort on selection.
-    """
-    # Patch the symbol configure_models bound at import — the menu builder
-    # calls this exact name, so the patch deterministically simulates a
-    # bare install without touching the process-wide importlib machinery.
-    monkeypatch.setattr(
-        "triune.onboarding.configure_models.databricks_sdk_installed",
-        lambda: False,
-    )
-    options = add_menu_options()
-    databricks = next(o for o in options if o.label.endswith("Databricks — workspace"))
-    # The label (and thus menu presence/ordering) is unchanged; only the
-    # description carries the gate.
-    assert databricks.kind == "databricks"
-    assert databricks.description == (
-        "Requires the Databricks extra — select for the install command."
-    )
-
-    monkeypatch.setattr(
-        "triune.onboarding.configure_models.databricks_sdk_installed",
-        lambda: True,
-    )
-    options = add_menu_options()
-    databricks = next(o for o in options if o.label.endswith("Databricks — workspace"))
-    assert "Unity Gateway" in databricks.description
-
-
-def test_configure_models_add_databricks_aborts_without_extra(
-    isolated_config, monkeypatch
-) -> None:
-    """Selecting Databricks without the SDK aborts before any side effect.
-
-    Drives the real add flow (Claude → +Add → Databricks) with the SDK
-    absent. The gate must return to the menu without prompting for a
-    workspace URL, running `databricks auth login`, `ucode configure`, or
-    writing a provider entry. A failure here (non-zero exit via the raising
-    login stub, or a written provider) means the gate ran after a side
-    effect — exactly the bug it exists to prevent: signing the user into a
-    workspace that routing then can't use.
-    """
-    # cli.py's databricks branch resolves databricks_sdk_installed from the
-    # source module at call time, so patching the module attribute is seen.
-    monkeypatch.setattr(
-        "triune.onboarding.databricks_config.databricks_sdk_installed",
-        lambda: False,
-    )
-
-    def _login_must_not_run(*args: object, **kwargs: object) -> str:
-        """Stub that fails the test if the Databricks login is reached."""
-        raise AssertionError(
-            "login_databricks_workspace ran despite the missing databricks "
-            "extra — the gate must abort before the browser login."
-        )
-
-    monkeypatch.setattr(
-        "triune.onboarding.setup.login_databricks_workspace",
-        _login_must_not_run,
-    )
-
-    # L1: 1=Claude → L2 (empty): 1=+Add → Claude-scoped menu: 4=Databricks
-    # (key, subscription, gateway, then Databricks) → gate aborts back to
-    # L2: q=back → L1: q=exit. If the gate were broken, the next stdin line
-    # ("q") would be consumed as the workspace URL and the login stub would
-    # raise, failing the invoke with a non-zero exit code.
-    stdin = "\n".join(["1", "1", "4", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-
-    # No provider entry was persisted — the add aborted cleanly.
-    cfg = _config_yaml(isolated_config)
-    assert cfg.get("providers", {}) == {}
-
-
 @pytest.mark.parametrize(
-    "kind,name,profile,expected",
+    "kind,name,expected",
     [
-        ("subscription", "claude-subscription", None, "Subscription"),
-        ("subscription", "codex-subscription", None, "Subscription"),
-        ("key", "anthropic", None, "Anthropic API Key"),
-        ("key", "openai", None, "OpenAI API Key"),
-        ("databricks", "databricks", "oss", "Databricks (oss)"),
-        ("databricks", "databricks", None, "Databricks"),
-        ("gateway", "my-proxy", None, "My-Proxy"),
+        ("subscription", "claude-subscription", "Subscription"),
+        ("subscription", "codex-subscription", "Subscription"),
+        ("key", "anthropic", "Anthropic API Key"),
+        ("key", "openai", "OpenAI API Key"),
+        ("gateway", "my-proxy", "My-Proxy"),
     ],
 )
-def test_credential_label_by_kind(
-    kind: str, name: str, profile: str | None, expected: str
-) -> None:
-    """The shared credential label names each kind consistently.
-
-    Proves the single source of truth used by BOTH ``configure harnesses``
-    and the ``/model`` readout: a subscription is always "Subscription"
-    (never the brand/cli name), a vendor key is "<Vendor> API Key", and
-    Databricks names its profile. A drift here would make the two surfaces
-    disagree — the exact inconsistency the shared helper was added to fix.
-    """
-    assert credential_label(kind, name, profile=profile) == expected
+def test_credential_label_by_kind(kind: str, name: str, expected: str) -> None:
+    assert credential_label(kind, name) == expected
 
 
 @pytest.mark.parametrize("family", ["anthropic", "openai", "gemini"])
@@ -755,7 +841,7 @@ def test_gateway_label_preserves_spelling_only_for_gemini(family):
     )
 
 
-@pytest.mark.parametrize("kind", ["key", "subscription", "gateway", "databricks", "local"])
+@pytest.mark.parametrize("kind", ["key", "subscription", "gateway", "local"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07997867df778c"
 )
@@ -764,7 +850,7 @@ def test_kind_glyph_uniform_display_width(kind: str) -> None:
 
     Proves the "ticket looks cramped" fix comes from the subscription
     glyph's VARIATION SELECTOR-16 (which makes ADMISSION TICKETS a 2-cell
-    emoji like 🔑 / 🌐 / 🧱), not ad-hoc padding. Width is measured via the
+    emoji like 🔑 / 🌐), not ad-hoc padding. Width is measured via the
     banner box's own ``_display_width`` (rich >= 14 ``cell_len``, which counts
     a VS16-forced wide emoji as the two cells terminals render). A regression
     that dropped the VS16 (or a glyph) yields width != 2.
@@ -914,118 +1000,6 @@ def test_remove_subscription_declined_keeps_it_and_login(isolated_config, monkey
     cfg = _config_yaml(isolated_config)
     # The subscription survived the declined removal.
     assert "claude-subscription" in cfg["providers"]
-
-
-def _write_databricks_provider(config_home) -> None:
-    """Persist a ``kind: databricks`` provider entry to the isolated config.
-
-    :param config_home: The tmp config-home directory (``isolated_config``).
-    """
-    config_path = os.path.join(config_home, "config.yaml")
-    with open(config_path, "w") as f:
-        yaml.safe_dump({"providers": {"databricks": {"kind": "databricks", "profile": "myws"}}}, f)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0772fb53df4d68"
-)
-def test_remove_databricks_cleans_ucode_wiring_without_asking(isolated_config) -> None:
-    """Remove on a databricks provider strips ucode's wiring as part of removal.
-
-    A databricks provider was wired by `ucode configure`, which (for codex
-    < 0.134.0) edits the user's real ~/.codex/config.toml — so a bare
-    entry-delete would leave codex routing through the workspace gateway.
-    Cleanup is the removal's expected behavior, so there is NO extra confirm:
-    the stdin below carries no confirm digit, and an unexpected prompt would
-    consume the trailing ``q``s and leave the entry in place (failing the
-    config assertion). Exercises the real cleanup against files under the
-    isolated tmp HOME — no stubs — so it also proves the default-path
-    resolution (``~/.codex/...``) and the user-key preservation.
-    """
-    _write_databricks_provider(isolated_config)
-    codex_dir = isolated_config / ".codex"
-    codex_dir.mkdir()
-    # The exact shape ucode's legacy layout leaves behind, merged into a
-    # user-owned key that must survive.
-    (codex_dir / "config.toml").write_text(
-        'model = "gpt-5.4"\n'
-        'profile = "ucode"\n'
-        "\n"
-        "[profiles.ucode]\n"
-        'model_provider = "ucode-databricks"\n'
-        "\n"
-        "[model_providers.ucode-databricks]\n"
-        'base_url = "https://example.databricks.com/ai-gateway/codex/v1"\n',
-        encoding="utf-8",
-    )
-    (codex_dir / "ucode.config.toml").write_text(
-        'model_provider = "ucode-databricks"\n', encoding="utf-8"
-    )
-    # L1 1=Claude → L2 1=select databricks → L3 2=Remove (acts immediately)
-    # → L2 q → L1 q.
-    stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-    cfg = _config_yaml(isolated_config)
-    # The provider entry is gone from config.yaml.
-    assert "databricks" not in cfg.get("providers", {})
-    doc = tomllib.loads((codex_dir / "config.toml").read_text(encoding="utf-8"))
-    # The invasive selector was stripped — bare codex no longer routes
-    # through the workspace. If present, Remove never invoked the cleanup.
-    assert "profile" not in doc
-    assert "profiles" not in doc
-    assert "model_providers" not in doc
-    # The user's own key survived the strip with its exact value.
-    assert doc["model"] == "gpt-5.4"
-    # ucode's sidecar is deleted too.
-    assert not (codex_dir / "ucode.config.toml").exists()
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bcb8990c5c11d1"
-)
-def test_remove_databricks_gemini_preserves_other_harness_wiring(isolated_config) -> None:
-    (isolated_config / "config.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "providers": {
-                    "agy-db": {"kind": "databricks", "profile": "test", "native_gemini": True}
-                }
-            }
-        )
-    )
-    codex_dir = isolated_config / ".codex"
-    codex_dir.mkdir()
-    wiring = codex_dir / "ucode.config.toml"
-    wiring.write_text('model_provider = "ucode-databricks"\n')
-    result = CliRunner().invoke(
-        cli,
-        ["setup"],
-        input="\n".join(["7", "3", "1", "2", "q", "q", "q"]) + "\n",
-    )
-    assert result.exit_code == 0, result.output
-    assert "agy-db" not in _config_yaml(isolated_config).get("providers", {})
-    assert wiring.read_text() == 'model_provider = "ucode-databricks"\n'
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7668f4eaa3cb5"
-)
-def test_remove_databricks_without_ucode_wiring_still_removes(isolated_config) -> None:
-    """Remove works when no ucode wiring exists on the machine.
-
-    The cleanup steps must all no-op gracefully (missing ~/.codex,
-    ~/.claude.json, sidecars) rather than erroring and blocking the
-    entry removal.
-    """
-    _write_databricks_provider(isolated_config)
-    # L1 1=Claude → L2 1=select databricks → L3 2=Remove → L2 q → L1 q.
-    stdin = "\n".join(["1", "1", "2", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-    cfg = _config_yaml(isolated_config)
-    # The provider entry is gone despite there being nothing to clean.
-    assert "databricks" not in cfg.get("providers", {})
 
 
 def test_render_listing_excludes_configured_subscription_clis(
@@ -1302,9 +1276,7 @@ def test_configure_models_add_other_provider_prompts_for_name(
 ) -> None:
     """The "Other provider" path is the one key case that still prompts for a name.
 
-    Per the UX rule (only gateway / "other" prompt for a name; presets,
-    subscriptions, and databricks derive theirs), adding via "Other provider
-    — API key" lets the user name the entry — useful for a custom name or
+    The custom provider path lets users name their entries and keep
     two configs for the same vendor. The pasted key is stored under that
     chosen name (``keychain:<name>``), not the catalog id, so custom names
     don't collide. A failure means the "other" path stopped prompting or
@@ -1313,12 +1285,7 @@ def test_configure_models_add_other_provider_prompts_for_name(
     # The first "other" provider is xai (an openai-family vendor); clear its
     # env var so detection doesn't add a "use the detected key?" prompt.
     monkeypatch.delenv("XAI_API_KEY", raising=False)
-    # "Other" is openai-family, so it lives in the Codex add menu. L1 2=Codex
-    # → L2 1=+Add → openai menu 6="Other provider — API key" (order: OpenAI
-    # key, ChatGPT sub, Gateway, OpenRouter, Databricks, Other) → which
-    # provider → xAI(1) → NAME "my-xai" → key → default model blank → L2
-    # q=back → L1 q=exit.
-    stdin = "\n".join(["2", "1", "6", "1", "my-xai", "sk-xai-test", "", "q", "q"]) + "\n"
+    stdin = "\n".join(["2", "1", "5", "1", "my-xai", "sk-xai-test", "", "q", "q"]) + "\n"
     result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
 
@@ -1422,7 +1389,7 @@ def test_configure_models_add_openrouter_key_uses_vendor_endpoint_and_chat_wire(
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     # OpenRouter key is openai-family → Codex add menu. L1 2=Codex → L2
     # 1=+Add → openai menu 4="OpenRouter — API key" (order: OpenAI key,
-    # ChatGPT sub, Gateway, OpenRouter, Databricks, Other) → key → default
+    # ChatGPT sub, Gateway, OpenRouter, Other) → key → default
     # model blank → L2 q=back → L1 q=exit.
     stdin = "\n".join(["2", "1", "4", "sk-or-test", "", "q", "q"]) + "\n"
     result = CliRunner().invoke(cli, ["setup"], input=stdin)
@@ -1431,258 +1398,6 @@ def test_configure_models_add_openrouter_key_uses_vendor_endpoint_and_chat_wire(
     entry = _config_yaml(isolated_config)["providers"]["openrouter"]["openai"]
     assert entry["base_url"] == "https://openrouter.ai/api/v1"  # NOT api.openai.com
     assert entry["wire_api"] == "chat"  # OpenRouter is Chat-Completions-only
-
-
-def test_promote_global_auth_backfills_databricks_for_existing_configs(isolated_config) -> None:
-    """An old ``auth:``-only config self-heals into a databricks provider.
-
-    Before this PR, ``setup`` wrote only the global ``auth: {type: databricks}``
-    block, invisible to ``configure harnesses``. Existing users would still see no
-    databricks even after upgrading — unless they re-ran ``setup``.
-    ``_promote_global_auth_to_provider`` backfills that block into a first-class
-    ``kind: databricks`` providers entry on the next ``configure harnesses`` open,
-    defaulting both families (the config only ever had the auth: block, so
-    routing already used databricks for both).
-    """
-    from triune.cli import _save_global_config
-    from triune.cli_config import _promote_global_auth_to_provider
-
-    _save_global_config({"auth": {"type": "databricks", "profile": "oss"}})
-
-    assert _promote_global_auth_to_provider() == "databricks"
-
-    cfg = load_config()
-    providers = load_providers(cfg)
-    assert "databricks" in providers
-    assert providers["databricks"].profile == "oss"
-    assert get_default_provider(cfg, "anthropic").name == "databricks"
-    assert get_default_provider(cfg, "openai").name == "databricks"
-
-    # Idempotent: a databricks provider already exists, so re-opening configure
-    # does not double-promote (would otherwise churn the config every open).
-    assert _promote_global_auth_to_provider() is None
-
-
-def test_promote_global_auth_respects_explicit_default(isolated_config) -> None:
-    """Promotion mirrors routing precedence: an explicit provider default wins.
-
-    Routing puts an explicit ``providers:`` default ahead of the ``auth:`` block,
-    so when a family already has a provider default, the backfilled databricks
-    must NOT steal it — it only claims families with no existing default. Here
-    an explicit anthropic key default is kept while databricks takes openai.
-    """
-    from triune.cli import _save_global_config
-    from triune.cli_config import _promote_global_auth_to_provider
-
-    _save_global_config(
-        {
-            "auth": {"type": "databricks", "profile": "oss"},
-            "providers": {
-                "anthropic": {
-                    "kind": "key",
-                    "default": True,
-                    "anthropic": {
-                        "base_url": "https://api.anthropic.com",
-                        "api_key_ref": "keychain:anthropic",
-                        "models": {"default": "claude-opus-4-8"},
-                    },
-                },
-            },
-        }
-    )
-
-    assert _promote_global_auth_to_provider() == "databricks"
-
-    cfg = load_config()
-    # Explicit anthropic default untouched; databricks only took the open
-    # (openai) family — exactly what routing would resolve.
-    assert get_default_provider(cfg, "anthropic").name == "anthropic"
-    assert get_default_provider(cfg, "openai").name == "databricks"
-
-
-def test_promote_global_auth_noop_without_databricks_auth(isolated_config) -> None:
-    """No databricks ``auth:`` block → nothing to backfill (returns None)."""
-    from triune.cli import _save_global_config
-    from triune.cli_config import _promote_global_auth_to_provider
-
-    # An api_key auth block (not databricks) must not synthesize a databricks
-    # provider, and a config with no auth: block at all is a clean no-op.
-    _save_global_config({"auth": {"type": "api_key", "api_key": "sk-x"}})
-    assert _promote_global_auth_to_provider() is None
-    assert "databricks" not in load_providers(load_config())
-
-
-def _databricks_add_menu_index() -> int:
-    """Return the 1-based numbered-fallback position of the Databricks option.
-
-    Computed from the live Claude-scoped add menu rather than hardcoded, so a
-    future reordering of :func:`add_menu_options` doesn't silently point this
-    test's piped stdin at the wrong row.
-
-    :returns: The 1-based index of the ``databricks``-kind option within the
-        Claude (anthropic) add menu, e.g. ``4``.
-    """
-    from triune.onboarding.configure_models import add_menu_options_for_family
-    from triune.onboarding.provider_config import ANTHROPIC_FAMILY, DATABRICKS_KIND
-
-    opts = add_menu_options_for_family(ANTHROPIC_FAMILY)
-    return next(i for i, o in enumerate(opts) if o.kind == DATABRICKS_KIND) + 1
-
-
-@pytest.fixture()
-def _databricks_sdk_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Provide the SDK availability precondition for the mocked workspace flow."""
-    monkeypatch.setattr(
-        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
-    )
-
-
-@pytest.mark.usefixtures("_databricks_sdk_available")
-def test_configure_harnesses_add_databricks_normalizes_url_and_persists(
-    isolated_config, monkeypatch
-) -> None:
-    """The Databricks add branch normalizes the workspace URL, logs in + runs
-    ucode against that same URL, and persists a default ``databricks`` provider.
-
-    Drives the real ``_configure_harness_add`` databricks branch through the CLI
-    (numbered fallback), stubbing the SDK probe, the boundary helpers that shell out
-    (``login_databricks_workspace`` → returns a profile; ``configure_ucode_for_workspace``)
-    and ``ucode_workspace_exists`` (→ True). Asserts the user-entered
-    ``"example.cloud.databricks.com/"`` (no scheme, trailing slash) is normalized to
-    ``"https://example.cloud.databricks.com"`` for BOTH the login and the ucode call,
-    and that ``providers.databricks`` is written as the default. Added under the
-    Claude harness, so ucode is scoped to ``--agents claude`` (NOT codex/pi) and
-    the provider defaults only the Claude (anthropic) family. A regression in URL
-    handling, the per-harness scoping, or persistence surfaces here.
-    """
-    login_calls: list[str] = []
-    ucode_calls: list[tuple[str, list[str] | None]] = []
-    exists_calls: list[str] = []
-
-    def _fake_login(url: str, *, console: object | None = None) -> str:
-        login_calls.append(url)
-        return "my-ws"
-
-    def _fake_configure_ucode(url: str, *, agents: list[str] | None = None) -> None:
-        ucode_calls.append((url, agents))
-
-    def _fake_exists(url: str) -> bool:
-        exists_calls.append(url)
-        return True
-
-    # Patch at the source modules — the databricks branch imports these at call
-    # time, so the attribute lookup resolves to these stubs.
-    monkeypatch.setattr("triune.onboarding.setup.login_databricks_workspace", _fake_login)
-    monkeypatch.setattr(
-        "triune.onboarding.ucode_setup.configure_ucode_for_workspace", _fake_configure_ucode
-    )
-    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", _fake_exists)
-
-    db = _databricks_add_menu_index()
-    # L1 1=Claude → L2 1=+Add → add menu <db>=Databricks → workspace URL (no
-    # scheme + trailing slash, to exercise normalization) → L2 q=back → L1 q=exit.
-    stdin = "\n".join(["1", "1", str(db), "example.cloud.databricks.com/", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-
-    normalized = "https://example.cloud.databricks.com"
-    # Login + ucode each ran exactly once, against the normalized URL — if the
-    # branch dropped the scheme-prefixing or trailing-slash strip, these fail.
-    assert login_calls == [normalized]
-    assert exists_calls == [normalized]
-    # ucode is scoped to the drilled-in harness only: added under Claude →
-    # `--agents claude`, NOT the legacy claude,codex,pi. A regression to the
-    # hardcoded agent set (configuring/installing harnesses the user didn't
-    # pick) changes this and fails here.
-    assert ucode_calls == [(normalized, ["claude"])]
-
-    cfg = _config_yaml(isolated_config)
-    # Persisted as a kind=databricks provider keyed on the returned profile, and
-    # made the default for ONLY the Claude (anthropic) family it was added under
-    # — `default: "anthropic"`, not `True` (which would claim both families).
-    assert cfg["providers"]["databricks"] == {
-        "kind": "databricks",
-        "profile": "my-ws",
-        "default": "anthropic",
-    }
-    assert get_default_provider(cfg, "anthropic").name == "databricks"
-    # Codex was NOT configured in ucode, so it must NOT be defaulted to
-    # Databricks (that would route Codex through a workspace ucode never set up
-    # for it). It stays unset here — add Databricks under Codex to wire it.
-    assert get_default_provider(cfg, "openai") is None
-
-
-@pytest.mark.usefixtures("_databricks_sdk_available")
-def test_configure_harnesses_add_databricks_fails_loud_when_ucode_records_no_state(
-    isolated_config, monkeypatch
-) -> None:
-    """If ``ucode configure`` records no state for the workspace, the add aborts
-    loudly and persists NO databricks provider.
-
-    Guards against a half-configured provider: routing would otherwise silently
-    fall back. With ``ucode_workspace_exists`` → False the branch must raise, so
-    the command exits non-zero and ``providers`` stays empty.
-    """
-    monkeypatch.setattr(
-        "triune.onboarding.setup.login_databricks_workspace",
-        lambda url, *, console=None: "my-ws",
-    )
-    monkeypatch.setattr(
-        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
-        lambda url, *, agents=None: None,
-    )
-    # ucode "succeeded" but left no state for this workspace.
-    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: False)
-
-    db = _databricks_add_menu_index()
-    stdin = "\n".join(["1", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-
-    # The branch raised ClickException → non-zero exit with an explanatory message.
-    assert result.exit_code != 0
-    assert "recorded no state" in result.output
-    # Nothing was persisted — no half-configured databricks provider.
-    cfg = _config_yaml(isolated_config)
-    assert "databricks" not in cfg.get("providers", {})
-
-
-@pytest.mark.usefixtures("_databricks_sdk_available")
-def test_configure_harnesses_add_databricks_under_codex_scopes_to_codex(
-    isolated_config, monkeypatch
-) -> None:
-    """Adding Databricks under the Codex harness scopes ucode to ``--agents codex``
-    and defaults only the Codex (openai) family.
-
-    The mirror of the Claude-path test: the per-harness scoping must follow
-    whichever harness the user drilled into, so the Claude family is left
-    untouched here.
-    """
-    from triune.onboarding.configure_models import add_menu_options_for_family
-    from triune.onboarding.provider_config import DATABRICKS_KIND, OPENAI_FAMILY
-
-    ucode_calls: list[tuple[str, list[str] | None]] = []
-    monkeypatch.setattr(
-        "triune.onboarding.setup.login_databricks_workspace",
-        lambda url, *, console=None: "my-ws",
-    )
-    monkeypatch.setattr(
-        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
-        lambda url, *, agents=None: ucode_calls.append((url, agents)),
-    )
-    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
-
-    # Databricks position within the Codex (openai) add menu, computed live.
-    codex_opts = add_menu_options_for_family(OPENAI_FAMILY)
-    db = next(i for i, o in enumerate(codex_opts) if o.kind == DATABRICKS_KIND) + 1
-    # L1 2=Codex → L2 1=+Add → add menu <db>=Databricks → URL → q → q.
-    stdin = "\n".join(["2", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-
-    assert ucode_calls == [("https://example.cloud.databricks.com", ["codex"])]
-    cfg = _config_yaml(isolated_config)
-    assert get_default_provider(cfg, "openai").name == "databricks"
-    assert get_default_provider(cfg, "anthropic") is None
 
 
 def test_uninstalled_harness_shows_x_and_not_installed(isolated_config, monkeypatch) -> None:
@@ -2500,14 +2215,7 @@ def test_decline_install_returns_without_installing(isolated_config, monkeypatch
 # ── the Pi harness page ───────────────────────────────────────────────
 
 
-def test_pi_add_menu_offers_keys_gateway_databricks_but_no_subscription() -> None:
-    """The Pi-scoped add menu offers every credential pi can use — and only those.
-
-    pi consumes both model families, so both vendors' API keys, gateways,
-    OpenRouter, "Other provider", and Databricks all appear; the claude /
-    codex subscriptions must NOT (a CLI login is unusable outside its own
-    CLI — offering it would configure a credential pi silently can't use).
-    """
+def test_pi_add_menu_offers_keys_gateways_and_native_login() -> None:
     from triune.onboarding.provider_config import PI_SURFACE
 
     options = add_menu_options_for_family(PI_SURFACE)
@@ -2518,12 +2226,9 @@ def test_pi_add_menu_offers_keys_gateway_databricks_but_no_subscription() -> Non
     # claude/codex subscriptions must NOT appear — a CLI login is unusable
     # outside its own CLI, so offering one would configure a broken credential.
     assert not any(o.kind == "subscription" and o.cli in ("claude", "codex") for o in options)
-    # Both vendors' keys are offered (pi spans both families), plus the
-    # cross-vendor extras and Databricks.
     assert any(o.label.endswith("Anthropic — API key") for o in options)
     assert any(o.label.endswith("OpenAI — API key") for o in options)
     assert "gateway" in kinds
-    assert "databricks" in kinds
 
 
 def test_configure_harnesses_pi_page_sets_explicit_pi_default(isolated_config) -> None:
@@ -2633,59 +2338,6 @@ def test_configure_harnesses_pi_page_excludes_subscription_rows(isolated_config)
     assert "Subscription" not in pi_frame
 
 
-@pytest.mark.usefixtures("_databricks_sdk_available")
-def test_configure_harnesses_add_databricks_under_pi_scopes_to_pi(
-    isolated_config, monkeypatch
-) -> None:
-    """Adding Databricks under the Pi harness scopes ucode to ``--agents pi``
-    and defaults only the pi surface.
-
-    The pi mirror of the Claude/Codex-path tests: ucode must configure only
-    the pi tool, and the provider must claim only the explicit pi scope —
-    routing Claude/Codex through a workspace ucode never configured for
-    them would be the regression.
-    """
-    from triune.onboarding.configure_models import add_menu_options_for_family
-    from triune.onboarding.provider_config import (
-        DATABRICKS_KIND,
-        PI_SURFACE,
-        default_provider_for_harness,
-    )
-
-    ucode_calls: list[tuple[str, list[str] | None]] = []
-    monkeypatch.setattr(
-        "triune.onboarding.setup.login_databricks_workspace",
-        lambda url, *, console=None: "my-ws",
-    )
-    monkeypatch.setattr(
-        "triune.onboarding.ucode_setup.configure_ucode_for_workspace",
-        lambda url, *, agents=None: ucode_calls.append((url, agents)),
-    )
-    monkeypatch.setattr("triune.onboarding.ucode_setup.ucode_workspace_exists", lambda url: True)
-
-    # Databricks position within the Pi add menu, computed live.
-    pi_opts = add_menu_options_for_family(PI_SURFACE)
-    db = next(i for i, o in enumerate(pi_opts) if o.kind == DATABRICKS_KIND) + 1
-    # L1 6=Pi → L2 1=+Add → add menu <db>=Databricks → URL → q → q.
-    stdin = "\n".join(["6", "1", str(db), "https://example.cloud.databricks.com", "q", "q"]) + "\n"
-    result = CliRunner().invoke(cli, ["setup"], input=stdin)
-    assert result.exit_code == 0, result.output
-
-    # ucode ran once, for the pi agent only — not the legacy claude,codex,pi.
-    assert ucode_calls == [("https://example.cloud.databricks.com", ["pi"])]
-    cfg = _config_yaml(isolated_config)
-    # The provider claims only the explicit pi scope it was added under.
-    assert cfg["providers"]["databricks"] == {
-        "kind": "databricks",
-        "profile": "my-ws",
-        "default": "pi",
-    }
-    assert default_provider_for_harness(load_config(), "pi").name == "databricks"
-    # Claude/Codex stay unset — ucode never configured them for this workspace.
-    assert get_default_provider(cfg, "anthropic") is None
-    assert get_default_provider(cfg, "openai") is None
-
-
 def test_add_key_does_not_steal_pi_from_fallback_default(isolated_config) -> None:
     """A newly added key never claims the pi scope while a fallback serves pi.
 
@@ -2738,14 +2390,12 @@ def test_credential_label_cli_config_uses_provider_name() -> None:
     """A cli-config credential labels from the provider entry name.
 
     The display_name is ignored so cli-config providers show consistently
-    alongside other kinds (e.g. isaac-databricks-codex → Isaac-Databricks-Codex).
+    alongside other kinds (e.g. team-codex → Team-Codex).
     """
     from triune.onboarding.configure_models import credential_label
 
-    label = credential_label(
-        "cli-config", "isaac-databricks-codex", display_name="Databricks Unity Gateway"
-    )
-    assert label == "Isaac-Databricks-Codex"
+    label = credential_label("cli-config", "team-codex", display_name="Team Gateway")
+    assert label == "Team-Codex"
 
 
 def test_credential_label_cli_config_falls_back_to_entry_name() -> None:
@@ -2766,11 +2416,11 @@ def test_build_cli_config_provider_entry_shapes() -> None:
     """
     from triune.onboarding.configure_models import build_cli_config_provider_entry
 
-    assert build_cli_config_provider_entry("codex", "Databricks", "Databricks Unity Gateway") == {
+    assert build_cli_config_provider_entry("codex", "Team", "Team Gateway") == {
         "kind": "cli-config",
         "cli": "codex",
-        "model_provider": "Databricks",
-        "display_name": "Databricks Unity Gateway",
+        "model_provider": "Team",
+        "display_name": "Team Gateway",
     }
     # No display name → key omitted entirely (labels fall back to the
     # entry name), not written as None/empty.
@@ -2783,22 +2433,21 @@ def test_build_cli_config_provider_entry_shapes() -> None:
 
 # ── cli-config removal dismissal + re-add ────────────────────────────────────
 
-# The exact state `isaac configure codex` leaves behind: a custom provider
-# with self-contained auth in config.toml, and NO auth.json.
+# A custom Codex provider with self-contained auth and no auth.json.
 _CODEX_CONFIG_TOML = """
-model_provider = "Databricks"
+model_provider = "Team"
 
-[model_providers.Databricks]
-name = "Databricks Unity Gateway"
-base_url = "https://example.ai-gateway.cloud.databricks.com/codex/v1"
+[model_providers.Team]
+name = "Team Gateway"
+base_url = "https://models.example.com/codex/v1"
 
-[model_providers.Databricks.auth]
+[model_providers.Team.auth]
 command = "jq"
 """
 
 
 def _write_codex_config_toml(home) -> None:
-    """Write an isaac-style ``~/.codex/config.toml`` under the test HOME.
+    """Write a custom provider to the test home directory.
 
     :param home: The tmp HOME directory (the ``isolated_config`` fixture
         redirects ``$HOME`` there).
@@ -2824,7 +2473,7 @@ def test_remove_cli_config_credential_dismisses_detection(isolated_config) -> No
     cfg = _config_yaml(isolated_config)
     # Adopted as a real entry — the feature's golden path. Absence means
     # detection itself broke, not the removal under test.
-    assert "codex-databricks" in cfg["providers"]
+    assert "codex-team" in cfg["providers"]
 
     # Open 2: L1 2=Codex → L2 1=the credential → L3 1=Remove (it is the
     # codex default, so no "Make default" row precedes Remove) → q → q.
@@ -2832,15 +2481,15 @@ def test_remove_cli_config_credential_dismisses_detection(isolated_config) -> No
     result = CliRunner().invoke(cli, ["setup"], input=stdin)
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
-    assert "codex-databricks" not in cfg["providers"]
+    assert "codex-team" not in cfg["providers"]
     # The dismissal is what makes Remove stick — without it open 3 re-adopts.
-    assert cfg["dismissed_detections"] == ["codex-databricks"]
+    assert cfg["dismissed_detections"] == ["codex-team"]
 
     # Open 3: a plain reopen must NOT re-adopt the dismissed detection.
     result = CliRunner().invoke(cli, ["setup"], input="q\n")
     assert result.exit_code == 0, result.output
     cfg = _config_yaml(isolated_config)
-    assert "codex-databricks" not in cfg.get("providers", {})
+    assert "codex-team" not in cfg.get("providers", {})
 
 
 def test_add_menu_readds_dismissed_cli_config_credential(isolated_config) -> None:
@@ -2856,7 +2505,7 @@ def test_add_menu_readds_dismissed_cli_config_credential(isolated_config) -> Non
     _write_codex_config_toml(isolated_config)
     config_path = os.path.join(isolated_config, "config.yaml")
     with open(config_path, "w") as f:
-        yaml.safe_dump({"dismissed_detections": ["codex-databricks"]}, f)
+        yaml.safe_dump({"dismissed_detections": ["codex-team"]}, f)
 
     # The detected-config row is appended after the base codex-scoped
     # options; select() input is its 1-based index.
@@ -2868,12 +2517,12 @@ def test_add_menu_readds_dismissed_cli_config_credential(isolated_config) -> Non
     assert result.exit_code == 0, result.output
 
     cfg = _config_yaml(isolated_config)
-    entry = cfg["providers"]["codex-databricks"]
+    entry = cfg["providers"]["codex-team"]
     # The persisted entry pins the config.toml provider by name and keeps
     # the friendly display name for labels.
     assert entry["kind"] == "cli-config"
-    assert entry["model_provider"] == "Databricks"
-    assert entry["display_name"] == "Databricks Unity Gateway"
+    assert entry["model_provider"] == "Team"
+    assert entry["display_name"] == "Team Gateway"
     # Re-claims the codex (openai) default — there is no other credential.
     assert entry["default"] is True or entry.get("default") == "true"
     # The dismissal is cleared, so the credential behaves like an ordinary
@@ -3107,7 +2756,7 @@ def test_cursor_install_now_invokes_runner_without_index(
 
 
 # ── Antigravity auth flow ───────────────────────────────────────────────────
-# Antigravity (Gemini-native, no provider family) is row 7 on the overview (it
+# Antigravity (Gemini SDK, dedicated credential) is row 7 on the overview (it
 # follows Pi) and stores its key in the secret store + the ``antigravity:``
 # config block. The same drill-in also exposes native ``agy`` sign-in;
 # ``isolated_config`` clears ambient GEMINI_API_KEY / ANTIGRAVITY_API_KEY.
@@ -3567,15 +3216,13 @@ def test_configure_models_add_bedrock_writes_entry_and_secret(
     """
     # No exported token → the paste→keychain path (deterministic prompts).
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    # L1 1=Claude → L2 1=+Add → Claude menu 5='AWS Bedrock — API key'
-    # (1=Anthropic key, 2=Claude sub, 3=Gateway, 4=Databricks, 5=Bedrock) →
-    # name; base_url; pasted key; default model → L2 q=back → L1 q=exit.
+    # Claude → Add → Bedrock → name, endpoint, API key and default model.
     stdin = (
         "\n".join(
             [
                 "1",
                 "1",
-                "5",
+                "4",
                 "mybr",
                 "https://bedrock-runtime.us-east-1.amazonaws.com",
                 "absk-test",
@@ -3616,15 +3263,7 @@ def test_credential_label_bedrock_not_duplicated() -> None:
 
 
 def test_claude_subscription_relabeled_as_managed_gateway(tmp_path, monkeypatch) -> None:
-    """A Claude subscription backed by the managed gateway shows the gateway name.
-
-    Answers the "why don't we get a clean Claude-Databricks like Codex-Databricks"
-    gap: when Claude Code's managed settings deliver the gateway, both the
-    per-credential row label and the adoption callout name it "Databricks AI
-    Gateway" instead of the generic "Subscription". Display only — the entry is
-    a plain subscription (no new persisted shape). With no managed gateway the
-    label stays "Subscription".
-    """
+    """Managed Claude credentials display the gateway hostname in both views."""
     import json
 
     from triune.cli_config import _compact_credential_label, _credential_label
@@ -3645,21 +3284,18 @@ def test_claude_subscription_relabeled_as_managed_gateway(tmp_path, monkeypatch)
     assert _credential_label("claude", entry) == "Subscription"
     assert _compact_credential_label(det) == "Claude Subscription"
 
-    # Managed Databricks gateway present → both surfaces name it.
     settings = tmp_path / "managed-settings.json"
     settings.write_text(
         json.dumps(
             {
-                "env": {
-                    "ANTHROPIC_BASE_URL": "https://dbc.cloud.databricks.com/ai-gateway/anthropic"
-                },
+                "env": {"ANTHROPIC_BASE_URL": "https://models.example.com/anthropic"},
                 "apiKeyHelper": "print-token",
             }
         )
     )
     monkeypatch.setattr(ambient, "CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (settings,))
-    assert _credential_label("claude", entry) == "Databricks Unity Gateway"
-    assert _compact_credential_label(det) == "Databricks Unity Gateway"
+    assert _credential_label("claude", entry) == "models.example.com"
+    assert _compact_credential_label(det) == "models.example.com"
 
 
 def _cp1252_console():
@@ -3678,7 +3314,7 @@ def _cp1252_console():
 
 
 @pytest.mark.parametrize(
-    "kind", ["key", "subscription", "gateway", "local", "databricks", "cli-config", "bedrock"]
+    "kind", ["key", "subscription", "gateway", "local", "cli-config", "bedrock"]
 )
 def test_kind_glyph_falls_back_to_ascii_on_non_utf8_console(
     kind: str, monkeypatch: pytest.MonkeyPatch
@@ -3842,10 +3478,7 @@ def test_render_listing_default_marker_survives_non_utf8_console(
     assert "* default" in out
 
 
-def test_antigravity_gateway_setup_persists_native_provider(isolated_config, monkeypatch) -> None:
-    monkeypatch.setattr(
-        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: False
-    )
+def test_antigravity_gateway_setup_persists_native_provider(isolated_config) -> None:
     # Antigravity -> native providers -> add -> gateway; retain agy's model default.
     stdin = (
         "\n".join(
@@ -3904,7 +3537,6 @@ def test_gemini_gateway_setup_recovers_from_invalid_url(isolated_config, correct
     result = CliRunner().invoke(cli, ["setup"], input="\n".join(inputs) + "\n")
     assert result.exit_code == 0, result.output
     assert "OpenAI Responses and Chat Completions" in " ".join(result.output.split())
-    assert "Databricks — profile" in result.output
     assert "Traceback" not in result.output
     config = _config_yaml(isolated_config)
     if correct_url:
@@ -3914,38 +3546,6 @@ def test_gemini_gateway_setup_recovers_from_invalid_url(isolated_config, correct
     else:
         assert "demo-gemini" not in config.get("providers", {})
         assert secrets.load_secret("demo-gemini") is None
-
-
-@pytest.mark.parametrize("failure_at", ["config", "token"])
-def test_gemini_databricks_setup_recovers_from_auth_failure(
-    isolated_config, monkeypatch, failure_at
-) -> None:
-    from triune.errors import TriuneError
-
-    source = Mock()
-    if failure_at == "config":
-        source.side_effect = ValueError("Invalid refresh token; private-config-details")
-    else:
-        source.return_value.resolve.side_effect = TriuneError(
-            "Authentication failed; private-config-details"
-        )
-    monkeypatch.setattr(
-        "triune.harnesses.antigravity_native.credentials.databricks_token_source", source
-    )
-    monkeypatch.setattr(
-        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
-    )
-    result = CliRunner().invoke(
-        cli,
-        ["setup"],
-        input="\n".join(["7", "3", "1", "3", "work", "q", "q", "q"]) + "\n",
-    )
-    assert result.exit_code == 0, result.output
-    source.assert_called_once_with("work")
-    assert "databricks auth login --profile work" in " ".join(result.output.split()), result.output
-    assert "private-config-details" not in result.output
-    assert "Traceback" not in result.output
-    assert "databricks-gemini-work" not in _config_yaml(isolated_config).get("providers", {})
 
 
 @pytest.mark.parametrize("prefix", ["", "TRIUNE_"])
@@ -3986,13 +3586,35 @@ def test_detected_gemini_key_invalid_endpoint_returns_to_setup(isolated_config, 
     result = CliRunner().invoke(
         cli,
         ["setup"],
-        input="\n".join(["7", "4", "1", "1", "y", "", "q", "q", "q"]) + "\n",
+        input="\n".join(["7", "4", "1", "1", "y", "q", "q", "q"]) + "\n",
     )
     assert result.exit_code == 0, result.output
     assert "OpenAI Responses" in result.output, result.output
     assert "Traceback" not in result.output
     assert "gemini" not in _config_yaml(isolated_config).get("providers", {})
     assert secrets.load_secret("gemini") is None
+
+
+@pytest.mark.parametrize("second", ["2", "q"])
+def test_repair_multiple_defaults_is_all_or_nothing(isolated_config, second):
+    from triune.cli_config import _repair_conflicting_provider_defaults
+
+    entry = {
+        "kind": "gateway",
+        "default": ["openai", "gemini"],
+        "openai": {"base_url": "https://gateway.invalid/v1", "api_key_ref": "env:OPENAI_KEY"},
+        "gemini": {"base_url": "https://gateway.invalid/gemini", "api_key_ref": "env:GEMINI_KEY"},
+    }
+    _seed_config(isolated_config, {"first": dict(entry), "second": dict(entry)})
+    path = isolated_config / "config.yaml"
+    before = path.read_bytes()
+    with CliRunner().isolation(input=f"1\n{second}\n"):
+        assert _repair_conflicting_provider_defaults() is (second == "2")
+    if second == "q":
+        assert path.read_bytes() == before
+    else:
+        assert get_default_provider(load_config(), "gemini").name == "first"
+        assert get_default_provider(load_config(), "openai").name == "second"
 
 
 @pytest.mark.parametrize("choice", ["1", "2", "q", "\x1b"])
@@ -4040,32 +3662,3 @@ def test_setup_repairs_gemini_upgrade_default_conflict(isolated_config, choice, 
             == {key: value for key, value in entry.items() if key != "default"}
             for name, entry in original["providers"].items()
         )
-
-
-@pytest.mark.parametrize(
-    "profile_text",
-    [
-        "token = private-malformed-secret\n",
-        "[broken]\nhost = https://workspace.example\nprivate-malformed-secret\n",
-        "[broken]\nhost = https://one.example\nhost = https://two.example\n",
-    ],
-)
-def test_databricks_setup_recovers_from_malformed_profile(
-    isolated_config, monkeypatch, profile_text
-):
-    profile = isolated_config / "databrickscfg"
-    profile.write_text(profile_text)
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(profile))
-    monkeypatch.setattr(
-        "triune.onboarding.databricks_config.databricks_sdk_installed", lambda: True
-    )
-    result = CliRunner().invoke(
-        cli,
-        ["setup"],
-        input="\n".join(["7", "3", "1", "3", "broken", "q", "q", "q"]) + "\n",
-    )
-    assert result.exit_code == 0, result.output
-    assert "profile configuration" in " ".join(result.output.split())
-    assert "Traceback" not in result.output
-    assert "private-malformed-secret" not in result.output
-    assert "databricks-gemini-broken" not in _config_yaml(isolated_config).get("providers", {})

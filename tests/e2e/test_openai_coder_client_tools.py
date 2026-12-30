@@ -283,7 +283,6 @@ def test_openai_coder_lists_files_with_client_tools(
         name=f"coder-glob-{uid}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a coding assistant. Use client tools to list and read files.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -425,7 +424,6 @@ def test_openai_coder_writes_and_reads_file(
         name=f"coder-write-{uid}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a coding assistant. Use Write and Read tools as instructed.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

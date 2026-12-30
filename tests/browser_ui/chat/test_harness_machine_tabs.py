@@ -130,7 +130,7 @@ def _machines(chat: ChatSessionContract) -> dict[str, dict]:
         # Codex has no login check of its own, so its page refreshes the machine's readiness.
         contract.json(
             f"/v1/hosts/{host_id}/harnesses/refresh",
-            {"configured_harnesses": host["configured_harnesses"], "gateway_inference": {}},
+            {"configured_harnesses": host["configured_harnesses"]},
             method="POST",
         )
     return {"desk": desk, "lab": lab, "attic": attic}

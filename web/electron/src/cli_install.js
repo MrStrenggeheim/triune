@@ -4,7 +4,7 @@
 /**
  * In-app Triune CLI installation (macOS).
  *
- * Runs the bundled installer without optional Databricks dependencies to install `triune`
+ * Runs the bundled installer to install `triune`
  * in ~/.local/bin. Streams the installer's live output so the
  * setup page can show it in a terminal pane like the local server flow.
  *
@@ -37,7 +37,7 @@ const INSTALL_SCRIPT_NAME = "install_oss.sh";
  * resources (electron-builder `extraResources`); an unpackaged dev run reads it
  * from the repo `scripts/` dir. Null when neither exists.
  *
- * @param {{ resourcesPath?: string, dirname?: string }} [deps]
+ * @param {{ resourcesPath?: string, dirname?: string, packaged?: boolean }} [deps]
  * @returns {string | null}
  */
 function resolveInstallScript(deps = {}) {
@@ -46,7 +46,7 @@ function resolveInstallScript(deps = {}) {
   const candidates = [
     resourcesPath ? path.join(resourcesPath, INSTALL_SCRIPT_NAME) : null,
     // Dev: web/electron/src -> repo root scripts/install_oss.sh
-    path.join(dirname, "..", "..", "..", "scripts", INSTALL_SCRIPT_NAME),
+    deps.packaged ? null : path.join(dirname, "..", "..", "..", "scripts", INSTALL_SCRIPT_NAME),
   ].filter(Boolean);
   for (const candidate of candidates) {
     try {
@@ -256,7 +256,7 @@ async function installCli(deps = {}) {
   if (!uv.ok) return uv;
 
   onOutput("Installing the Triune CLI…\n");
-  const run = await runStreaming("sh", [scriptArg, "--non-interactive", "--no-databricks"], {
+  const run = await runStreaming("sh", [scriptArg, "--non-interactive"], {
     spawn: deps.spawn,
     onOutput,
     // Run under the (possibly PATH-augmented) env ensureUv resolved, so a

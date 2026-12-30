@@ -35,8 +35,8 @@ pytestmark = [
     pytest.mark.timeout(180),
 ]
 
-_INITIAL_MODEL = "system.ai.claude-opus-4-8[1m]"
-_TARGET_MODEL = "system.ai.glm-5-3"
+_INITIAL_MODEL = "claude-opus-4-8[1m]"
+_TARGET_MODEL = "glm-5-3"
 
 
 def _capture_pane(socket_path: Path) -> str:

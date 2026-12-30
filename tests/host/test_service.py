@@ -270,14 +270,10 @@ def test_service_entry_maps_fatal_host_exit(monkeypatch: pytest.MonkeyPatch) -> 
     assert service_entry.main() == 0
 
 
-def test_service_entry_waits_while_another_daemon_serves_the_workspace(
+def test_service_entry_waits_while_another_daemon_serves_the_url(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A service host next to another URL's daemon for its workspace waits.
-
-    Starting would be refused, and the service manager would restart the host
-    every few seconds; it starts once the other daemon is gone instead.
-    """
+    """The service waits for the daemon that owns its exact server target."""
     from types import SimpleNamespace
 
     from triune import cli as cli_module
@@ -285,9 +281,15 @@ def test_service_entry_waits_while_another_daemon_serves_the_workspace(
 
     monkeypatch.setattr(sys, "argv", ["service-entry", "--server", "https://ws.example.com"])
     monkeypatch.setattr(cli_module, "_resolve_host_server", lambda server: server)
-    sibling = SimpleNamespace(pid=4242, target="https://other.example.com/api/2.0/triune")
+    sibling = SimpleNamespace(pid=4242, target="https://ws.example.com")
     answers = [sibling, sibling, None]
-    monkeypatch.setattr(cli_module, "_same_workspace_daemon", lambda _url: answers.pop(0))
+
+    def find(target: str):
+        assert target == sibling.target
+        return answers.pop(0)
+
+    monkeypatch.setattr(cli_module, "_find_daemon_record", find)
+    monkeypatch.setattr(cli_module, "_daemon_owner_is_live", lambda record: record == sibling)
     sleeps: list[float] = []
     monkeypatch.setattr(service_entry.time, "sleep", sleeps.append)
     hosts: list[list[str]] = []
@@ -307,9 +309,9 @@ def test_service_entry_local_mode_does_not_wait(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(sys, "argv", ["service-entry", "--local"])
 
     def _unexpected(_url: str) -> None:
-        raise AssertionError("local mode has no workspace to wait for")
+        raise AssertionError("local mode has no remote server to wait for")
 
-    monkeypatch.setattr(cli_module, "_same_workspace_daemon", _unexpected)
+    monkeypatch.setattr(cli_module, "_find_daemon_record", _unexpected)
     hosts: list[list[str]] = []
     monkeypatch.setattr(cli_module.cli, "main", lambda **kwargs: hosts.append(kwargs["args"]))
 

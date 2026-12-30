@@ -61,11 +61,7 @@ _runner_llm_client: LLMClient | None = None
 def _get_runner_llm_client() -> LLMClient:
     """Return the runner-process LLM client, creating it on first use.
 
-    The client is constructed from the runner process's environment
-    variables, which include the Databricks credentials set up by the
-    runner entry point. This is intentionally separate from the AP
-    server's ``_get_llm_client()`` — the runner may have different
-    (or more) credentials than the Triune server.
+    The runner can have different provider credentials from the server.
 
     :returns: A ``llms.Client`` instance bound to this runner process.
     """
@@ -380,7 +376,7 @@ def register_mcp_routes(
         session_id: str,
         model: str,
     ) -> dict[str, str] | None:
-        from triune.spec.types import ApiKeyAuth, DatabricksAuth, ProviderAuth
+        from triune.spec.types import ApiKeyAuth, ProviderAuth
 
         spec_entry = _session_spec_cache.get(session_id)
         if spec_entry is None:
@@ -392,10 +388,15 @@ def register_mcp_routes(
         auth = getattr(spec.executor, "auth", None)
 
         if isinstance(auth, ProviderAuth):
-            return _resolve_provider_connection(auth.name, model)
+            connection = _resolve_provider_connection(auth.name, model)
+            if connection is None:
+                raise ValueError("No matching provider connection for summarization")
+            return connection
 
-        if isinstance(auth, DatabricksAuth):
-            return _resolve_databricks_connection(auth.profile, session_id)
+        if auth is None:
+            from triune.runtime.workflow import _load_global_auth
+
+            auth = _load_global_auth()
 
         if isinstance(auth, ApiKeyAuth):
             conn: dict[str, str] = {"api_key": auth.api_key}
@@ -403,34 +404,14 @@ def register_mcp_routes(
                 conn["base_url"] = auth.base_url
             return conn
 
-        _spec_has_legacy_profile = bool(
-            spec.executor.profile or (spec.executor.config or {}).get("profile")
-        )
-        if auth is None and not _spec_has_legacy_profile:
-            from triune.runtime.workflow import _load_global_auth
-
-            global_auth = _load_global_auth()
-            if isinstance(global_auth, DatabricksAuth):
-                return _resolve_databricks_connection(global_auth.profile, session_id)
-            if isinstance(global_auth, ApiKeyAuth):
-                conn = {"api_key": global_auth.api_key}
-                if global_auth.base_url:
-                    conn["base_url"] = global_auth.base_url
-                return conn
-
-        if model.startswith(("databricks/", "databricks-")):
-            _db_profile = (
-                spec.executor.profile or (spec.executor.config or {}).get("profile") or "DEFAULT"
-            )
-            return _resolve_databricks_connection(_db_profile, session_id)
-
         return None
 
     def _resolve_provider_connection(
         provider_name: str,
-        model: str = "",
+        model: str,
     ) -> dict[str, str] | None:
         try:
+            from triune.llms.routing import parse_model_string
             from triune.onboarding.detected import effective_config_with_detected
             from triune.onboarding.provider_config import (
                 load_config,
@@ -442,57 +423,30 @@ def register_mcp_routes(
             entry = providers.get(provider_name)
             if entry is None:
                 return None
-            if entry.kind == "databricks" and entry.profile:
-                return _resolve_databricks_connection(entry.profile, provider_name)
-            _is_anthropic = model.startswith(("anthropic/", "claude"))
-            _preferred = "anthropic" if _is_anthropic else "openai"
-            _fallback = "openai" if _is_anthropic else "anthropic"
-            family = entry.family(_preferred) or entry.family(_fallback)
-            if family is None:
+            # Match the adapter used by the LLM client. A key from another
+            # family must never be sent to this adapter's default endpoint.
+            family = entry.family(parse_model_string(model).provider)
+            if family is None or not family.api_key:
                 return None
-            conn: dict[str, str] = {}
-            if family.api_key:
-                conn["api_key"] = family.api_key
+            conn = {"api_key": family.api_key}
             if family.base_url:
                 conn["base_url"] = family.base_url
-            return conn or None
-        except Exception:
+            return conn
+        except (OSError, RuntimeError, TriuneError, ValueError) as exc:
             _logger.warning(
-                "/v1/summarize: failed to resolve provider %r",
+                "Failed to resolve summary provider %r (%s)",
                 provider_name,
-                exc_info=True,
+                type(exc).__name__,
                 extra={"session_id": runner_primary_session_id()},
             )
             return None
-
-    def _resolve_databricks_connection(
-        profile: str,
-        context: str,
-    ) -> dict[str, str] | None:
-        from triune.runtime.credentials.databricks import resolve_databricks_workspace
-
-        try:
-            creds = resolve_databricks_workspace(profile)
-        except OSError:
-            _logger.warning(
-                "/v1/summarize: failed to resolve Databricks profile %r (context=%s)",
-                profile,
-                context,
-                exc_info=True,
-                extra={"session_id": runner_primary_session_id()},
-            )
-            return None
-        return {
-            "base_url": creds.host.rstrip("/") + "/serving-endpoints",
-            "api_key": creds.token,
-        }
 
     @app.post("/v1/summarize")
     async def summarize(request: Request) -> JSONResponse:
         body = await request.json()
         messages = body.get("messages")
         model = body.get("model")
-        if not isinstance(messages, list) or not model:
+        if not isinstance(messages, list) or not isinstance(model, str) or not model.strip():
             return JSONResponse(
                 status_code=400,
                 content={
@@ -506,10 +460,15 @@ def register_mcp_routes(
         if connection is None:
             session_id: str | None = body.get("session_id")
             if session_id is not None:
-                connection = _resolve_summarize_connection(
-                    session_id,
-                    model,
-                )
+                try:
+                    connection = await asyncio.to_thread(
+                        _resolve_summarize_connection, session_id, model
+                    )
+                except (ValueError, TriuneError):
+                    return JSONResponse(
+                        status_code=424,
+                        content={"error": {"code": "summary_provider_unavailable"}},
+                    )
         llm_client = _get_runner_llm_client()
         resp = await llm_client.responses.create(
             model=model,

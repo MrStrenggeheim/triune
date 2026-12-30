@@ -23,7 +23,7 @@ from triune.spec.parser import (
     discover_host_skills,
     parse,
 )
-from triune.spec.types import ApiKeyAuth, DatabricksAuth, ProviderAuth, SharePolicy
+from triune.spec.types import ApiKeyAuth, ProviderAuth, SharePolicy
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +60,7 @@ def test_parse_minimal(agent_dir: Path) -> None:
 
 
 def test_parse_model_egress_as_distinct_typed_grant(tmp_path: Path) -> None:
-    rule = "POST workspace.databricks.com/ai-gateway/codex/v1/responses"
+    rule = "POST models.example.test/v1/responses"
     (tmp_path / "config.yaml").write_text(
         yaml.safe_dump({"spec_version": 1, "model_egress": [rule]})
     )
@@ -70,7 +70,7 @@ def test_parse_model_egress_as_distinct_typed_grant(tmp_path: Path) -> None:
     assert spec.model_egress == [rule]
 
 
-@pytest.mark.parametrize("value", [[], "POST workspace.databricks.com/**", [123]])
+@pytest.mark.parametrize("value", [[], "POST models.example.test/**", [123]])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0791a4753daf48"
 )
@@ -271,22 +271,22 @@ def test_parse_llm_connection_block(tmp_path: Path) -> None:
     config = {
         "spec_version": 1,
         "llm": {
-            "model": "databricks/databricks-gpt-5-4",
+            "model": "openai/gpt-5.4",
             "temperature": 0.5,
             "connection": {
-                "api_key": "dapi_test_key",
-                "base_url": "https://my-workspace.databricks.com/serving-endpoints",
+                "api_key": "sk-test",
+                "base_url": "https://models.example.test/v1",
             },
         },
     }
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
     spec = parse(tmp_path)
     assert spec.llm is not None
-    assert spec.llm.model == "databricks/databricks-gpt-5-4"
+    assert spec.llm.model == "openai/gpt-5.4"
     assert spec.llm.extra == {"temperature": 0.5}
     assert spec.llm.connection == {
-        "api_key": "dapi_test_key",
-        "base_url": "https://my-workspace.databricks.com/serving-endpoints",
+        "api_key": "sk-test",
+        "base_url": "https://models.example.test/v1",
     }
 
 
@@ -992,15 +992,8 @@ def test_parse_skill_non_utf8_raises_triune_error(agent_dir: Path) -> None:
         parse(agent_dir)
 
 
-# Reproduces the exact ``argument-hint:`` line from the upstream
-# Claude Code skill at
-# https://github.com/databricks-field-eng/vibe/blob/main/plugins/fe-databricks-tools/skills/databricks-data-generation/SKILL.md
-# which broke ``triune --harness codex`` REPL launch before the
-# host-skill scanner was made tolerant. YAML reads ``[industry]``
-# as a flow sequence and then chokes on the trailing ``[--rows N]``.
-_UPSTREAM_BAD_ARGUMENT_HINT = (
-    "argument-hint: [industry] [--rows N] [--catalog NAME] [--schema NAME]"
-)
+# A sequence followed by an unquoted optional argument breaks YAML parsing.
+_BAD_ARGUMENT_HINT = "argument-hint: [topic] [--limit N] [--format TEXT]"
 
 
 # The literal ``description:`` line from the ``dev-productivity`` plugin's
@@ -1048,7 +1041,7 @@ def test_parse_skill_colon_recovery_keeps_other_yaml_errors_loud(
     """
     Recovery is scoped to the colon case; other malformed YAML still raises.
 
-    ``argument-hint: [industry] [--rows N]`` breaks on the flow sequence, not
+    ``argument-hint: [topic] [--limit N]`` breaks on the flow sequence, not
     on a colon. Quoting must not paper over it, or a genuinely broken
     frontmatter would be read as prose and its fields silently misparsed.
     """
@@ -1056,7 +1049,7 @@ def test_parse_skill_colon_recovery_keeps_other_yaml_errors_loud(
     skill_dir.mkdir()
     skill_md = skill_dir / "SKILL.md"
     skill_md.write_text(
-        f"---\nname: bad-yaml\ndescription: x\n{_UPSTREAM_BAD_ARGUMENT_HINT}\n---\nContent."
+        f"---\nname: bad-yaml\ndescription: x\n{_BAD_ARGUMENT_HINT}\n---\nContent."
     )
 
     with pytest.raises(TriuneError, match=r"invalid YAML frontmatter"):
@@ -1155,7 +1148,7 @@ def test_parse_skill_invalid_yaml_frontmatter_in_bundle_raises(
     skill_dir = agent_dir / "skills" / "bad-yaml"
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text(
-        f"---\nname: bad-yaml\ndescription: x\n{_UPSTREAM_BAD_ARGUMENT_HINT}\n---\nContent."
+        f"---\nname: bad-yaml\ndescription: x\n{_BAD_ARGUMENT_HINT}\n---\nContent."
     )
     with pytest.raises(TriuneError, match=r"invalid YAML frontmatter"):
         parse(agent_dir)
@@ -1169,11 +1162,7 @@ def test_discover_host_skills_skips_invalid_yaml_frontmatter(
     """
     Host skill directories are user-managed (``~/.claude/skills/``,
     ``.claude/skills/``) and may contain third-party skills whose
-    frontmatter doesn't strictly parse as YAML. This test uses the
-    literal upstream ``argument-hint:`` line from the
-    ``databricks-data-generation`` Claude Code skill — the exact
-    string that aborted ``triune --harness codex`` REPL launch
-    in production.
+    frontmatter contains adjacent unquoted optional arguments.
 
     One bad skill must not break REPL launch: it must be logged
     (with the file path so the user knows what to fix and the YAML
@@ -1198,9 +1187,7 @@ def test_discover_host_skills_skips_invalid_yaml_frontmatter(
     bad_dir = host_skills / "bad-skill"
     bad_dir.mkdir()
     bad_md = bad_dir / "SKILL.md"
-    bad_md.write_text(
-        f"---\nname: bad-skill\ndescription: x\n{_UPSTREAM_BAD_ARGUMENT_HINT}\n---\nContent."
-    )
+    bad_md.write_text(f"---\nname: bad-skill\ndescription: x\n{_BAD_ARGUMENT_HINT}\n---\nContent.")
 
     good_dir = host_skills / "good-skill"
     good_dir.mkdir()
@@ -1530,7 +1517,7 @@ def test_discover_host_skills_skips_yaml_syntax_error(
     broken = skills_dir / "broken-yaml"
     broken.mkdir(parents=True)
     (broken / "SKILL.md").write_text(
-        f"---\nname: broken-yaml\ndescription: x\n{_UPSTREAM_BAD_ARGUMENT_HINT}\n---\nContent."
+        f"---\nname: broken-yaml\ndescription: x\n{_BAD_ARGUMENT_HINT}\n---\nContent."
     )
 
     agent_root = tmp_path / "project"
@@ -1950,31 +1937,19 @@ def test_parse_inline_mcp_skips_non_mcp_type_entries(tmp_path: Path) -> None:
     assert spec.mcp_servers[0].name == "mcp_tool"
 
 
-def test_parse_inline_mcp_databricks_only_skipped(tmp_path: Path) -> None:
-    """
-    An inline ``type: mcp`` entry with no ``command`` or ``url``
-    (only ``databricks_server``) is silently skipped because no
-    transport can be inferred.
-
-    If the skip were missing, parse() would raise or produce a
-    server with an incorrect transport.
-    """
-    config = {
-        "spec_version": 1,
-        "name": "db-only",
-        "tools": {
-            "db_mcp": {
-                "type": "mcp",
-                "databricks_server": {"name": "some_server"},
-            }
-        },
-    }
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"databricks_server": {"name": "retired"}},
+        {"url": "https://example.test/mcp", "auth": {"type": "databricks", "profile": "dev"}},
+        {"command": "tool", "profile": "dev"},
+    ],
+)
+def test_parse_inline_mcp_rejects_unsupported_connections(tmp_path: Path, settings: dict) -> None:
+    config = {"spec_version": 1, "tools": {"search": {"type": "mcp", **settings}}}
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    spec = parse(tmp_path)
-
-    # No command/url → transport unresolvable → entry skipped.
-    # If the skip were removed, mcp_servers would be non-empty.
-    assert spec.mcp_servers == []
+    with pytest.raises(TriuneError, match="MCP server 'search'"):
+        parse(tmp_path)
 
 
 def test_parse_inline_mcp_headers_and_env_expanded(
@@ -2908,33 +2883,13 @@ def test_parse_llm_timeout_defaults(tmp_path: Path) -> None:
     assert spec.llm.retry.max_retries == 7
 
 
-def test_parse_llm_profile_survives_consolidation(tmp_path: Path) -> None:
-    """``llm.profile`` must survive the llm/executor consolidation rebuild.
-
-    When an ``llm:`` block is present, ``parse`` rebuilds ``LLMConfig`` to
-    keep model/connection in sync with the authoritative executor fields.
-    That rebuild used to omit ``profile``, silently dropping the credentials
-    profile. Downstream, the policy/guardrail builder resolves a Databricks
-    workspace connection from ``spec.llm.profile``
-    (``triune/runtime/policies/builder.py``), so losing it makes those
-    paths fall back to env/default auth instead of the declared profile.
-
-    Regression guard: pre-fix ``spec.llm.profile`` is ``None`` here.
-    """
-    config = {
-        "spec_version": 1,
-        "llm": {
-            "model": "databricks/databricks-claude-sonnet-4",
-            "profile": "my-workspace",
-        },
-    }
+def test_parse_llm_fallbacks_survive_consolidation(tmp_path: Path) -> None:
+    models = ["ollama/second", "ollama/third"]
+    config = {"spec_version": 1, "llm": {"model": "ollama/first", "fallback_models": models}}
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
     spec = parse(tmp_path)
     assert spec.llm is not None
-    assert spec.llm.profile == "my-workspace", (
-        f"spec.llm.profile is {spec.llm.profile!r}, expected 'my-workspace' — the "
-        "consolidation rebuild dropped the declared credentials profile."
-    )
+    assert spec.llm.fallback_models == models
 
 
 def test_parse_tools_global_timeout_and_retry(tmp_path: Path) -> None:
@@ -3193,7 +3148,7 @@ def test_parse_executor_config_field(tmp_path: Path) -> None:
     """Executor block with a ``config`` sub-block parses string values.
 
     The ``config`` field is executor-type-specific. For the triune
-    executor it carries ``harness`` / ``profile``. The parser coerces
+    executor it carries the harness. The parser coerces
     values to strings so non-string YAML scalars (numbers, bools)
     round-trip as their string form.
     """
@@ -3203,7 +3158,7 @@ def test_parse_executor_config_field(tmp_path: Path) -> None:
             "type": "triune",
             "config": {
                 "harness": "claude-sdk",
-                "profile": "test-profile",
+                "custom_option": 7,
             },
         },
     }
@@ -3215,7 +3170,7 @@ def test_parse_executor_config_field(tmp_path: Path) -> None:
     assert spec.executor.type == "triune"
     assert spec.executor.config == {
         "harness": "claude-sdk",
-        "profile": "test-profile",
+        "custom_option": "7",
     }
 
 
@@ -3292,9 +3247,6 @@ def test_parse_mcp_stdio_minimal(agent_dir: Path) -> None:
     """
     Parse a stdio MCP server with only the required ``command``.
 
-    What breaks if this fails: authors declaring a subprocess MCP
-    (the common glean / github / databricks shape) would see the
-    parser reject the whole spec at load time.
 
     :param agent_dir: Temporary agent directory fixture.
     """
@@ -3329,8 +3281,7 @@ def test_parse_mcp_stdio_with_args_and_env(
     Parse a stdio MCP with every field populated, including
     ``${VAR}`` expansion in ``env``.
 
-    What breaks if this fails: a YAML like the databricks /
-    github MCPs (``env: {GITHUB_TOKEN: ${GITHUB_TOKEN}}``) would
+    An MCP with ``env: {GITHUB_TOKEN: ${GITHUB_TOKEN}}`` would
     either pass the literal ``${GITHUB_TOKEN}`` to the subprocess
     (breaking auth) or fail at parse time.
 
@@ -3874,7 +3825,7 @@ def test_parse_os_env_sandbox_env_passthrough_explicit_list(tmp_path: Path) -> N
             "type": "caller_process",
             "sandbox": {
                 "type": "linux_bwrap",
-                "env_passthrough": ["AWS_PROFILE", "GITHUB_TOKEN", "DATABRICKS_HOST"],
+                "env_passthrough": ["AWS_PROFILE", "GITHUB_TOKEN", "MODEL_ENDPOINT"],
             },
         },
     }
@@ -3884,7 +3835,7 @@ def test_parse_os_env_sandbox_env_passthrough_explicit_list(tmp_path: Path) -> N
     assert spec.os_env.sandbox.env_passthrough == [
         "AWS_PROFILE",
         "GITHUB_TOKEN",
-        "DATABRICKS_HOST",
+        "MODEL_ENDPOINT",
     ]
 
 
@@ -4060,59 +4011,6 @@ def test_parse_os_env_start_in_scratch_with_sandbox_none_rejected(
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-32961238a1e704"
-)
-def test_executor_profile_field_lifted_from_yaml(tmp_path: Path) -> None:
-    """
-    Top-level ``executor.profile`` lifts into the concrete
-    ``ExecutorSpec.profile`` field.
-
-    For ``executor.type == "triune"`` the parser additionally
-    mirrors the value into ``executor.config["profile"]`` so the
-    legacy reader (which still consults ``config["profile"]``)
-    keeps working until the triune-compat sunset lands.
-
-    :param tmp_path: pytest-provided temporary directory.
-    """
-    config = {
-        "spec_version": 1,
-        "name": "agent",
-        "executor": {
-            "type": "triune",
-            "profile": "dev",
-            "config": {"harness": "claude-sdk"},
-        },
-        "llm": {"model": "databricks-claude-sonnet-4-6"},
-    }
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    spec = parse(tmp_path)
-    # Concrete field populated for every executor type.
-    assert spec.executor.profile == "dev"
-    # Back-compat mirror into config["profile"] for triune.
-    # Without this the legacy triune executor (which still
-    # reads config["profile"]) would silently fall back to env
-    # vars / DEFAULT section.
-    assert spec.executor.config.get("profile") == "dev"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d4aabea961ea59"
-)
-def test_executor_profile_field_lifted_for_non_triune(tmp_path: Path) -> None:
-    """``executor.profile`` lifts into ``ExecutorSpec.profile`` for all executor types."""
-    config = {
-        "spec_version": 1,
-        "name": "agent",
-        "executor": {"type": "claude_sdk", "profile": "prod"},
-        "llm": {"model": "databricks-claude-sonnet-4-6"},
-    }
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    spec = parse(tmp_path)
-    assert spec.executor.profile == "prod"
-    assert "profile" not in spec.executor.config
-
-
-@pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-436df8da78a535"
 )
 def test_triune_and_default_executor_minimal_configs_still_parse(tmp_path: Path) -> None:
@@ -4124,7 +4022,7 @@ def test_triune_and_default_executor_minimal_configs_still_parse(tmp_path: Path)
             "type": "triune",
             "config": {"harness": "claude-sdk"},
         },
-        "llm": {"model": "databricks-claude-sonnet-4-6"},
+        "llm": {"model": "anthropic/claude-sonnet-4-6"},
     }
     triune_dir = tmp_path / "triune"
     triune_dir.mkdir()
@@ -4146,7 +4044,6 @@ def test_triune_and_default_executor_minimal_configs_still_parse(tmp_path: Path)
     (llm_dir / "config.yaml").write_text(yaml.dump(llm_config))
     llm_spec = parse(llm_dir)
     assert llm_spec.executor.type == "triune"
-    assert llm_spec.executor.profile is None
 
 
 # ---------------------------------------------------------------------------
@@ -4154,29 +4051,34 @@ def test_triune_and_default_executor_minimal_configs_still_parse(tmp_path: Path)
 # ---------------------------------------------------------------------------
 
 
-def test_parse_executor_auth_databricks(tmp_path: Path) -> None:
-    """
-    ``executor.auth: {type: databricks, profile: oss}`` parses into
-    :class:`DatabricksAuth`.
-
-    Failure means Databricks profile auth from the spec is silently
-    dropped and the harness falls back to env-var auth, which makes
-    the spec non-self-contained.
-    """
-    config = {
-        "spec_version": 1,
-        "executor": {
-            "harness": "openai-agents",
-            "model": "databricks-gpt-5-4-mini",
-            "auth": {"type": "databricks", "profile": "oss"},
-        },
-    }
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    spec = parse(tmp_path)
-
-    # auth field must be populated with a DatabricksAuth instance.
-    assert isinstance(spec.executor.auth, DatabricksAuth)
-    assert spec.executor.auth.profile == "oss"
+@pytest.mark.parametrize(
+    "block, message",
+    [
+        ({"executor": {"type": "databricks"}}, "Unsupported executor"),
+        ({"executor": {"profile": "dev"}}, "executor.profile"),
+        ({"executor": {"connection": "databricks"}}, "executor.connection"),
+        ({"executor": {"connection": {"profile": "dev"}}}, "executor.connection.profile"),
+        ({"executor": {"connection": {"base_url": ""}}}, "executor.connection.base_url"),
+        (
+            {"executor": {"auth": {"type": "api_key", "api_key": "test", "base_url": " "}}},
+            "executor.auth.base_url",
+        ),
+        ({"executor": {"config": {"profile": "dev"}}}, "executor.config.profile"),
+        ({"executor": {"auth": {"type": "databricks", "profile": "dev"}}}, "executor.auth.type"),
+        ({"llm": {"model": "gpt-4o", "profile": "dev"}}, "llm.profile"),
+        ({"llm": {"model": "databricks-gpt-5-4"}}, "Unsupported model route"),
+        ({"executor": {"model": "system.ai.model"}}, "Unsupported model route"),
+        (
+            {"llm": {"model": "ollama/local", "fallback_models": ["databricks/old"]}},
+            "Unsupported model route",
+        ),
+        ({"tools": {"sql": {"type": "function", "catalog_path": "a.b.c"}}}, "callable"),
+    ],
+)
+def test_parse_rejects_retired_routes(tmp_path: Path, block: dict, message: str) -> None:
+    (tmp_path / "config.yaml").write_text(yaml.dump({"spec_version": 1, **block}))
+    with pytest.raises(TriuneError, match=message):
+        parse(tmp_path)
 
 
 def test_parse_executor_auth_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -4251,7 +4153,7 @@ def test_parse_executor_auth_absent(tmp_path: Path) -> None:
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
     spec = parse(tmp_path)
 
-    # auth must be None — harness falls back to env-var / profile defaults.
+    # auth must be None — harness falls back to environment defaults.
     assert spec.executor.auth is None
 
 
@@ -4262,7 +4164,7 @@ def test_parse_executor_auth_unknown_type_raises(tmp_path: Path) -> None:
         "executor": {"auth": {"type": "magic_token", "token": "abc"}},
     }
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    with pytest.raises(TriuneError, match=r"must be 'api_key', 'databricks', or 'provider'"):
+    with pytest.raises(TriuneError, match=r"must be 'api_key' or 'provider'"):
         parse(tmp_path)
 
 
@@ -4277,20 +4179,6 @@ def test_parse_executor_auth_api_key_missing_key_raises(tmp_path: Path) -> None:
     }
     (tmp_path / "config.yaml").write_text(yaml.dump(config))
     with pytest.raises(TriuneError, match=r"api_key is required"):
-        parse(tmp_path)
-
-
-def test_parse_executor_auth_databricks_missing_profile_raises(tmp_path: Path) -> None:
-    """
-    ``type: databricks`` without a ``profile`` field raises
-    :class:`TriuneError` rather than silently using an empty profile.
-    """
-    config = {
-        "spec_version": 1,
-        "executor": {"auth": {"type": "databricks"}},
-    }
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    with pytest.raises(TriuneError, match=r"profile is required"):
         parse(tmp_path)
 
 
@@ -4487,104 +4375,12 @@ def test_parse_credential_proxy_https_env_optional(tmp_path: Path) -> None:
     assert entry.inject_env == []
 
 
-def test_parse_credential_proxy_databricks_cli(tmp_path: Path) -> None:
-    """A ``databricks_cli`` entry parses into a profile-keyed policy.
-
-    Unlike the host-keyed types it lands on ``credential_proxy.databricks``
-    (not ``entries``), preserving the profile list and default. If this
-    broke, the runtime would never materialize the ``.databrickscfg`` or
-    resolve the profiles.
-    """
-    config = _credential_proxy_config(
-        [
-            {
-                "type": "databricks_cli",
-                "profiles": ["dbc-adb7b1a3-9097", "oss"],
-                "default": "dbc-adb7b1a3-9097",
-            }
-        ]
-    )
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    spec = parse(tmp_path)
-    proxy = spec.os_env.sandbox.credential_proxy
-    assert proxy is not None
-    assert proxy.entries == []
-    assert proxy.databricks is not None
-    assert [b.profile for b in proxy.databricks.profiles] == ["dbc-adb7b1a3-9097", "oss"]
-    assert proxy.databricks.default == "dbc-adb7b1a3-9097"
-
-
-@pytest.mark.parametrize(
-    "entry,match",
-    [
-        # ``default`` must name one of the listed profiles.
-        (
-            {"type": "databricks_cli", "profiles": ["a"], "default": "b"},
-            r"'default' 'b' must be one of 'profiles'",
-        ),
-        # Empty ``profiles`` list.
-        ({"type": "databricks_cli", "profiles": []}, r"non-empty 'profiles' list"),
-        # A host-keyed field doesn't apply.
-        (
-            {"type": "databricks_cli", "profiles": ["a"], "target": "h.example.com"},
-            r"databricks_cli does not accept 'target'",
-        ),
-        # ``source`` doesn't apply (resolved from the profile).
-        (
-            {"type": "databricks_cli", "profiles": ["a"], "source": {"env": "X"}},
-            r"databricks_cli does not accept 'source'",
-        ),
-        # Duplicate profile within one entry.
-        (
-            {"type": "databricks_cli", "profiles": ["a", "a"]},
-            r"more than once",
-        ),
-    ],
-)
-def test_parse_credential_proxy_databricks_cli_fail_loud(
-    tmp_path: Path, entry: dict[str, object], match: str
-) -> None:
-    """Malformed ``databricks_cli`` entries fail loudly at parse time."""
-    config = _credential_proxy_config([entry])
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    with pytest.raises(TriuneError, match=match):
-        parse(tmp_path)
-
-
-def test_parse_credential_proxy_databricks_cli_rejected_on_macos(tmp_path: Path) -> None:
-    """``databricks_cli`` is rejected on macOS (``darwin_seatbelt``).
-
-    The ``databricks`` CLI is a Go binary and Go on macOS ignores
-    ``SSL_CERT_FILE`` (the var the egress MITM proxy uses to publish its
-    CA), so every call would fail with an opaque TLS error. Fail loud at
-    parse time instead.
-    """
-    config = {
-        "spec_version": 1,
-        "name": "cred-proxy-dbx-macos",
-        "os_env": {
-            "type": "caller_process",
-            "cwd": ".",
-            "sandbox": {
-                "type": "darwin_seatbelt",
-                "egress_rules": ["* corp.example.com/**"],
-                "credential_proxy": [{"type": "databricks_cli", "profiles": ["a"]}],
-            },
-        },
-    }
-    (tmp_path / "config.yaml").write_text(yaml.dump(config))
-    with pytest.raises(TriuneError, match=r"databricks_cli' does not work\s+on macOS"):
-        parse(tmp_path)
-
-
 @pytest.mark.parametrize(
     "entries,match",
     [
         # Unknown ``type`` — caught by the pydantic ``Literal``.
         ([{"type": "bogus", "source": {"env": "X"}}], r"type: Input should be"),
-        # Missing ``source`` — required for the host-keyed types (the
-        # field is optional at the pydantic layer because ``databricks_cli``
-        # forbids it, so the requirement is enforced in the model validator).
+        ([{"type": "databricks_cli", "profiles": ["dev"]}], r"type: Input should be"),
         ([{"type": "https_bearer", "target": "h.example.com"}], r"source is required"),
         # ``source`` as a bare string (the old surface) is now rejected —
         # it must be a nested ``{env|file|command: ...}`` mapping.

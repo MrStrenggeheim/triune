@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end tests for the Phase 3 sub-agent pipeline (mock LLM).
 
 Covers ``sys_session_send`` (singular) dispatch:
@@ -19,7 +20,7 @@ sub-agent specs (researcher, summarizer) also carry ``auth.base_url``
 pointing at the mock server — now propagated through
 ``_agent_tool_to_sub_spec`` via the ``raw_executor`` parameter so
 child sub-agents never reach the real LLM API even under CI's
-``--llm-api-key`` / ``--profile`` mode.
+``--llm-api-key`` mode.
 
 Separate mock-queue keys per agent (parent vs researcher vs
 summarizer) prevent the queues from interleaving: each harness
@@ -114,7 +115,6 @@ def sub_agent_test_agent(
         name=f"sub-agent-test-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are the sub-agent E2E test fixture parent. Dispatch the "
             "requested sub-agent(s) via sys_session_send and quote the "

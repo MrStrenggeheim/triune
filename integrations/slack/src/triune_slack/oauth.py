@@ -13,8 +13,7 @@ from the server itself (see :func:`probe_auth_mode`, mirroring the
   scoped, rotating delegated token.
 - **oidc** → the server's CLI-login ticket flow (``/auth/cli-login`` +
   ``/auth/cli-poll``). The user completes the real OIDC flow at the IdP;
-  the bot receives the server's session JWT (no refresh — re-login on
-  expiry), exactly as the ``triune`` CLI does.
+  the bot retains only the server session JWT and requests login on expiry.
 
 Header/proxy mode is unsupported: identity is asserted by a trusted
 upstream proxy, so the server mints no token and mounts no login
@@ -33,6 +32,7 @@ import base64
 import contextlib
 import enum
 import hashlib
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -90,12 +90,12 @@ class DeviceGrantUnavailableError(OAuthError):
     """
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, repr=False)
 class TokenResult:
     """A token obtained from a completed login.
 
-    ``refresh_token`` is empty for OIDC session JWTs (the cli-ticket flow
-    issues no refresh token — the bot re-logs-in on expiry).
+    Only the device flow retains a refresh token. OIDC sessions require
+    fresh consent at expiry instead of storing a full-authority login grant.
     """
 
     access_token: str
@@ -117,17 +117,21 @@ def _token_from_response(
     """
     try:
         data = resp.json()
-        access_token = str(data[access_key])
-        refresh_token = str(data["refresh_token"]) if has_refresh else ""
+        access_token = data[access_key]
+        refresh_token = data["refresh_token"] if has_refresh else ""
+        if not isinstance(access_token, str) or not access_token.strip():
+            raise ValueError
+        if has_refresh and (not isinstance(refresh_token, str) or not refresh_token.strip()):
+            raise ValueError
         expires_in = int(data.get("expires_in", default_expires))
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise OAuthError(f"Malformed token response: {exc}") from exc
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+        raise OAuthError("Malformed token response") from exc
     return TokenResult(
         access_token=access_token, refresh_token=refresh_token, expires_in=expires_in
     )
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, repr=False)
 class PendingLogin:
     """A login in progress: a link to show the user + how to complete it.
 
@@ -138,7 +142,7 @@ class PendingLogin:
     """
 
     verification_url: str
-    # Short human-readable code to display when the flow has one.
+    # Short code to compare with the browser consent page.
     user_code: str
     _poll: Callable[[], Awaitable[TokenResult]]
     _close: Callable[[], Awaitable[None]]
@@ -153,13 +157,7 @@ class PendingLogin:
 async def probe_auth_mode(server_url: str, http_timeout: float = 10.0) -> AuthMode:
     """Detect the server's auth mode, mirroring ``triune login``.
 
-    Unauthenticated ``GET /v1/me`` encodes the mode: ``200`` → header
-    (a proxy injects identity), ``401`` with ``login_url == "/login"`` →
-    accounts, ``401`` with ``login_url == "/auth/login"`` (or anything
-    else) → oidc. A transport failure raises :class:`OAuthError`.
-
-    :param server_url: Base URL of the Triune server.
-    :returns: The detected :class:`AuthMode`.
+    Require the exact account or OIDC login path advertised by Triune.
     """
     async with httpx.AsyncClient(
         base_url=server_url.rstrip("/"), timeout=httpx.Timeout(http_timeout)
@@ -167,7 +165,7 @@ async def probe_auth_mode(server_url: str, http_timeout: float = 10.0) -> AuthMo
         try:
             resp = await client.get("/v1/me")
         except httpx.HTTPError as exc:
-            raise OAuthError(f"Could not reach {server_url}/v1/me: {exc}") from exc
+            raise OAuthError("Could not reach the Triune login endpoint.") from exc
     if resp.status_code == 200:
         return AuthMode.HEADER
     login_url: str | None = None
@@ -181,9 +179,9 @@ async def probe_auth_mode(server_url: str, http_timeout: float = 10.0) -> AuthMo
             login_url = raw if isinstance(raw, str) else None
     if login_url == "/login":
         return AuthMode.ACCOUNTS
-    # "/auth/login" or unknown → OIDC (the ticket endpoint surfaces a clear
-    # error if the server turns out not to support it).
-    return AuthMode.OIDC
+    if login_url == "/auth/login":
+        return AuthMode.OIDC
+    raise OAuthError("The server did not advertise a supported login flow.")
 
 
 async def start_login(
@@ -214,12 +212,19 @@ async def start_login(
         raise PerUserLoginUnavailableError(
             "This server accepts anonymous requests or uses header/proxy authentication. "
             "Ask your administrator to enable accounts or OIDC authentication for "
-            "individual Slack logins, or configure Databricks Apps web-auth enrollment."
+            "individual Slack logins."
         )
     return await _start_device_login(server_url, client_id=client_id, client_secret=client_secret)
 
 
 # ── Device Authorization Grant (accounts mode) ───────────────────────
+
+
+def _login_code(value: object) -> str:
+    """Only show a server-issued confirmation code in Slack markup."""
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", value):
+        raise ValueError
+    return value
 
 
 async def _start_device_login(
@@ -245,22 +250,21 @@ async def _start_device_login(
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         await client.aclose()
-        raise OAuthError(f"Could not start device authorization: {exc}") from exc
+        raise OAuthError("Could not start device authorization.") from exc
     try:
         data = resp.json()
-        device_code = str(data["device_code"])
+        device_code = data["device_code"]
         interval = max(int(data.get("interval", 5)), 1)
         expires_in = int(data.get("expires_in", 600))
-        # The complete URI (code prefilled) — a one-click link for the user.
-        # The anti-phishing checkpoint is NOT here but on the consent page: it
-        # forces a fresh password re-auth before a grant can be approved (see
-        # designs/DEVICE_AUTH.md), so prefilling the code is safe.
-        verification_url = str(data["verification_uri_complete"])
-        user_code = str(data.get("user_code", ""))
-    except (ValueError, KeyError, TypeError) as exc:
-        # A 200 with a malformed body would otherwise leak the open client.
+        user_code = _login_code(data["user_code"])
+        verification_url = f"{server_url.rstrip('/')}/oauth/device?user_code={user_code}"
+        if not isinstance(device_code, str) or not device_code.strip():
+            raise ValueError
+        if data["verification_uri_complete"] != verification_url:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         await client.aclose()
-        raise OAuthError(f"Malformed device authorization response: {exc}") from exc
+        raise OAuthError("Malformed device authorization response") from exc
 
     async def _poll() -> TokenResult:
         return await _poll_device(client, device_code, interval, expires_in)
@@ -302,7 +306,7 @@ async def _poll_device(
             raise AuthorizationDeniedError("You denied the login request.")
         if error == "expired_token":
             raise AuthorizationExpiredError("The login link expired.")
-        raise OAuthError(f"Token request failed: {error or resp.status_code}")
+        raise OAuthError(f"Token request failed (HTTP {resp.status_code}).")
 
 
 # ── OIDC CLI-login ticket flow ───────────────────────────────────────
@@ -325,18 +329,20 @@ async def _start_cli_ticket_login(server_url: str) -> PendingLogin:
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         await client.aclose()
-        raise OAuthError(f"Could not start login: {exc}") from exc
+        raise OAuthError("Could not start login.") from exc
     try:
         data = resp.json()
-        ticket = str(data["ticket"])
-        # login_url is a server-relative path (e.g. "/auth/login?ticket=…").
-        login_url = str(data["login_url"])
-        user_code = str(data.get("user_code", ""))
+        ticket = data["ticket"]
+        user_code = _login_code(data["user_code"])
+        if not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", ticket):
+            raise ValueError
+        login_url = f"/auth/login?ticket={ticket}&reauth=1"
+        if data["login_url"] != login_url:
+            raise ValueError
     except (ValueError, KeyError, TypeError) as exc:
-        # A 200 with a malformed body would otherwise leak the open client.
         await client.aclose()
-        raise OAuthError(f"Malformed cli-login response: {exc}") from exc
-    verification_url = login_url if login_url.startswith("http") else f"{base}{login_url}"
+        raise OAuthError("Malformed cli-login response") from exc
+    verification_url = f"{base}{login_url}"
 
     async def _poll() -> TokenResult:
         return await _poll_cli_ticket(client, ticket, code_verifier)
@@ -372,25 +378,25 @@ async def _poll_cli_ticket(
         if resp.status_code == 202:
             continue  # pending: browser flow not finished
         if resp.status_code == 200:
-            # No refresh token in the ticket flow — the session JWT stands
-            # alone until it expires, then the user re-logs-in.
+            # Keep only the approved session, never a first-party CLI refresh grant.
             return _token_from_response(
                 resp, access_key="token", has_refresh=False, default_expires=8 * 3600
             )
+        if (
+            resp.status_code == 410
+            and _error_code(resp) == "Login request was denied in the browser"
+        ):
+            raise AuthorizationDeniedError("You denied the login request.")
         if resp.status_code in (400, 403, 410):
-            raise AuthorizationExpiredError(
-                _error_code(resp) or "The login link expired or was rejected."
-            )
-        raise AuthorizationExpiredError("The login link expired or was rejected.")
+            raise AuthorizationExpiredError("The login link expired or was rejected.")
+        raise OAuthError(f"Login poll failed (HTTP {resp.status_code}).")
 
 
 class DeviceFlowClient:
     """Talks to a single Triune server's ``/oauth/*`` endpoints.
 
-    Used for token refresh and revocation of device-grant tokens (the
-    login start/poll now lives in :func:`start_login`). Sends the optional
-    device-grant client secret (when configured) on every call, since the
-    ``/oauth/token`` and ``/oauth/revoke`` endpoints may be secret-gated.
+    Used for device-grant refresh and revocation on the configured server.
+    Initial authorization and polling live in :func:`start_login`.
     """
 
     def __init__(
@@ -412,7 +418,13 @@ class DeviceFlowClient:
             data={"grant_type": "refresh_token", "refresh_token": refresh_token},
         )
         if response.status_code != 200:
-            raise OAuthError(f"Refresh failed: {_error_code(response) or response.status_code}")
+            if response.status_code == 400:
+                error = _error_code(response)
+                if error in {"invalid_grant", "access_denied"}:
+                    raise AuthorizationDeniedError("Refresh grant rejected.")
+                if error == "expired_token":
+                    raise AuthorizationExpiredError("Refresh grant expired.")
+            raise OAuthError(f"Refresh failed (HTTP {response.status_code}).")
         return _token_from_response(
             response, access_key="access_token", has_refresh=True, default_expires=3600
         )

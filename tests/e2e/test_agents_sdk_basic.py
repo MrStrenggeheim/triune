@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: OpenAI Agents SDK executor basics (mock LLM).
 
 Verifies that the AgentsSdkExecutor runs single-turn and
@@ -59,7 +60,6 @@ def test_agents_sdk_single_turn_completes(
         name=f"basic-single-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful math assistant.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -117,7 +117,6 @@ def test_agents_sdk_multi_turn_remembers(
         name=f"basic-multi-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful assistant.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

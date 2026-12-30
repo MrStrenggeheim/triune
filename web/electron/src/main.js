@@ -25,7 +25,6 @@ const {
   ipcMain,
   nativeImage,
   nativeTheme,
-  net,
   powerMonitor,
   screen,
   session,
@@ -51,28 +50,17 @@ const {
 const { createBrowserPermissionPrompt } = require("./browserPermissionPrompt");
 const {
   normalizeUrl,
+  normalizeServerTarget,
+  serverDisplayLabel,
   normalizeRecentServers,
-  expandDatabricksWorkspaceUrl,
-  normalizeSavedServerUrl,
   fetchServerManifest,
-  isDatabricksManagedServerUrl,
-  databricksWorkspaceUiUrl,
   PRE_MANIFEST_BASELINE,
   parseManifestAuth,
   sanitizeServerName,
 } = require("./url");
 const { parseTriuneDeepLink, chooseDeepLinkStrategy } = require("./deepLink");
-const {
-  parseServerLabels,
-  serverLabel,
-  labeledWorkspace,
-  withConnectLabel,
-} = require("./server_labels");
-const { registerWorkspaceChromeHide } = require("./workspace-chrome");
-const { registerWorkspaceRootBounce } = require("./workspace-root-bounce");
 const { registerServerAwayWatch, AWAY_BANNER_DELAY_MS } = require("./away_banner");
 const { createReturnBanner } = require("./return_banner");
-const { createReconnectOverlay } = require("./reconnect_overlay");
 const { createBrowserViewRegistry } = require("./browserViewRegistry");
 const { createBrowserViewBoundsController } = require("./browserViewBounds");
 const { registerBrowserIpc } = require("./browserIpc");
@@ -80,32 +68,13 @@ const { isDeveloperModeEnabled } = require("./developer_mode");
 const { DEV_DOMAIN, getDevUserDefault } = require("./dev_preferences");
 const {
   excludingManagedServers,
-  getDatabricksInternalFeaturesEnabled,
   getManagedServerNames,
   getManagedServerUrls,
 } = require("./managed_preferences");
 const cliInstall = require("./cli_install");
-const isaac = require("./isaac");
 const { registerSessionExpiryReload } = require("./session-expiry");
-const { ensureDatabricksSession } = require("./databricks-session");
-const {
-  hasOAuthClient,
-  deleteStoredToken: forgetDatabricksToken,
-  expireStoredAccessToken,
-  removeStoredRefreshToken,
-  whenRefreshSettled: whenDatabricksRefreshSettled,
-} = require("./databricks-oauth");
 const oidcCredentials = require("./oidc-credentials");
 const { createOidcAuth } = require("./oidc-auth");
-const {
-  readDatabricksAuthMode,
-  usesDatabricksBrowserAuth,
-  isDatabricksLoginUrl,
-  createDatabricksAuth,
-  isTransientRenewalError,
-  SESSION_REJECTED,
-  IP_ACL_BLOCKED,
-} = require("./databricks-auth");
 const { decideWindowOpen, stripCrossOriginOpenerHeaders, WEB_SCHEMES } = require("./popupPolicy");
 const {
   SETTINGS_PATH,
@@ -141,37 +110,27 @@ function serverSelectorV2EnvForced() {
   return process.env.TRIUNE_SERVER_SELECTOR_V2 === "1";
 }
 
-/** V2 defaults on for MDM-enabled Databricks macOS users. */
-function serverSelectorV2Enabled() {
-  // If enforced by the environment variable, enable.
-  if (serverSelectorV2EnvForced()) {
-    return true;
-  }
-  const savedPreference = loadSettings().server_selector_v2 ?? null;
-  const isDatabricksManaged = databricksInternalFeaturesEnabled();
-
-  // Respect the user's preference.
-  if (savedPreference !== null) {
-    return savedPreference === true;
-  }
-
-  // Enable on macOS only.
-  if (process.platform !== "darwin") {
-    return false;
-  }
-
-  // Enable on Databricks managed devices.
-  if (isDatabricksManaged) {
-    return true;
-  }
-
-  // Otherwise, disable.
-  return false;
+function installerPath() {
+  return cliInstall.resolveInstallScript({ packaged: app.isPackaged });
 }
 
-/** Which setup page to load — the server selector when enabled. */
-function setupPagePath() {
-  return serverSelectorV2Enabled() ? SERVER_SELECTOR_V2_PAGE : SETUP_PAGE;
+function installSupported() {
+  return process.platform === "darwin" && installerPath() !== null;
+}
+
+function wizardAvailable() {
+  return !app.isPackaged || fs.existsSync(SERVER_SELECTOR_V2_PAGE);
+}
+
+/** Honor explicit choices, otherwise offer local setup only where it can run. */
+function serverSelectorV2Enabled(search = "") {
+  if (!wizardAvailable()) return false;
+  if (serverSelectorV2EnvForced()) return true;
+  const preference = loadSettings().server_selector_v2;
+  if (typeof preference === "boolean") return preference;
+
+  // Direct setup preserves recovery URLs and allows presets without enrolling a host.
+  return app.isPackaged && !search && managedServerUrls().length === 0 && installSupported();
 }
 
 /**
@@ -230,7 +189,6 @@ function onboardingMockSearch() {
  * the failing load settle first makes the fallback land every time.
  */
 function loadSetupPage(win, search = "") {
-  cancelReconnect(win);
   abortConnectionAttempt(win);
   // Fold in the dev-only onboarding mock (env-driven); caller params win on
   // conflict. No-op in packaged builds / when the mock is off.
@@ -241,8 +199,10 @@ function loadSetupPage(win, search = "") {
     for (const [k, v] of new URLSearchParams(search)) merged.set(k, v);
     effectiveSearch = merged.toString();
   }
-  const loadFile = () =>
-    win.loadFile(setupPagePath(), effectiveSearch ? { search: effectiveSearch } : undefined);
+  const loadFile = () => {
+    const page = serverSelectorV2Enabled(effectiveSearch) ? SERVER_SELECTOR_V2_PAGE : SETUP_PAGE;
+    return win.loadFile(page, effectiveSearch ? { search: effectiveSearch } : undefined);
+  };
   const devUrl = serverSelectorV2DevUrl();
   const run = () => {
     if (win.isDestroyed()) return Promise.resolve();
@@ -276,7 +236,6 @@ const FIND_BAR_INSET = 16;
  * Electron doesn't export the net error codes as named constants.
  */
 const ERR_ABORTED = -3;
-const ERR_BLOCKED_BY_CLIENT = -20;
 
 /**
  * No-op preload for OAuth popup windows — children must never inherit the
@@ -313,14 +272,6 @@ function managedServerNames() {
 }
 
 /**
- * Whether the MDM-managed Databricks-internal-features flag is set. Read from
- * macOS on every call (never persisted), so profile changes apply live.
- */
-function databricksInternalFeaturesEnabled() {
-  return getDatabricksInternalFeaturesEnabled({ platform: process.platform, getUserDefault });
-}
-
-/**
  * Quit-safety timeouts (see the before-quit handler near the end of this
  * file). `let` (not const) so tests can shrink them via testApi.setQuitTimeouts
  * to exercise the force-exit safety nets without waiting seconds in real
@@ -331,13 +282,6 @@ let quitInstallFallbackMs = 3000;
 // Away-banner delay, `let` for the same reason: wiring tests shrink it via
 // testApi.setAwayBannerDelayMs instead of waiting out the real delay.
 let awayBannerDelayMs = AWAY_BANNER_DELAY_MS;
-// Silent Databricks reconnects: every 5s for a minute, then every 10s for another.
-// `let` so wiring tests can shrink it via testApi.setReconnectDelaysMs.
-let reconnectDelaysMs = [...Array(12).fill(5_000), ...Array(6).fill(10_000)];
-// After that, network failures keep retrying every minute: a VPN can take longer
-// than two minutes to come back after wake (e.g. a GlobalProtect sign-in).
-// `let` so wiring tests can shrink it via testApi.setReconnectSlowDelayMs.
-let reconnectSlowDelayMs = 60_000;
 
 /**
  * Permissions the SPA legitimately needs and we auto-grant. The dictation
@@ -504,9 +448,8 @@ function registerPermissions() {
  * True when an origin is the CURRENT top-level page of some open, pinned
  * shell window — i.e. a page the user navigated to in-window from a server
  * they explicitly connected to. Auth flows redirect the window's main
- * frame through SSO/IdP origins that can't be known in advance (e.g.
- * ``abc.aws.databricksapps.com`` → an SSO domain that probes a localhost
- * helper), and this is what lets those pages reach localhost while the
+ * frame through identity providers that can probe a localhost helper.
+ * This lets those pages reach localhost while the
  * user is actually on them. The reachable set stays narrow because this
  * iterates `windows`, which OAuth popups never join (they get their own,
  * equally narrow trust — see isCurrentPopupOrigin) — and links and every
@@ -532,7 +475,7 @@ function isCurrentWindowOrigin(origin) {
  * narrowness: popups only START on allowlisted hosts (popupPolicy.js),
  * only the main frame counts, and a closed popup confers nothing.
  *
- * @param {string} origin e.g. ``"https://company.okta.com"``.
+ * @param {string} origin e.g. ``"https://id.example"``.
  * @returns {boolean}
  */
 function isCurrentPopupOrigin(origin) {
@@ -621,17 +564,8 @@ function registerLocalhostAccess() {
 const lastExpiryReloadAt = new WeakMap();
 const EXPIRY_RELOAD_MIN_INTERVAL_MS = 15_000;
 
-// Read the rollback preference once: a running connection must never change auth modes.
-let databricksAuthMode;
-let databricksAuth;
 let oidcAuth;
 const connectionAttempts = new WeakMap();
-// Workspaces whose stored credentials minted a session Databricks then rejected;
-// the next Connect signs in through the browser instead of retrying them.
-const databricksBrowserSignInRequired = new Set();
-// Workspaces being signed out. A connection to one waits until sign-out has
-// cleared its credentials, so it can't sign back in with the old account.
-const databricksSignOuts = new Map();
 
 function abortConnectionAttempt(win, message = "Connection superseded") {
   const attempt = connectionAttempts.get(win);
@@ -654,43 +588,6 @@ function reportConnectionProgress(win, attempt, phase) {
   win.webContents.send("triune:connection-progress", { requestId: attempt.requestId, phase });
 }
 
-function usesBrowserAuth(url) {
-  if (databricksAuthMode === undefined) {
-    databricksAuthMode = readDatabricksAuthMode({
-      hasOAuthClient,
-      registerDefaults: systemPreferences.registerDefaults?.bind(systemPreferences),
-      getUserDefault: systemPreferences.getUserDefault?.bind(systemPreferences),
-    });
-    console.log(`[triune] databricks auth: selected workspace auth mode=${databricksAuthMode}`);
-  }
-  return usesDatabricksBrowserAuth(url, databricksAuthMode);
-}
-
-// Chromium net errors that mean the host could not be reached at all.
-const UNREACHABLE_NET_ERRORS = new Set([
-  -7, // TIMED_OUT
-  -21, // NETWORK_CHANGED
-  -100, // CONNECTION_CLOSED
-  -101, // CONNECTION_RESET
-  -102, // CONNECTION_REFUSED
-  -104, // CONNECTION_FAILED
-  -105, // NAME_NOT_RESOLVED
-  -106, // INTERNET_DISCONNECTED
-  -109, // ADDRESS_UNREACHABLE
-  -118, // CONNECTION_TIMED_OUT
-  -137, // NAME_RESOLUTION_FAILED
-]);
-
-// Pending silent reconnects behind the overlay:
-// win → { serverUrl, returnUrl, attempt, timer, hint, finalMessage, network }.
-const reconnects = new WeakMap();
-
-function cancelReconnect(win) {
-  clearTimeout(reconnects.get(win)?.timer);
-  reconnects.delete(win);
-  reconnectOverlay.hide(win);
-}
-
 /** Return to setup with a pre-filled server and an optional error message. */
 function showConnectFailure(win, url, message) {
   const params = new URLSearchParams({ url });
@@ -699,181 +596,6 @@ function showConnectFailure(win, url, message) {
   if (windows.get(win)?.ephemeral) params.set("ephemeral", "1");
   pinWindow(win, null); // back on the setup page → no trusted origin
   void loadSetupPage(win, params.toString());
-}
-
-/** Cancel on the overlay: stop reconnecting and show the final message. */
-function stopReconnect(win) {
-  const state = reconnects.get(win);
-  if (!state) return cancelReconnect(win);
-  console.log("[triune] databricks auth: reconnect cancelled", {
-    origin: originOf(state.serverUrl),
-    attempt: state.attempt,
-  });
-  // An in-flight attempt may have re-pinned the window; hold it for setup again.
-  databricksAuth?.rejectConnection(win);
-  showConnectFailure(win, state.serverUrl, state.finalMessage);
-}
-
-/**
- * Arm the next silent reconnect for a transient failure and show the overlay;
- * false once the schedule runs out. `finalMessage` is what Cancel shows. A
- * `network` failure (unreachable, or blocked by the IP access list) never runs
- * out: past the fast schedule it retries every reconnectSlowDelayMs.
- */
-function scheduleReconnect(win, serverUrl, returnUrl, { hint, finalMessage, network = false }) {
-  restartReconnectsOnWake();
-  const previous = reconnects.get(win);
-  const same = previous?.serverUrl === serverUrl;
-  clearTimeout(previous?.timer);
-  const attempt = same ? previous.attempt : 0;
-  const delayMs = reconnectDelaysMs[attempt] ?? (network ? reconnectSlowDelayMs : undefined);
-  if (delayMs === undefined) return false;
-  const state = {
-    serverUrl,
-    // Never logged: it can name a conversation.
-    returnUrl: returnUrl ?? (same ? previous.returnUrl : undefined) ?? serverUrl,
-    attempt: attempt + 1,
-    timer: null,
-    hint,
-    finalMessage,
-    network,
-  };
-  const origin = originOf(serverUrl);
-  console.log("[triune] databricks auth: reconnect scheduled", {
-    origin,
-    attempt: state.attempt,
-    delayMs,
-  });
-  const fire = () => {
-    // Cancel, Change Server, a new connection, or closing the window cleared it.
-    if (win.isDestroyed() || reconnects.get(win) !== state) return;
-    // Offline: check again soon, without using up an attempt that can't succeed.
-    if (!net.isOnline()) {
-      state.timer = setTimeout(fire, reconnectDelaysMs[0] ?? delayMs);
-      return;
-    }
-    // Another load (e.g. a deep link) is already reconnecting this window.
-    if (connectionAttempts.get(win)?.pending) return;
-    console.log("[triune] databricks auth: reconnecting", { origin, attempt: state.attempt });
-    // Another transient failure re-enters scheduleReconnect with this state still set.
-    loadServerUrl(win, serverUrl, undefined, { loadUrl: state.returnUrl }).catch((error) => {
-      if (error.name === "AbortError" && reconnects.get(win) === state) cancelReconnect(win);
-    });
-  };
-  state.timer = setTimeout(fire, delayMs);
-  reconnects.set(win, state);
-  reconnectOverlay.show(win, hint);
-  return true;
-}
-
-let restartsReconnectsOnWake = false;
-
-/**
- * Waking or unlocking the Mac starts pending reconnects' fast schedule over, so
- * a VPN that comes back after wake is picked up within seconds.
- */
-function restartReconnectsOnWake() {
-  if (restartsReconnectsOnWake) return;
-  restartsReconnectsOnWake = true;
-  const restart = (reason) => {
-    for (const win of windows.keys()) {
-      const state = reconnects.get(win);
-      if (!state || win.isDestroyed()) continue;
-      console.log("[triune] databricks auth: reconnect restarted", {
-        origin: originOf(state.serverUrl),
-        reason,
-      });
-      state.attempt = 0;
-      if (!scheduleReconnect(win, state.serverUrl, state.returnUrl, state)) stopReconnect(win);
-    }
-  };
-  powerMonitor.on("resume", () => restart("resume"));
-  powerMonitor.on("unlock-screen", () => restart("unlock-screen"));
-}
-
-/** Network advice for an unreachable workspace, or one whose IP access list blocked us. */
-function networkHint(serverUrl, blocked) {
-  if (databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(serverUrl)) {
-    return "Check that you're connected to the VPN";
-  }
-  return blocked ? "Connect from a network the workspace allows" : "Check your network connection";
-}
-
-/** Overlay hint while reconnecting. */
-function reconnectingHint(serverUrl, blocked = false) {
-  const hint = `${networkHint(serverUrl, blocked)}.`;
-  return blocked ? `Databricks blocked this network. ${hint}` : hint;
-}
-
-/** Setup-page message once reconnecting stops. */
-function unreachableMessage(serverUrl, blocked = false) {
-  const problem = blocked ? "Databricks blocked this network." : "Couldn't reach Databricks.";
-  return `${problem} ${networkHint(serverUrl, blocked)}, then click Connect.`;
-}
-
-const UNAVAILABLE_HINT = "Databricks isn't responding.";
-
-function showDatabricksAuthRequired(win, failedUrl, error, { returnUrl: failedReturnUrl } = {}) {
-  if (win.isDestroyed()) return;
-  diagnostics.record("auth_required", {
-    origin: originOf(failedUrl),
-    phase: "databricks",
-    code: error.errorCode,
-    status: error.status,
-    requestId: error.requestId,
-  });
-  console.warn("[triune] databricks auth: connection requires sign-in", {
-    origin: originOf(failedUrl),
-    phase: error.phase ?? "authentication",
-    status: error.status,
-    errorCode: error.errorCode,
-    requestId: error.requestId,
-  });
-  if (error.errorCode === SESSION_REJECTED) {
-    databricksBrowserSignInRequired.add(originOf(failedUrl));
-  }
-  const expired = error.errorCode === "NO_REFRESH_TOKEN" || error.errorCode === "invalid_grant";
-  const transient = isTransientRenewalError(error);
-  const resumable = transient && error.resumable !== false;
-  // Offline, Connect can't discover a bare workspace root's UI mount: retry the mount itself.
-  const mounted = (resumable && databricksWorkspaceUiUrl(failedUrl)) || null;
-  const serverUrl = mounted ?? failedUrl;
-  const returnUrl =
-    mounted && (!failedReturnUrl || failedReturnUrl === failedUrl) ? mounted : failedReturnUrl;
-  const blocked = error.errorCode === IP_ACL_BLOCKED;
-  const unreachable = transient && (error.status == null || blocked);
-  let message =
-    error.errorCode === "NO_STORED_TOKEN"
-      ? null
-      : "Couldn't sign in to Databricks. Please try again.";
-  if (expired) message = "Session expired. Connect to sign in again.";
-  else if (unreachable) message = unreachableMessage(serverUrl, blocked);
-  // The page stays under the overlay, but no longer trusted or allowed to navigate.
-  databricksAuth?.rejectConnection(win);
-  pinWindow(win, null);
-  setWindowServerUrl(win, null);
-  win.webContents.stop();
-  const retrying =
-    resumable &&
-    scheduleReconnect(win, serverUrl, returnUrl, {
-      hint: unreachable ? reconnectingHint(serverUrl, blocked) : UNAVAILABLE_HINT,
-      finalMessage: message,
-      network: unreachable,
-    });
-  if (!retrying) showConnectFailure(win, serverUrl, message);
-}
-
-function getDatabricksAuth() {
-  databricksAuth ??= createDatabricksAuth({
-    session: session.defaultSession,
-    ensureSession: ensureDatabricksSession,
-    getWindow: (id) =>
-      [...windows.keys()].find((win) => !win.isDestroyed() && win.webContents.id === id),
-    getOrigin: (win) => (usesBrowserAuth(pinnedOrigin(win)) ? pinnedOrigin(win) : null),
-    onAuthRequired: showDatabricksAuthRequired,
-    isSetupUrl: isSetupPageUrl,
-  });
-  return databricksAuth;
 }
 
 /** Whether a window signs in to its OIDC server through the system browser. */
@@ -997,7 +719,6 @@ function registerSessionExpiryAccess() {
   registerSessionExpiryReload(
     session.defaultSession,
     (origin) =>
-      !usesBrowserAuth(origin) &&
       ![...windows].some(([win, state]) => state.origin === origin && usesOidcBrowserAuth(win)) &&
       isPinnedServerUrl(origin),
     (origin) => {
@@ -1040,12 +761,13 @@ function applyDockIcon() {
  * connected it to. The pin is the shell's trust boundary: privileged IPC
  * (notifications, badge) and permission grants are honored only for pages
  * on the pinned origin. Embedded-auth connections may navigate through external
- * identity providers. Databricks browser-auth connections block workspace login
- * navigation and leave authentication to the shell.
+ * identity providers.
  *
  * @typedef {Object} WindowState
  * @property {string | null} origin Origin (e.g. ``"http://localhost:8000"``)
  *   this window is pinned to, or null while it shows the bundled setup page.
+ * @property {string | null} serverUrl Server base including its deployment path.
+ * @property {number} [serverGeneration] Changes when this window leaves a server.
  * @property {boolean} ephemeral True for multi-server windows whose
  *   connection must not be persisted to settings.
  * @property {number} badgeCount The unread count this window's SPA last
@@ -1106,11 +828,11 @@ function updateBadge() {
  * @returns {boolean}
  */
 function multipleServersActive() {
-  const origins = new Set();
+  const targets = new Set();
   for (const state of windows.values()) {
-    if (state.origin) origins.add(state.origin);
+    if (state.origin) targets.add(state.serverUrl ?? state.origin);
   }
-  return origins.size > 1;
+  return targets.size > 1;
 }
 
 /**
@@ -1173,8 +895,6 @@ function pinWindow(win, origin, attemptToKeep) {
   if (!state) return;
   if (state.origin !== origin) {
     if (connectionAttempts.get(win) !== attemptToKeep) abortConnectionAttempt(win);
-    if (origin === null && usesBrowserAuth(state.origin)) databricksAuth?.rejectConnection(win);
-    else databricksAuth?.detach(win);
     oidcAuth?.detach(win);
     state.authKind = null;
     // Leaving a server: this window's unread contribution goes with it.
@@ -1197,26 +917,36 @@ function pinWindow(win, origin, attemptToKeep) {
   updateSignOutMenuItem();
 }
 
-/** Canonical selected target, preserving mount and workspace selector. */
+/** Invalid saved targets are never prefilled, probed or loaded. */
 function browserServerTarget(raw) {
   try {
-    const saved = normalizeSavedServerUrl(raw);
-    const url = new URL(databricksWorkspaceUiUrl(saved) ?? saved);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
-    url.hash = "";
-    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-    url.searchParams.sort();
-    return url.href;
+    return normalizeServerTarget(raw);
   } catch {
     return null;
+  }
+}
+
+/** Match a page inside the server directory, excluding similar path prefixes. */
+function pageOnServer(raw, target) {
+  try {
+    const page = new URL(raw);
+    const base = new URL(target);
+    const mount = base.pathname.replace(/\/$/, "");
+    return (
+      !page.username &&
+      !page.password &&
+      page.origin === base.origin &&
+      (page.pathname === mount || page.pathname.startsWith(mount + "/"))
+    );
+  } catch {
+    return false;
   }
 }
 
 /**
  * Record (or clear) the full server URL a window is connected to. The pinned
  * `origin` drops any path, but the host/server CLI commands need the exact URL
- * the user connected with (e.g. a Databricks ``…/triune`` mount), so the
- * window keeps both.
+ * the user connected with, so the window keeps both.
  *
  * @param {BrowserWindow} win
  * @param {string | null} serverUrl
@@ -1228,7 +958,8 @@ function setWindowServerUrl(win, serverUrl) {
       state.serverUrl &&
       browserServerTarget(state.serverUrl) !== browserServerTarget(serverUrl)
     ) {
-      // Same-origin workspace/mount switches bypass pinWindow's origin teardown.
+      // Same-origin mount switches bypass pinWindow's origin teardown.
+      state.serverGeneration = (state.serverGeneration ?? 0) + 1;
       state.browserRegistry?.closeAll("server-changed");
     }
     state.serverUrl = serverUrl;
@@ -1410,16 +1141,6 @@ const returnBanner = createReturnBanner({
   onGoBack: (win) => awayWatches.get(win)?.reset(),
 });
 
-// Shell-owned "Reconnecting to Databricks…" overlay over the window's page while
-// silent reconnects run; Cancel ends them on the setup page.
-const reconnectOverlay = createReconnectOverlay({
-  WebContentsView,
-  ipcMain,
-  overlayPage: path.join(__dirname, "..", "reconnect-overlay", "index.html"),
-  preloadPath: path.join(__dirname, "reconnect_overlay_preload.js"),
-  onCancel: (win) => stopReconnect(win),
-});
-
 const browserPermissionStore = createBrowserPermissionStore({ loadSettings, saveSettings });
 const browserPermissionPrompt = createBrowserPermissionPrompt({
   BrowserWindow,
@@ -1486,70 +1207,23 @@ function resolvedCliPath() {
   return cachedCli.path;
 }
 
-/**
- * What to tell the user when hostCliCommand(serverUrl) found no launcher.
- *
- * @param {string} serverUrl
- * @returns {string}
- */
-function missingHostCliError(serverUrl) {
-  return databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(serverUrl)
-    ? "The isaac CLI was not found. Install it before connecting this machine."
-    : "The triune CLI was not found. Install it or set its path.";
-}
+const MISSING_HOST_CLI = "The triune CLI was not found. Install it or set its path.";
 
 /**
- * The server URL a setup-page connect targets: a managed choice exactly as
- * configured (it may name a workspace mount), else normalized; workspace roots
- * then expand to their mount. Throws on an invalid URL.
- *
- * @param {string} url
- * @param {{ signal?: AbortSignal }} [options]
- * @returns {Promise<string>}
- */
-function resolveConnectTarget(url, options) {
-  const managedTarget = managedServerUrls().find((candidate) => candidate === url);
-  return expandDatabricksWorkspaceUrl(managedTarget ?? normalizeUrl(url), options);
-}
-
-/**
- * Persist the runner connected during onboarding for `serverUrl`'s origin, for
+ * Persist the runner connected during onboarding for the exact target, for
  * the server page to take once (triune:take-onboarding-runner).
  *
  * @param {string} serverUrl
  * @param {"local"} runner
  */
 function rememberOnboardingRunner(serverUrl, runner) {
-  const origin = originOf(serverUrl);
-  if (!origin) return;
   const settings = loadSettings();
-  settings.onboarding_runner = { origin, runner, at: Date.now() };
+  settings.onboarding_runner = { serverUrl, runner, at: Date.now() };
   saveSettings(settings);
 }
 
 /** How long a recorded onboarding runner waits for its server page to take it. */
 const ONBOARDING_RUNNER_TTL_MS = 10 * 60 * 1000;
-
-/**
- * CLI command for desktop host enrollment on `serverUrl`. Databricks-internal
- * windows use `isaac triune` on managed HTTPS servers with the MDM flag enabled.
- * Other windows use the configured or detected Triune CLI.
- * Returns null when the selected launcher is unavailable.
- *
- * @param {string | null | undefined} serverUrl
- * @returns {string | {
- *   executable: string,
- *   prefixArgs: string[],
- *   displayName: string,
- * } | null}
- */
-function hostCliCommand(serverUrl) {
-  const useIsaac = databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(serverUrl);
-  if (!useIsaac) return resolvedCliPath();
-  const isaacPath = isaac.resolveIsaacPath();
-  if (!isaacPath) return null;
-  return { executable: isaacPath, prefixArgs: ["triune"], displayName: "isaac triune" };
-}
 
 /**
  * Validate `configuredPath` as a runnable CLI and persist it as the override
@@ -1607,10 +1281,7 @@ function rememberRecentServer(settings, url) {
   // Tolerate a hand-edited/corrupt settings.json (non-array, junk entries)
   // by rebuilding the list from whatever string entries survive.
   const existing = Array.isArray(settings.recent_servers) ? settings.recent_servers : [];
-  settings.recent_servers = [
-    url,
-    ...existing.filter((u) => typeof u === "string" && u !== url),
-  ].slice(0, MAX_RECENT_SERVERS);
+  settings.recent_servers = normalizeRecentServers([url, ...existing]).slice(0, MAX_RECENT_SERVERS);
   // A server that fell off the list takes its saved name with it.
   if (settings.server_names !== undefined) {
     const listed = new Set(settings.recent_servers.map(originOf));
@@ -1665,36 +1336,20 @@ function rememberServerName(serverUrl, rawName) {
  */
 function serverDisplayName(serverUrl, serverName = null) {
   const origin = originOf(serverUrl);
-  if (!origin) return String(serverUrl);
-  const host = new URL(serverUrl).host;
-  const managed = Object.entries(managedServerNames()).find(([url]) => originOf(url) === origin);
-  if (managed) return managed[1];
+  if (!origin) return "Invalid server";
+  const host = serverDisplayLabel(serverUrl);
+  const managed = managedServerNames()[normalizeServerTarget(serverUrl)];
+  if (managed) return new URL(serverUrl).pathname === "/" ? managed : `${managed} (${host})`;
   const own = sanitizeServerName(serverName) ?? storedServerNames(loadSettings())[origin];
   // The server chose its own name, so the host stays visible beside it.
   return own ? `${own} (${host})` : host;
 }
 
-/**
- * Recents as the setup page lists them: normalized, a workspace host shown as
- * the URL the user picked when sign-in moved to it, and without servers the
- * organization provides. Connecting from the setup page always signs in
- * afresh, so the picked URL reaches the same workspace.
- *
- * @param {Record<string, unknown>} settings Settings object from loadSettings().
- * @returns {string[]}
- */
+/** The setup page lists current organization choices separately. */
 function setupPageRecents(settings) {
-  const labels = parseServerLabels(settings.server_labels);
-  const managed = managedServerUrls();
-  const managedServers = new Set(normalizeRecentServers(managed));
-  return normalizeRecentServers(
-    normalizeRecentServers(settings.recent_servers).flatMap((url) => {
-      const label = serverLabel(labels, url);
-      const unmanaged = excludingManagedServers([url], managed);
-      if (label === null || unmanaged.length === 0) return unmanaged;
-      // Folded into the organization's server only when it's that same server.
-      return managedServers.has(normalizeRecentServers([label])[0]) ? [] : [label];
-    }),
+  return excludingManagedServers(
+    normalizeRecentServers(settings.recent_servers),
+    managedServerUrls(),
   );
 }
 
@@ -1855,7 +1510,7 @@ function hardenOauthPopup(child) {
 
 /**
  * Join a basename-less SPA path (e.g. ``/c/conv_abc``) onto a server URL that
- * may carry a workspace mount (e.g. ``https://host/triune/``). The path is
+ * may carry a mount (e.g. ``https://host/triune/``). The path is
  * an ABSOLUTE in-app route, but it lives UNDER the server's mount —
  * ``new URL("/c/x", serverUrl)`` would resolve against the ORIGIN and drop
  * ``/triune`` — so we string-concatenate: strip the server URL's trailing
@@ -1868,7 +1523,9 @@ function hardenOauthPopup(child) {
  * @returns {string}
  */
 function resolveServerPath(serverUrl, routePath) {
-  return serverUrl.replace(/\/+$/, "") + (routePath.startsWith("/") ? routePath : "/" + routePath);
+  const url = new URL(serverUrl);
+  url.pathname = url.pathname.replace(/\/+$/, "") + "/" + routePath.replace(/^\/+/, "");
+  return url.href;
 }
 
 /**
@@ -1879,19 +1536,18 @@ function resolveServerPath(serverUrl, routePath) {
  * onto it only for the load URL (see resolveServerPath).
  *
  * @param {BrowserWindow} win
- * @param {string} requestedServerUrl Clean server URL (origin or origin+mount).
+ * @param {string} serverUrl Clean server URL (origin or origin+mount).
  * @param {string} [routePath] Optional basename-less in-app path (e.g. ``/c/<id>``).
  * @param {{ interactive?: boolean, loadUrl?: string, attempt?: ReturnType<typeof beginConnectionAttempt> }} [options]
  * @returns {Promise<string>} Resolved server URL after authentication and loading.
  */
 async function loadServerUrl(
   win,
-  requestedServerUrl,
+  serverUrl,
   routePath,
   { interactive = false, loadUrl, attempt = beginConnectionAttempt(win) } = {},
 ) {
   const signal = attempt.controller.signal;
-  let serverUrl = requestedServerUrl;
   const current = () =>
     !signal.aborted && !win.isDestroyed() && connectionAttempts.get(win) === attempt;
   const assertCurrent = () => {
@@ -1900,146 +1556,63 @@ async function loadServerUrl(
   };
   try {
     assertCurrent();
+    normalizeServerTarget(serverUrl);
     diagnostics.record("connection_start", { origin: originOf(serverUrl), interactive });
-    databricksAuth?.reset(win);
     oidcAuth?.detach(win);
     pinWindow(win, originOf(serverUrl), attempt);
     setWindowServerUrl(win, serverUrl);
     const windowState = windows.get(win);
-    if (windowState) windowState.authKind = null;
-    let target = loadUrl ?? (routePath ? resolveServerPath(serverUrl, routePath) : serverUrl);
-    let manifest = null;
-    if (usesBrowserAuth(serverUrl)) {
-      diagnostics.record("auth_mode", { origin: originOf(serverUrl), phase: "databricks" });
-      reportConnectionProgress(win, attempt, "authenticating");
-      const auth = getDatabricksAuth();
-      win.webContents.stop();
-      // The reconnect overlay already says what's happening.
-      if (!isSetupPageUrl(win.webContents.getURL()) && !reconnectOverlay.isShown(win)) {
+    if (windowState) {
+      windowState.authKind = null;
+      windowState.oidcCookie = null;
+      windowState.serverManifest = PRE_MANIFEST_BASELINE;
+    }
+    updateSignOutMenuItem();
+    const target = loadUrl ?? (routePath ? resolveServerPath(serverUrl, routePath) : serverUrl);
+    const manifest = await fetchServerManifest(serverUrl, { signal });
+    assertCurrent();
+    const cookieName = oidcSessionCookie(serverUrl, manifest, windowState?.ephemeral);
+    if (cookieName) {
+      diagnostics.record("auth_mode", { origin: originOf(serverUrl), phase: "oidc" });
+      if (windowState) {
+        windowState.authKind = "oidc";
+        windowState.oidcCookie = cookieName;
+      }
+      updateSignOutMenuItem();
+      if (!isSetupPageUrl(win.webContents.getURL())) {
         connectionLoading.show(win, attempt, "Signing in…");
       }
+      const auth = getOidcAuth();
       try {
-        const entered = new URL(serverUrl);
-        const signingOut = databricksSignOuts.get(entered.origin);
-        if (signingOut) {
-          await signingOut.catch(() => {});
-          assertCurrent();
-        }
-        // An account URL naming a workspace this app signed in to: Connect reuses that
-        // workspace's stored credentials instead of reopening the browser.
-        const storedOrigin =
-          (interactive &&
-            labeledWorkspace(parseServerLabels(loadSettings().server_labels), serverUrl)) ||
-          entered.origin;
-        // Kept until a browser sign-in succeeds, so a cancelled one doesn't reuse rejected credentials.
-        const browserSignIn =
-          interactive &&
-          (databricksBrowserSignInRequired.has(entered.origin) ||
-            databricksBrowserSignInRequired.has(storedOrigin));
-        const resolvedOrigin = await ensureDatabricksSession(
-          session.defaultSession,
-          entered.origin,
-          {
-            interactive,
-            useStoredCredentials: !browserSignIn,
-            storedOrigin,
-            signal,
-            workspaceId: entered.searchParams.get("o") || undefined,
-            pickWorkspace: (workspaces) =>
-              current() ? pickWorkspaceForBridge(win, workspaces, { signal }) : null,
-          },
-        );
-        if (browserSignIn) {
-          databricksBrowserSignInRequired.delete(entered.origin);
-          databricksBrowserSignInRequired.delete(storedOrigin);
-        }
+        const outcome = await auth.ensureSession(serverUrl, cookieName, {
+          interactive,
+          signal,
+          onBrowserSignIn: () => reportConnectionProgress(win, attempt, "authenticating"),
+        });
         assertCurrent();
-        if (resolvedOrigin !== entered.origin) {
-          serverUrl = databricksWorkspaceUiUrl(resolvedOrigin);
-          target = serverUrl;
-          pinWindow(win, resolvedOrigin, attempt);
-          setWindowServerUrl(win, serverUrl);
-          const settings = loadSettings();
-          if (interactive && !windows.get(win)?.ephemeral) settings.server_url = serverUrl;
-          // The onboarding runner was recorded for the entered host; hand it to this one.
-          if (settings.onboarding_runner?.origin === entered.origin) {
-            settings.onboarding_runner.origin = resolvedOrigin;
-          }
-          saveSettings(settings);
-        }
-        await auth.attach(win, serverUrl, target);
+        if (outcome === "signed-in") focusAfterBrowserSignIn(win);
+        auth.attach(win, { serverUrl, cookieName, loadUrl: target });
+        updateSignOutMenuItem();
+        if (!windowState?.ephemeral) rememberOidcServer(serverUrl, cookieName);
       } catch (error) {
         if (current()) {
           if (error.name === "AbortError") {
             pinWindow(win, null);
             setWindowServerUrl(win, null);
-          } else {
-            // The account URL's workspace was unreachable: reconnect to that workspace.
-            const workspaceUrl = error.storedOrigin && databricksWorkspaceUiUrl(error.storedOrigin);
-            if (workspaceUrl) {
-              showDatabricksAuthRequired(win, workspaceUrl, error, { returnUrl: workspaceUrl });
-            } else showDatabricksAuthRequired(win, serverUrl, error, { returnUrl: target });
-          }
+          } else showOidcAuthRequired(win, serverUrl, error, manifest.serverName);
         }
         throw error;
-      }
-    } else if (!isDatabricksManagedServerUrl(serverUrl)) {
-      // The manifest says how this server signs in, so read it before loading.
-      // Databricks hosts keep their URL-based detection above (no manifest).
-      manifest = await fetchServerManifest(serverUrl, { signal });
-      assertCurrent();
-      const cookieName = oidcSessionCookie(serverUrl, manifest, windowState?.ephemeral);
-      if (cookieName) {
-        diagnostics.record("auth_mode", { origin: originOf(serverUrl), phase: "oidc" });
-        if (windowState) {
-          windowState.authKind = "oidc";
-          windowState.oidcCookie = cookieName;
-        }
-        updateSignOutMenuItem();
-        if (!isSetupPageUrl(win.webContents.getURL())) {
-          connectionLoading.show(win, attempt, "Signing in…");
-        }
-        const auth = getOidcAuth();
-        try {
-          const outcome = await auth.ensureSession(serverUrl, cookieName, {
-            interactive,
-            signal,
-            onBrowserSignIn: () => reportConnectionProgress(win, attempt, "authenticating"),
-          });
-          assertCurrent();
-          if (outcome === "signed-in") focusAfterBrowserSignIn(win);
-          auth.attach(win, { serverUrl, cookieName, loadUrl: target });
-          updateSignOutMenuItem();
-          if (!windowState?.ephemeral) rememberOidcServer(serverUrl, cookieName);
-        } catch (error) {
-          if (current()) {
-            if (error.name === "AbortError") {
-              pinWindow(win, null);
-              setWindowServerUrl(win, null);
-            } else showOidcAuthRequired(win, serverUrl, error, manifest.serverName);
-          }
-          throw error;
-        }
       }
     }
     assertCurrent();
     reportConnectionProgress(win, attempt, "connecting");
-    if (manifest) {
-      setWindowServerManifest(win, manifest);
-    } else {
-      setWindowServerManifest(win, PRE_MANIFEST_BASELINE);
-      void fetchServerManifest(serverUrl).then((nextManifest) => {
-        if (current()) setWindowServerManifest(win, nextManifest);
-      });
-    }
-    if (!reconnectOverlay.isShown(win)) connectionLoading.show(win, attempt, "Opening Triune…");
+    setWindowServerManifest(win, manifest);
+    connectionLoading.show(win, attempt, "Opening Triune…");
     await win.loadURL(target);
     assertCurrent();
     diagnostics.record("connection_result", { origin: originOf(serverUrl), outcome: "loaded" });
-    // Loaded: any reconnect this window was waiting on is over.
-    cancelReconnect(win);
     // Only a manifest that was actually read can say the name went away.
-    if (manifest?.manifestVersion >= 1 && !windowState?.ephemeral) {
+    if (manifest.manifestVersion >= 1 && !windowState?.ephemeral) {
       rememberServerName(serverUrl, manifest.serverName);
     }
     return serverUrl;
@@ -2063,7 +1636,7 @@ async function loadServerUrl(
  * reload's login-page redirect, an SSO hop). The committing navigation tears
  * down the SPA renderer WITHOUT running BrowserPane's unmount detach, so the
  * native WebContentsView would keep painting over the new page — the
- * workspace sign-in page, and the app again after re-login. Detach, not
+ * sign-in page, and the app again after re-login. Detach, not
  * destroy: the views stay alive for their agents, and a re-mounted pane
  * re-attaches via browser-set-active. Same-document navigations don't emit
  * `did-navigate`, so normal SPA routing never trips this.
@@ -2095,8 +1668,6 @@ function registerNavigationFallbacks(win) {
     (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (!isMainFrame) return;
       if (errorCode === ERR_ABORTED) return;
-      // Browser-mode login requests are deliberately blocked while the shell renews the cookie.
-      if (errorCode === ERR_BLOCKED_BY_CLIENT && usesBrowserAuth(pinnedOrigin(win))) return;
       // A failure report for a URL the window is no longer pinned to (the
       // window was re-pointed while the failing load was in flight) must
       // not yank the window off its new destination.
@@ -2106,32 +1677,8 @@ function registerNavigationFallbacks(win) {
         origin: failedOrigin,
         code: `net_${Math.abs(errorCode)}`,
       });
-      let error = `${errorDescription || "load failed"} (${errorCode})`;
-      const serverUrl = windows.get(win)?.serverUrl;
-      const reconnectable =
-        Boolean(serverUrl) &&
-        UNREACHABLE_NET_ERRORS.has(errorCode) &&
-        usesBrowserAuth(pinnedOrigin(win));
-      // The failure often happens on a deep SPA route (e.g. /chat/…);
-      // prefill the setup form with just the server origin — that's what
-      // the user connects to — not the full path that happened to fail.
-      // Workspace reconnects keep the mounted server URL.
-      let url = failedOrigin ? failedOrigin + "/" : (validatedURL ?? "");
-      if (reconnectable) {
-        console.warn("[triune] databricks auth: page load failed", {
-          origin: failedOrigin,
-          errorCode,
-        });
-        error = unreachableMessage(validatedURL);
-        url = serverUrl;
-        // The error page underneath is no longer trusted or allowed to navigate.
-        databricksAuth?.rejectConnection(win);
-        pinWindow(win, null);
-        // DNS/VPN may still be reconnecting right after wake: retry behind the overlay.
-        const hint = reconnectingHint(validatedURL);
-        const options = { hint, finalMessage: error, network: true };
-        if (scheduleReconnect(win, serverUrl, validatedURL, options)) return;
-      }
+      const error = `${errorDescription || "load failed"} (${errorCode})`;
+      const url = windows.get(win)?.serverUrl ?? validatedURL ?? "";
       showConnectFailure(win, url, error);
     },
   );
@@ -2149,19 +1696,6 @@ function registerNavigationFallbacks(win) {
     const status = httpStatusText
       ? `${httpResponseCode} ${httpStatusText}`
       : `HTTP ${httpResponseCode}`;
-    const overloaded =
-      httpResponseCode === 429 || (httpResponseCode >= 500 && httpResponseCode <= 599);
-    if (overloaded && state.serverUrl && usesBrowserAuth(pinnedOrigin(win))) {
-      // The workspace may be restarting or shedding load: retry behind the overlay.
-      console.warn("[triune] databricks auth: page load failed", {
-        origin: failedOrigin,
-        status: httpResponseCode,
-      });
-      databricksAuth?.rejectConnection(win);
-      pinWindow(win, null);
-      const options = { hint: UNAVAILABLE_HINT, finalMessage: status };
-      if (scheduleReconnect(win, state.serverUrl, url, options)) return;
-    }
     showConnectFailure(win, state.serverUrl ?? url ?? "", status);
   });
 }
@@ -2237,13 +1771,12 @@ function createWindow(targetUrl, opts = {}) {
   });
   const explicit =
     typeof targetUrl === "string" && /^https?:\/\//i.test(targetUrl) ? targetUrl : undefined;
-  // CLI config stores the API mount; Electron boots the browser-facing SPA.
-  const saved = normalizeSavedServerUrl(loadSettings().server_url);
+  const saved = loadSettings().server_url;
   // serverUrl: the window's server IDENTITY for host/server CLI commands
   // (``triune host --server``, ``triune login``, ``serverAuthed``) — the
   // origin or origin+mount, WITHOUT the conversation path. Prefer an explicit
-  // override (deep link); else the explicit target (New Window cloning a
-  // sibling — preserves prior behavior); else the saved default for normal
+  // override (deep link or cloned window); else the explicit target
+  // or the saved default for normal
   // windows; else null (ephemeral windows start on the setup page).
   const serverUrl =
     (typeof opts.serverUrl === "string" && opts.serverUrl.length > 0 ? opts.serverUrl : null) ??
@@ -2260,8 +1793,9 @@ function createWindow(targetUrl, opts = {}) {
     serverUrl;
   // A serverUrl that doesn't parse (hand-edited/corrupt settings.json) is
   // treated as "no server configured" rather than crashing window creation.
-  const destinationOrigin = serverUrl ? originOf(serverUrl) : null;
-  const destination = destinationOrigin ? loadUrl : null;
+  const destination =
+    browserServerTarget(serverUrl) && pageOnServer(loadUrl, serverUrl) ? loadUrl : null;
+  const destinationOrigin = destination ? originOf(destination) : null;
   updateOverlay.ensureOverlay(win);
   windows.set(win, {
     // Pin to the destination's origin up front; setup-page windows stay
@@ -2275,14 +1809,13 @@ function createWindow(targetUrl, opts = {}) {
     // Per-conversation embedded-browser view registry for this window.
     browserRegistry: createBrowserRegistryForWindow(win),
   });
-  registerWorkspaceRootBounce(win.webContents, () => pinnedOrigin(win));
   // Show the return banner when the window navigates away from its server
   // (e.g. SSO) and stays away. The watch's on-away URL is the last committed
   // page on the server — subpage, mount path, and query args included.
   awayWatches.set(
     win,
     registerServerAwayWatch(win.webContents, {
-      getPinnedOrigin: () => (usesBrowserAuth(pinnedOrigin(win)) ? null : pinnedOrigin(win)),
+      getPinnedOrigin: () => pinnedOrigin(win),
       delayMs: awayBannerDelayMs,
       debugLog: (message) => console.warn(`[triune] ${message}`),
       onAway: (returnUrl) => returnBanner.show(win, returnUrl ?? windows.get(win)?.serverUrl),
@@ -2290,7 +1823,7 @@ function createWindow(targetUrl, opts = {}) {
     }),
   );
   if (destination) {
-    // All server entry points share auth preparation and resolved-origin manifest lookup.
+    // All server entry points share auth preparation and mounted manifest lookup.
     void loadServerUrl(win, serverUrl, undefined, { loadUrl: destination })
       .then(() => {
         // A saved server can predate the recents list. Backfill it only after
@@ -2309,11 +1842,10 @@ function createWindow(targetUrl, opts = {}) {
     // WindowState is the source of truth for persistence behavior).
     const search = new URLSearchParams();
     if (ephemeral) search.set("ephemeral", "1");
-    if (serverUrl && !destinationOrigin) {
+    if (serverUrl) {
       // Fail loud on a corrupt hand-edited settings.json: show WHY the
       // window landed on setup instead of silently presenting a blank form.
       search.set("error", "saved server URL in settings.json is not a valid URL");
-      search.set("url", serverUrl);
     }
     void loadSetupPage(win, search.toString());
   }
@@ -2324,11 +1856,6 @@ function createWindow(targetUrl, opts = {}) {
   // and the opener's localStorage — opens as a hardened child window.
   // Conditions in popupPolicy.js; hardening in hardenOauthPopup.
   win.webContents.setWindowOpenHandler(({ url, disposition, features }) => {
-    const origin = pinnedOrigin(win);
-    if (usesBrowserAuth(origin) && isDatabricksLoginUrl(url, origin)) {
-      getDatabricksAuth().recover(win);
-      return { action: "deny" };
-    }
     const decision = decideWindowOpen(
       { url, disposition, features },
       {
@@ -2368,19 +1895,11 @@ function createWindow(targetUrl, opts = {}) {
   registerNavigationFallbacks(win);
   registerBrowserViewDetachOnNavigate(win);
 
-  // Databricks workspace-hosted Triune renders inside the workspace's
-  // top-nav chrome (the SPA is a workspace page). On a dedicated desktop
-  // window, hide it by overlaying Triune's own root — see
-  // registerWorkspaceChromeHide, which wires the inject-on-did-finish-load.
-  registerWorkspaceChromeHide(win.webContents);
-
   // The desktop never auto-connects this machine as a runner — on launch or on
   // connect. Connecting is an explicit action from the host menu.
 
   win.on("closed", () => {
     abortConnectionAttempt(win);
-    cancelReconnect(win);
-    databricksAuth?.reset(win);
     oidcAuth?.detach(win);
     // Destroy this window's embedded-browser views, else they leak webContents.
     try {
@@ -2623,21 +2142,22 @@ function isFindBarSender(event) {
  */
 function newWindow() {
   const win = activeWindow();
+  const serverUrl = windows.get(win)?.serverUrl;
   const current = win?.webContents.getURL();
   // Cloning an ephemeral (multi-server) window keeps the clone
   // ephemeral, so Change Server… from it still won't touch saved settings.
-  createWindow(current, { ephemeral: win ? windows.get(win)?.ephemeral === true : false });
+  createWindow(pageOnServer(current, serverUrl) ? current : undefined, {
+    serverUrl,
+    ephemeral: win ? windows.get(win)?.ephemeral === true : false,
+  });
 }
 
-/**
- * Dev-only: clear the focused window's session cookie (DBAUTH, or the OIDC
- * session cookie) without forcing navigation. The cookie lifecycle renews it.
- */
+/** Dev-only: clear the OIDC session cookie to exercise renewal. */
 async function simulateSessionExpiry() {
   const win = activeWindow();
   const origin = win ? pinnedOrigin(win) : null;
-  if (!origin) return;
-  const name = usesOidcBrowserAuth(win) ? windows.get(win).oidcCookie : "DBAUTH";
+  if (!origin || !canSignOutOfServer(win)) return;
+  const name = windows.get(win).oidcCookie;
   const cleared = await removeSessionCookies(origin, name);
   console.log(`[triune] dev: cleared ${cleared} ${name} cookie(s) for ${origin}`);
 }
@@ -2666,17 +2186,22 @@ function signOutIncompleteMessage(server) {
 
 /** Keep Server → Sign Out of Server in step with the focused window. */
 function updateSignOutMenuItem() {
-  const item = Menu.getApplicationMenu?.()?.getMenuItemById?.("sign_out_server");
-  if (!item) return;
+  const menu = Menu.getApplicationMenu?.();
   const win = activeWindow();
-  item.enabled = Boolean(win && canSignOutOfServer(win));
+  const enabled = Boolean(win && canSignOutOfServer(win));
+  for (const id of [
+    "sign_out_server",
+    "simulate_session_expiry",
+    "invalidate_oauth_refresh_token",
+  ]) {
+    const item = menu?.getMenuItemById?.(id);
+    if (item) item.enabled = enabled;
+  }
 }
 
 /** Whether the shell can sign a window's server out (browser-auth servers only). */
 function canSignOutOfServer(win) {
-  // An OIDC window qualifies once its sign-in finished and the session is attached.
-  if (usesOidcBrowserAuth(win)) return oidcAuth?.isAttached(win) === true;
-  return usesBrowserAuth(pinnedOrigin(win));
+  return usesOidcBrowserAuth(win) && oidcAuth?.isAttached(win) === true;
 }
 
 /**
@@ -2689,143 +2214,19 @@ function canSignOutOfServer(win) {
 async function signOutOfServer(win) {
   const origin = pinnedOrigin(win);
   if (!origin || !canSignOutOfServer(win)) return false;
-  if (usesOidcBrowserAuth(win)) return getOidcAuth().signOutWindow(win);
-  const existing = databricksSignOuts.get(origin);
-  if (existing) return existing;
-  // Registered before anything awaits, so a window that starts connecting to
-  // this workspace meanwhile waits for the credentials to be gone.
-  const pending = signOutOfDatabricks(origin);
-  databricksSignOuts.set(origin, pending);
-  try {
-    return await pending;
-  } finally {
-    if (databricksSignOuts.get(origin) === pending) databricksSignOuts.delete(origin);
-  }
+  return getOidcAuth().signOutWindow(win);
 }
 
-/** The Databricks half of {@link signOutOfServer}. */
-async function signOutOfDatabricks(origin) {
-  // Leave the workspace in every window first, so no new renewal starts and
-  // removing the cookie reads as a sign-out rather than an expiry.
-  // A window behind the reconnect overlay is already unpinned, but its pending
-  // reconnect still targets this workspace, so it is signed out too.
-  const reconnectTarget = (w) => reconnects.get(w)?.serverUrl ?? null;
-  const affected = [...windows]
-    .filter(
-      ([w, s]) =>
-        !w.isDestroyed() && (s.origin === origin || originOf(reconnectTarget(w) ?? "") === origin),
-    )
-    .map(([w, state]) => ({
-      w,
-      serverUrl: state.serverUrl ?? reconnectTarget(w) ?? origin,
-      ephemeral: state.ephemeral,
-    }));
-  for (const { w } of affected) {
-    cancelReconnect(w);
-    pinWindow(w, null);
-    setWindowServerUrl(w, null);
-    w.webContents.stop();
-  }
-  // A renewal already running could otherwise save its token and cookie
-  // after they are cleared, quietly signing the user back in.
-  await databricksAuth?.whenSettled(origin);
-  await whenDatabricksRefreshSettled(origin);
-  // Each step runs even if another fails, and a partial sign-out says so.
-  let complete = true;
-  try {
-    forgetDatabricksToken(origin);
-  } catch (error) {
-    complete = false;
-    console.warn("[triune] databricks auth: could not forget the stored token", {
-      origin,
-      error,
-    });
-  }
-  try {
-    await removeSessionCookies(origin, "DBAUTH");
-  } catch (error) {
-    complete = false;
-    console.warn("[triune] databricks auth: could not clear DBAUTH", { origin, error });
-  }
-  // A partial sign-out still sends the next Connect through the browser, so
-  // switching accounts works even if old credentials linger.
-  if (complete) databricksBrowserSignInRequired.delete(origin);
-  else databricksBrowserSignInRequired.add(origin);
-  for (const { w, serverUrl, ephemeral } of affected) {
-    if (w.isDestroyed()) continue;
-    // A reconnect may have re-pinned the window while sign-out waited.
-    pinWindow(w, null);
-    setWindowServerUrl(w, null);
-    const params = new URLSearchParams({ url: serverUrl });
-    if (!complete) params.set("error", signOutIncompleteMessage(serverDisplayName(serverUrl)));
-    if (ephemeral) params.set("ephemeral", "1");
-    void loadSetupPage(w, params.toString());
-  }
-  console.log("[triune] databricks auth: signed out", {
-    origin,
-    windows: affected.length,
-    complete,
-  });
-  return complete;
-}
-
-/** Dev-only: mutate cached credentials without initiating renewal or navigation. */
-async function changeCachedOAuthToken(tokenType) {
+/** Dev-only: forget the focused server's refresh grant without revoking it. */
+async function invalidateRefreshToken() {
   const win = activeWindow();
-  const origin = win ? pinnedOrigin(win) : null;
-  if (win && origin && usesOidcBrowserAuth(win)) {
-    // An OIDC window's access token is its session cookie (Simulate Session
-    // Expiry); only the refresh grant is cached separately.
-    const removed =
-      tokenType === "refresh" && oidcCredentials.removeStoredGrant(windows.get(win).serverUrl);
-    if (removed) {
-      console.log(
-        `[triune] dev: removed the cached refresh token for ${origin}; no refresh requested`,
-      );
-    } else {
-      await dialog.showMessageBox(win, {
-        type: "info",
-        message:
-          tokenType === "refresh"
-            ? "No cached refresh token for this server."
-            : "OIDC sessions cache no separate access token. Use Simulate Session Expiry.",
-        buttons: ["OK"],
-      });
-    }
-    return;
-  }
-  if (!origin || !usesBrowserAuth(origin) || originOf(win.webContents.getURL()) !== origin) {
-    await dialog.showMessageBox({
+  if (!win || !canSignOutOfServer(win)) return;
+  if (!oidcCredentials.removeStoredGrant(windows.get(win).serverUrl)) {
+    await dialog.showMessageBox(win, {
       type: "info",
-      message: "Connect to a Databricks workspace using browser OAuth first.",
+      message: "No cached refresh token for this server.",
       buttons: ["OK"],
     });
-    return;
-  }
-  try {
-    const update = tokenType === "access" ? expireStoredAccessToken : removeStoredRefreshToken;
-    if (!update(origin)) {
-      await dialog.showMessageBox(win, {
-        type: "info",
-        message: `No cached OAuth ${tokenType} token for this workspace.`,
-        buttons: ["OK"],
-      });
-      return;
-    }
-    const action =
-      tokenType === "access"
-        ? "expired the cached access token"
-        : "removed the cached refresh token";
-    console.log(`[triune] dev: ${action} for ${origin}; no refresh requested`);
-  } catch (error) {
-    if (!win.isDestroyed()) {
-      await dialog.showMessageBox(win, {
-        type: "error",
-        message: "Could not update the cached OAuth token",
-        detail: error.message,
-        buttons: ["OK"],
-      });
-    }
   }
 }
 
@@ -2896,55 +2297,33 @@ async function confirmExternalProtocol(win, url, scheme) {
  * silently enroll the machine. The authorization must originate from a surface
  * the page can't reach.
  *
- * Mirrors {@link confirmExternalProtocol}: the prompt offers Don't Allow / Allow
- * Once / Always Allow, and "Always Allow" persists the grant per server origin
- * in settings.json under `allowed_hosting_origins`. That remember-me button is
- * offered only while the window's top-level page is actually on its pinned
- * origin (a foreign page reached via redirect can be allowed once, never
- * remembered). An already-approved origin connects with NO dialog — so a trusted
- * server is asked exactly once and the steady-state UX is unchanged.
+ * Remember approval only for the selected deployment. Older origin-wide
+ * grants cannot identify which deployment the user intended to authorize.
  *
  * @param {BrowserWindow | null | undefined} win The window requesting hosting.
  * @returns {Promise<boolean>} True when hosting is authorized.
  */
 async function confirmHostEnrollment(win) {
-  if (!win) return false;
-  const pinned = pinnedOrigin(win);
-  if (!pinned) return false;
-  // Only honor (and offer to persist) the grant while the visible top-level
-  // page is the pinned server itself — never a foreign page that reached a
-  // pinned window via redirect.
-  const onPinnedServer = originOf(win.webContents.getURL()) === pinned;
-  const approved = loadSettings().allowed_hosting_origins ?? [];
-  if (onPinnedServer && Array.isArray(approved) && approved.includes(pinned)) return true;
-
-  let host = pinned;
-  try {
-    host = new URL(pinned).host;
-  } catch {
-    // Keep the full origin string if it somehow doesn't parse.
-  }
+  const target = browserServerTarget(windows.get(win)?.serverUrl);
+  if (!target || !pageOnServer(win.webContents.getURL(), target)) return false;
+  const approved = loadSettings().allowed_hosting_servers;
+  if (Array.isArray(approved) && approved.includes(target)) return true;
+  const host = serverDisplayLabel(target);
   // Brand the OS dialog as the app (title + bundled icon) so it reads as
   // Triune's own prompt rather than an anonymous system alert; in a packaged
   // build macOS already shows the app icon, but `electron .` (dev) shows the
   // generic Electron tile without this.
   const icon = nativeImage.createFromPath(ICON_PNG);
-  // macOS/iOS-style permission buttons: deny, allow this once, or allow and
-  // remember. "Always Allow" persists the grant, so it's offered only while the
-  // visible top-level page is the pinned server itself — a foreign page reached
-  // via redirect can be allowed once, but never remembered.
   const ALLOW_ONCE = 1;
   const ALWAYS_ALLOW = 2;
-  const buttons = onPinnedServer
-    ? ["Don't Allow", "Allow Once", "Always Allow"]
-    : ["Don't Allow", "Allow Once"];
+  const buttons = ["Don't Allow", "Allow Once", "Always Allow"];
   const { response } = await dialog.showMessageBox(win, {
     type: "warning",
     icon: icon.isEmpty() ? undefined : icon,
     title: "Triune",
     message: `Allow ${host} to manage Triune on this machine?`,
     detail:
-      `${pinned} wants to connect this machine as a runner. While connected, it ` +
+      `${target} wants to connect this machine as a runner. While connected, it ` +
       `can execute agent code and commands here on its behalf.\n\n` +
       `Only allow servers you trust.`,
     buttons,
@@ -2953,14 +2332,19 @@ async function confirmHostEnrollment(win) {
     noLink: true,
   });
   if (response !== ALLOW_ONCE && response !== ALWAYS_ALLOW) return false;
-  // response === ALWAYS_ALLOW implies the 3-button (onPinnedServer) variant.
+  if (
+    win.isDestroyed() ||
+    browserServerTarget(windows.get(win)?.serverUrl) !== target ||
+    !pageOnServer(win.webContents.getURL(), target)
+  )
+    return false;
   if (response === ALWAYS_ALLOW) {
     const settings = loadSettings();
-    const list = Array.isArray(settings.allowed_hosting_origins)
-      ? settings.allowed_hosting_origins
+    const list = Array.isArray(settings.allowed_hosting_servers)
+      ? settings.allowed_hosting_servers
       : [];
-    if (!list.includes(pinned)) list.push(pinned);
-    settings.allowed_hosting_origins = list;
+    if (!list.includes(target)) list.push(target);
+    settings.allowed_hosting_servers = list;
     saveSettings(settings);
   }
   return true;
@@ -3422,17 +2806,14 @@ function buildMenu() {
           {
             id: "simulate_session_expiry",
             label: "Simulate Session Expiry",
+            enabled: canSignOutOfServer(activeWindow()),
             click: () => void simulateSessionExpiry(),
-          },
-          {
-            id: "simulate_oauth_token_expiry",
-            label: "Simulate OAuth Token Expiry",
-            click: () => void changeCachedOAuthToken("access"),
           },
           {
             id: "invalidate_oauth_refresh_token",
             label: "Invalidate Cached Refresh Token",
-            click: () => void changeCachedOAuthToken("refresh"),
+            enabled: canSignOutOfServer(activeWindow()),
+            click: () => void invalidateRefreshToken(),
           },
         ],
       },
@@ -3654,10 +3035,7 @@ function createBrowserRegistryForWindow(win) {
       if (suppressed) browserPermissionPrompt.dismiss(win);
     },
     createBoundsController: createBrowserViewBoundsController,
-    attachToHost: (view) => {
-      win.contentView.addChildView(view);
-      reconnectOverlay.raise(win);
-    },
+    attachToHost: (view) => win.contentView.addChildView(view),
     detachFromHost: (view) => win.contentView.removeChildView(view),
     sendToRenderer: (channel, payload) => {
       if (channel === "browser-host-active-changed") browserPermissionPrompt.dismiss(win);
@@ -3703,83 +3081,6 @@ function browserRegistryForSender(event) {
   return windows.get(win)?.browserRegistry ?? null;
 }
 
-const WORKSPACE_PICKER_PAGE = path.join(__dirname, "..", "workspace-picker", "index.html");
-
-/**
- * Show the searchable workspace picker (workspace-picker/index.html) as a modal
- * of `parent`, and resolve with the chosen workspace (or null if dismissed).
- * Used for account-scoped (SPOG) logins to choose which workspace to bridge the
- * account token to. Sibling in spirit to genie-one-desktop's WorkspacePicker.
- *
- * @param {Electron.BrowserWindow} parent
- * @param {Array<{workspaceId: string, name: string, fqdn: string}>} workspaces
- * @returns {Promise<{workspaceId: string, name: string, fqdn: string} | null>}
- */
-// In-flight workspace pickers, keyed by their window's webContents id. The IPC
-// handlers (registered once, in registerWorkspacePickerIpc) dispatch on
-// event.sender.id, so concurrent pickers don't collide and a foreign renderer
-// (not a picker window) is ignored — it isn't in this map.
-const workspacePickers = new Map();
-
-/** Register the workspace-picker IPC once. Handlers look the sender up in
- * workspacePickers, so only the picker that owns a webContents can read its
- * list or resolve it. */
-function registerWorkspacePickerIpc() {
-  ipcMain.handle(
-    "workspacePicker:list",
-    (event) => workspacePickers.get(event.sender.id)?.workspaces ?? [],
-  );
-  ipcMain.on("workspacePicker:choose", (event, workspaceId) => {
-    const entry = workspacePickers.get(event.sender.id);
-    if (entry) entry.finish(entry.workspaces.find((w) => w.workspaceId === workspaceId) ?? null);
-  });
-  ipcMain.on("workspacePicker:cancel", (event) =>
-    workspacePickers.get(event.sender.id)?.finish(null),
-  );
-}
-
-function pickWorkspaceForBridge(parent, workspaces, { signal } = {}) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const picker = new BrowserWindow({
-      parent,
-      modal: true,
-      width: 540,
-      height: 620,
-      resizable: true,
-      minimizable: false,
-      maximizable: false,
-      title: "Select a workspace",
-      webPreferences: {
-        preload: path.join(__dirname, "workspace_picker_preload.js"),
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-
-    const id = picker.webContents.id;
-    let settled = false;
-    const finish = (value, error) => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener("abort", onAbort);
-      workspacePickers.delete(id);
-      if (!picker.isDestroyed()) picker.close();
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const onAbort = () => finish(null, signal.reason);
-    workspacePickers.set(id, { workspaces, finish });
-    // A closed window (user hit the OS close button) resolves as cancelled.
-    picker.on("closed", () => finish(null));
-
-    console.log(`[triune] databricks workspace picker: showing ${workspaces.length} workspace(s)`);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-    else void picker.loadFile(WORKSPACE_PICKER_PAGE).catch((error) => finish(null, error));
-  });
-}
-
 function registerIpc() {
   ipcMain.on("triune:shortcut-bindings", (event, value) => {
     if (!isPinnedOriginSender(event) || event.senderFrame !== event.sender.mainFrame) return;
@@ -3801,7 +3102,6 @@ function registerIpc() {
     }
     if (BrowserWindow.getFocusedWindow() === win) buildMenu();
   });
-  registerWorkspacePickerIpc();
   ipcMain.handle("triune:cancel-server-connection", (event, requestId) => {
     if (!isSetupPageSender(event))
       throw new Error("Connection cancellation is only available to the setup page");
@@ -3832,16 +3132,10 @@ function registerIpc() {
     ) {
       throw new Error("Invalid connection request ID");
     }
-    cancelReconnect(win);
     const attempt = beginConnectionAttempt(win, requestId);
-    const signal = attempt.controller.signal;
     reportConnectionProgress(win, attempt, "connecting");
     try {
-      // A managed choice is already validated and may name a workspace mount;
-      // preserve it exactly. The shared expansion is a no-op for paths, while a
-      // managed workspace root still gets the normal mount discovery.
-      const target = await resolveConnectTarget(url, { signal }); // throws → setup page shows error
-      signal.throwIfAborted();
+      const target = normalizeUrl(url);
 
       // Multi-server windows connect without touching the saved server —
       // the connection lives and dies with the window.
@@ -3857,27 +3151,15 @@ function registerIpc() {
         interactive: true,
         attempt,
       });
-      // Only a server that actually responded earns a recents slot. Sign-in that
-      // moved to another host keeps the pick's name for display.
+      // Only a successful load earns a recents slot.
       if (!ephemeral) {
         const settings = loadSettings();
         rememberRecentServer(settings, resolvedServerUrl);
-        const labels = withConnectLabel(
-          parseServerLabels(settings.server_labels),
-          target,
-          resolvedServerUrl,
-          settings.recent_servers,
-        );
-        if (settings.server_labels !== undefined || Object.keys(labels).length > 0) {
-          settings.server_labels = labels;
-        }
         saveSettings(settings);
       }
       return {};
     } catch (error) {
       if (error.name === "AbortError") return { cancelled: true };
-      // The overlay now covers this page and reconnects on its own.
-      if (reconnectOverlay.isShown(win)) return { reconnecting: true };
       throw error;
     } finally {
       attempt.pending = false;
@@ -3889,12 +3171,8 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("get-server-url is only available to the setup page");
     }
-    const settings = loadSettings();
-    return (
-      serverLabel(parseServerLabels(settings.server_labels), settings.server_url) ??
-      settings.server_url ??
-      null
-    );
+    const saved = loadSettings().server_url;
+    return browserServerTarget(saved);
   });
 
   // Setup page → recently-connected servers, most recent first, for the
@@ -3914,18 +3192,9 @@ function registerIpc() {
       throw new Error("forget-recent-server is only available to the setup page");
     }
     const settings = loadSettings();
-    const labels = parseServerLabels(settings.server_labels);
-    // The page may list a recent as its picked URL (see setupPageRecents).
-    const remaining = normalizeRecentServers(settings.recent_servers).filter(
-      (u) => u !== url && normalizeRecentServers([serverLabel(labels, u) ?? u])[0] !== url,
-    );
+    const remaining = normalizeRecentServers(settings.recent_servers).filter((u) => u !== url);
     settings.recent_servers = remaining;
     const listed = new Set(remaining.map(originOf));
-    if (settings.server_labels !== undefined) {
-      settings.server_labels = Object.fromEntries(
-        Object.entries(labels).filter(([origin]) => listed.has(origin)),
-      );
-    }
     if (settings.server_names !== undefined) {
       settings.server_names = Object.fromEntries(
         Object.entries(storedServerNames(settings)).filter(([origin]) => listed.has(origin)),
@@ -3944,20 +3213,20 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("check-server is only available to the setup page");
     }
-    let origin;
+    let target;
     try {
-      origin = new URL(normalizeUrl(url)).origin;
+      target = normalizeUrl(url);
     } catch {
       return { status: "unreachable" };
     }
     // Manifest present → definitively a Triune server.
-    const manifest = await fetchServerManifest(origin);
+    const manifest = await fetchServerManifest(target);
     if (manifest.manifestVersion >= 1) return { status: "ok" };
     // No manifest: distinguish "host answered" from "nothing there" with a
     // liveness fetch (any HTTP response counts as reachable). Short timeout;
     // a 4xx/5xx still means something is listening.
     try {
-      await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(3000) });
+      await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(3000) });
       return { status: "reachable" };
     } catch {
       return { status: "unreachable" };
@@ -3972,7 +3241,7 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("set-server-selector-v2 is only available to the setup page");
     }
-    if (serverSelectorV2EnvForced()) return; // env wins; can't be toggled off
+    if (serverSelectorV2EnvForced() || (enabled && !wizardAvailable())) return;
     const settings = loadSettings();
     settings.server_selector_v2 = enabled === true;
     saveSettings(settings);
@@ -4016,20 +3285,9 @@ function registerIpc() {
     }
     return {
       v2Forced: serverSelectorV2EnvForced(),
+      v2Available: wizardAvailable(),
       connectedBefore: normalizeRecentServers(loadSettings().recent_servers).length > 0,
     };
-  });
-
-  // Onboarding skips installation when the local launcher bundles the CLI.
-  ipcMain.handle("triune:get-runner-options", (event, url) => {
-    if (!isSetupPageSender(event)) {
-      throw new Error("get-runner-options is only available to the setup page");
-    }
-    const internal =
-      typeof url === "string" &&
-      databricksInternalFeaturesEnabled() &&
-      isDatabricksManagedServerUrl(url);
-    return { bundledCli: internal };
   });
 
   // Setup page → connect the runner picked in onboarding to `url`, streaming
@@ -4041,8 +3299,7 @@ function registerIpc() {
     }
     if (runner !== "local") throw new TypeError("unknown runner");
     if (typeof url !== "string") throw new TypeError("connect-runner requires a URL string");
-    const target = await resolveConnectTarget(url);
-    // Resolving can probe the network; don't start anything for a closed window.
+    const target = normalizeUrl(url);
     if (event.sender.isDestroyed()) return { ok: false, canceled: true };
     const log = (line) => {
       try {
@@ -4051,14 +3308,16 @@ function registerIpc() {
         /* window torn down mid-connect */
       }
     };
-    const cliCommand = hostCliCommand(target);
-    if (!cliCommand) return { ok: false, error: missingHostCliError(target) };
-    log(`$ ${triuneCli.cliCommandParts(cliCommand).displayName} host --server ${target}`);
+    const cliCommand = resolvedCliPath();
+    if (!cliCommand) return { ok: false, error: MISSING_HOST_CLI };
+    log("Preparing the laptop connection…");
     log("Signing in to the server if needed…");
     const auth = await serverManager.ensureServerAuth(cliCommand, target, {
       onLogin: () => log("If a browser window opens, finish signing in there."),
     });
     if (!auth.ok) return { ok: false, error: auth.error };
+    if (event.sender.isDestroyed() || !isSetupPageSender(event))
+      return { ok: false, canceled: true };
     // Close out the sign-in lines so the log never ends on a stale prompt.
     log("Signed in. Connecting this laptop to the server…");
     const result = await serverManager.ensureHostConnected(cliCommand, target);
@@ -4091,27 +3350,21 @@ function registerIpc() {
     const win = BrowserWindow.fromWebContents(event.sender);
     const managedServers = managedServerUrls();
     const settings = loadSettings();
-    const recents = excludingManagedServers(settings.recent_servers, managedServers);
-    const labels = parseServerLabels(settings.server_labels);
+    const recents = excludingManagedServers(
+      normalizeRecentServers(settings.recent_servers),
+      managedServers,
+    );
     // isPinnedOriginSender guarantees the sender window is tracked.
     const { origin } = windows.get(win);
     return {
       currentOrigin: origin,
       // The shell owns this server's sign-in, so the picker can offer Sign out.
       canSignOut: canSignOutOfServer(win),
-      // The URL the user picked when sign-in moved to this host, for display.
-      currentServer: serverLabel(labels, origin),
       managedServers,
       managedServerNames: managedServerNames(),
       // Names servers gave themselves, origin → name. Display only.
       serverNames: storedServerNames(settings),
       recentServers: recents,
-      recentLabels: Object.fromEntries(
-        recents.flatMap((url) => {
-          const label = serverLabel(labels, url);
-          return label === null ? [] : [[url, label]];
-        }),
-      ),
       // The connected server's manifest, forwarded so the SPA branches on the
       // same document the shell did rather than re-fetching it (and so an
       // older shell, which simply omits this field, is detectable as absent —
@@ -4137,10 +3390,9 @@ function registerIpc() {
     if (!isPinnedOriginSender(event)) {
       throw new Error("switch-server is only available to a connected server page");
     }
-    const recents = loadSettings().recent_servers;
-    const knownRecent = Array.isArray(recents) && recents.includes(url);
+    const knownRecent = normalizeRecentServers(loadSettings().recent_servers).includes(url);
     const knownManaged = managedServerUrls().includes(url);
-    if (!knownRecent && !knownManaged) {
+    if ((!knownRecent && !knownManaged) || !browserServerTarget(url)) {
       throw new Error("switch-server target must be a recent or managed server");
     }
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -4267,13 +3519,14 @@ function registerIpc() {
     if (!Notification.isSupported() || (params?.completion === true && !desktopUnlocked())) {
       return false;
     }
-    // With windows pinned to more than one server (multi-server),
-    // prefix the firing server's hostname so alerts are attributable.
+    const sourceWindow = BrowserWindow.fromWebContents(event.sender);
+    const source = windows.get(sourceWindow);
+    const target = source?.serverUrl;
+    const generation = source?.serverGeneration;
+    if (!target || !pageOnServer(event.sender.getURL(), target)) return false;
     let title = String(params?.title ?? "");
     if (multipleServersActive()) {
-      const origin = pinnedOrigin(BrowserWindow.fromWebContents(event.sender));
-      // isPinnedOriginSender above guarantees a pinned, parseable origin.
-      title = `[${serverDisplayName(origin)}] ${title}`;
+      title = `[${serverDisplayName(target)}] ${title}`;
     }
     // On macOS we play the notification sound ourselves (afplay, after show())
     // so the alert is audible in the foreground too — macOS suppresses the
@@ -4303,7 +3556,15 @@ function registerIpc() {
       // isDestroyed() and send() aren't atomic — the window can close between
       // them — so the try/catch absorbs the benign "Object has been destroyed"
       // throw instead of crashing the main process from this async callback.
-      if (navigatePath && !event.sender.isDestroyed()) {
+      if (
+        navigatePath &&
+        !event.sender.isDestroyed() &&
+        win === sourceWindow &&
+        windows.get(win)?.serverGeneration === generation &&
+        windows.get(win)?.serverUrl === target &&
+        pinnedOrigin(win) === originOf(target) &&
+        pageOnServer(event.sender.getURL(), target)
+      ) {
         try {
           event.sender.send("triune:notification-activated", navigatePath);
         } catch {
@@ -4347,12 +3608,12 @@ function registerIpc() {
     ]);
     return {
       ...status,
-      customizationDisabled: databricksInternalFeaturesEnabled(),
-      // In-app install is macOS-only; the renderer must not route connect/local
-      // through an install step on platforms where it can't run.
-      installSupported: process.platform === "darwin",
+      installSupported: installSupported(),
+      // WSL installations do not supply a native Windows launcher.
+      localLaunchSupported: process.platform !== "win32" || status.installed,
       // start-local's own reuse test, so "Open" vs "Start Triune" matches it.
       localServerRunning: localUrl !== null,
+      localServerUrl: localUrl?.url ?? null,
     };
   });
 
@@ -4364,13 +3625,6 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("set-cli-path is only available to the setup page");
     }
-    if (databricksInternalFeaturesEnabled()) {
-      return {
-        ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
-        customizationDisabled: true,
-        accepted: false,
-      };
-    }
     return applyCliPath(configuredPath);
   });
 
@@ -4380,7 +3634,6 @@ function registerIpc() {
     if (!isSetupPageSender(event)) {
       throw new Error("browse-cli-path is only available to the setup page");
     }
-    if (databricksInternalFeaturesEnabled()) return null;
     const win = BrowserWindow.fromWebContents(event.sender) ?? activeWindow();
     const result = await dialog.showOpenDialog(win ?? undefined, {
       title: "Locate the Triune CLI binary",
@@ -4430,7 +3683,7 @@ function registerIpc() {
       }
     };
     cliInstallInFlight = (async () => {
-      const result = await cliInstall.installCli({ onOutput });
+      const result = await cliInstall.installCli({ onOutput, resolveInstallScript: installerPath });
       const status = await triuneCli.getCliStatus(loadSettings().triune_path);
       return { ...result, installed: status.installed === true };
     })().finally(() => {
@@ -4456,7 +3709,7 @@ function registerIpc() {
       return null;
     }
     return {
-      cliInstalled: Boolean(hostCliCommand(senderServerUrl(event))),
+      cliInstalled: Boolean(resolvedCliPath()),
       hostId: triuneCli.localHostId(),
     };
   });
@@ -4467,7 +3720,15 @@ function registerIpc() {
     if (!isPinnedOriginSender(event)) return null;
     const settings = loadSettings();
     const pending = settings.onboarding_runner;
-    if (pending?.origin !== pinnedOrigin(BrowserWindow.fromWebContents(event.sender))) return null;
+    const target = senderServerUrl(event);
+    if (!target || pending?.serverUrl !== target) return null;
+    // A redirect into a nested deployment must not consume the original choice.
+    const base = new URL(target).pathname.replace(/\/$/, "");
+    for (const raw of [event.sender.getURL(), event.senderFrame?.url]) {
+      if (!pageOnServer(raw, target)) return null;
+      const route = new URL(raw).pathname.slice(base.length);
+      if (route !== "" && route !== "/" && !/^\/c\/[^/]+\/?$/.test(route)) return null;
+    }
     delete settings.onboarding_runner;
     saveSettings(settings);
     // A choice the page never took (the user quit onboarding) goes stale.
@@ -4484,10 +3745,7 @@ function registerIpc() {
       console.warn("[triune] cli-get-status from untrusted sender dropped");
       return null;
     }
-    return {
-      ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
-      customizationDisabled: databricksInternalFeaturesEnabled(),
-    };
+    return triuneCli.getCliStatus(loadSettings().triune_path);
   });
 
   // SPA → reset to auto-detected (clear the override). Chooses no path itself,
@@ -4500,12 +3758,6 @@ function registerIpc() {
     if (!isPinnedOriginSender(event)) {
       throw new Error("cli-reset-path is only available to a connected server page");
     }
-    if (databricksInternalFeaturesEnabled()) {
-      return {
-        ...(await triuneCli.getCliStatus(loadSettings().triune_path)),
-        customizationDisabled: true,
-      };
-    }
     return clearCliPath();
   });
 
@@ -4516,7 +3768,6 @@ function registerIpc() {
   browserPermissionPrompt.registerIpc();
   updateOverlay.registerIpc();
   returnBanner.registerIpc();
-  reconnectOverlay.registerIpc();
 
   // Mirror the web app's in-app theme onto the native side so the update
   // overlay, native dialogs, and menus track the theme switcher (not just the
@@ -4576,8 +3827,8 @@ function registerIpc() {
     }
     const serverUrl = senderServerUrl(event);
     if (!serverUrl) return { ok: false, error: "this window is not connected to a server" };
-    const cliCommand = hostCliCommand(serverUrl);
-    if (!cliCommand) return { ok: false, error: missingHostCliError(serverUrl) };
+    const cliCommand = resolvedCliPath();
+    if (!cliCommand) return { ok: false, error: MISSING_HOST_CLI };
     let result;
     if (action === "start" || action === "restart") {
       // Enrolling this machine as a runner executes agent code locally, so it
@@ -4585,15 +3836,25 @@ function registerIpc() {
       // isPinnedOriginSender gate above only proves the call came FROM the
       // pinned server's page — not that the USER asked for it — so gate
       // start/restart on a native, main-process confirmation (persisted per
-      // origin, so a trusted server is asked just once). stop is fail-safe and
+      // deployment, so a trusted server is asked just once). stop is fail-safe and
       // stays ungated.
       const win = BrowserWindow.fromWebContents(event.sender);
-      if (!(await confirmHostEnrollment(win))) {
+      const stillSelected = () =>
+        !win.isDestroyed() &&
+        windows.get(win)?.serverUrl === serverUrl &&
+        pinnedOrigin(win) === originOf(serverUrl) &&
+        pageOnServer(event.sender.getURL(), serverUrl);
+      if (
+        !pageOnServer(event.senderFrame?.url, serverUrl) ||
+        !(await confirmHostEnrollment(win)) ||
+        !stillSelected()
+      ) {
         return { ok: false, error: "Hosting wasn't approved for this server." };
       }
       // Ensure the CLI is authenticated for a remote server first (local needs
       // none) — otherwise the host connect would just fail on a 401.
       const auth = await serverManager.ensureServerAuth(cliCommand, serverUrl);
+      if (!stillSelected()) return { ok: false, error: "The selected server changed." };
       if (!auth.ok) result = { ok: false, error: auth.error, authError: auth.authError };
       else if (action === "start")
         result = await serverManager.ensureHostConnected(cliCommand, serverUrl);
@@ -4607,16 +3868,13 @@ function registerIpc() {
     return result;
   });
 
-  // Recheck the managed preference and the sender’s server on every request.
+  // Capabilities are available only to the pinned server.
   ipcMain.handle("triune:get-desktop-features", (event) => {
     if (!isPinnedOriginSender(event)) {
       console.warn("[triune] get-desktop-features from untrusted sender dropped");
       return null;
     }
-    const enabled =
-      databricksInternalFeaturesEnabled() && isDatabricksManagedServerUrl(senderServerUrl(event));
     return {
-      databricksInternalFeatures: enabled,
       // Importing local Chrome cookies is wired for macOS only (Keychain-decrypted
       // v10 values); the SPA hides the toolbar button everywhere else.
       chromeCookieImport: process.platform === "darwin",
@@ -4653,16 +3911,7 @@ function registerIpc() {
 // can't race two consent dialogs or two windows onto the same origin.
 // ---------------------------------------------------------------------------
 
-/**
- * Full server URL (origin, or origin+mount) of a server the user previously
- * connected to, whose origin matches `origin`; null when none. Reusing the
- * recorded URL means a deep link to a KNOWN workspace server opens WITHOUT the
- * network probe — the mount is already in the saved URL. Used both to detect
- * "known" (for the consent gate) and to skip probe-based expansion.
- *
- * @param {string} origin e.g. ``"https://my-workspace.cloud.databricks.com"``.
- * @returns {string | null}
- */
+/** A deep link may reuse only a saved target on its exact origin. */
 function findKnownServerUrl(origin) {
   const settings = loadSettings();
   /** @type {string[]} */
@@ -4672,35 +3921,10 @@ function findKnownServerUrl(origin) {
     for (const u of settings.recent_servers) if (typeof u === "string") candidates.push(u);
   }
   for (const u of candidates) {
-    if (originOf(u) === origin) return u;
+    const target = browserServerTarget(u);
+    if (target && originOf(target) === origin) return target;
   }
   return null;
-}
-
-/**
- * Origins of every server the user previously connected to (saved default +
- * recent servers). The set used to tell a known server (open without consent)
- * from a never-connected one (ask consent — pinning is a privilege grant).
- *
- * @returns {string[]}
- */
-function knownOrigins() {
-  const settings = loadSettings();
-  /** @type {Set<string>} */
-  const origins = new Set();
-  if (typeof settings.server_url === "string") {
-    const o = originOf(settings.server_url);
-    if (o) origins.add(o);
-  }
-  if (Array.isArray(settings.recent_servers)) {
-    for (const u of settings.recent_servers) {
-      if (typeof u === "string") {
-        const o = originOf(u);
-        if (o) origins.add(o);
-      }
-    }
-  }
-  return [...origins];
 }
 
 /**
@@ -4739,7 +3963,7 @@ function focusAndRestore(win) {
  */
 function sendOpenPath(win, routePath) {
   if (!win || win.isDestroyed()) return;
-  console.log(`[triune] send open-path ${routePath}`);
+  console.log("[triune] send open-path");
   try {
     win.webContents.send("triune:open-path", routePath);
   } catch {
@@ -4841,14 +4065,7 @@ function drainPendingDeepLinks() {
  * chooseDeepLinkStrategy(); this orchestrator snapshots the live windows and
  * executes the decision. Serialized by drainPendingDeepLinks.
  *
- * No pre-consent network request. The decision runs on `parsed.origin`, which
- * the link itself fixes (no fetch). A KNOWN server's recorded URL (already
- * mount-bearing) is reused as-is. The workspace mount probe
- * (expandDatabricksWorkspaceUrl) runs ONLY after the user consents to an
- * UNKNOWN server — so clicking (or the OS dispatching) a link to an
- * attacker-chosen host makes no HTTP request until the user has agreed. The
- * probe is safe post-consent because it can only append a path (`/triune`)
- * under the SAME origin — it never changes the origin the user approved.
+ * Only contact an unknown origin after the user approves it.
  *
  * @param {string} raw The raw `triune://...` URL.
  * @returns {Promise<void>}
@@ -4857,13 +4074,7 @@ async function handleDeepLink(raw) {
   const parsed = parseTriuneDeepLink(raw);
   if (!parsed) return;
 
-  // The origin is fixed by the link itself — no network request needed for the
-  // decision. expandDatabricksWorkspaceUrl only appends a mount path under this
-  // same origin, so approving the origin is approving the server.
   const targetOrigin = parsed.origin;
-  // A KNOWN server: reuse its recorded URL (already mount-bearing, e.g.
-  // `https://host/triune`) so we SKIP the probe entirely. null for an
-  // unknown server — the mount is discovered AFTER consent (see consent-unknown).
   const known = findKnownServerUrl(targetOrigin);
 
   // Snapshot the live windows (creation order) for the pure decision.
@@ -4876,7 +4087,7 @@ async function handleDeepLink(raw) {
       origin: windows.get(win).origin,
       currentOrigin: win.isDestroyed() ? null : originOf(win.webContents.getURL()),
     })),
-    knownOrigins: knownOrigins(),
+    knownOrigins: known ? [targetOrigin] : [],
     focusedIndex: focusedIndex < 0 ? null : focusedIndex,
   });
   console.log(
@@ -4915,11 +4126,7 @@ async function handleDeepLink(raw) {
       let parent = activeWindow();
       if (!parent) parent = createWindow();
       if (!(await confirmOpenDeepLink(parent, targetOrigin))) return; // cancelled
-      // Consent given — NOW probe to discover the workspace mount. The origin
-      // is unchanged (the probe only appends a path under it), so the consent
-      // decision stands; the user approved connecting to this host.
-      const serverUrl = await expandDatabricksWorkspaceUrl(targetOrigin);
-      if (!originOf(serverUrl)) return; // expansion yielded an unparseable URL
+      const serverUrl = targetOrigin;
       // Reuse the just-created setup-page window instead of opening a second;
       // if a window was already open (warm start), open a new one.
       if (!pinnedOrigin(parent)) {

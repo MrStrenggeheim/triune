@@ -64,14 +64,14 @@ export function useRegistrySignIn(refresh: () => Promise<RegistryService[] | und
   const authorization = useRef<AbortController | null>(null);
   useEffect(() => () => authorization.current?.abort(), []);
   const signIn = useCallback(
-    async (service: RegistryService, workspaceUrl?: string): Promise<boolean> => {
+    async (service: RegistryService): Promise<boolean> => {
       authorization.current?.abort();
       const controller = new AbortController();
       authorization.current = controller;
       setAuthorizing(service.id);
       setError(null);
       try {
-        await authorizeRegistryService(service, controller.signal, workspaceUrl);
+        await authorizeRegistryService(service, controller.signal);
         const updated = await refresh();
         // A failed re-read is not the same as a sign-in that did not take.
         if (updated === undefined) {

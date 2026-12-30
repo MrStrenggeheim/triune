@@ -89,7 +89,7 @@ Example catalog entry:
 }
 ```
 
-`auth` is `none`, `bearer`, `oauth`, `github` or `databricks`. `connected` means a
+`auth` is `none`, `bearer`, `oauth`, or `github`. `connected` means a
 connection record exists (or auth is unnecessary), not that all tool calls will
 succeed. The test endpoint lists tools; it does not prove invocation permissions.
 No URLs, access tokens or refresh tokens are returned. Bearer tokens must be
@@ -112,7 +112,7 @@ These routes exist only for configured generic OAuth entries. Prefer the registr
 `DELETE .../connection` endpoint for disconnect: it also clears pending OAuth
 authorization. Neither endpoint revokes the provider's grant. An already-authorized
 call may finish, and an OAuth callback already exchanging its code can still save
-a connection afterward. For `github`/`databricks`, manage the shared connection through
+a connection afterward. For `github`, manage the shared connection through
 its existing provider routes/UI; MCP Settings links there.
 
 Unknown/disallowed service lookups return 404. Unsupported connection operations

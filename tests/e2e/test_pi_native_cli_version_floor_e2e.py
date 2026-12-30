@@ -118,9 +118,7 @@ def test_real_pi_cli_version_floor(
     clean_env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(
-            ("TRIUNE_", "RUNNER_", "PI_", "DATABRICKS_", "ANTHROPIC_", "OPENAI_")
-        )
+        if not key.startswith(("TRIUNE_", "RUNNER_", "PI_", "ANTHROPIC_", "OPENAI_"))
         and key not in {"TMUX", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"}
     }
     runtime_env = {

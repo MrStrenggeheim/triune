@@ -91,7 +91,6 @@ def _clean_env() -> dict[str, str]:
         "ANTHROPIC_API_KEY",
         "OPENROUTER_API_KEY",
         "GEMINI_API_KEY",
-        "DATABRICKS_CONFIG_PROFILE",
     ):
         env.pop(key, None)
     return env

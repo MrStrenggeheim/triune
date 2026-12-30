@@ -26,7 +26,7 @@ import {
 } from "@/hooks/useFileContent";
 import { useWorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { getCurrentUserId } from "@/lib/identity";
-import { isDatabricksWorkspace } from "@/lib/host";
+import { getTriuneHostConfig, isHostRoutingEnabled } from "@/lib/host";
 import { isAndroidShell, isIOSShell } from "@/lib/nativeBridge";
 import { withBasePath } from "@/lib/basePath";
 import { showToast } from "@/components/ui/toast";
@@ -132,7 +132,8 @@ function VideoPlayerContent(props: VideoPlayerProps) {
     // The local browser can seek directly. Embedded and header-authenticated hosts need authenticatedFetch.
     if (
       getCurrentUserId() === "local" &&
-      !isDatabricksWorkspace() &&
+      !getTriuneHostConfig().fetcher &&
+      !isHostRoutingEnabled() &&
       !isAndroidShell() &&
       !isIOSShell()
     ) {

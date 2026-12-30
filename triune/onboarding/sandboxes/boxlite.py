@@ -21,9 +21,7 @@ config:
 Managed-only (``supports_cli_bootstrap=False``): the server-managed flow only
 calls ``prepare`` / ``provision`` / ``run`` / ``terminate`` — it boots the
 prebaked host image and starts ``triune host`` over ``run``; it never ships
-wheels (``put``) or runs the in-sandbox App OAuth (``stream_exec`` /
-``forward_local_port``). Those CLI-bootstrap primitives keep the base class's
-raising defaults.
+wheels or requires streaming exec or port forwarding.
 
 Concurrency model: BoxLite's async API drives a tokio runtime bridged to a
 Python asyncio loop, and (mirroring the SDK's own ``SyncBoxlite``) wants a
@@ -185,8 +183,6 @@ class BoxliteSandboxLauncher(SandboxLauncher):
     """
 
     provider: ClassVar[str] = "boxlite"
-    # No local→box port-forward path (App OAuth callback) is needed: the
-    # managed flow never runs it, and boxlite isn't used for the App-auth CLI.
     supports_local_port_forward: ClassVar[bool] = False
     # Managed-only: prepare / provision / run / terminate. The CLI-bootstrap
     # primitives (put / stream_exec / exec_foreground / wheel_install_command)

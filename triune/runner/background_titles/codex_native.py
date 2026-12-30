@@ -54,14 +54,12 @@ async def generate_background_title(context: BackgroundTitleContext) -> str | No
             minimal_config=True,
             supported_efforts=CODEX_NATIVE_EFFORTS,
         )
-        # Profile/model discovery can block in SDK initialization; keep the runner responsive.
         native_server = await asyncio.to_thread(
             build_codex_native_server,
             socket_path=temp_root / "unused.sock",
             codex_home=codex_home,
             cwd=title_workdir,
             model=launch.model,
-            profile=launch.profile,
             bridge_dir=temp_root / "bridge",
             extra_config_overrides=launch.config_overrides,
         )

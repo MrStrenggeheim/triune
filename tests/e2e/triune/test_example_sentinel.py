@@ -50,7 +50,7 @@ def test_sentinel_sub_agents_are_unpinned(sentinel_spec: AgentSpec) -> None:  # 
     by_name = {a.name: a for a in sentinel_spec.sub_agents}
     for name in ("scanner", "reviewer"):
         assert by_name[name].executor.model is None, name
-        assert by_name[name].executor.profile is None, name
+        assert by_name[name].executor.auth is None, name
 
 
 def test_sentinel_skills_present(sentinel_spec: AgentSpec) -> None:  # DoC-4

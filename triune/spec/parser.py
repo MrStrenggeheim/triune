@@ -28,8 +28,6 @@ from triune.inner.datamodel import (
     CredentialProxyEntry,
     CredentialProxySpec,
     CredentialSourceSpec,
-    DatabricksProfileBinding,
-    DatabricksProxySpec,
     OSEnvSandboxSpec,
     OSEnvSpec,
     TerminalEnvSpec,
@@ -43,7 +41,6 @@ from triune.spec.types import (
     ApiKeyAuth,
     BuiltinToolConfig,
     CompactionConfig,
-    DatabricksAuth,
     ExecutorSpec,
     FunctionPolicySpec,
     FunctionRef,
@@ -276,7 +273,7 @@ def parse(root: Path, *, expand_env: bool = True) -> AgentSpec:
             model=executor.model or llm.model,
             extra=llm.extra,
             connection=executor.connection,
-            profile=llm.profile,
+            fallback_models=llm.fallback_models,
             request_timeout=llm.request_timeout,
             retry=llm.retry,
         )
@@ -365,6 +362,24 @@ def parse(root: Path, *, expand_env: bool = True) -> AgentSpec:
     )
 
 
+def _parse_connection(raw: object, field: str, *, expand_env: bool) -> dict[str, str] | None:
+    """Parse explicit endpoints without falling back when configuration is invalid."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise TriuneError(f"{field} must be a mapping", code=ErrorCode.INVALID_INPUT)
+    if "profile" in raw:
+        raise TriuneError(
+            f"{field}.profile is unsupported. Configure an explicit connection.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    values = {str(key): str(value) for key, value in raw.items()}
+    connection = expand_env_vars(values) if expand_env else values
+    if "base_url" in raw and (raw["base_url"] is None or not connection["base_url"].strip()):
+        raise TriuneError(f"{field}.base_url must not be empty", code=ErrorCode.INVALID_INPUT)
+    return connection
+
+
 def _parse_llm(
     raw: dict[str, object] | None,
     *,
@@ -392,18 +407,15 @@ def _parse_llm(
             "llm block present but missing required field: model",
             code=ErrorCode.INVALID_INPUT,
         )
-    # ``connection``, ``profile``, ``request_timeout``, and ``retry``
+    if "profile" in raw:
+        raise TriuneError(
+            "llm.profile is unsupported. Configure llm.connection instead.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+    # ``connection``, ``request_timeout``, and ``retry``
     # are separated into their own typed fields; everything else is
     # passed through to the LLM SDK as extra kwargs.
-    connection_raw = raw.get("connection")
-    connection: dict[str, str] | None = None
-    if isinstance(connection_raw, dict):
-        raw_dict = {str(k): str(v) for k, v in connection_raw.items()}
-        # Expand ${VAR} references so api_key: ${OPENAI_API_KEY} works.
-        # Skipped when expand_env is False (scaffolding/validation).
-        connection = expand_env_vars(raw_dict) if expand_env else raw_dict
-    profile_raw = raw.get("profile")
-    profile = str(profile_raw) if profile_raw is not None else None
+    connection = _parse_connection(raw.get("connection"), "llm.connection", expand_env=expand_env)
     request_timeout = (
         _parse_int_field(raw["request_timeout"], "llm.request_timeout")
         if "request_timeout" in raw
@@ -427,7 +439,6 @@ def _parse_llm(
     reserved = {
         "model",
         "connection",
-        "profile",
         "request_timeout",
         "retry",
         "fallback_models",
@@ -437,7 +448,6 @@ def _parse_llm(
         model=str(model),
         extra=extra,
         connection=connection,
-        profile=profile,
         request_timeout=request_timeout,
         retry=retry,
         fallback_models=fallback_models,
@@ -757,13 +767,6 @@ def _parse_executor(
 
     Returns defaults (``type="triune"``) when *raw* is ``None``.
 
-    Lifts a top-level ``executor.profile`` into the concrete
-    :attr:`ExecutorSpec.profile` field for ALL executor types. For
-    ``type == "triune"`` ALSO mirrors that value into
-    ``config["profile"]`` (back-compat — the triune executor
-    reads ``config["profile"]`` today; will be migrated when the
-    triune-compat sunset lands).
-
     :param raw: The raw ``executor:`` mapping, or ``None`` if
         absent. Example: ``{"type": "triune"}``.
     :returns: A populated :class:`ExecutorSpec`.
@@ -773,8 +776,7 @@ def _parse_executor(
     etype = str(raw.get("type", "triune"))
     # ``config`` is a free-form dict[str, Any] owned by each executor
     # type. Scalar values are coerced to strings so YAML booleans /
-    # numbers round-trip as their string form (the triune
-    # harness/profile fields are both strings in the source YAML).
+    # numbers round-trip as their string form.
     raw_config = raw.get("config")
     config: dict[str, object] = {}
     if isinstance(raw_config, dict):
@@ -782,17 +784,11 @@ def _parse_executor(
             str(k): (v if k in _STRUCTURED_EXECUTOR_CONFIG_KEYS else str(v))
             for k, v in raw_config.items()
         }
-    # Top-level ``executor.profile`` populates the concrete
-    # ``ExecutorSpec.profile`` field for every executor type. For
-    # ``triune`` we ALSO mirror it into ``config["profile"]``
-    # so the existing triune executor (which still reads from
-    # ``config["profile"]``) keeps working until it is migrated.
-    profile_raw = raw.get("profile")
-    profile: str | None = None
-    if profile_raw is not None:
-        profile = str(profile_raw)
-    if etype == "triune" and profile is not None and "profile" not in config:
-        config["profile"] = profile
+    if "databricks" in (etype, raw.get("harness"), config.get("harness")):
+        raise TriuneError(
+            "Unsupported executor. Choose a harness and configure executor.auth.",
+            code=ErrorCode.INVALID_INPUT,
+        )
     raw_cw = raw.get("context_window")
     context_window: int | None = (
         _parse_int_field(raw_cw, "executor.context_window") if raw_cw is not None else None
@@ -801,15 +797,9 @@ def _parse_executor(
     model: str | None = str(raw_model) if raw_model is not None else None
     raw_effort = raw.get("reasoning_effort")
     reasoning_effort: str | None = str(raw_effort) if raw_effort is not None else None
-    # Parse ``executor.connection:`` — same shape as ``llm.connection:``
-    # (a flat dict of string key-value pairs with optional ${VAR}
-    # expansion). Lifted from the ``executor:`` block so connection
-    # config lives alongside the harness and model it belongs to.
-    connection_raw = raw.get("connection")
-    connection: dict[str, str] | None = None
-    if isinstance(connection_raw, dict):
-        raw_dict = {str(k): str(v) for k, v in connection_raw.items()}
-        connection = expand_env_vars(raw_dict) if expand_env else raw_dict
+    connection = _parse_connection(
+        raw.get("connection"), "executor.connection", expand_env=expand_env
+    )
     auth = _parse_executor_auth(raw, expand_env=expand_env)
     return ExecutorSpec(
         type=etype,
@@ -818,7 +808,6 @@ def _parse_executor(
             raw.get("max_iterations", 1000),
             "executor.max_iterations",
         ),
-        profile=profile,
         config=config,
         model=model,
         reasoning_effort=reasoning_effort,
@@ -832,19 +821,18 @@ def _parse_executor_auth(
     raw: dict[str, object],
     *,
     expand_env: bool = True,
-) -> ApiKeyAuth | DatabricksAuth | ProviderAuth | None:
+) -> ApiKeyAuth | ProviderAuth | None:
     """
     Parse the ``executor.auth:`` block into a typed auth dataclass.
 
     Returns ``None`` when the ``auth:`` key is absent from the executor
-    block (the harness will fall back to env-var / profile defaults).
+    block.
 
     Supported types:
 
     - ``type: api_key`` — requires ``api_key``.  Env-var references
       (e.g. ``$OPENAI_API_KEY``) are expanded when *expand_env* is
       ``True``.
-    - ``type: databricks`` — requires ``profile``.
     - ``type: provider`` — requires ``name`` (a provider declared in
       the ``providers:`` block of ``~/.triune/config.yaml``).
 
@@ -854,20 +842,26 @@ def _parse_executor_auth(
     :param expand_env: Whether to expand ``${VAR}`` / ``$VAR`` references
         in the ``api_key`` value. ``True`` for runtime; ``False`` for
         scaffolding / validation where env vars may not be set yet.
-    :returns: A populated :class:`ApiKeyAuth`, :class:`DatabricksAuth`,
-        or :class:`ProviderAuth`, or ``None`` when ``auth:`` is absent.
+    :returns: The parsed authentication settings, or ``None`` for absent auth.
     :raises TriuneError: If the ``auth:`` block is present but
         malformed (unknown type, missing required field).
     """
+    if "profile" in raw:
+        raise TriuneError(
+            "executor.profile is unsupported. Configure executor.auth instead.",
+            code=ErrorCode.INVALID_INPUT,
+        )
     raw_auth = raw.get("auth")
     if raw_auth is None:
         return None
     if not isinstance(raw_auth, dict):
         raise TriuneError(
-            "executor.auth must be a mapping, e.g. {type: databricks, profile: oss}",
+            "executor.auth must be a mapping, e.g. {type: provider, name: local}",
             code=ErrorCode.INVALID_INPUT,
         )
     auth_type = str(raw_auth.get("type", ""))
+    if auth_type in {"api_key", "provider"} and "profile" in raw_auth:
+        raise TriuneError("executor.auth.profile is unsupported", code=ErrorCode.INVALID_INPUT)
     if auth_type == "api_key":
         raw_key = str(raw_auth.get("api_key") or "")
         if not raw_key:
@@ -885,15 +879,11 @@ def _parse_executor_auth(
                 if expand_env
                 else raw_base_url_str
             )
+            if not base_url.strip():
+                raise TriuneError(
+                    "executor.auth.base_url must not be empty", code=ErrorCode.INVALID_INPUT
+                )
         return ApiKeyAuth(api_key=api_key, base_url=base_url)
-    if auth_type == "databricks":
-        profile_val = str(raw_auth.get("profile") or "")
-        if not profile_val:
-            raise TriuneError(
-                "executor.auth.profile is required when type is 'databricks'",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        return DatabricksAuth(profile=profile_val)
     if auth_type == "provider":
         name_val = str(raw_auth.get("name") or "")
         if not name_val:
@@ -903,7 +893,7 @@ def _parse_executor_auth(
             )
         return ProviderAuth(name=name_val)
     raise TriuneError(
-        f"executor.auth.type must be 'api_key', 'databricks', or 'provider', got {auth_type!r}",
+        f"executor.auth.type must be 'api_key' or 'provider', got {auth_type!r}",
         code=ErrorCode.INVALID_INPUT,
     )
 
@@ -986,7 +976,7 @@ def _parse_terminals(
 
     :param raw: The raw ``terminals:`` value from config.yaml — a mapping of
         terminal name → config, or absent (``None``). Example:
-        ``{"claude_code": {"command": "isaac", "allow_cwd_override": True,
+        ``{"claude_code": {"command": "wrapper", "allow_cwd_override": True,
         "os_env": {"type": "caller_process", "sandbox": {"type": "none"}}}}``.
     :returns: Map of terminal name → :class:`TerminalEnvSpec` when present and
         non-empty, else ``None`` (so ``sys_terminal_*`` stays unregistered).
@@ -1639,14 +1629,12 @@ class _CredentialProxyItemModel(BaseModel):  # type: ignore[explicit-any]
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["https_bearer", "https_basic", "git_https", "gh_basic", "databricks_cli"]
+    type: Literal["https_bearer", "https_basic", "git_https", "gh_basic"]
     source: _CredentialSourceModel | None = None
     target: str | None = None
     targets: list[str] | None = None
     env: str | None = None
     username: str | None = None
-    profiles: list[str] | None = None
-    default: str | None = None
 
     @field_validator("env")
     @classmethod
@@ -1685,23 +1673,14 @@ class _CredentialProxyItemModel(BaseModel):  # type: ignore[explicit-any]
         ``targets``; ``gh_basic`` allows neither (it defaults to the
         GitHub git + API hosts) but not both. The ``env`` shim is only
         meaningful for the ``https_*`` primitives, and ``username`` only
-        applies to the Basic schemes. ``databricks_cli`` is profile-keyed:
-        it takes ``profiles`` (+ optional ``default``) and none of the
-        host-keyed fields (``source`` is implicit — the profile).
+        applies to the Basic schemes.
 
         :returns: ``self`` once validated.
         :raises ValueError: On a cardinality violation or a per-type
             option that does not apply.
         """
-        if self.type == "databricks_cli":
-            return self._check_databricks_cli()
-        # The host-keyed types resolve their secret from an explicit source.
         if self.source is None:
             raise ValueError("source is required")
-        if self.profiles is not None:
-            raise ValueError(f"{self.type} does not accept 'profiles'")
-        if self.default is not None:
-            raise ValueError(f"{self.type} does not accept 'default'")
         has_target = self.target is not None
         has_targets = self.targets is not None
         if has_targets and not self.targets:
@@ -1715,44 +1694,6 @@ class _CredentialProxyItemModel(BaseModel):  # type: ignore[explicit-any]
             raise ValueError(f"{self.type} does not accept an 'env' injection shim")
         if self.username is not None and self.type == "https_bearer":
             raise ValueError("https_bearer does not accept a 'username'")
-        return self
-
-    def _check_databricks_cli(self) -> _CredentialProxyItemModel:
-        """
-        Validate a ``databricks_cli`` entry.
-
-        The Databricks CLI is profile-keyed: it takes a non-empty
-        ``profiles`` list and an optional ``default`` (which must be one of
-        the listed profiles). The host-keyed fields (``source`` — resolved
-        from the profile — ``target``/``targets``, ``env``, ``username``)
-        do not apply and are rejected so typos fail loud.
-
-        :returns: ``self`` once validated.
-        :raises ValueError: On a missing/empty/duplicate profile, a
-            ``default`` outside ``profiles``, or a host-keyed field set.
-        """
-        for name, value in (
-            ("source", self.source),
-            ("target", self.target),
-            ("targets", self.targets),
-            ("env", self.env),
-            ("username", self.username),
-        ):
-            if value is not None:
-                raise ValueError(f"databricks_cli does not accept {name!r}")
-        if not self.profiles:
-            raise ValueError("databricks_cli requires a non-empty 'profiles' list")
-        seen: set[str] = set()
-        for profile in self.profiles:
-            if not profile or not profile.strip():
-                raise ValueError("databricks_cli 'profiles' entries must be non-empty strings")
-            if profile in seen:
-                raise ValueError(f"databricks_cli lists profile {profile!r} more than once")
-            seen.add(profile)
-        if self.default is not None and self.default not in self.profiles:
-            raise ValueError(
-                f"databricks_cli 'default' {self.default!r} must be one of 'profiles'"
-            )
         return self
 
 
@@ -1826,9 +1767,6 @@ def _parse_credential_proxy(raw: object) -> CredentialProxySpec | None:
     if not raw:
         return None
     entries: list[CredentialProxyEntry] = []
-    databricks_profiles: list[DatabricksProfileBinding] = []
-    databricks_default: str | None = None
-    databricks_seen: set[str] = set()
     for i, item in enumerate(raw):
         try:
             model = _CredentialProxyItemModel.model_validate(item)
@@ -1838,15 +1776,6 @@ def _parse_credential_proxy(raw: object) -> CredentialProxySpec | None:
                 f"{_format_validation_error(exc)}",
                 code=ErrorCode.INVALID_INPUT,
             ) from exc
-        if model.type == "databricks_cli":
-            databricks_default = _merge_databricks_cli(
-                model,
-                profiles=databricks_profiles,
-                seen=databricks_seen,
-                current_default=databricks_default,
-                index=i,
-            )
-            continue
         assert model.source is not None  # guaranteed by the model validator
         source = model.source.to_spec()
         if model.type == "gh_basic":
@@ -1857,11 +1786,7 @@ def _parse_credential_proxy(raw: object) -> CredentialProxySpec | None:
             entries.extend(_normalize_https_basic(model, source=source, index=i))
         else:  # git_https
             entries.extend(_normalize_git_https(model, source=source, index=i))
-    # Fail loud on conflicting host bindings. The egress proxy keys its
-    # rewrite table by host, so two entries binding the same host would
-    # silently last-win (one credential dropped). Reject it at parse time
-    # rather than picking a binding nondeterministically. (Databricks
-    # hosts are resolved at runtime, so their collision guard lives there.)
+    # The egress proxy keys credentials by host. Reject ambiguous bindings.
     seen_hosts: dict[str, str] = {}
     for entry in entries:
         host_key = entry.host.lower()
@@ -1874,65 +1799,7 @@ def _parse_credential_proxy(raw: object) -> CredentialProxySpec | None:
                 code=ErrorCode.INVALID_INPUT,
             )
         seen_hosts[host_key] = entry.host
-    databricks = (
-        DatabricksProxySpec(profiles=databricks_profiles, default=databricks_default)
-        if databricks_profiles
-        else None
-    )
-    if not entries and databricks is None:
-        return None
-    return CredentialProxySpec(entries=entries, databricks=databricks)
-
-
-def _merge_databricks_cli(
-    model: _CredentialProxyItemModel,
-    *,
-    profiles: list[DatabricksProfileBinding],
-    seen: set[str],
-    current_default: str | None,
-    index: int,
-) -> str | None:
-    """
-    Merge one validated ``databricks_cli`` entry into the shared profile list.
-
-    Multiple ``databricks_cli`` entries are allowed and coalesced into a
-    single :class:`DatabricksProxySpec`. Profile names must be unique
-    across every entry (each profile maps to one materialized cfg section
-    and one workspace-host binding), and at most one ``default`` may be
-    declared in total.
-
-    :param model: The validated entry; ``profiles`` is non-empty and
-        ``default`` (if set) is one of them.
-    :param profiles: Accumulator of bindings, mutated in place.
-    :param seen: Accumulator of profile names already claimed.
-    :param current_default: The default declared by a prior entry, or
-        ``None``.
-    :param index: Entry index for error messages.
-    :returns: The (possibly updated) default profile name.
-    :raises TriuneError: On a duplicate profile across entries or a
-        second conflicting ``default``.
-    """
-    assert model.profiles is not None  # guaranteed by the model validator
-    for profile in model.profiles:
-        if profile in seen:
-            raise TriuneError(
-                f"os_env.sandbox.credential_proxy[{index}] lists Databricks "
-                f"profile {profile!r} which is already proxied by another "
-                "databricks_cli entry; each profile may appear once.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        seen.add(profile)
-        profiles.append(DatabricksProfileBinding(profile=profile))
-    if model.default is not None:
-        if current_default is not None and current_default != model.default:
-            raise TriuneError(
-                "os_env.sandbox.credential_proxy declares conflicting "
-                f"databricks_cli defaults ({current_default!r} and "
-                f"{model.default!r}); declare at most one default profile.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        return model.default
-    return current_default
+    return CredentialProxySpec(entries=entries) if entries else None
 
 
 def _credential_proxy_macos_unsupported_reason(
@@ -1958,30 +1825,16 @@ def _credential_proxy_macos_unsupported_reason(
     the original ``type`` keeps this check independent of how the presets
     normalize into bindings.
 
-    ``databricks_cli`` fails on macOS for the same reason — the ``databricks``
-    CLI is also a Go binary — so it is rejected here too.
-
     :param credential_proxy: Parsed credential-proxy spec, or ``None`` when the
         ``credential_proxy:`` field is absent.
     :param sandbox_type: Resolved sandbox backend, e.g. ``"darwin_seatbelt"``
         (macOS) or ``"linux_bwrap"`` (Linux).
     :returns: A human-readable rejection message when a ``gh_basic`` (i.e. a
-        ``token``-scheme) binding or a ``databricks_cli`` policy is configured
+        ``token``-scheme) binding is configured
         on ``darwin_seatbelt``, else ``None``.
     """
     if credential_proxy is None or sandbox_type != "darwin_seatbelt":
         return None
-    if credential_proxy.databricks is not None:
-        return (
-            "os_env.sandbox.credential_proxy type 'databricks_cli' does not work "
-            "on macOS (sandbox.type=darwin_seatbelt). The 'databricks' CLI is a Go "
-            "binary, and Go on macOS verifies TLS against the system keychain "
-            "(Security.framework) and ignores SSL_CERT_FILE -- the environment "
-            "variable the egress MITM proxy uses to publish its CA to sandboxed "
-            "tools. Every 'databricks' call would fail with 'certificate is not "
-            "trusted'. Use sandbox.type=linux_bwrap (Go honors SSL_CERT_FILE on "
-            "Linux)."
-        )
     if not any(entry.scheme == "token" for entry in credential_proxy.entries):
         return None
     return (
@@ -2844,6 +2697,20 @@ def check_unresolved_env_vars(key: str, value: str) -> None:
 _TOOLS_CONFIG_KEYS = frozenset({"agents", "builtins", "timeout", "retry", "sandbox"})
 
 
+_UNSUPPORTED_MCP_FIELDS = ("auth", "profile", "databricks_profile", "databricks_server")
+
+
+def _validate_mcp_connection(name: str, raw: dict) -> None:
+    """Reject unsupported credentials before opening an unauthenticated connection."""
+    for field in _UNSUPPORTED_MCP_FIELDS:
+        if field in raw:
+            raise TriuneError(
+                f"MCP server {name!r} does not support {field!r}. "
+                "Configure an HTTP URL and headers or a stdio command and environment.",
+                code=ErrorCode.INVALID_INPUT,
+            )
+
+
 def _parse_inline_mcp_servers(
     raw_tools: object,
     *,
@@ -2875,9 +2742,7 @@ def _parse_inline_mcp_servers(
     even when they appear as dict values.
 
     Transport is inferred: ``command`` present → ``"stdio"``,
-    ``url`` present → ``"http"``. Entries where neither is present
-    (e.g. ``databricks_server``-only Databricks MCPs) are skipped —
-    they don't have a local spawn or SSE endpoint to display.
+    ``url`` present → ``"http"``.
 
     :param raw_tools: The raw value of the top-level ``tools:`` key
         in config.yaml. ``None`` or a non-dict value returns an empty
@@ -2896,12 +2761,21 @@ def _parse_inline_mcp_servers(
             continue
         if not isinstance(val, dict):
             continue
+        if val.get("type") == "uc_function" or (
+            val.get("type", "function") == "function"
+            and ("catalog_path" in val or "warehouse_id" in val)
+        ):
+            raise TriuneError(
+                f"Tool {key!r} requires a callable or client runtime.",
+                code=ErrorCode.INVALID_INPUT,
+            )
         if str(val.get("type", "")) != "mcp":
             continue
         name = str(key)
         if val.get("transport") == "registry":
             servers.append(_parse_registry_mcp_server(name, val, "inline MCP server"))
             continue
+        _validate_mcp_connection(name, val)
         command = val.get("command")
         url = val.get("url")
         if command is not None:
@@ -2909,9 +2783,10 @@ def _parse_inline_mcp_servers(
         elif url is not None:
             transport = "http"
         else:
-            # Databricks-managed server or unknown shape — no local
-            # endpoint to display; skip.
-            continue
+            raise TriuneError(
+                f"Inline MCP server {name!r} requires a url or command",
+                code=ErrorCode.INVALID_INPUT,
+            )
         raw_args = val.get("args", [])
         args = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
         raw_headers = val.get("headers", {})
@@ -2930,19 +2805,6 @@ def _parse_inline_mcp_servers(
                 code=ErrorCode.INVALID_INPUT,
             )
         env = expand_env_vars(raw_env) if expand_env and raw_env else raw_env
-        # Optional Databricks auth — resolves a bearer token at
-        # connection time from ~/.databrickscfg.
-        raw_auth = val.get("auth")
-        databricks_profile: str | None = None
-        if isinstance(raw_auth, dict) and str(raw_auth.get("type", "")) == "databricks":
-            raw_profile = raw_auth.get("profile")
-            if raw_profile is None:
-                raise TriuneError(
-                    f"Inline MCP server {name!r} auth type 'databricks' "
-                    f"requires a 'profile' field",
-                    code=ErrorCode.INVALID_INPUT,
-                )
-            databricks_profile = str(raw_profile)
         servers.append(
             MCPServerConfig(
                 name=name,
@@ -2956,7 +2818,6 @@ def _parse_inline_mcp_servers(
                 args=args,
                 headers=headers,
                 env=env,
-                databricks_profile=databricks_profile,
                 tools=_parse_mcp_tool_allowlist(name, val, "inline MCP server"),
             )
         )
@@ -3047,6 +2908,7 @@ def _discover_mcp_servers(
                 "where older servers can ignore them; registry sidecars are unsupported",
                 code=ErrorCode.INVALID_INPUT,
             )
+        _validate_mcp_connection(name, raw)
         if transport_str == "http":
             servers.append(_parse_http_mcp_server(name, raw, yaml_file, expand_env=expand_env))
         elif transport_str == "stdio":
@@ -3064,16 +2926,7 @@ def _parse_registry_mcp_server(name: str, raw: dict, source: str) -> MCPServerCo
     """Keep only a catalog reference in agent bundles and runner configuration."""
     if any(
         key in raw
-        for key in (
-            "url",
-            "headers",
-            "command",
-            "args",
-            "env",
-            "auth",
-            "profile",
-            "databricks_server",
-        )
+        for key in ("url", "headers", "command", "args", "env", *_UNSUPPORTED_MCP_FIELDS)
     ):
         raise TriuneError(
             f"Registry MCP {name!r} cannot override its server configuration: {source}",

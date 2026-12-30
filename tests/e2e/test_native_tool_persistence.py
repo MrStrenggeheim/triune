@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: native tool items persist across agent loop iterations.
 
 Verifies that provider-native tool results (e.g. web_search_call)
@@ -68,7 +69,6 @@ def test_tool_results_persist_across_iterations(
         name=f"persist-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a research assistant. Run commands when asked.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config={

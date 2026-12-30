@@ -6,7 +6,7 @@ The suite's shared ``live_server`` runs single-user
 Share affordances are intentionally hidden. Tests that need to exercise the
 Share button / modal / kebab (or the sharing-off disable) must therefore run
 against a server that is *not* single-user — a header-auth deploy with more
-than one possible user, exactly like a Databricks Apps / SSO-proxy install.
+than one possible user, as behind an SSO proxy.
 
 This spins one up: the single-user marker is cleared, an admin identity is
 declared via ``TRIUNE_ADMINS`` so a header-identified browser can manage, and
@@ -142,9 +142,9 @@ def spawn_multi_user_server(
         admin_headers = {"X-Forwarded-Email": admin_email}
 
     server_env = {
-        # The whole point: NOT single-user. Clear the marker the suite sets so
-        # /v1/info reports single_user:false and the Share chrome stays.
-        "TRIUNE_LOCAL_SINGLE_USER": None,
+        # Require the proxy identity even when the test server binds to loopback.
+        "TRIUNE_AUTH_PROVIDER": "header",
+        "TRIUNE_LOCAL_SINGLE_USER": "0",
         # A header-identified admin so the browser (X-Forwarded-Email) can
         # manage its session (Share button) and see the admin settings group.
         "TRIUNE_ADMIN_LIST_PATH": str(admins_path),

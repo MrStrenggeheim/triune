@@ -18,8 +18,6 @@ final class WebViewModel: ObservableObject {
   var cancelAuthentication: (() -> Void)?
   var signOut: (() -> Void)?
   #if DEBUG
-    /// Set only while a native workspace view is attached; answers with what to expect next.
-    var injectDebugFault: ((DatabricksDebugFault) async -> String)?
     /// Set only while a native-OIDC connection is attached; answers with what to expect next.
     var injectOidcDebugFault: ((OidcDebugFault) async -> String)?
   #endif
@@ -120,8 +118,6 @@ final class WebViewModel: ObservableObject {
     return String(format: "%g", Double(value))
   }
 
-  /// `nonisolated` because it touches no main-actor state — a pure formatter, so
-  /// non-isolated callers (e.g. `WorkspaceChromeScript`) can share it.
   nonisolated static func javascriptString(_ value: String) -> String {
     guard let data = try? JSONEncoder().encode(value),
       let encoded = String(data: data, encoding: .utf8)

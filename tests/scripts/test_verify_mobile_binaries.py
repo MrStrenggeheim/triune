@@ -19,7 +19,6 @@ MANIFEST = b"""<manifest xmlns:android="http://schemas.android.com/apk/res/andro
  android:versionName="0.2.0" android:versionCode="1">
  <application android:networkSecurityConfig="@xml/network_security_config"
               android:usesCleartextTraffic="false">
-   <activity android:name=".WorkspaceCallbackActivity" android:enabled="false"/>
    <activity android:name=".OAuthCallbackActivity" android:exported="true">
      <intent-filter>
        <action android:name="android.intent.action.VIEW"/>
@@ -110,7 +109,8 @@ def test_ipa_legal_and_signing_evidence(tmp_path, capsys, flat):
         },
         {"NSAppTransportSecurity": {"NSAllowsArbitraryLoadsInWebContent": True}},
         {"NSAppTransportSecurity~ipad": {"NSExceptionDomains": {"test.invalid": {}}}},
-        {"DatabricksOAuthClientID": "private-value"},
+        {"OAuthClientID": "private-value"},
+        {"OIDC_REDIRECT_URI": ""},
     ],
 )
 def test_ipa_rejects_non_release_metadata(tmp_path, capsys, info):
@@ -263,7 +263,17 @@ def test_explicit_builds_match_both_archives(tmp_path, capsys, android):
         (b"0.2.0", b"0.2.1"),
         (b'CleartextTraffic="false"', b'CleartextTraffic="true"'),
         (b'usesCleartextTraffic="false"', b'debuggable="true"'),
-        (b'enabled="false"', b'enabled="true"'),
+        (b'exported="true"', b'exported="true" android:enabled="false"'),
+        (
+            b"</application>",
+            b'<activity android:name=".OtherCallbackActivity" android:enabled="false"/>'
+            b"</application>",
+        ),
+        (
+            b"</application>",
+            b'<activity-alias><intent-filter><data android:scheme="example"/>'
+            b"</intent-filter></activity-alias></application>",
+        ),
         (b'android:scheme="io.github.mrstrenggeheim.triune.android"', b'android:scheme="triune"'),
         (b"/oauth/callback", b"/mobile-redirect"),
         (b".OAuthCallbackActivity", b".OtherActivity"),

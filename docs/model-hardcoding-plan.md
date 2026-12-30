@@ -104,9 +104,9 @@ The first runtime slice adapts the MLflow provider catalog into normalized
 resolver candidates and moves unresolved executor/native defaults behind that
 boundary:
 
-- Explicit request, spec, ucode, and provider-configured models still win and do
+- Explicit request, spec, and provider-configured models still win and do
   not depend on discovery.
-- Generic Anthropic/OpenAI providers and Databricks gateway paths resolve the
+- Anthropic and OpenAI providers resolve the
   appropriate Claude/OpenAI catalog family with the `default` intent.
 - Catalog capability, context-window, and pricing data become normalized
   metadata; missing capability facts remain unknown rather than supported.
@@ -121,11 +121,10 @@ or configuration sources.
 
 ## Smart Routing Migration
 
-Smart routing now treats the runner's live worker catalog as its only candidate
-source. Provider-relative cost metadata orders candidates for the stable `fast`,
-`balanced`, and `powerful` intents; catalog order remains the tie-breaker when
-cost is unknown. If discovery is unavailable, routing skips the override and the
-harness keeps the provider-resolved default instead of consulting a stale table.
+[Smart routing](../triune/server/smart_routing.py) prefers live model catalogs.
+An operator may supply `current_generation_models` when discovery is unavailable.
+External routing requires a `base_url` and `router_name`.
+If configured, a local judge can handle external routing failures.
 
 Smart routing retains the runner's normalized wire metadata when building the
 id-only candidate set expected by routing clients. Compatibility post-processing
@@ -147,19 +146,8 @@ release-specific guess.
 
 ## Pi Wire Routing
 
-Pi gateway configuration consumes the same normalized Unity Catalog model
-service metadata. Databricks GPT models use the Responses or Chat surface the
-catalog advertises, while generic OpenAI-compatible providers honor their
-configured wire. If Databricks discovery is unavailable, an unknown GPT uses
-Responses rather than a release-specific completions allowlist.
-
-## Pi Picker Migration
-
-Inner Pi sessions populate their model registry from live Unity Catalog model
-services instead of a release-specific Databricks list. MLflow metadata adds
-context and output limits when available. If discovery is unavailable, the
-resolved run model is still registered so launch does not depend on picker
-enumeration; no stale alternatives are offered.
+Set the wire protocol to match the endpoint serving the model.
+The [Pi executor](../triune/inner/pi_executor.py) uses separate Anthropic Messages, OpenAI Responses and Chat Completions routes.
 
 ## Kiro Picker Migration
 
@@ -169,28 +157,10 @@ windows, and credit rates. The server caches the runner response through the
 same asynchronous picker path as Codex, so provider changes no longer require an
 Triune source update and snapshots do not block on the CLI process.
 
-## CI Model Configuration
-
-Credentialed automation reads model roles from repository variables instead of
-pinning provider releases in workflow source:
-
-- `TRIUNE_CI_ANTHROPIC_MODEL`
-- `TRIUNE_CI_FAST_ANTHROPIC_MODEL`
-- `TRIUNE_CI_OPENAI_MODEL`
-- `TRIUNE_CI_E2E_MODEL_POOL_GPT`
-- `TRIUNE_CI_IMAGE_MODEL`
-
-Operators can update those values as provider catalogs change without a code
-release. Workflows deliberately do not carry source-controlled model defaults;
-missing required variables fail or take their existing fail-open path.
-
 ## Ad-hoc CLI Defaults
 
-Minimal agent YAMLs that declare neither a harness nor a model now resolve the
-Databricks OpenAI-family default from the provider catalog during bundle
-materialization. `--model` and `TRIUNE_MODEL` remain higher-precedence explicit
-choices. If discovery is unavailable, the CLI asks for one of those explicit
-values instead of silently baking a release-specific model into the bundle.
+Specify the harness and model in the agent YAML or supply `--model` at launch.
+Use the configured provider’s exact model ID.
 
 ## Onboarding Defaults
 

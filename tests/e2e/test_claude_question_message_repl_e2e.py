@@ -1,10 +1,7 @@
 # Modified for Triune.
 """A real REPL and Claude session preserve questions while web messages wait.
 
-Opt in with TRIUNE_E2E_CLAUDE_NATIVE=1 and pass --profile plus a real
---llm-api-key. The named profile must provide Claude through Triune's
-Databricks gateway configuration. No model responses, hooks, transport,
-terminal captures, or product functions are replaced.
+The real CLI, terminal and transport receive a scripted question from the mock Messages API.
 
 The first message is typed into ``triune attach``. The follow-up uses
 the public message API, as the web UI does: typing it into an approval
@@ -12,15 +9,7 @@ prompt would submit a verdict and exercise a different path. After verifying
 the question survives, the test answers it through the web API and requires
 the follow-up to reach Claude's actual transcript.
 
-Run in the background (PROFILE is an explicitly selected Databricks profile)::
-
-    TRIUNE_E2E_CLAUDE_NATIVE=1 uv run --no-sync pytest \\
-        tests/e2e/test_claude_question_message_repl_e2e.py \\
-        --profile "$PROFILE" --llm-api-key "$TOKEN" \\
-        --basetemp /tmp/question-message-e2e -v -s > /tmp/question-message-e2e.log 2>&1 &
-
-The unfixed checkout fails before the test submits an answer. Evidence, native
-Claude transcripts, REPL output, and pane captures remain under --basetemp.
+Set TRIUNE_E2E_CLAUDE_NATIVE=1 with Claude and tmux on PATH.
 """
 
 from __future__ import annotations
@@ -28,7 +17,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -49,7 +37,12 @@ from tests.e2e._native_resume_helpers import (
     inject_user_message,
     wait_for_terminal_ready,
 )
-from tests.e2e.conftest import build_agent_bundle, find_free_port, wait_for_server
+from tests.e2e.conftest import (
+    build_agent_bundle,
+    configure_mock_llm,
+    find_free_port,
+    wait_for_server,
+)
 from tests.e2e.test_host_claude_native_e2e import _online_host_id
 from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
@@ -57,7 +50,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
     pytest.mark.skipif(
         os.environ.get("TRIUNE_E2E_CLAUDE_NATIVE") != "1",
-        reason="requires explicit TRIUNE_E2E_CLAUDE_NATIVE=1 and live Claude credentials",
+        reason="requires explicit TRIUNE_E2E_CLAUDE_NATIVE=1 and Claude CLI",
     ),
     pytest.mark.timeout(480),
 ]
@@ -162,32 +155,12 @@ def _runner_lines(tmp_path: Path) -> list[str]:
     ]
 
 
-def _remove_test_history(prompt: str) -> None:
-    """Remove only our exact input from the REPL's fixed FileHistory path."""
-    path = Path.home() / ".triune_history"
-    if not path.exists():
-        return
-    original = path.read_bytes()
-    blocks = re.split(rb"(?=\n# )", original)
-    kept = [
-        block
-        for block in blocks
-        if b"\n".join(line[1:] for line in block.splitlines() if line.startswith(b"+"))
-        != prompt.encode()
-    ]
-    # Preserve unrelated entries, and leave history alone if a concurrent REPL
-    # has appended since our read. Never restore a snapshot of the whole file.
-    if len(kept) != len(blocks) and path.read_bytes() == original:
-        path.write_bytes(b"".join(kept))
-
-
-def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str]:
-    """Isolate product state while retaining access to the selected profile."""
+def _environment(tmp_path: Path, endpoint: str) -> dict[str, str]:
+    """Route Claude to the test endpoint in a disposable home."""
     env = {
         key: value
         for key, value in os.environ.items()
         if not key.startswith(("TRIUNE_", "ANTHROPIC_", "CLAUDE_CODE_", "RUNNER_"))
-        and not key.startswith("DATABRICKS_")
         and key not in {"CLAUDECODE", "CODEX", "TMUX", "OPENAI_BASE_URL"}
     }
     config = tmp_path / "config"
@@ -195,8 +168,9 @@ def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str
     (config / "config.yaml").write_text(
         "auto_open_conversation: false\n"
         "tui:\n  theme: dark\n"
-        "providers:\n  question-repro:\n    kind: databricks\n    default: true\n"
-        f"    profile: {profile}\n"
+        "providers:\n  question-repro:\n    kind: key\n    default: [anthropic]\n"
+        "    anthropic:\n      api_key: mock-key\n"
+        f"      base_url: {endpoint}\n      models: {{default: claude-sonnet-4-6}}\n"
     )
     claude_config = tmp_path / "claude"
     claude_config.mkdir()
@@ -216,15 +190,15 @@ def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str
         TRIUNE_HOST_NAME="question-message-e2e",
         TRIUNE_RUNNER_ENV_PASSTHROUGH="CLAUDE_CONFIG_DIR",
         TRIUNE_AUTH_ENABLED="0",
+        TRIUNE_LOCAL_SINGLE_USER="1",
         TRIUNE_SKIP_ONBOARD="1",
         TRIUNE_NO_UPDATE_CHECK="1",
         TRIUNE_SKIP_WEB_UI="1",
         CLAUDE_CONFIG_DIR=str(claude_config),
-        DATABRICKS_CONFIG_PROFILE=profile,
-        DATABRICKS_CONFIG_FILE=os.environ.get(
-            "DATABRICKS_CONFIG_FILE", str(Path.home() / ".databrickscfg")
-        ),
-        OPENAI_API_KEY=api_key,
+        HOME=str(tmp_path),
+        TRIUNE_DISABLE_CATALOG_LOOKUP="1",
+        TRIUNE_DISABLE_TELEMETRY="1",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
         PYTHONPATH=str(_ROOT),
         PATH=f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}",
         TERM="xterm-256color",
@@ -234,23 +208,46 @@ def _environment(tmp_path: Path, *, profile: str, api_key: str) -> dict[str, str
 
 
 def test_web_followup_preserves_real_repl_question(
-    tmp_path: Path, request: pytest.FixtureRequest
+    tmp_path: Path, isolated_mock_llm_server_url: str
 ) -> None:
     """A web follow-up must not act as a decline of Claude's pending question."""
     for binary in ("claude", "tmux"):
         assert shutil.which(binary), f"Live reproduction requires {binary} on PATH"
-    profile = request.config.getoption("--profile")
-    api_key = request.config.getoption("--llm-api-key")
-    assert profile, "Pass an explicitly selected --profile for the real Claude gateway"
-    assert api_key and api_key != "mock-key", "Pass a real --llm-api-key; no mock fallback"
-
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    env = _environment(tmp_path, profile=profile, api_key=api_key)
+    env = _environment(tmp_path, isolated_mock_llm_server_url)
     port = find_free_port()
     server_url = f"http://127.0.0.1:{port}"
     question_marker = f"QUESTION_{uuid.uuid4().hex[:12]}"
     followup_marker = f"FOLLOWUP_{uuid.uuid4().hex[:12]}"
+    question = {
+        "question": f"Which bridge should we use for {question_marker}?",
+        "header": "Bridge",
+        "multiSelect": False,
+        "options": [
+            {"label": "Keep overlay", "description": "Retain the existing environment."},
+            {"label": "Try PYTHONPATH", "description": "Test a path bridge."},
+        ],
+    }
+    configure_mock_llm(
+        isolated_mock_llm_server_url,
+        [
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "ask-bridge",
+                        "name": "AskUserQuestion",
+                        "arguments": json.dumps({"questions": [question]}),
+                    }
+                ]
+            },
+            {"text": "Bridge selected."},
+            {"text": "Follow-up received."},
+        ],
+        match=question_marker,
+        key="question",
+        required_tools=["AskUserQuestion"],
+    )
     initial_prompt = (
         "Call the built-in AskUserQuestion tool now with exactly one question: "
         f"Which bridge should we use for {question_marker}? "
@@ -398,7 +395,7 @@ def test_web_followup_preserves_real_repl_question(
                     ),
                     None,
                 ),
-                description="the real model's persisted AskUserQuestion call",
+                description="the persisted AskUserQuestion call",
             )
             evidence["question_call"] = call
             native_call = _wait_for(
@@ -601,12 +598,3 @@ def test_web_followup_preserves_real_repl_question(
                     )
             for proc in reversed(processes):
                 _stop(proc)
-            _remove_test_history(initial_prompt)
-            # The product trust helper still writes this one project entry in the
-            # real config despite CLAUDE_CONFIG_DIR. Remove only our temp workspace;
-            # preserve the user's other entries and changes made during the test.
-            trust_file = Path.home() / ".claude.json"
-            if trust_file.exists():
-                trust = json.loads(trust_file.read_text())
-                if trust.get("projects", {}).pop(str(workspace), None) is not None:
-                    trust_file.write_text(json.dumps(trust, indent=2) + "\n")

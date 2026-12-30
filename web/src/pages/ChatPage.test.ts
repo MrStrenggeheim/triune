@@ -619,7 +619,7 @@ const elicitationBubble = (id: string, phase: string, responseId = `elicit_${id}
 const routingChipBubble = (id: string, scope: RoutingScope): Bubble => ({
   kind: "routing_decision",
   itemId: id,
-  model: "databricks-claude-sonnet-5",
+  model: "claude-sonnet-5",
   applied: true,
   rationale: "trivial task -> cheapest arm",
   routing: { scope },
@@ -874,7 +874,7 @@ describe("stripPendingElicitations", () => {
 const routingChip = (id: string, scope?: RoutingScope): Bubble => ({
   kind: "routing_decision",
   itemId: id,
-  model: "databricks-claude-haiku-4-5",
+  model: "claude-haiku-4-5",
   applied: true,
   rationale: "cheap lookup",
   ...(scope !== undefined && { routing: { scope } }),
@@ -2108,25 +2108,11 @@ describe("routing eligibility gates", () => {
     expect(isSubagentRoutingEligible("loading", nativeSession)).toBe(false);
   });
 
-  it("a native pane follows the per-family router sources for cost routing", () => {
-    // The judge answers for any family, gateway-backed or not.
+  it("a native pane follows the server routing sources for cost routing", () => {
     expect(isCostRoutingEligible(info(true, { external: false, oss: true }), nativeSession)).toBe(
       true,
     );
-    // External-only: the family must be gateway-backed on the session's host.
     const externalOnly = info(true, { external: true, oss: false });
-    expect(
-      isCostRoutingEligible(externalOnly, nativeSession, {
-        gateway_inference: { "claude-native": false },
-      }),
-    ).toBe(false);
-    expect(
-      isCostRoutingEligible(externalOnly, nativeSession, {
-        gateway_inference: { "claude-native": true },
-      }),
-    ).toBe(true);
-    // An absent host row reads as backed (older host / no row), like the
-    // landing's gate.
     expect(isCostRoutingEligible(externalOnly, nativeSession)).toBe(true);
     // No router at all: the option is withheld.
     expect(isCostRoutingEligible(info(true, { external: false, oss: false }), nativeSession)).toBe(

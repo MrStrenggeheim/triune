@@ -31,8 +31,7 @@ except OSError:
     _TEST_HARNESS_TMP_PARENT = Path(tempfile.mkdtemp(prefix="triune-h-"))
 os.environ["TRIUNE_HARNESS_TMP_PARENT"] = str(_TEST_HARNESS_TMP_PARENT)
 
-# Tests and their subprocesses must not ship logs through the caller's sink.
-# Sink tests configure their own credentials or sender explicitly.
+# Never pass a previously configured diagnostic secret to a test subprocess.
 for _test_env_name in tuple(os.environ):
     if _test_env_name.startswith("TRIUNE_DEBUG_LOG_"):
         os.environ.pop(_test_env_name)
@@ -45,35 +44,12 @@ for _test_env_name in tuple(os.environ):
 # catalog code path explicitly.
 os.environ.setdefault("TRIUNE_DISABLE_CATALOG_LOOKUP", "1")
 
-# Pin header mode for the whole suite. Header is the env-unset default,
-# but a developer's shell often has TRIUNE_AUTH_ENABLED=1 set (the
-# multi-user opt-in they use to test the login flow locally) — and that
-# enable switch would flip the env-unset default to accounts (or oidc, if
-# the shell also exports TRIUNE_OIDC_ISSUER), booting every server in
-# multi-user mode and failing loud with "Missing required environment
-# variable TRIUNE_ACCOUNTS_COOKIE_SECRET" / "Authentication required"
-# (401). An explicit AUTH_PROVIDER always wins over the enable switch, so
-# pinning it here keeps tests deterministic regardless of the ambient
-# shell. Accounts/OIDC-specific tests still opt in by monkeypatching the
-# vars inside their own fixtures (tests/server/test_accounts.py,
-# tests/server/test_oidc.py). Module-level setdefault rather than a fixture
-# so subprocess-spawning tests (e2e shells out to `triune run`) inherit
-# the pin via env.
-os.environ.setdefault("TRIUNE_AUTH_PROVIDER", "header")
-
-# Mark the whole suite a single-user local runtime. Header mode now
-# fails closed on a missing X-Forwarded-Email: a request
-# without the header is rejected with 401 instead of resolving to the
-# shared "local" identity. Test servers and the subprocesses they spawn
-# have no proxy injecting the header and drive headerless traffic
-# (runner-status polls, REPL turns, session CRUD), so they need the
-# single-user fallback that the managed local-server spawn paths set in
-# production. Pinned here (not per-fixture) so every spawned server
-# inherits it via os.environ — the same chokepoint as the header pin
-# above. Tests that specifically verify the strict (deployed
-# multi-user) posture opt OUT by constructing
-# UnifiedAuthProvider(source="header", local_single_user=False) or by
-# monkeypatch.delenv-ing this var.
+# Subprocess tests share the same loopback defaults as direct server fixtures.
+# Explicit "header" means a trusted proxy must supply the identity, even on
+# localhost. Leave the provider implicit for these headerless test clients.
+# Tests for proxies, accounts or OIDC set the provider or switch themselves.
+if not os.environ.get("TRIUNE_AUTH_PROVIDER", "").strip():
+    os.environ["TRIUNE_AUTH_ENABLED"] = "0"
 os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
 
 from tests import _model_pools  # noqa: E402
@@ -264,34 +240,20 @@ def pytest_addoption(parser):
     parser.addoption(
         "--model",
         action="store",
-        default="databricks-claude-sonnet-4-6",
-        help="Model name for integration tests (default: databricks-claude-sonnet-4-6)",
+        default="mock-model",
+        help="Mock tests use mock-model. Specify the provider's model for live tests.",
     )
     parser.addoption(
         "--harness",
         action="store",
-        default="databricks",
-        help=(
-            "Harness type: 'databricks', 'claude-sdk', 'open-responses', "
-            "'openai-agents', or 'codex' (default: databricks)"
-        ),
-    )
-    parser.addoption(
-        "--profile",
-        action="store",
-        default="",
-        help="Databricks config profile for integration tests",
+        default="openai-agents",
+        help="Integration harness (default: openai-agents)",
     )
     parser.addoption(
         "--llm-api-key",
         action="store",
         default=None,
-        help=(
-            "LLM API key for integration / e2e tests. Required when running "
-            "tests/e2e/ (those tests assert it's non-None via the live_server "
-            "fixture); optional for tests/frontends/ integration tests "
-            "(those skip gracefully when the key is absent)."
-        ),
+        help="Optional provider key for explicit live tests. Mock mode needs no credentials.",
     )
     parser.addoption(
         "--triune-server-url",
@@ -305,22 +267,8 @@ def pytest_addoption(parser):
             "(server logs stay visible, breakpoints stick across runs). When "
             "unset, fixtures spawn a fresh subprocess as before. The fixture "
             "consumer is responsible for ensuring the external server is "
-            "configured with the credentials/profile the test needs."
+            "configured with the credentials the test needs."
         ),
-    )
-
-
-@pytest.fixture(autouse=True)
-def _no_workspace_probe(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep tests off the network: the host's workspace probe answers "unknown".
-
-    Any CLI path that starts or checks a host daemon on a server URL probes
-    that server. Tests that need an answer patch the probe themselves.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    monkeypatch.setattr(
-        "triune.host.daemon_lifecycle.probe_workspace_id", lambda url, **_kwargs: None
     )
 
 
@@ -498,47 +446,6 @@ def _stub_untracked_cache_start(
     if "untracked_cache_start" in request.fixturenames:
         return
     monkeypatch.setattr(GitFilesystemRegistry, "start", lambda self: None)
-
-
-@pytest.fixture(autouse=True)
-def _isolate_origin_identity(
-    request: pytest.FixtureRequest,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Keep debug-log workspace attribution off the network and out of later tests.
-
-    Host startup and CLI server resolution probe a workspace-hosted server once
-    when nothing records its workspace id. Unstubbed, that probe would consume a
-    response a test scripted into a patched ``httpx.get`` (or hit the real host),
-    and the published env would carry into later tests. The probe's own tests
-    request ``origin_identity_probe``.
-
-    :param request: Pytest request, inspected for the opt-in fixture.
-    :param monkeypatch: Pytest monkeypatch fixture; restores the env and probe
-        at teardown.
-    :returns: None.
-    """
-    from triune import debug_logging
-
-    monkeypatch.delenv(debug_logging.ORIGIN_WORKSPACE_ID_ENV_VAR, raising=False)
-    monkeypatch.setattr(debug_logging, "_probed_workspace_ids", {})
-    if "origin_identity_probe" in request.fixturenames:
-        return
-    monkeypatch.setattr(debug_logging, "_probe_workspace_id", lambda api_base: None)
-
-
-@pytest.fixture(autouse=True)
-def _isolate_databricks_org_pin(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register the org pin with monkeypatch so direct os.environ writes are undone."""
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
-
-    monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, "")
-    monkeypatch.delenv(PINNED_DATABRICKS_ORG_ENV_VAR)
-
-
-@pytest.fixture
-def origin_identity_probe() -> None:
-    """Opt in to the real workspace-id probe (see ``_isolate_origin_identity``)."""
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -28,7 +28,7 @@ from cachetools import TTLCache
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
-from triune.models import model_catalog
+from triune.llms.routing import validate_model_route
 from triune.models.model_fallbacks import CODEX_DEFAULT_MODEL
 from triune.util.json_types import JsonObject as _JsonObject
 
@@ -95,13 +95,9 @@ from triune.inner.codex_executor import (
     _clean_codex_env,
     _codex_cli_version,
     _codex_home_config_source_from_env,
-    _databricks_codex_auth_command,
-    _databricks_codex_base_url,
-    _databricks_codex_config_overrides,
     _find_codex_cli,
     _populate_codex_home_config,
     _provider_codex_config_overrides,
-    codex_extended_catalog_requested,
     codex_minimal_config_requested,
     codex_router_bridge_dir,
     codex_router_hooks_settings,
@@ -111,11 +107,6 @@ from triune.inner.codex_executor import (
     read_codex_model_catalog,
     write_codex_hooks_file,
 )
-from triune.inner.databricks_executor import (
-    _databricks_gateway_host,
-    _read_databrickscfg_host,
-)
-from triune.models.codex_model_vocabulary import codex_spawn_model
 from triune.process_logging import (
     harness_stderr_capture_enabled,
     log_info_once,
@@ -340,7 +331,7 @@ def _pin_codex_config_model(codex_home: Path, model: str) -> None:
     session's launch model. The forwarder mirrors that file into
     ``model_override`` and the cost gate's hook reads it, so without this
     seed a per-dispatch model override is silently misreported (live-caught:
-    a child launched on ``databricks-gpt-5-4-mini`` was mirrored back as the
+    a child launched on ``gpt-5.4-mini`` was mirrored back as the
     shared file's stale ``gpt-5.5``). An in-TUI ``/model`` later overwrites
     the same line, so user switches still win.
 
@@ -697,14 +688,8 @@ def _codex_model_catalog_entry(catalog: object, model: str) -> dict[str, object]
         models = catalog
     if not isinstance(models, list):
         return None
-    from triune.models.codex_model_vocabulary import comparable_model_id
-
     # A picker id takes precedence over another row's wire spelling.
-    # Only use a gateway alias when the match is unambiguous.
-    model_key = comparable_model_id(model)
-    gateway_prefixes = ("databricks-", "system.ai.")
     wire_match = None
-    aliases = []
     for entry in models:
         if not isinstance(entry, dict):
             continue
@@ -713,14 +698,7 @@ def _codex_model_catalog_entry(catalog: object, model: str) -> dict[str, object]
             return entry
         if model == names[2]:
             wire_match = entry
-        if any(
-            isinstance(name, str)
-            and (model.startswith(gateway_prefixes) or name.startswith(gateway_prefixes))
-            and comparable_model_id(name) == model_key
-            for name in names
-        ):
-            aliases.append(entry)
-    return wire_match or (aliases[0] if len(aliases) == 1 else None)
+    return wire_match
 
 
 def _codex_model_upgrade_target(catalog: object, model: str) -> str | None:
@@ -1443,10 +1421,7 @@ async def discover_codex_model_options(*, codex_path: str | None = None) -> list
         listen_url = f"ws://127.0.0.1:{port}"
         env = _clean_codex_env()
         for name in tuple(env):
-            if name.startswith("OPENAI_") or name in {
-                "DATABRICKS_BEARER",
-                "DATABRICKS_CODEX_TOKEN",
-            }:
+            if name.startswith("OPENAI_"):
                 env.pop(name)
         env["CODEX_HOME"] = str(codex_home)
         discovery = await _start_codex_model_discovery_process(
@@ -1674,6 +1649,12 @@ def _probe_codex_home(config_overrides: Sequence[str]) -> Path:
     # (not symlinked), so drop the copy to re-read an edited source config.
     with contextlib.suppress(OSError):
         (home / "config.toml").unlink(missing_ok=True)
+    _populate_probe_config(home, source_home)
+    return home
+
+
+def _populate_probe_config(home: Path, source_home: Path) -> None:
+    """Share the session's provider tables and picker settings without its plugins."""
     # The probe drives the same native codex binary as a session launch, so
     # keep the full native effort ladder instead of clamping max/ultra.
     _populate_codex_home_config(
@@ -1690,8 +1671,7 @@ def _probe_codex_home(config_overrides: Sequence[str]) -> Path:
             tomlkit.parse(config_path.read_text()) if config_path.exists() else tomlkit.document()
         )
         document.update(picker_config)
-        config_path.write_text(tomlkit.dumps(document), encoding="utf-8")
-    return home
+        _write_private_config(config_path, tomlkit.dumps(document))
 
 
 def mark_launch_default(rows: list[_JsonObject], pinned_model: str | None) -> list[_JsonObject]:
@@ -1726,6 +1706,32 @@ def mark_launch_default(rows: list[_JsonObject], pinned_model: str | None) -> li
     return marked
 
 
+def _native_provider_keys(overrides: Sequence[str]) -> tuple[str, ...]:
+    """Identify static bearers for environment filtering and diagnostic redaction."""
+    keys: list[str] = []
+    for override in overrides:
+        if not override.lstrip().startswith("model_providers."):
+            continue
+        try:
+            providers = tomlkit.parse(override).unwrap()["model_providers"]
+        except (KeyError, ValueError, tomlkit.exceptions.TOMLKitError):
+            raise ValueError("Invalid private Codex provider configuration.") from None
+        for provider in providers.values():
+            if not isinstance(provider, dict) or "experimental_bearer_token" not in provider:
+                continue
+            token = provider["experimental_bearer_token"]
+            if (
+                not isinstance(token, str)
+                or not token.strip()
+                or any(char in token for char in "\x00\r\n")
+                or "auth" in provider
+                or "env_key" in provider
+            ):
+                raise ValueError("Invalid or conflicting Codex provider credentials.")
+            keys.append(token)
+    return tuple(keys)
+
+
 async def probe_codex_model_options(
     *, codex_path: str | None = None, launch: NativeCodexLaunch | None = None
 ) -> list[_JsonObject]:
@@ -1742,7 +1748,6 @@ async def probe_codex_model_options(
         omitted, resolve the host's default shape.
     :returns: The probe rows with a single default marked.
     :raises ImportError: When the Codex CLI is unavailable.
-    :raises OSError: When a Databricks profile resolves no workspace host.
     :raises RuntimeError: When the probe app-server exits before connecting.
     :raises TimeoutError: When the probe app-server does not become ready.
     """
@@ -1751,20 +1756,40 @@ async def probe_codex_model_options(
     resolved_codex = codex_path or _find_codex_cli()
     if not resolved_codex:
         raise ImportError("Native Codex model probing requires the 'codex' CLI on PATH.")
-    config_overrides = list(launch.config_overrides)
-    pinned_model = launch.model
-    env = _clean_codex_env()
-    if launch.profile is not None:
-        databricks = await asyncio.to_thread(
-            _databricks_launch_materialization,
-            model=launch.model,
-            profile=launch.profile,
-            codex_path=resolved_codex,
-        )
-        config_overrides.extend(databricks.config_overrides)
-        env["DATABRICKS_HOST"] = databricks.host
-        pinned_model = databricks.model
-    codex_home = await asyncio.to_thread(_probe_codex_home, config_overrides)
+    overrides = launch.config_overrides
+    if any(value.lstrip().startswith("model_providers.") for value in overrides):
+        # Generated provider tables can include bearers or commands. Keep them out
+        # of argv and out of the persistent CLI-login cache.
+        with tempfile.TemporaryDirectory(prefix="triune-codex-provider-probe-") as directory:
+            home = Path(directory)
+            source_home = _codex_home_config_source_from_env()
+            await asyncio.to_thread(_populate_probe_config, home, source_home)
+            keys = _native_provider_keys(overrides)
+            try:
+                safe_args = await asyncio.to_thread(
+                    materialize_codex_provider_config, home, overrides
+                )
+                return await _probe_codex_session(
+                    resolved_codex, home, safe_args, launch.model, keys
+                )
+            except Exception as exc:
+                # The CLI can echo a failing provider table to stderr or in an RPC error.
+                if any(key in str(exc) for key in keys):
+                    raise RuntimeError("Codex provider probe failed.") from None
+                raise
+    home = await asyncio.to_thread(_probe_codex_home, overrides)
+    return await _probe_codex_session(resolved_codex, home, overrides, launch.model)
+
+
+async def _probe_codex_session(
+    resolved_codex: str,
+    codex_home: Path,
+    config_overrides: Sequence[str],
+    pinned_model: str | None,
+    keys: tuple[str, ...] = (),
+) -> list[_JsonObject]:
+    """Probe the private home with only non-sensitive overrides on the command line."""
+    env = {name: value for name, value in _clean_codex_env().items() if value not in keys}
     env["CODEX_HOME"] = str(codex_home)
     port = _allocate_loopback_port()
     listen_url = f"ws://127.0.0.1:{port}"
@@ -1921,8 +1946,7 @@ def codex_catalog_fingerprint(launch: NativeCodexLaunch, *, codex_path: str | No
     The Codex executable is part of the key. The catalog holds that
     binary's own answer, so an upgraded CLI must re-probe instead of
     serving model names the previous release printed. The binary is
-    resolved the same way the probe launches it. Databricks profile keys also
-    include the locally configured host, so repointing a profile is a miss.
+    resolved the same way the probe launches it.
 
     :param launch: The resolved launch (``resolve_native_codex_launch``).
     :param codex_path: Optional Codex executable override, matching the
@@ -1931,12 +1955,10 @@ def codex_catalog_fingerprint(launch: NativeCodexLaunch, *, codex_path: str | No
     """
     from triune.models.model_catalog_store import binary_identity, fingerprint_of
 
-    profile_host = _read_databrickscfg_host(launch.profile) if launch.profile is not None else None
     return fingerprint_of(
         "codex-native",
         "isolated-picker-v5",
         _codex_config_identity(_codex_home_config_source_from_env()),
-        (launch.profile, (profile_host or "").rstrip("/")) if launch.profile is not None else None,
         launch.model,
         tuple(launch.config_overrides),
         binary_identity(codex_path or _find_codex_cli()),
@@ -2066,6 +2088,16 @@ def _tagged_codex_argv0(codex_path: str, registry_tag: str) -> str:
     return f"{Path(codex_path).name} {codex_native_session_tag_cmdline_arg(registry_tag)}"
 
 
+def _codex_config_args(config_overrides: Sequence[str]) -> list[str]:
+    """Reject unmaterialized provider tables at both subprocess boundaries."""
+    args: list[str] = []
+    for override in config_overrides:
+        if re.match(r"""\s*["']?model_providers["']?\s*[.=]""", override):
+            raise ValueError("Codex provider definitions must be materialized in CODEX_HOME")
+        args.extend(["-c", override])
+    return args
+
+
 def _build_native_codex_app_server_argv(
     *,
     tagged_argv0: str,
@@ -2073,10 +2105,13 @@ def _build_native_codex_app_server_argv(
     config_overrides: Sequence[str],
 ) -> list[str]:
     """Build argv for the native Codex app-server subprocess."""
-    argv = [tagged_argv0, "app-server", "--listen", listen_url]
-    for override in config_overrides:
-        argv.extend(["-c", override])
-    return argv
+    return [
+        tagged_argv0,
+        "app-server",
+        "--listen",
+        listen_url,
+        *_codex_config_args(config_overrides),
+    ]
 
 
 def _bridge_account_login(source: Path, destination: Path) -> None:
@@ -2171,13 +2206,13 @@ class CodexNativeAppServer:
     codex_path: str
     socket_path: Path
     codex_home: Path
-    env: dict[str, str]
-    config_overrides: list[str]
+    env: dict[str, str] = field(repr=False)
+    config_overrides: list[str] = field(repr=False)
     cwd: Path
     bridge_dir: Path
     developer_instructions: str | None = None
     ap_server_url: str | None = None
-    ap_auth_headers: dict[str, str] | None = None
+    ap_auth_headers: dict[str, str] | None = field(default=None, repr=False)
     python_executable: str | None = None
     listen_url: str | None = None
     proc: asyncio.subprocess.Process | None = None
@@ -2200,6 +2235,7 @@ class CodexNativeAppServer:
     writable_roots: tuple[str, ...] = ()
     account_home: Path | None = None
     stderr_capture_error_type: str | None = field(default=None, init=False)
+    _provider_keys: tuple[str, ...] = field(default=(), init=False, repr=False)
     # First TLS certificate failure the launcher printed; mirrored into the
     # bridge so the forwarder can fail a stuck turn with the cause.
     certificate_failure: CertificateFailure | None = field(default=None, init=False)
@@ -2383,7 +2419,6 @@ class CodexNativeAppServer:
                 self.codex_home,
                 config_source,
                 inject_hooks=self.router_hooks_registered,
-                extend_model_catalog=codex_extended_catalog_requested(self.env),
                 supported_efforts=CODEX_NATIVE_EFFORTS,
                 minimal_config=minimal_config,
             )
@@ -2433,10 +2468,19 @@ class CodexNativeAppServer:
             self.developer_instructions,
             use_current_base=compose_profile_instructions,
         )
-        self.config_overrides = materialize_codex_provider_config(
-            self.codex_home,
-            self.config_overrides,
-        )
+        self._provider_keys = _native_provider_keys(self.config_overrides)
+        if self._provider_keys:
+            self.env = {
+                name: value for name, value in self.env.items() if value not in self._provider_keys
+            }
+        try:
+            self.config_overrides = materialize_codex_provider_config(
+                self.codex_home, self.config_overrides
+            )
+        except Exception as exc:
+            if any(key in str(exc) for key in self._provider_keys):
+                raise RuntimeError("Could not prepare the private Codex provider.") from None
+            raise
         if codex_version is not None and not policy_hooks_supported:
             self._disable_policy_hook(
                 f"Codex CLI {_format_codex_version(codex_version)} is older than "
@@ -2887,7 +2931,10 @@ class CodexNativeAppServer:
         record_limit = MAX_STDERR_RECORD_BYTES if diagnostics is not None else _STDERR_CHUNK_LIMIT
 
         def record_line(*, newline: bool = False) -> None:
-            text = pending[:_STDERR_CHUNK_LIMIT].decode("utf-8", errors="replace").rstrip()
+            record = bytes(pending)
+            for key in self._provider_keys:
+                record = record.replace(key.encode(), b"[REDACTED]")
+            text = record[:_STDERR_CHUNK_LIMIT].decode("utf-8", errors="replace").rstrip()
             if omitted_bytes or len(pending) > _STDERR_CHUNK_LIMIT:
                 text = f"{text}...[truncated]"
             if self.codex_cli_version == FIRST_429_CODEX_VERSION:
@@ -2905,7 +2952,7 @@ class CodexNativeAppServer:
                     record_certificate_failure(self.bridge_dir, failure)
             if diagnostics is not None:
                 diagnostics.submit(
-                    bytes(pending) + (b"\n" if newline else b""), bytes_omitted=omitted_bytes
+                    record + (b"\n" if newline else b""), bytes_omitted=omitted_bytes
                 )
             elif not capture_enabled:
                 _logger.debug("codex-native app-server stderr: %s", text)
@@ -3494,221 +3541,12 @@ def _add_codex_writable_roots(codex_home: Path, roots: Sequence[str]) -> None:
     config_path.write_text(tomlkit.dumps(document), encoding="utf-8")
 
 
-@dataclass(frozen=True)
-class _DatabricksLaunchMaterialization:
-    """
-    The Databricks-profile pieces of a Codex launch, shared by the real
-    app-server build and the model-options probe so the two cannot drift.
-
-    :param config_overrides: ``-c`` overrides routing Codex through the
-        profile's Unity Gateway (provider block + auth command + model pin).
-    :param model: The model the overrides pin, e.g. ``"databricks-gpt-5-4"``
-        — the explicit *model* when given, else the catalog default.
-    :param host: The profile's workspace origin for ``DATABRICKS_HOST``.
-    """
-
-    config_overrides: list[str]
-    model: str
-    host: str
-
-
-class CodexDatabricksProfileMissingError(TriuneError, OSError):
-    """The provider config names a Databricks profile the runner cannot resolve.
-
-    Coded ``HARNESS_NOT_CONFIGURED``: only the person can fix the profile, and
-    the message says how, so a terminal start failure shows it verbatim.
-    Subclasses :class:`OSError`, the documented error of this launch step.
-    """
-
-    def __init__(self, profile: str) -> None:
-        """
-        :param profile: ``~/.databrickscfg`` profile name, e.g. ``"oss"``.
-        """
-        super().__init__(
-            f"Native Codex with Databricks profile {profile!r} (from your "
-            "provider config) requires a matching ~/.databrickscfg section "
-            "with a host visible to the runner process. Add it with "
-            f"`databricks auth login --profile {profile}`, or point the provider "
-            "at an existing profile.",
-            code=ErrorCode.HARNESS_NOT_CONFIGURED,
-        )
-
-
-def _databricks_launch_materialization(
-    *, model: str | None, profile: str, codex_path: str | None = None
-) -> _DatabricksLaunchMaterialization:
-    """
-    Resolve the Databricks-profile routing pieces of a Codex launch.
-
-    Uses the profile's own host, so a ``DATABRICKS_HOST`` override in the
-    runner env must not point the launch at another workspace. The gateway
-    and auth come from ucode state for that host when present (see
-    :func:`_databricks_codex_gateway`). Model discovery still uses the
-    profile's credentials; ucode state is keyed by the same host, so both
-    see that workspace's catalog.
-
-    :param model: Optional explicit model pin; ``None`` resolves the
-        catalog default.
-    :param profile: ``~/.databrickscfg`` profile name, e.g. ``"oss"``.
-    :param codex_path: Executable whose shared catalog may resolve the model.
-    :returns: The materialized overrides, pinned model, and host.
-    :raises CodexDatabricksProfileMissingError: When the profile resolves no
-        workspace host.
-    """
-    host = _databricks_gateway_host(profile)
-    if not host:
-        raise CodexDatabricksProfileMissingError(profile)
-    host = host.rstrip("/")
-    resolved_model = _resolve_databricks_codex_model(host, profile, model, codex_path=codex_path)
-    base_url, auth_command, auth_refresh_interval_ms, auth_config = _databricks_codex_gateway(
-        host, profile
-    )
-    return _DatabricksLaunchMaterialization(
-        config_overrides=_databricks_codex_config_overrides(
-            model=resolved_model,
-            base_url=base_url,
-            auth_command=auth_command,
-            auth_refresh_interval_ms=auth_refresh_interval_ms,
-            auth_config=auth_config,
-        ),
-        model=resolved_model,
-        host=host,
-    )
-
-
-def _databricks_codex_gateway(
-    host: str, profile: str
-) -> tuple[str, str, int | None, dict[str, object] | None]:
-    """
-    Return the Codex gateway URL, shell helper, cadence and structured auth for *host*.
-
-    ucode state is the source of truth for the gateway and auth; the
-    profile-derived gateway is the fallback.
-
-    :param host: Databricks workspace host, e.g. ``"https://example.databricks.com"``.
-    :param profile: ``~/.databrickscfg`` profile name, e.g. ``"oss"``.
-    :returns: ucode's ``codex`` entry for *host* when it names both a base URL and
-        an auth command, else the profile-derived gateway with default auth settings.
-    """
-    from triune.onboarding.ucode_state import read_ucode_state
-
-    try:
-        workspace_state = read_ucode_state(host)
-    except (OSError, ValueError):  # unreadable ucode state keeps the profile path
-        # Host logging mirrors WARNINGs to the terminal; frames are debug-only.
-        _logger.warning(
-            "native-codex: could not read ucode state for %r",
-            host,
-            exc_info=_logger.isEnabledFor(logging.DEBUG),
-        )
-        workspace_state = None
-    agent = workspace_state.agent("codex") if workspace_state is not None else None
-    if agent is not None and agent.base_url and agent.auth_command:
-        return agent.base_url, agent.auth_command, agent.auth_refresh_interval_ms, agent.auth
-    return (
-        _databricks_codex_base_url(host),
-        _databricks_codex_auth_command(host, profile),
-        None,
-        None,
-    )
-
-
-# DATABRICKS-PATCH(codex-live-model-discovery)
-def _resolve_databricks_codex_model(
-    host: str, profile: str, requested: str | None, *, codex_path: str | None = None
-) -> str:
-    """Resolve the codex launch model against what the workspace serves.
-
-    Codex used to take its model from the bundled MLflow catalog — a
-    third-party listing whose Databricks ids carry the legacy
-    ``databricks-`` spelling the gateway now answers with ``501
-    NOT_IMPLEMENTED ... Use Unity Catalog model services (v3)`` — so a launch
-    could pin a model the workspace will not serve. Resolve from the workspace
-    instead, as claude-native already does: the live Unity Catalog listing,
-    then ucode's cached copy of it, then the bundled catalog as the documented
-    last resort.
-
-    An explicit model first reuses its fresh shared Codex catalog row's model
-    for the same profile, workspace and executable. A miss keeps discovery.
-    The explicit model is matched against the servable ids, so a legacy
-    ``model_override`` persisted before this change still launches; one the
-    workspace does not serve passes through untouched, because the gateway's
-    error beats a silent substitution.
-
-    :param host: Workspace origin, e.g. ``"https://example.com"``.
-    :param profile: Databricks CLI profile backing the launch.
-    :param requested: Explicit model id, or ``None`` to take the newest
-        servable one.
-    :param codex_path: Executable whose shared catalog may resolve the model.
-    :returns: The model id to pin on the codex launch.
-    """
-    from triune.models import model_catalog_store
-    from triune.models.databricks_model_discovery import (
-        discover_databricks_codex_models,
-        select_servable_model,
-    )
-
-    if requested:
-        profile_host = _read_databrickscfg_host(profile)
-        if profile_host and profile_host.rstrip("/") == host.rstrip("/"):
-            fingerprint = codex_catalog_fingerprint(
-                NativeCodexLaunch([], None, profile), codex_path=codex_path
-            )
-            rows = model_catalog_store.read_catalog("codex-native", fingerprint)
-            if rows and not model_catalog_store.catalog_is_stale("codex-native", fingerprint):
-                entry = _codex_model_catalog_entry(rows, requested)
-                model = entry.get("model") if entry else None
-                if isinstance(model, str) and model.strip():
-                    return model.strip()
-
-    servable: tuple[str, ...] = ()
-    try:
-        from triune.runtime.credentials.databricks import resolve_databricks_workspace
-
-        creds = resolve_databricks_workspace(profile)
-        # Discover against the host the launch actually posts to. This resolver
-        # honors ``DATABRICKS_HOST`` while the launch host comes from the
-        # profile section alone (``_databricks_gateway_host``), so using
-        # ``creds.host`` here can pin a model discovered on workspace A onto a
-        # launch targeting workspace B. A token that does not match ``host``
-        # simply fails the listing and drops to the ucode-state fallback below,
-        # which is already keyed by ``host``.
-        servable = discover_databricks_codex_models(host, creds.token)
-    except Exception as exc:  # cached ucode state is the launch fallback
-        # Recoverable fallback; frames are debug-only so a TTY-mirrored
-        # host console stays concise.
-        _logger.warning(
-            "native-codex: live Databricks model discovery failed for profile %r; "
-            "falling back to ucode state (%s)",
-            profile,
-            exc,
-            exc_info=_logger.isEnabledFor(logging.DEBUG),
-        )
-        try:
-            from triune.onboarding.ucode_state import read_ucode_state
-
-            workspace_state = read_ucode_state(host)
-            if workspace_state is not None:
-                servable = tuple(workspace_state.codex_models)
-        except Exception:  # the bundled catalog is the last resort
-            _logger.warning(
-                "native-codex: could not read ucode state for %r", profile, exc_info=True
-            )
-
-    if requested:
-        return select_servable_model(requested, servable) or requested
-    if servable:
-        return servable[0]
-    return model_catalog.resolve_catalog_model("databricks", family="openai").model_id
-
-
 def build_codex_native_server(
     *,
     socket_path: Path,
     codex_home: Path,
     cwd: Path,
     model: str | None,
-    profile: str | None,
     bridge_dir: Path,
     session_id: str | None = None,
     ap_server_url: str | None = None,
@@ -3732,8 +3570,6 @@ def build_codex_native_server(
     :param codex_home: Private per-session ``CODEX_HOME`` path.
     :param cwd: Working directory for Codex, e.g. the user's repo.
     :param model: Optional Codex model id, e.g. ``"gpt-5.4-mini"``.
-    :param profile: Optional Databricks CLI profile, e.g.
-        ``"<your-profile>"``.
     :param bridge_dir: Native Codex bridge directory; the policy hook is
         pointed at it and reads the session id + Triune coordinates from it.
     :param session_id: Owning session for diagnostics before bridge state exists.
@@ -3747,7 +3583,7 @@ def build_codex_native_server(
     :param codex_path: Optional executable override. ``None`` searches
         ``PATH``.
     :param extra_config_overrides: Additional ``-c`` config overrides
-        appended after Databricks routing overrides, e.g. MCP server
+        for the provider and tools, e.g. MCP server
         registration for the Triune tool relay.
     :param developer_instructions: Optional raw author instructions. The static
         product UI contract is appended separately in this startup owner before
@@ -3780,12 +3616,9 @@ def build_codex_native_server(
         host janitor owns it; standalone callers keep the
         synchronous safety default.
     :param terminal_launch_args: Original CLI options used to select the Codex
-        config-file profile (distinct from the Databricks routing profile)
-        and the ``--add-dir`` roots the app-server owns.
+        config-file profile and the ``--add-dir`` roots the app-server owns.
     :returns: Configured app-server process wrapper.
     :raises ImportError: If no Codex CLI is available.
-    :raises OSError: If Databricks routing was requested but no
-        credentials can be resolved.
     :raises ValueError: If launch arguments select the runner-owned transport.
     """
     reject_reserved_codex_transport_args(terminal_launch_args)
@@ -3797,23 +3630,10 @@ def build_codex_native_server(
             "nvm-managed bin dir), set TRIUNE_CODEX_PATH=/path/to/codex."
         )
     env = _clean_codex_env()
-    config_overrides: list[str] = []
+    config_overrides = list(extra_config_overrides or ())
+    if model:
+        validate_model_route(model)
     pinned_model = model
-    if profile is not None:
-        databricks = _databricks_launch_materialization(
-            model=model, profile=profile, codex_path=resolved_codex
-        )
-        config_overrides.extend(databricks.config_overrides)
-        env["DATABRICKS_HOST"] = databricks.host
-        # A launch that names no model still routes through the profile's
-        # resolved model via ``-c model=``, which outranks the config.toml
-        # copied from the user's shared home. Pin that model in codex's own
-        # spelling — the vocabulary config.toml and its readers use — so the
-        # forwarder mirror and cost gate report the model this session runs
-        # instead of whatever the shared file was last left on.
-        pinned_model = codex_spawn_model(databricks.model) or databricks.model
-    if extra_config_overrides:
-        config_overrides.extend(extra_config_overrides)
     if bypass_sandbox:
         # Mirror the --remote TUI's --dangerously-bypass-approvals-and-sandbox
         # on the app-server threads: never prompt for approval, and run
@@ -3875,13 +3695,10 @@ class NativeCodexLaunch:
 
     :param config_overrides: Codex ``-c`` overrides that route through a
         generic provider (``model_provider`` + base_url + auth + wire);
-        empty for the Databricks-profile and CLI-login paths.
+        empty for the CLI-login path.
     :param model: Model id to pin, or ``None`` to keep Codex's default.
-    :param profile: Databricks profile for the ucode path, or ``None`` (a
-        generic provider routes via *config_overrides*; CLI login uses
-        neither).
     :param summary: Human-readable one-line description of the routing
-        outcome (provider / profile / model, or the login-fallback state),
+        outcome (provider / model, or the login-fallback state),
         set at resolution time and surfaced in the startup-timeout error so
         hosted users can diagnose without runner-log access (see #2745).
     :param login_required: ``True`` when the launch defers to Codex's own
@@ -3891,9 +3708,8 @@ class NativeCodexLaunch:
         of burning the thread-start timeout.
     """
 
-    config_overrides: list[str]
+    config_overrides: list[str] = field(repr=False)
     model: str | None
-    profile: str | None
     summary: str = ""
     login_required: bool = False
 
@@ -3904,12 +3720,9 @@ _MODEL_PROVIDER_OVERRIDE_PREFIX = "model_provider="
 def native_codex_launch_pins_model_provider(launch: NativeCodexLaunch) -> bool:
     """Whether a launch overrides Codex's config-file provider choice.
 
-    Profiles route through generated provider config. Explicit
-    ``model_provider=`` overrides cover CLI-config, configured-provider, and
-    literal built-in OpenAI paths. An empty-override, profile-free launch alone
-    defers to the user's top-level ``config.toml`` provider.
+    A launch without a provider override defers to the CLI config.
     """
-    return launch.profile is not None or any(
+    return any(
         override.startswith(_MODEL_PROVIDER_OVERRIDE_PREFIX)
         for override in launch.config_overrides
     )
@@ -3929,16 +3742,13 @@ def codex_session_meta_model_provider(launch: NativeCodexLaunch) -> str:
     - a ``model_provider`` ``-c`` override (cli-config / key / gateway /
       local providers) pins it explicitly — the override value is a TOML
       basic string, which is also valid JSON;
-    - a Databricks profile launch carries no override here; the provider
-      table is generated at app-server start under the fixed
-      ``triune_databricks`` id (see ``_databricks_codex_config_overrides``);
     - otherwise the launch defers to Codex's own login, the built-in
       ``openai`` provider.
 
     :param launch: Resolved native-Codex launch, e.g. one returned by
         :func:`resolve_native_codex_launch`.
     :returns: Provider id for ``session_meta.model_provider``, e.g.
-        ``"triune_databricks"``.
+        ``"triune_provider"``.
     """
     for override in launch.config_overrides:
         if override.startswith(_MODEL_PROVIDER_OVERRIDE_PREFIX):
@@ -3946,32 +3756,17 @@ def codex_session_meta_model_provider(launch: NativeCodexLaunch) -> str:
             if not isinstance(decoded, str):
                 raise ValueError("model_provider override must decode to a string")
             return decoded
-    if launch.profile is not None:
-        return "triune_databricks"
     return "openai"
 
 
 def native_codex_launch_base_url(launch: NativeCodexLaunch) -> str | None:
     """Inference base URL a resolved launch pins, or None when it defers to Codex's own login.
 
-    Mirrors how the launch is actually applied: the Databricks-profile branch of
-    :func:`build_native_codex_app` takes the base URL from ucode state for the
-    profile host, else derives it from that host (:func:`_databricks_codex_gateway`),
-    while a generic provider carries it inside the generated
-    ``model_providers.…`` config override.
-
     :param launch: Resolved native-Codex launch, e.g. one returned by
         :func:`resolve_native_codex_launch`.
     :returns: The base URL the launch routes through, or ``None`` when the
         launch pins none.
     """
-    # Profiles are pins too, but must resolve through their Databricks host
-    # before the generic provider-name path below.
-    if launch.profile is not None:
-        host = _databricks_gateway_host(launch.profile)
-        if not host:
-            return None
-        return _databricks_codex_gateway(host.rstrip("/"), launch.profile)[0]
     for override in launch.config_overrides:
         _, sep, table = override.partition("=")
         if not sep or not override.startswith("model_providers."):
@@ -3994,7 +3789,7 @@ def native_codex_launch_base_url(launch: NativeCodexLaunch) -> str | None:
         return _cli_config_provider_base_url(codex_session_meta_model_provider(launch))
     # No provider pinned at all: the deliberate config-default path leaves
     # overrides empty so Codex uses its own config.toml top-level
-    # ``model_provider`` default (a Databricks-wide setup). Resolve that.
+    # model_provider default.
     return _config_default_provider_base_url()
 
 
@@ -4032,18 +3827,14 @@ def _cli_config_provider_base_url(provider_name: str) -> str | None:
 
     A ``cli-config`` launch pins only a ``model_provider`` name; the provider
     table lives in the user's shared ``config.toml``, which the launch never
-    inlines. Read it here so the gateway-inference probe can see the URL.
-
-    Only genuine cli-config provider names are looked up: ``"openai"`` is
-    Codex's own login (no pinned AIGW) and ``"triune_databricks"`` is the
-    profile branch's generated id, so both return ``None``.
+    inlines. The built-in OpenAI login has no custom table.
 
     :param provider_name: Provider id from
         :func:`codex_session_meta_model_provider`.
     :returns: The provider table's ``base_url``, or ``None`` when it cannot be
         read.
     """
-    if provider_name in ("openai", "triune_databricks"):
+    if provider_name == "openai":
         return None
     return _config_toml_provider_base_url(provider_name)
 
@@ -4072,49 +3863,28 @@ def _codex_provider_launch(entry: ProviderEntry, model: str | None) -> NativeCod
 
     Mirrors the in-process codex harness routing for the ``openai`` surface:
 
-    - a ``databricks`` entry routes via its ucode profile (the Databricks
-      branch of :func:`build_native_codex_app` turns the profile into config
-      overrides), so the launch carries ``profile`` and empty overrides;
     - a ``cli-config`` entry routes via a single ``model_provider`` ``-c``
       override pinning the custom provider its ``~/.codex/config.toml``
       defines (the provider table + credential live in that file, which the
       native server bridges into the session ``CODEX_HOME``);
-    - a ``key`` / ``gateway`` / ``local`` entry routes via a generated
-      ``model_provider`` ``-c`` override (base_url + bearer-token auth command
-      + wire protocol).
+    - a ``key`` / ``gateway`` / ``local`` entry pins a generated provider by name.
+      The private table holds the endpoint, bearer or dynamic command and wire protocol.
 
-    Returns ``None`` when *entry* cannot route Codex on its own — a
-    ``subscription`` entry (which defers to Codex's own stored login), a
-    provider that does not serve the ``openai`` surface, or a key/gateway/local
-    entry with no credential or whose secret reference does not resolve in this
-    process. A ``None`` lets the caller fall through to another provider rather
-    than crash at terminal launch or strand the user at Codex's login screen.
-
-    :param entry: The provider entry to route through, e.g. a ``key`` entry for
-        ``openai`` or a ``databricks`` entry.
+    :param entry: Provider chosen for the OpenAI surface.
     :param model: An explicit/session model override that wins over the
         provider's default model, e.g. ``"gpt-5.5"``; ``None`` keeps the
         provider's default.
     :returns: A routable :class:`NativeCodexLaunch`, or ``None`` when *entry*
         cannot route without Codex's own login.
     """
-    from triune.errors import TriuneError
     from triune.onboarding.provider_config import (
         CLI_CONFIG_KIND,
-        DATABRICKS_KIND,
         GATEWAY_KIND,
         KEY_KIND,
         LOCAL_KIND,
         OPENAI_FAMILY,
     )
 
-    if entry.kind == DATABRICKS_KIND:
-        return NativeCodexLaunch(
-            config_overrides=[],
-            model=model,
-            profile=entry.profile,
-            summary=f"Databricks ucode profile {entry.profile!r}",
-        )
     if entry.kind == CLI_CONFIG_KIND:
         # Pin the config.toml-defined provider by name; its table (and
         # credential) ride along via the bridged config.toml. json.dumps
@@ -4122,97 +3892,30 @@ def _codex_provider_launch(entry: ProviderEntry, model: str | None) -> NativeCod
         return NativeCodexLaunch(
             config_overrides=[f"model_provider={json.dumps(entry.model_provider)}"],
             model=model,
-            profile=None,
             summary=(
                 f"provider {entry.name!r} via cli-config (model_provider={entry.model_provider!r})"
             ),
         )
     if entry.kind not in (KEY_KIND, GATEWAY_KIND, LOCAL_KIND):
         return None
-    try:
-        family = entry.family(OPENAI_FAMILY)
-    except TriuneError:
-        # The credential reference (``env:...`` / ``keychain:...``) does not
-        # resolve in this process — treat the provider as unroutable so the
-        # caller can try another instead of crashing at terminal launch.
-        return None
+    family = entry.family(OPENAI_FAMILY)
     if family is None:
         return None
-    if family.auth_command:
-        auth_command = family.auth_command
-    elif family.api_key:
-        auth_command = f"printf %s {shlex.quote(family.api_key)}"
-    else:
-        # Serves openai but carries no usable credential.
-        return None
     pinned = model or family.default_model
+    if pinned:
+        validate_model_route(pinned)
     overrides = _provider_codex_config_overrides(
         model=pinned,
         base_url=family.base_url,
-        auth_command=auth_command,
+        auth_command=family.auth_command,
+        api_key=family.api_key,
         wire_api=family.wire_api or "responses",
     )
     return NativeCodexLaunch(
         config_overrides=overrides,
         model=pinned,
-        profile=None,
         summary=f"provider {entry.name!r} (model={pinned})",
     )
-
-
-def _first_routable_codex_provider(
-    config: dict[str, object], *, exclude: str, model: str | None
-) -> NativeCodexLaunch | None:
-    """Find a provider other than *exclude* that can route a native Codex launch.
-
-    Used when the resolved default is a ``subscription`` entry but Codex has no
-    usable stored login: rather than strand the user at Codex's login screen,
-    route through the first *other* provider serving the ``openai`` surface that
-    can produce a launch (a real key/gateway/local credential or a Databricks
-    profile). Explicit providers are tried before ambient detections — the
-    user's config is authoritative — and ambient detections (e.g. a real
-    ``OPENAI_API_KEY`` in the environment) are honored only as a fallback.
-
-    This does **not** mutate the persisted default: the dead subscription
-    remains the configured default, so if the user re-logs into Codex it
-    resumes being used. This is a runtime safety net, not a default change.
-
-    :param config: The explicit parsed config mapping (``providers:`` block);
-        ambient detections are merged in read-only.
-    :param exclude: The provider name to skip — the dead subscription default,
-        e.g. ``"codex"``.
-    :param model: An explicit/session model override, or ``None``.
-    :returns: The first routable :class:`NativeCodexLaunch`, or ``None`` when no
-        other provider can route Codex.
-    """
-    from triune.onboarding.detected import effective_config_with_detected
-    from triune.onboarding.provider_config import (
-        OPENAI_FAMILY,
-        load_providers,
-        provider_families,
-    )
-
-    explicit_providers = load_providers(config)
-    merged_providers = load_providers(effective_config_with_detected(config))
-    # Explicit first (authoritative), then ambient-only detections.
-    ordered = list(explicit_providers.items()) + [
-        (name, entry) for name, entry in merged_providers.items() if name not in explicit_providers
-    ]
-    for name, candidate in ordered:
-        if name == exclude:
-            continue
-        if OPENAI_FAMILY not in provider_families(candidate):
-            continue
-        launch = _codex_provider_launch(candidate, model)
-        if launch is not None:
-            _logger.warning(
-                "native-codex: subscription default %r has no usable Codex login; "
-                "routing through provider %r instead.",
-                exclude,
-                name,
-            )
-            return launch
-    return None
 
 
 def _codex_login_usable() -> bool:
@@ -4259,63 +3962,19 @@ def _ambient_builtin_codex_provider(config_profile: str | None) -> str | None:
     return effective_self_sufficient_builtin_provider(config)
 
 
-def _resolve_subscription_launch(
-    entry: ProviderEntry, model: str | None, explicit: dict[str, object]
-) -> NativeCodexLaunch:
-    """Resolve a native-Codex launch when the Codex default is a ``subscription``.
-
-    A subscription defers to Codex's own stored login — correct only when Codex
-    is actually logged in. An empty / logged-out ``auth.json`` would otherwise
-    route to Codex's login screen even though the user configured a real
-    credential, so when Codex is not logged in this falls through to the first
-    other configured provider that can route (runtime only — the persisted
-    default is untouched). With no usable login and nothing to fall through to,
-    Codex's own login is the correct outcome (the user must re-authenticate).
-
-    :param entry: The resolved ``subscription`` provider entry (the Codex
-        default), e.g. a ``codex`` CLI-login entry.
-    :param model: An explicit/session model override, or ``None``.
-    :param explicit: The explicit parsed config mapping (``providers:`` block),
-        used for the fall-through search over other configured/detected
-        providers.
-    :returns: The resolved :class:`NativeCodexLaunch`.
-    """
-    # Pin codex's built-in ``openai`` provider: the bridged config.toml may
-    # set a custom default ``model_provider`` (e.g. isaac's Databricks AI
-    # Gateway), which would silently hijack a Subscription selection. A
-    # no-op when the user's config sets no custom default.
-    subscription_overrides = ['model_provider="openai"']
-    if _codex_login_usable():
-        log_info_once(
-            _logger,
-            "native-codex routing: Codex CLI login (subscription provider %r; Codex is logged in)",
-            entry.name,
-        )
-        return NativeCodexLaunch(
-            config_overrides=subscription_overrides,
-            model=model,
-            profile=None,
-            summary=f"Codex CLI login (subscription provider {entry.name!r}; Codex is logged in)",
-        )
-    fallback = _first_routable_codex_provider(explicit, exclude=entry.name, model=model)
-    if fallback is not None:
-        return fallback
-    log_info_once(
-        _logger,
-        "native-codex routing: Codex CLI login (subscription provider %r has no usable "
-        "Codex login and no alternative provider is configured)",
-        entry.name,
-    )
+def _resolve_subscription_launch(entry: ProviderEntry, model: str | None) -> NativeCodexLaunch:
+    """Pin the selected subscription even when the CLI needs a fresh login."""
+    if entry.cli != "codex":
+        raise ValueError(f"Provider {entry.name!r} is not a Codex subscription.")
+    logged_in = _codex_login_usable()
+    state = "Codex is logged in" if logged_in else "Codex sign-in required"
+    summary = f"Codex CLI login (subscription provider {entry.name!r}; {state})"
+    log_info_once(_logger, "native-codex routing: %s", summary)
     return NativeCodexLaunch(
-        config_overrides=subscription_overrides,
+        config_overrides=['model_provider="openai"'],
         model=model,
-        profile=None,
-        summary=(
-            f"Codex CLI login (subscription provider {entry.name!r} has no usable Codex "
-            "login and no alternative provider is configured) — the TUI likely renders "
-            "the sign-in screen and never starts a thread"
-        ),
-        login_required=True,
+        summary=summary,
+        login_required=not logged_in,
     )
 
 
@@ -4327,47 +3986,14 @@ def resolve_native_codex_launch(
 ) -> NativeCodexLaunch:
     """Resolve the native Codex launch config across all offerings.
 
-    Mirrors the in-process codex harness routing precedence
-    (:func:`triune.runtime.workflow._resolve_provider_for_build`) for the
-    ``openai`` surface, so ``triune codex`` and a host-spawned native
-    Codex session route through ``triune setup``:
-
-    0. (with *spec*) a spec-level credential — ``executor.auth`` naming a
-       provider (:class:`~triune.spec.types.ProviderAuth`, fails loud when
-       undeclared), a spec :class:`~triune.spec.types.DatabricksAuth`, or a
-       legacy ``executor.profile`` / ``executor.config.profile`` — resolved
-       through :func:`~triune.runtime.workflow._resolve_provider_for_build`
-       itself, the same resolver the in-process harness uses, so a spec that
-       routes in-process routes natively too. A spec ``ApiKeyAuth`` routes
-       through a synthesized key provider with its declared endpoint;
-
-    1. an explicit per-family default provider →
-       - ``key`` / ``gateway`` / ``local`` → provider ``-c`` overrides
-         (base_url + token + wire), ``profile=None``;
-       - ``databricks`` → the ucode profile path (its profile);
-       - ``subscription`` → the Codex CLI's own stored login (no overrides)
-         **when Codex is actually logged in**; otherwise (empty / logged-out
-         ``auth.json``) fall through to the first other configured provider
-         that can route, so a real credential is not shadowed by a dead
-         subscription default;
-    2. else a global ``auth:`` block → ucode for Databricks, or provider
-       overrides for an inline API key;
-    3. else an ambient-detected provider (first run without configure);
-    4. else a self-sufficient built-in provider the bridged ``config.toml``
-       selects, read through the ``--profile`` in *terminal_launch_args*
-       (e.g. ``amazon-bedrock`` — Codex authenticates it itself);
-    5. else the codex CLI's own login.
-
-    Without a *spec* (or when the spec carries no spec-level credential),
-    credentials are controlled by ``triune setup`` provider config (or the
-    legacy global ``auth:`` block) exactly as before — there is no CLI/env
-    profile override, and machine-level flows are unchanged.
+    Resolve server bindings and explicit spec credentials first, followed by
+    configured defaults, global keys, detected providers and Codex's own login.
+    An unavailable explicit credential must never select an unrelated account.
 
     :param model: An explicit/session model override that wins over the
         provider's default model, or ``None``.
     :param spec: The custom agent spec launching this session, when there is
-        one, so its ``executor.auth`` / legacy profile win over machine-level
-        config (issue #2744 — parity with the in-process codex harness).
+        one, so its executor auth takes priority over machine-level config.
     :param terminal_launch_args: Codex CLI pass-through args; their
         ``--profile`` selects the config-file layer the bridged config is read
         through, as :func:`build_codex_native_server` applies it at start.
@@ -4393,8 +4019,9 @@ def resolve_native_codex_launch(
         _resolve_provider_for_build,
         _synthesize_codex_api_key_provider,
     )
-    from triune.spec.types import DatabricksAuth
 
+    if model:
+        validate_model_route(model)
     explicit = load_runtime_inference_config(load_config())
     bound = resolve_bound_provider(
         explicit, "codex-native", spec.executor.auth if spec is not None else None
@@ -4419,72 +4046,26 @@ def resolve_native_codex_launch(
     # codex's built-in provider in that case so the dismissal holds at run
     # time. An undetectable/undismissed custom provider keeps its routing.
     no_provider_overrides = ['model_provider="openai"'] if config_provider_dismissed else []
-    if spec is not None and (
-        spec.executor.auth is not None
-        or spec.executor.profile
-        or spec.executor.config.get("profile")
-    ):
+    if spec is not None and spec.executor.auth is not None:
         # Share credential resolution with the in-process harness so spec
         # auth, including inline keys, takes precedence over machine defaults.
         spec_entry = _resolve_provider_for_build(
             spec, harness_type="codex", for_launch=True, actual_harness="codex-native"
         )
-        if spec_entry is not None:
-            if spec_entry.kind == SUBSCRIPTION_KIND:
-                # A spec-named subscription defers to Codex's own login,
-                # logged in or not. The machine-default path would substitute
-                # the first OTHER routable provider on a logged-out Codex
-                # (:func:`_resolve_subscription_launch`) — never do that for
-                # an explicit spec declaration: silently running a credential
-                # the spec did not name is worse than the login screen.
-                spec_codex_logged_in = _codex_login_usable()
-                if spec_codex_logged_in:
-                    state = "Codex is logged in"
-                else:
-                    state = (
-                        "Codex is not logged in — the TUI likely renders the "
-                        "sign-in screen and never starts a thread"
-                    )
-                return NativeCodexLaunch(
-                    config_overrides=['model_provider="openai"'],
-                    model=model,
-                    profile=None,
-                    summary=f"Codex CLI login (spec provider {spec_entry.name!r}; {state})",
-                    login_required=not spec_codex_logged_in,
-                )
-            launch = _codex_provider_launch(spec_entry, model)
-            if launch is not None:
-                if launch.profile is not None:
-                    log_info_once(
-                        _logger,
-                        "native-codex routing: Databricks ucode profile %r (spec auth)",
-                        launch.profile,
-                    )
-                else:
-                    log_info_once(
-                        _logger,
-                        "native-codex routing: provider %r (spec auth, model=%s)",
-                        spec_entry.name,
-                        launch.model,
-                    )
-                return launch
-            _logger.warning(
-                "native-codex: spec-level provider %r has no usable openai credential — "
-                "falling back to machine-level resolution.",
-                spec_entry.name,
-            )
+        if spec_entry is None:
+            raise ValueError("Codex could not resolve the requested credentials.")
+        if spec_entry.kind == SUBSCRIPTION_KIND:
+            return _resolve_subscription_launch(spec_entry, model)
+        launch = _codex_provider_launch(spec_entry, model)
+        if launch is None:
+            raise ValueError(f"Configured provider {spec_entry.name!r} cannot route Codex.")
+        log_info_once(_logger, "native-codex routing: %s (spec auth)", launch.summary)
+        return launch
     entry = default_provider_for_harness(explicit, "codex")
     if entry is None:
         # No explicit provider default: global auth wins over ambient
         # (parity with _resolve_provider_for_build).
         global_auth = _load_global_auth()
-        if isinstance(global_auth, DatabricksAuth):
-            return NativeCodexLaunch(
-                config_overrides=[],
-                model=model,
-                profile=global_auth.profile,
-                summary=f"Databricks ucode profile {global_auth.profile!r} (global auth block)",
-            )
         if global_auth is not None:
             entry = _synthesize_codex_api_key_provider(global_auth)
         else:
@@ -4512,45 +4093,8 @@ def resolve_native_codex_launch(
         return NativeCodexLaunch(
             config_overrides=[f"model_provider={json.dumps(provider_id)}"],
             model=model,
-            profile=None,
             summary=f"Codex config.toml provider {provider_id!r} (ambient fallback)",
         )
-
-    from triune.host.databricks_credential import api_key_auth_precludes_broker
-
-    if entry is None and not api_key_auth_precludes_broker(spec):
-        # Use the managed host's Databricks broker only when no provider or
-        # explicit API-key auth selected a route. Host boot populated ucode
-        # state so the model resolves to a served id.
-        from triune.host.databricks_credential import (
-            HOST_DATABRICKS_PROFILE,
-            broker_token_command,
-        )
-        from triune.inner.databricks_executor import _read_databrickscfg_host
-
-        connect_host = _read_databrickscfg_host(HOST_DATABRICKS_PROFILE)
-        if connect_host and broker_token_command(connect_host.rstrip("/")):
-            connect_host = connect_host.rstrip("/")
-            resolved_model = _resolve_databricks_codex_model(
-                connect_host, HOST_DATABRICKS_PROFILE, model
-            )
-            log_info_once(
-                _logger,
-                "native-codex routing: managed connect host — Databricks Unity Gateway "
-                "via the credential broker (host-only [triune] profile + sidecar).",
-            )
-            return NativeCodexLaunch(
-                config_overrides=_databricks_codex_config_overrides(
-                    model=resolved_model,
-                    base_url=_databricks_codex_base_url(connect_host),
-                    auth_command=_databricks_codex_auth_command(
-                        connect_host, HOST_DATABRICKS_PROFILE
-                    ),
-                ),
-                model=resolved_model,
-                profile=None,
-                summary="Databricks Unity Gateway (managed connect host, broker-minted)",
-            )
 
     if entry is None:
         try:
@@ -4569,7 +4113,6 @@ def resolve_native_codex_launch(
             return NativeCodexLaunch(
                 config_overrides=[f"model_provider={json.dumps(ambient_builtin)}"],
                 model=model,
-                profile=None,
                 summary=(
                     f"Codex config.toml built-in provider {ambient_builtin!r} "
                     "(Codex-native ambient config; Codex authenticates it itself)"
@@ -4578,53 +4121,28 @@ def resolve_native_codex_launch(
         log_info_once(
             _logger,
             "native-codex routing: Codex CLI login (no provider configured for the Codex "
-            "harness, no Databricks profile). Run `triune setup` to route "
+            "harness). Run `triune setup` to route "
             "through a provider.",
         )
         return NativeCodexLaunch(
             config_overrides=no_provider_overrides,
             model=model,
-            profile=None,
             summary=(
-                "Codex CLI login (no provider configured for the codex harness, no "
-                "Databricks profile) — the TUI likely renders the ChatGPT sign-in "
+                "Codex CLI login (no provider configured for the codex harness) "
+                "— the TUI likely renders the ChatGPT sign-in "
                 f"screen and never starts a thread; run `{cli_invocation()} setup` "
                 "to route through a provider"
             ),
             login_required=not _codex_login_usable(),
         )
     if entry.kind == SUBSCRIPTION_KIND:
-        return _resolve_subscription_launch(entry, model, explicit)
+        return _resolve_subscription_launch(entry, model)
 
     launch = _codex_provider_launch(entry, model)
-    if launch is not None:
-        if launch.profile is not None:
-            log_info_once(
-                _logger, "native-codex routing: Databricks ucode profile %r", launch.profile
-            )
-        else:
-            log_info_once(
-                _logger, "native-codex routing: provider %r (model=%s)", entry.name, launch.model
-            )
-        return launch
-    # Default provider can't route on its own (no openai surface / no usable
-    # credential / unresolvable secret) → Codex's own login.
-    _logger.warning(
-        "native-codex: provider %r is the Codex default but has no usable openai "
-        "credential — falling back to Codex's own login.",
-        entry.name,
-    )
-    return NativeCodexLaunch(
-        config_overrides=no_provider_overrides,
-        model=model,
-        profile=None,
-        summary=(
-            f"Codex CLI login (provider {entry.name!r} is the codex default but has no "
-            "usable openai credential) — the TUI likely renders the sign-in screen "
-            "and never starts a thread"
-        ),
-        login_required=not _codex_login_usable(),
-    )
+    if launch is None:
+        raise ValueError(f"Configured provider {entry.name!r} cannot route Codex.")
+    log_info_once(_logger, "native-codex routing: %s", launch.summary)
+    return launch
 
 
 def client_for_transport(
@@ -5002,8 +4520,7 @@ def codex_terminal_env(app_server: CodexNativeAppServer) -> dict[str, str]:
     return {
         key: value
         for key, value in {**app_server.env, "CODEX_HOME": str(app_server.codex_home)}.items()
-        if key
-        in {"CODEX_HOME", "DATABRICKS_HOST", "DATABRICKS_CODEX_TOKEN", "OTEL_RESOURCE_ATTRIBUTES"}
+        if key in {"CODEX_HOME", "OTEL_RESOURCE_ATTRIBUTES"}
         or key.startswith(("OPENAI_", "HTTP_", "HTTPS_", "NO_PROXY", "ALL_PROXY"))
     }
 
@@ -5185,7 +4702,7 @@ def build_codex_remote_args(
         or ``"ws://127.0.0.1:9876"``.
     :param config_overrides: Codex ``-c`` config override values to apply
         to the TUI, e.g.
-        ``('model="databricks-gpt-5-5"', 'model_provider="triune_databricks"')``.
+        ``('model="gpt-5.5"', 'model_provider="triune_provider"')``.
         Each is emitted as a ``-c <value>`` global flag. Empty for a
         plain Codex-login launch that needs no provider routing.
     :param codex_cli_version: Probed app-server CLI version. Before 0.154,
@@ -5219,13 +4736,7 @@ def build_codex_remote_args(
         # Codex submits a positional ahead of ``resume`` as a new prompt to the
         # resumed thread; the persisted launch prompt was meant for the first start.
         codex_args = tuple(without_codex_positional_prompt(codex_args))
-    override_args: list[str] = []
-    for override in config_overrides:
-        if override.lstrip().startswith("model_providers."):
-            raise ValueError(
-                "Codex remote provider definitions must be materialized in CODEX_HOME"
-            )
-        override_args.extend(["-c", override])
+    override_args = _codex_config_args(config_overrides)
     if bypass_sandbox:
         # Strip the conflicting granular flags, then prepend one canonical
         # bypass flag (a global flag, so it precedes any ``resume``).

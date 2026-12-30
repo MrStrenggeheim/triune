@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: list_comments and update_comment tools.
 
 Verifies the full round-trip: user adds comments to a session via
@@ -89,7 +90,6 @@ def test_agent_lists_and_addresses_comments(
         name=f"comment-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a code review assistant.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

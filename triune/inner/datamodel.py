@@ -262,8 +262,7 @@ class Memory:
 class Credentials:
     """Credentials carried by a session.  Tools receive these automatically.
 
-    :param token: Bearer token used for downstream API calls, e.g.
-        a Databricks PAT. ``None`` when the session is unauthenticated.
+    :param token: Bearer token for downstream API calls, or ``None`` when unauthenticated.
     :param scopes: Set of opaque capability scopes the token is
         authorised for, e.g. ``{"sql:read", "files:write"}``.
     :param principal: Identifier of the authenticated user, e.g.
@@ -341,15 +340,12 @@ class SessionState(enum.Enum):
 class ExecutorSpec:
     """Which executor/model to use.
 
-    :param model: Model identifier, e.g. ``"databricks-gpt-5-4-mini"``
+    :param model: Model identifier, e.g. ``"gpt-5.4-mini"``
         or ``"openai/gpt-4o"``. ``None`` when not specified (a
         harness-specific default is used).
     :param harness: Executor harness selector, e.g. ``"claude-sdk"``,
         ``"open-responses"``, ``"codex"``. ``None`` when the default
         harness for the model applies.
-    :param profile: Credentials profile name (typically a
-        ``~/.databrickscfg`` profile), e.g. ``"<your-profile>"``.
-        ``None`` when no profile override is needed.
     :param auth: Parsed auth block from the YAML (e.g. api_key +
         base_url). Carried through so the triune spec translator
         can forward it into the child :class:`ExecutorSpec` without
@@ -360,8 +356,7 @@ class ExecutorSpec:
 
     model: str | None = None
     harness: str | None = None
-    profile: str | None = None
-    auth: object | None = None  # ApiKeyAuth | DatabricksAuth | None
+    auth: object | None = None  # ApiKeyAuth | ProviderAuth | None
     context_files: bool | None = None
     system_prompt_mode: str | None = None
 
@@ -472,59 +467,15 @@ class CredentialProxyEntry:
 
 
 @dataclass
-class DatabricksProfileBinding:
-    """One Databricks ``~/.databrickscfg`` profile to proxy.
-
-    The host and OAuth/PAT token behind a profile are resolved in the
-    parent at runtime (via the ``databricks`` SDK) — never at parse time
-    and never inside the sandbox. The sandbox only ever sees a synthetic
-    ``oa_cred_*`` placeholder written into a materialized ``.databrickscfg``.
-
-    :param profile: The profile (section) name in ``~/.databrickscfg``,
-        e.g. ``"dbc-adb7b1a3-9097"``. Selected in the sandbox with
-        ``databricks --profile <name>`` (or as the default profile).
-    """
-
-    profile: str
-
-
-@dataclass
-class DatabricksProxySpec:
-    """Secretless proxy policy for the Databricks CLI.
-
-    Unlike the four host-keyed credential types, Databricks profiles bind
-    to a workspace host that is only known once the parent resolves the
-    profile at runtime, so they are carried here rather than in
-    :attr:`CredentialProxySpec.entries`.
-
-    :param profiles: The profiles to proxy. Only these profiles are
-        materialized into the sandbox ``.databrickscfg`` and swapped by
-        the egress proxy; every other profile is invisible to the sandbox.
-    :param default: Optional profile used when the CLI is invoked without
-        ``--profile`` (exported as ``DATABRICKS_CONFIG_PROFILE``). Must be
-        one of :attr:`profiles`.
-    :param config_env: Environment variable pointed at the materialized
-        config file (the Databricks CLI honors ``DATABRICKS_CONFIG_FILE``).
-    """
-
-    profiles: list[DatabricksProfileBinding]
-    default: str | None = None
-    config_env: str = "DATABRICKS_CONFIG_FILE"
-
-
-@dataclass
 class CredentialProxySpec:
     """Secretless credential-proxy policy for a sandbox.
 
     :param entries: Normalized per-host credential bindings. The real
         secrets stay in the parent; the sandbox only ever sees synthetic
         placeholders that the egress proxy rewrites.
-    :param databricks: Optional Databricks-CLI proxy policy (a list of
-        profiles). Resolved to per-workspace-host bindings at runtime.
     """
 
     entries: list[CredentialProxyEntry]
-    databricks: DatabricksProxySpec | None = None
 
 
 @dataclass(frozen=True)
@@ -855,17 +806,14 @@ class TerminalEnvSpec:
         e.g. ``{"CODEX_HOME": "/tmp/codex-home"}``.
     :param env_unset: Environment variables to strip from the
         terminal's environment before launching, e.g.
-        ``["DATABRICKS_CONFIG_PROFILE"]``. Applied AFTER ``env``
+        ``["AWS_PROFILE"]``. Applied AFTER ``env``
         is merged, so a listed key is removed unconditionally —
         if the same key also appears in ``env``, the strip wins.
         This is intentional: ``env_unset`` is a leak-prevention
         boundary, not a soft default, so the property "this key
         does not reach the terminal" holds regardless of upstream
         ``env`` composition. Used when ambient host env vars would
-        mis-configure the terminal's child processes (for example,
-        MCP servers that construct Databricks SDK clients and let
-        the SDK's auth resolver pick up the parent's profile
-        instead of the explicit token they were given).
+        misconfigure a child process that was given explicit credentials.
     :param inherit_env: Whether the terminal process starts from the
         parent process environment before applying ``env`` / ``env_unset``.
         Defaults to ``True`` for backward compatibility. Set to ``False``

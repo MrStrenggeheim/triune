@@ -203,11 +203,7 @@ def test_import_graph_is_single_threaded() -> None:
             "_import_runner_graph()",
             "print(threading.active_count())",
             "print([t.name for t in threading.enumerate()])",
-            "print(all(name in sys.modules for name in (",
-            "    'triune.runner.background_titles.claude_native',",
-            "    'triune.runner.background_titles.codex_native',",
-            "    'triune.runner.background_titles.sdk',",
-            ")))",
+            "print('triune.runner.app' in sys.modules)",
         ]
     )
     result = subprocess.run(
@@ -223,23 +219,16 @@ def test_import_graph_is_single_threaded() -> None:
 
 
 def test_deferred_graph_keeps_the_zygote_single_threaded() -> None:
-    """The deferred graph (optional Databricks SDK) also starts no threads.
-
-    The zygote loads it after it starts serving, then keeps forking, so the
-    same fork-safety invariant applies. Checked in a fresh interpreter like
-    the eager graph above.
-    """
+    """Background title providers must be safe to load before subsequent forks."""
     probe = "\n".join(
         [
-            "import importlib.util",
-            "import sys",
-            "import threading",
+            "import sys, threading",
             "from triune.runner._zygote import _import_deferred_graph, _import_runner_graph",
             "_import_runner_graph()",
             "_import_deferred_graph()",
-            "print(threading.active_count())",
-            "has_sdk = importlib.util.find_spec('databricks.sdk') is not None",
-            "print(not has_sdk or 'databricks.sdk.config' in sys.modules)",
+            "assert threading.active_count() == 1, threading.enumerate()",
+            "for provider in ('claude_native', 'codex_native', 'sdk'):",
+            "    assert f'triune.runner.background_titles.{provider}' in sys.modules",
         ]
     )
     result = subprocess.run(
@@ -249,9 +238,6 @@ def test_deferred_graph_keeps_the_zygote_single_threaded() -> None:
         timeout=120,
     )
     assert result.returncode == 0, result.stderr
-    lines = result.stdout.strip().splitlines()
-    assert lines[0] == "1", result.stdout
-    assert lines[-1] == "True", result.stdout
 
 
 def test_zygote_loads_the_deferred_graph_once_nothing_is_pending(monkeypatch) -> None:
@@ -299,22 +285,6 @@ def test_zygote_loads_the_deferred_graph_once_nothing_is_pending(monkeypatch) ->
     assert not thread.is_alive()
     # The refreeze and fork-safety check run after the import, before any later fork.
     assert order == ["reply", "import", "freeze", "thread-check", "reply"]
-
-
-def test_failed_deferred_preload_does_not_stop_the_zygote(monkeypatch) -> None:
-    """An optional preload that raises (e.g. an SDK OSError) leaves the zygote serving."""
-    import builtins
-
-    real_import = builtins.__import__
-
-    def _failing_import(name: str, *args, **kwargs):
-        if name == "databricks.sdk.config":
-            raise OSError("credential probe failed")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", _failing_import)
-
-    _zygote._import_deferred_graph()  # must not raise
 
 
 def test_threaded_deferred_preload_preserves_children_and_refuses_new_forks(
@@ -715,6 +685,8 @@ def test_malloc_tuning_is_applied_at_the_zygote_exec(monkeypatch, tmp_path) -> N
     :param tmp_path: Temp dir for the zygote log path.
     """
     monkeypatch.setattr("triune.inner._proc.IS_LINUX", True)
+    monkeypatch.setenv("TRIUNE_HOST_TOKEN", "synthetic-launch-token")
+    monkeypatch.setenv("TRIUNE_DEBUG_LOG_CLIENT_SECRET", "synthetic-secret")
     captured: dict[str, str] = {}
 
     class _FakePopen:
@@ -727,6 +699,8 @@ def test_malloc_tuning_is_applied_at_the_zygote_exec(monkeypatch, tmp_path) -> N
     mgr = ZygoteManager(log_path=tmp_path / "zygote.log")
     mgr._spawn_zygote_process(child_fd=7)
 
+    assert "TRIUNE_HOST_TOKEN" not in captured
+    assert "TRIUNE_DEBUG_LOG_CLIENT_SECRET" not in captured
     assert captured["MALLOC_ARENA_MAX"] == "2"
     assert captured["MALLOC_TRIM_THRESHOLD_"] == "134217728"
 

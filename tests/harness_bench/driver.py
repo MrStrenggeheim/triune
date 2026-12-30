@@ -76,7 +76,6 @@ _INFRA_ERROR_MARKERS: tuple[str, ...] = (
     "503",
     "504",
     "already processing",
-    "could not fetch a gateway token",
     "provider auth command",
     "empty token",
     "Failed to resolve external API key auth",
@@ -107,14 +106,13 @@ def infra_failure_reason(result: TurnResult | ForkResult) -> str | None:
             return (
                 f"auth rejected ({code} Invalid/Forbidden token); the harness "
                 "credential is stale or shadowed by an ambient env var. Refresh "
-                "the harness auth source (profile, API key, or token env var)"
+                "the harness auth source (API key or token environment variable)"
             )
     if "already processing" in text:
         return "session busy from a prior turn (sequencing, not a capability gap)"
     if any(
         marker in text
         for marker in (
-            "could not fetch a gateway token",
             "provider auth command",
             "empty token",
             "Failed to resolve external API key auth",
@@ -197,22 +195,21 @@ class SdkInprocDriver:
     transport = "sdk-inproc"
     applied_model_override = True
 
-    def __init__(self, profile: BenchProfile, *, databricks_profile: str | None) -> None:
+    def __init__(self, profile: BenchProfile) -> None:
         self._profile = profile
-        self._databricks_profile = databricks_profile
         self._pm: HarnessProcessManager | None = None
         self._client: httpx.AsyncClient | None = None
         self._tmp_parent: Path | None = None
 
     @staticmethod
-    def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+    def unavailable(profile: BenchProfile) -> str | None:
         """Return why this driver cannot run the profile, if applicable."""
         if profile.transport != SdkInprocDriver.transport:
             return (
                 f"transport {profile.transport!r} not supported by the "
                 f"{SdkInprocDriver.transport!r} driver"
             )
-        creds_skip = bench_creds_skip_reason(databricks_profile)
+        creds_skip = bench_creds_skip_reason(profile)
         if creds_skip is not None:
             return creds_skip
         if profile.cli_binary is not None:
@@ -227,13 +224,7 @@ class SdkInprocDriver:
         self._pm = HarnessProcessManager(tmp_parent=self._tmp_parent)
         await self._pm.start()
         p = self._profile
-        resolved = resolve_bench_env(self._databricks_profile)
-        wrap_env = {
-            f"{p.env_prefix}GATEWAY": "true",
-            f"{p.env_prefix}MODEL": p.model,
-        }
-        if resolved.db_profile:
-            wrap_env[f"{p.env_prefix}DATABRICKS_PROFILE"] = resolved.db_profile
+        wrap_env = resolve_bench_env(p).sdk_env(p)
         self._client = await self._pm.get_client(_CONV_ID, p.harness, env=wrap_env)
         return self
 

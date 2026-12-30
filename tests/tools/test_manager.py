@@ -29,7 +29,7 @@ from triune.spec.types import (
 from triune.tools import ToolManager
 from triune.tools.base import Tool, ToolContext
 from triune.tools.client_specified import ClientSideTool, ClientSideToolSpec
-from triune.tools.manager import _UCFunctionSchemaTool
+from triune.tools.manager import _SchemaOnlyTool
 from triune.tools.mcp import clear_discovery_cache
 
 _TEST_CTX = ToolContext(task_id="task_test", agent_id="agent_test")
@@ -1263,35 +1263,15 @@ def test_local_tools_skipped_without_workdir(
     )
 
 
-# ── web_search builtin: Databricks model does not emit web_search_preview ───
-
-
-def test_web_search_does_not_emit_web_search_preview_for_databricks_model() -> None:
-    """
-    When the agent's model is a ``databricks-*`` model, the ``web_search``
-    builtin must NOT emit ``{"type": "web_search_preview"}`` in its schema.
-    Databricks rejects that tool type at the API level with HTTP 400, killing
-    the request before the agent runs.
-
-    A failure here means the ``databricks-*`` guard in
-    ``ToolManager._create_web_search`` was removed or the prefix changed.
-    The wrong schema would be ``{"type": "web_search_preview"}``.
-    """
+def test_explicit_non_openai_provider_receives_a_web_search_function() -> None:
     spec = AgentSpec(
         spec_version=1,
-        llm=LLMConfig(model="databricks-gpt-5-4"),
+        llm=LLMConfig(model="anthropic/example-model"),
         tools=ToolsConfig(builtins=[BuiltinToolConfig(name="web_search")]),
     )
-    mgr = ToolManager(spec)
-    tool = mgr.get_tool("web_search")
-
-    assert tool is not None, "web_search should be registered when declared in tools.builtins"
-    schema = tool.get_schema()
-    assert schema.get("type") != "web_search_preview", (
-        f'web_search emitted {{"type": "web_search_preview"}} for '
-        f"databricks-gpt-5-4 — Databricks does not support this tool type "
-        f"and rejects the request with HTTP 400. Got schema: {schema!r}"
-    )
+    tool = ToolManager(spec).get_tool("web_search")
+    assert tool is not None
+    assert tool.get_schema()["type"] == "function"
 
 
 def test_web_search_does_not_emit_web_search_preview_for_claude_sdk_harness() -> None:
@@ -1386,10 +1366,10 @@ def test_read_skill_file_registered_for_root_level_resources(tmp_path: Path) -> 
     assert any_skill_has_resources([skill]) is True
 
 
-def test_uc_function_schema_tool_description_falls_back_for_non_dict_function() -> None:
-    tool = _UCFunctionSchemaTool(tool_name="warehouse_query", schema={"function": "oops"})
+def test_schema_only_tool_description_falls_back_for_non_dict_function() -> None:
+    tool = _SchemaOnlyTool(tool_name="lookup", schema={"function": "oops"})
 
-    assert tool.name() == "warehouse_query"
+    assert tool.name() == "lookup"
     assert tool.description() == ""
     assert tool.get_schema() == {"function": "oops"}
 
@@ -1493,56 +1473,6 @@ def test_spec_declared_client_local_tool_requires_parameters() -> None:
 
     with pytest.raises(ValueError, match="has no ``parameters`` block"):
         ToolManager(spec)
-
-
-def test_uc_function_local_tool_registers_schema_defaults_and_description() -> None:
-    spec = AgentSpec(
-        spec_version=1,
-        local_tools=[
-            LocalToolInfo(
-                name="warehouse_query",
-                path=None,
-                language="python",
-                runtime=ToolRuntime.UC_FUNCTION,
-                parameters=None,
-                description="Run a warehouse SQL statement.",
-            )
-        ],
-    )
-    mgr = ToolManager(spec)
-
-    tool = mgr.get_tool("warehouse_query")
-
-    assert isinstance(tool, _UCFunctionSchemaTool)
-    assert tool.description() == "Run a warehouse SQL statement."
-    assert tool.get_schema() == {
-        "type": "function",
-        "function": {
-            "name": "warehouse_query",
-            "parameters": {"type": "object", "properties": {}},
-            "description": "Run a warehouse SQL statement.",
-        },
-    }
-
-
-def test_invalid_uc_function_name_is_skipped(caplog: pytest.LogCaptureFixture) -> None:
-    spec = AgentSpec(
-        spec_version=1,
-        local_tools=[
-            LocalToolInfo(
-                name="bad name",
-                path=None,
-                language="python",
-                runtime=ToolRuntime.UC_FUNCTION,
-            )
-        ],
-    )
-
-    with caplog.at_level(logging.WARNING, logger="triune.tools.manager"):
-        mgr = ToolManager(spec)
-
-    assert mgr.get_tool("bad name") is None
-    assert "UC function tool 'bad name' has invalid name" in caplog.text
 
 
 def test_invalid_local_python_tool_name_is_skipped(

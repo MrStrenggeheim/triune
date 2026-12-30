@@ -88,8 +88,7 @@ _RUNNER_NOT_AVAILABLE = (
 def _host_offline_message() -> str:
     """Return the failure text a send gets when its session's host is offline.
 
-    Built from ``cli_invocation()`` so hosts that wrap the CLI (``isaac triune``)
-    see the same spelling the server renders.
+    Follow the host's configured CLI invocation.
     """
     return (
         "The host for this session is offline. "
@@ -914,8 +913,8 @@ async def test_inline_create_harness_not_configured_stays_lenient(
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             HARNESS_NOT_CONFIGURED_ERROR_CODE,
             "",
-            ("isaac triune setup",),
-            "isaac triune",
+            ("uv run triune setup",),
+            "uv run triune",
         ),
         (
             WORKSPACE_MISSING_ERROR_CODE,

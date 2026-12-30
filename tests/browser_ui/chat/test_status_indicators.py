@@ -336,17 +336,17 @@ def test_action_banner_follows_the_launch(
         workspace=None,
         sandbox_status={
             "stage": "action_required",
-            "provider": "arclet",
-            "details": "Refresh your dbcert on your laptop.",
+            "provider": "modal",
+            "details": "Sign in to your sandbox provider.",
         },
     )
     page.goto(chat.url)
     chat.wait_for_stream()
-    banner = page.get_by_role("status").filter(has_text="Refresh your dbcert on your laptop.")
+    banner = page.get_by_role("status").filter(has_text="Sign in to your sandbox provider.")
     expect(banner).to_be_visible(timeout=20_000)
 
-    # The dbcert arrives. Like the server, update the snapshot as well as the stream.
-    chat.update_session(sandbox_status={"stage": "provisioning", "provider": "arclet"})
+    # After sign-in, update both the snapshot and the stream.
+    chat.update_session(sandbox_status={"stage": "provisioning", "provider": "modal"})
     chat.emit(
         {
             "event": "session.sandbox_status",
@@ -354,7 +354,7 @@ def test_action_banner_follows_the_launch(
                 "type": "session.sandbox_status",
                 "conversation_id": chat.session_id,
                 "stage": "provisioning",
-                "provider": "arclet",
+                "provider": "modal",
             },
         }
     )

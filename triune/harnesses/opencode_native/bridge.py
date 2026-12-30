@@ -80,9 +80,9 @@ _POLICY_PLUGIN_FILE = "triune-policy.js"
 # from env the runner stamps on ``opencode serve`` and POSTs each hook to
 # ``/v1/sessions/{id}/policies/evaluate`` — the SAME endpoint + ``PHASE_*``
 # contract claude-native's ``UserPromptSubmit`` / ``PostToolUse`` hooks use.
-# Best-effort: any transport error fails OPEN (never locks the session); only an
-# explicit ``POLICY_ACTION_DENY`` blocks a prompt (throw) or withholds a tool
-# result (redact). Raw string so the JS ``\n`` / regex escapes survive verbatim.
+# Never forward a hook's bearer or payload through a redirect. Authentication
+# errors block the prompt or withhold tool output. Transport faults retain the
+# plugin's best-effort behavior.
 _OPENCODE_POLICY_PLUGIN_JS = r"""
 // Triune policy bridge for opencode-native (generated; do not edit).
 // Forwards opencode lifecycle hooks to the Triune policy engine so
@@ -130,10 +130,14 @@ async function evaluate(type, target, data) {
   try {
     const resp = await fetch(url, {
       method: "POST",
+      redirect: "manual",
       headers: headers,
       body: JSON.stringify({ event: { type: type, target: target || "", data: data } }),
       signal: controller.signal,
     });
+    if ((resp.status >= 300 && resp.status < 400) || resp.status === 401 || resp.status === 403) {
+      return { result: "POLICY_ACTION_DENY", reason: "Triune rejected the policy request" };
+    }
     if (!resp.ok) return { result: "ALLOW" };
     const body = await resp.json();
     return body && typeof body === "object" ? body : { result: "ALLOW" };

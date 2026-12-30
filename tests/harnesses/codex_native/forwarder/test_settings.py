@@ -155,18 +155,18 @@ def test_refresh_prefers_pushed_settings_model_over_stale_config(tmp_path: Path)
     mirrored the default back over ``model_override`` — reverting the routed
     model one turn after it applied.
     """
-    _write_codex_config(tmp_path, 'model = "databricks-gpt-5-5"\n')
+    _write_codex_config(tmp_path, 'model = "gpt-5.5"\n')
     state = fwd._CodexForwarderState()
     # Subscription-time read adopts the pinned launch model (baseline).
     fwd._refresh_model_from_config(tmp_path, state)
-    assert state.model == "databricks-gpt-5-5"
+    assert state.model == "gpt-5.5"
     # Triune pushes a routed model thread-level; the live notification wins.
-    state.note_thread_settings_updated({"threadSettings": {"model": "databricks-gpt-5-6-luna"}})
+    state.note_thread_settings_updated({"threadSettings": {"model": "gpt-5.6-luna"}})
 
     # turn/started re-read: config.toml is UNCHANGED — the pushed model holds.
     fwd._refresh_model_from_config(tmp_path, state)
 
-    assert state.model == "databricks-gpt-5-6-luna"
+    assert state.model == "gpt-5.6-luna"
 
 
 @pytest.mark.skipif(
@@ -179,10 +179,10 @@ def test_refresh_adopts_changed_config_over_settings_model(tmp_path: Path) -> No
     that is the freshest signal and must not be masked by an older
     ``thread/settings/updated`` value.
     """
-    _write_codex_config(tmp_path, 'model = "databricks-gpt-5-5"\n')
+    _write_codex_config(tmp_path, 'model = "gpt-5.5"\n')
     state = fwd._CodexForwarderState()
     fwd._refresh_model_from_config(tmp_path, state)
-    state.note_thread_settings_updated({"threadSettings": {"model": "databricks-gpt-5-6-luna"}})
+    state.note_thread_settings_updated({"threadSettings": {"model": "gpt-5.6-luna"}})
     # The user picks a third model in the TUI: /model rewrites config.toml.
     _write_codex_config(tmp_path, 'model = "gpt-5.6-sol"\n')
 
@@ -205,19 +205,19 @@ def test_refresh_launch_race_ends_on_routed_model(tmp_path: Path) -> None:
     """
     from triune.harnesses.codex_native.bridge import write_codex_config_model
 
-    _write_codex_config(tmp_path, 'model = "databricks-gpt-5-5"\n')
+    _write_codex_config(tmp_path, 'model = "gpt-5.5"\n')
     state = fwd._CodexForwarderState()
     fwd._refresh_model_from_config(tmp_path, state)
     # First routed turn: settings push (notification) + executor mirror write.
-    state.note_thread_settings_updated({"threadSettings": {"model": "databricks-gpt-5-6-luna"}})
-    assert write_codex_config_model(tmp_path, "databricks-gpt-5-6-luna") is True
+    state.note_thread_settings_updated({"threadSettings": {"model": "gpt-5.6-luna"}})
+    assert write_codex_config_model(tmp_path, "gpt-5.6-luna") is True
 
     fwd._refresh_model_from_config(tmp_path, state)
 
-    assert state.model == "databricks-gpt-5-6-luna"
+    assert state.model == "gpt-5.6-luna"
     # Later turns stay on the routed model (no reversion churn).
     fwd._refresh_model_from_config(tmp_path, state)
-    assert state.model == "databricks-gpt-5-6-luna"
+    assert state.model == "gpt-5.6-luna"
 
 
 @pytest.mark.skipif(

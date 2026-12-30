@@ -617,7 +617,7 @@ describe("CodeViewer markdown preview links", () => {
   // TRIUNE-FULL-AUDIT-aad7c58d743d53
   it.skip("opens URLs outside the app window and keeps in-page anchors in place", () => {
     // A same-window URL navigates the app off its server; the desktop app's
-    // Databricks browser sign-in treats that as a lost session.
+    // Browser sign-in treats that as a lost session.
     const openFile = renderPreview(
       "[docs](https://example.com/docs), [cdn](//cdn.example.com/docs), " +
         "[mail](mailto:docs@example.com) and [below](#usage)\n\n## Usage",

@@ -21,7 +21,7 @@ from tests.harness_bench.verdict import Verdict
 
 _PI_NATIVE = BenchProfile(
     harness="pi-native",
-    model="databricks-claude-sonnet-4-6",
+    model="claude-sonnet-4-6",
     env_prefix="HARNESS_PI_NATIVE_",
     marker="PI_NATIVE_OK",
     transport="native-tui",
@@ -48,7 +48,7 @@ async def test_native_tui_completed_turn_is_not_supported_without_applied_overri
     A completed turn on NativeTuiDriver is not evidence of model override.
     On current main this returns SUPPORTED; after the fix it must not.
     """
-    driver = NativeTuiDriver(_PI_NATIVE, databricks_profile=None)
+    driver = NativeTuiDriver(_PI_NATIVE)
 
     async def _completed(marker: str) -> TurnResult:
         return TurnResult(completed=True, text=marker)
@@ -81,14 +81,14 @@ async def test_completed_turn_with_applied_override_is_supported() -> None:
         _CompletedTurnDriver(applied_model_override=True), _PI_NATIVE
     )
     assert result.verdict is Verdict.SUPPORTED
-    assert "databricks-claude-sonnet-4-6" in result.note
+    assert "claude-sonnet-4-6" in result.note
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cdee89939ba212"
 )
 def test_native_tui_driver_reports_override_unused() -> None:
-    driver = NativeTuiDriver(_PI_NATIVE, databricks_profile=None)
+    driver = NativeTuiDriver(_PI_NATIVE)
     assert driver.applied_model_override is False
 
 

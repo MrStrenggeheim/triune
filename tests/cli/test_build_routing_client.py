@@ -3,8 +3,7 @@
 
 Covers :func:`_build_external_routing_client` (the external
 ``routes:select`` provider) and :func:`_build_local_llm_routing_client`
-(the built-in judge), including config validation that degrades to
-``None`` (routing disabled) rather than raising.
+(the built-in judge), including invalid configuration.
 """
 
 from __future__ import annotations
@@ -22,14 +21,14 @@ from triune.server.smart_routing import ExternalRoutingClient, LLMRoutingClient
 def test_external_builds_client() -> None:
     cfg = {
         "provider": "external",
-        "base_url": "https://host/ai-gateway/routing/v1",
+        "base_url": "https://host/team/routing/v1/",
         "router_name": "task_v0",
     }
     client = _build_external_routing_client(cfg)
     assert isinstance(client, ExternalRoutingClient)
-    assert client._url == "https://host/ai-gateway/routing/v1/routes:select"
+    assert client._url == "https://host/team/routing/v1/routes:select"
     assert client._router_name == "task_v0"
-    assert client._auth is None  # no profile -> unauthenticated
+    assert client._auth is None
     # No prefix configured -> the module's shared catalog-prefix list, so the
     # client and the server-side seam can't disagree about a catalog id.
     from triune.server.smart_routing import MODEL_ID_PREFIXES
@@ -43,11 +42,11 @@ def test_external_threads_model_prefix_scalar() -> None:
         "provider": "external",
         "base_url": "https://host/v1",
         "router_name": "task_v0",
-        "model_prefix": "databricks-",
+        "model_prefix": "catalog-",
     }
     client = _build_external_routing_client(cfg)
     assert isinstance(client, ExternalRoutingClient)
-    assert client._model_prefixes == ["databricks-"]
+    assert client._model_prefixes == ["catalog-"]
 
 
 def test_external_threads_model_prefix_list() -> None:
@@ -56,75 +55,24 @@ def test_external_threads_model_prefix_list() -> None:
         "provider": "external",
         "base_url": "https://host/v1",
         "router_name": "task_v0",
-        "model_prefix": ["databricks-", "system.ai.", ""],
+        "model_prefix": ["catalog-", "team.", ""],
     }
     client = _build_external_routing_client(cfg)
     assert isinstance(client, ExternalRoutingClient)
-    assert client._model_prefixes == ["databricks-", "system.ai."]
+    assert client._model_prefixes == ["catalog-", "team."]
 
 
-def test_external_defers_profile_auth_to_per_call() -> None:
-    """A ``profile`` is threaded through for lazy per-call token minting.
-
-    The client mints a fresh bearer per request (OAuth refresh) rather
-    than resolving a token at build time — a token captured once here
-    would 401 after ~1h. So the builder neither resolves the profile
-    eagerly nor sets a static ``_auth``; it stores the profile instead.
-    """
+@pytest.mark.parametrize("key", [None, "explicit"])
+def test_profile_is_rejected_even_with_an_api_key(key: str | None) -> None:
     cfg = {
         "provider": "external",
+        "router_name": "router",
         "base_url": "https://host/v1",
-        "router_name": "task_v0",
-        "profile": "staging",
+        "profile": "retired",
+        "api_key": key,
     }
-    with patch(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-    ) as resolve:
-        client = _build_external_routing_client(cfg)
-    resolve.assert_not_called()  # deferred to per-call, not resolved at build
-    assert isinstance(client, ExternalRoutingClient)
-    assert client._auth is None  # static auth unused; token minted per call
-    assert client._databricks_profile == "staging"
-
-
-def test_external_falls_back_to_the_deployments_databricks_provider_profile() -> None:
-    """
-    A ``routing:`` block that names no profile still authenticates as the config's.
-
-    Otherwise the client falls through to the ambient SDK chain, which resolves
-    by host or ``[DEFAULT]``: on a workspace with two profiles on one host, the
-    router then authenticates as a different identity than the panes it routes,
-    and re-authing one leaves the other's token expired.
-    """
-    cfg = {
-        "providers": {
-            "ws": {"kind": "databricks", "profile": "eng-ml-agent-platform", "default": True},
-        },
-        "routing": {
-            "provider": "external",
-            "base_url": "https://host/v1",
-            "router_name": "task_v0",
-        },
-    }
-    client = _build_external_routing_client(cfg["routing"], None, cfg)
-    assert isinstance(client, ExternalRoutingClient)
-    assert client._databricks_profile == "eng-ml-agent-platform"
-
-
-def test_externals_own_profile_still_wins_over_the_provider_block() -> None:
-    """An explicitly routed profile is the deployment saying which identity to use."""
-    cfg = {
-        "providers": {"ws": {"kind": "databricks", "profile": "agent"}},
-        "routing": {
-            "provider": "external",
-            "base_url": "https://host/v1",
-            "router_name": "task_v0",
-            "profile": "staging",
-        },
-    }
-    client = _build_external_routing_client(cfg["routing"], None, cfg)
-    assert isinstance(client, ExternalRoutingClient)
-    assert client._databricks_profile == "staging"
+    with pytest.raises(click.ClickException, match=r"routing\.profile"):
+        _build_external_routing_client(cfg)
 
 
 def test_external_api_key_expands_env(monkeypatch: Any) -> None:
@@ -146,32 +94,27 @@ def test_external_api_key_expands_env(monkeypatch: Any) -> None:
     assert next(flow).headers["Authorization"] == "Bearer sekret"
 
 
-def test_external_api_key_wins_over_profile(monkeypatch: Any) -> None:
-    """When both are set, api_key takes precedence; profile is not resolved."""
-    monkeypatch.setenv("TRIUNE_TEST_ROUTING_KEY", "sekret")
-    cfg = {
-        "provider": "external",
-        "base_url": "https://host/v1",
-        "router_name": "task_v0",
-        "api_key": "${TRIUNE_TEST_ROUTING_KEY}",
-        "profile": "staging",
-    }
-    with patch(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-    ) as resolve:
-        client = _build_external_routing_client(cfg)
-    resolve.assert_not_called()
-    assert isinstance(client, ExternalRoutingClient)
-    assert client._auth is not None
-
-
-def test_external_missing_required_fields_disables() -> None:
-    """base_url and router_name are both required; missing either disables."""
-    assert _build_external_routing_client({"provider": "external", "router_name": "x"}) is None
-    assert (
-        _build_external_routing_client({"provider": "external", "base_url": "https://h/v1"})
-        is None
-    )
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("api_key", ""),
+        ("api_key", "${EMPTY_KEY}"),
+        ("api_key", "${MISSING_KEY}"),
+        ("router_name", ""),
+        ("base_url", None),
+        ("base_url", "https://user:secret@invalid.test"),
+        ("base_url", "https://host/foo?token=secret"),
+    ],
+)
+def test_invalid_external_configuration_fails_early(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str | None
+) -> None:
+    monkeypatch.setenv("EMPTY_KEY", "")
+    monkeypatch.delenv("MISSING_KEY", raising=False)
+    cfg = {"provider": "external", "base_url": "https://host/v1", "router_name": "router"}
+    with pytest.raises(click.ClickException, match=field) as error:
+        _build_external_routing_client({**cfg, field: value})
+    assert "secret" not in str(error.value)
 
 
 def test_external_rejects_non_string_config_value() -> None:

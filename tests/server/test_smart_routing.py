@@ -11,7 +11,6 @@ import json
 import logging
 import os
 from collections.abc import Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -24,10 +23,10 @@ from triune.server.smart_routing import (
     _AUTO_ROUTING_HARNESSES,
     LLMRoutingClient,
     RoutingResult,
+    RoutingSettings,
     TaskV1RouteOptionSource,
     _build_rubric,
     fetch_runner_models,
-    harness_bars_model,
     infer_models,
     route_session_harness,
     route_turn,
@@ -84,19 +83,19 @@ class _LastError:
 
 _TEST_MODELS = {
     "claude-sdk": [
-        "databricks-claude-haiku-4-5",
-        "databricks-claude-sonnet-4-6",
-        "databricks-claude-opus-4-8",
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "claude-opus-4-8",
     ],
-    "claude-native": ["databricks-claude-haiku-4-5"],
-    "codex": ["databricks-gpt-5-4-nano", "databricks-gpt-5-5"],
-    "codex-native": ["databricks-gpt-5-4-nano"],
-    "openai-agents": ["databricks-gpt-5-4-nano"],
+    "claude-native": ["claude-haiku-4-5"],
+    "codex": ["gpt-5-4-nano", "gpt-5-5"],
+    "codex-native": ["gpt-5-4-nano"],
+    "openai-agents": ["gpt-5-4-nano"],
     "pi": [
-        "databricks-claude-haiku-4-5",
-        "databricks-claude-sonnet-4-6",
-        "databricks-gpt-5-4-nano",
-        "databricks-gpt-5-5",
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "gpt-5-4-nano",
+        "gpt-5-5",
     ],
 }
 
@@ -180,11 +179,11 @@ def test_models_fixture_claude_ordered_cheapest_first() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-27ba89c592e5a1"
 )
-def test_model_lists_cover_current_claude_generations() -> None:
-    """A stale list turns a live model into an unservable arm (sonnet-5 → haiku)."""
-    models = infer_models("claude-sdk")
-    assert models is not None
-    assert "databricks-claude-sonnet-5" in models
+def test_infer_models_requires_operator_candidates() -> None:
+    assert infer_models("claude-sdk") is None
+    assert infer_models("claude-sdk", current_generation={"claude": ["username/model"]}) == [
+        "username/model"
+    ]
 
 
 @pytest.mark.skipif(
@@ -193,32 +192,20 @@ def test_model_lists_cover_current_claude_generations() -> None:
 def test_substitute_model_applies_the_pick_when_the_catalog_serves_it() -> None:
     from triune.server.smart_routing import substitute_model
 
-    catalog = ["databricks-claude-opus-4-8", "databricks-claude-sonnet-5"]
-    assert substitute_model("claude-opus-4-8", catalog, prefixes=("databricks-",)) == (
-        "databricks-claude-opus-4-8"
+    catalog = ["catalog-claude-opus-4-8", "catalog-claude-sonnet-5"]
+    assert substitute_model("claude-opus-4-8", catalog, prefixes=("catalog-",)) == (
+        "catalog-claude-opus-4-8"
     )
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2119d08cdef7b1"
 )
-def test_substitute_model_falls_back_within_family() -> None:
+def test_substitute_model_never_invents_a_family_fallback() -> None:
     from triune.server.smart_routing import substitute_model
 
-    prefixes = ("databricks-",)
-    # claude pick the workspace does not serve → the sonnet fallback arm.
-    claude_catalog = ["databricks-claude-sonnet-5", "databricks-claude-haiku-4-5"]
-    assert substitute_model("claude-opus-4-8", claude_catalog, prefixes=prefixes) == (
-        "databricks-claude-sonnet-5"
-    )
-    # gpt and glm both fall back to luna (glm reads as the gpt family).
-    gpt_catalog = ["databricks-gpt-5-6-luna", "databricks-gpt-5-6-sol"]
-    assert substitute_model("gpt-5-6-terra", gpt_catalog, prefixes=prefixes) == (
-        "databricks-gpt-5-6-luna"
-    )
-    assert substitute_model("glm-5-2", gpt_catalog, prefixes=prefixes) == (
-        "databricks-gpt-5-6-luna"
-    )
+    catalog = ["claude-sonnet-5", "claude-haiku-4-5"]
+    assert substitute_model("claude-opus-4-8", catalog) is None
 
 
 @pytest.mark.skipif(
@@ -227,34 +214,21 @@ def test_substitute_model_falls_back_within_family() -> None:
 def test_substitute_model_honors_the_tier_over_the_family_fallback() -> None:
     from triune.server.smart_routing import substitute_model
 
-    prefixes = ("databricks-",)
-    # task_v1 names the frozen opus arm claude-opus-4-8, but this workspace
-    # serves opus-5 for the opus line. The router meant "escalate to opus", so
-    # the servable opus wins over the sonnet family fallback (the reported bug:
-    # an escalate pick was collapsed to sonnet-5).
+    prefixes = ("catalog-",)
     catalog = [
-        "databricks-claude-opus-5",
-        "databricks-claude-sonnet-5",
-        "databricks-claude-haiku-4-5",
+        "catalog-claude-opus-5",
+        "catalog-claude-sonnet-5",
+        "catalog-claude-haiku-4-5",
     ]
     assert substitute_model("claude-opus-4-8", catalog, prefixes=prefixes) == (
-        "databricks-claude-opus-5"
+        "catalog-claude-opus-5"
     )
     # The newest model of the tier wins when several are servable.
-    two_opus = ["databricks-claude-opus-4-7", "databricks-claude-opus-5"]
+    two_opus = ["catalog-claude-opus-4-7", "catalog-claude-opus-5"]
     assert substitute_model("claude-opus-4-8", two_opus, prefixes=prefixes) == (
-        "databricks-claude-opus-5"
+        "catalog-claude-opus-5"
     )
-    # A same-tier match never crosses the tier down: only when no opus is
-    # servable does it fall to the sonnet family default.
-    assert (
-        substitute_model(
-            "claude-opus-4-8",
-            ["databricks-claude-sonnet-5", "databricks-claude-haiku-4-5"],
-            prefixes=prefixes,
-        )
-        == "databricks-claude-sonnet-5"
-    )
+    assert substitute_model("claude-opus-4-8", ["claude-sonnet-5"]) is None
 
 
 @pytest.mark.skipif(
@@ -263,16 +237,15 @@ def test_substitute_model_honors_the_tier_over_the_family_fallback() -> None:
 def test_substitute_model_declines_when_no_fallback_is_servable() -> None:
     from triune.server.smart_routing import substitute_model
 
-    prefixes = ("databricks-",)
-    # The family fallback (luna) is absent from the catalog → honest decline.
-    assert substitute_model("gpt-5-6-terra", ["databricks-gpt-5-6-sol"], prefixes=prefixes) is None
-    # A barred fallback is skipped, not applied.
+    prefixes = ("catalog-",)
+    assert substitute_model("gpt-5-6-terra", ["catalog-gpt-5-6-sol"], prefixes=prefixes) is None
+    # An explicitly barred candidate is skipped.
     assert (
         substitute_model(
             "claude-opus-4-8",
-            ["databricks-claude-sonnet-5"],
+            ["catalog-claude-sonnet-5"],
             prefixes=prefixes,
-            barred=("databricks-claude-sonnet-5",),
+            barred=("catalog-claude-sonnet-5",),
         )
         is None
     )
@@ -281,16 +254,13 @@ def test_substitute_model_declines_when_no_fallback_is_servable() -> None:
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        ("databricks-claude-opus-4-8", "claude"),
-        ("databricks-gpt-5-5", "gpt"),
+        ("claude-opus-4-8", "claude"),
+        ("gpt-5-5", "gpt"),
         ("gpt-5-6-sol", "gpt"),
-        # The router's glm arm and its servable spellings must all read as
-        # the codex family, or a pick lands on the wrong harness.
         ("glm-5-2", "gpt"),
-        ("databricks-glm-5-2", "gpt"),
-        ("system.ai.glm-5-2", "gpt"),
-        ("databricks-kimi-k2-6", "gpt"),
-        ("databricks-meta-llama-3.3-70b-instruct", "other"),
+        ("username/glm-5-2", "gpt"),
+        ("kimi-k2-6", "gpt"),
+        ("meta-llama-3.3-70b-instruct", "other"),
     ],
 )
 @pytest.mark.skipif(
@@ -317,15 +287,15 @@ def test_catalog_models_for_harness_matches_worker_rows() -> None:
     from triune.server.smart_routing import catalog_models_for_harness
 
     catalog = {
-        "self": ["databricks-claude-sonnet-5"],
-        "codex": ["databricks-gpt-5-5"],
+        "self": ["claude-sonnet-5"],
+        "codex": ["gpt-5-5"],
     }
     # A worker row for the counterpart family, matched by family not id.
-    assert catalog_models_for_harness(catalog, "codex-native") == ["databricks-gpt-5-5"]
+    assert catalog_models_for_harness(catalog, "codex-native") == ["gpt-5-5"]
     # "self" only counts for the session's own harness.
     assert catalog_models_for_harness(catalog, "claude-native") is None
     assert catalog_models_for_harness(catalog, "claude-native", allow_self=True) == [
-        "databricks-claude-sonnet-5"
+        "claude-sonnet-5"
     ]
     assert catalog_models_for_harness(None, "claude-native", allow_self=True) is None
 
@@ -353,25 +323,25 @@ def test_models_fixture_unknown_harness() -> None:
 
 def test_build_rubric_includes_all_models() -> None:
     available = {
-        "claude-sdk": ["databricks-claude-haiku-4-5", "databricks-claude-opus-4-8"],
+        "claude-sdk": ["claude-haiku-4-5", "claude-opus-4-8"],
     }
     rubric = _build_rubric(available)
-    assert "databricks-claude-haiku-4-5" in rubric
-    assert "databricks-claude-opus-4-8" in rubric
+    assert "claude-haiku-4-5" in rubric
+    assert "claude-opus-4-8" in rubric
     assert "strict JSON" in rubric
     assert "haiku" in rubric and "opus" in rubric
 
 
 def test_build_rubric_shows_harness_names() -> None:
     available = {
-        "claude-sdk": ["databricks-claude-haiku-4-5"],
-        "codex": ["databricks-gpt-5-4-nano"],
+        "claude-sdk": ["claude-haiku-4-5"],
+        "codex": ["gpt-5-4-nano"],
     }
     rubric = _build_rubric(available)
     assert "claude-sdk" in rubric
     assert "codex" in rubric
-    assert "databricks-claude-haiku-4-5" in rubric
-    assert "databricks-gpt-5-4-nano" in rubric
+    assert "claude-haiku-4-5" in rubric
+    assert "gpt-5-4-nano" in rubric
 
 
 # ── LLMRoutingClient ───────────────────────────────────────────────
@@ -384,14 +354,14 @@ def test_build_rubric_shows_harness_names() -> None:
 @pytest.mark.parametrize(
     ("verdict_harness", "verdict_model", "available", "expect_harness"),
     [
-        ("claude-sdk", "databricks-claude-opus-4-8", None, "claude-sdk"),
+        ("claude-sdk", "claude-opus-4-8", None, "claude-sdk"),
         (
             "codex",
-            "databricks-claude-opus-4-8",
-            {"codex": ["databricks-gpt-5-4"]},
+            "claude-opus-4-8",
+            {"codex": ["gpt-5-4"]},
             "claude-sdk",
         ),
-        ("hallucinated-harness", "databricks-claude-haiku-4-5", None, "claude-sdk"),
+        ("hallucinated-harness", "claude-haiku-4-5", None, "claude-sdk"),
     ],
 )
 @pytest.mark.skipif(
@@ -469,8 +439,8 @@ async def test_fetch_runner_models_parses_catalog() -> None:
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-claude-haiku-4-5", "family": "claude"},
-                    {"id": "databricks-claude-opus-4-8", "family": "claude"},
+                    {"id": "claude-haiku-4-5", "family": "claude"},
+                    {"id": "claude-opus-4-8", "family": "claude"},
                 ],
                 "note": "",
             },
@@ -478,8 +448,8 @@ async def test_fetch_runner_models_parses_catalog() -> None:
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-claude-haiku-4-5", "family": "claude"},
-                    {"id": "databricks-claude-sonnet-4-6", "family": "claude"},
+                    {"id": "claude-haiku-4-5", "family": "claude"},
+                    {"id": "claude-sonnet-4-6", "family": "claude"},
                 ],
                 "note": "",
             },
@@ -494,9 +464,9 @@ async def test_fetch_runner_models_parses_catalog() -> None:
 
     result = await fetch_runner_models("conv_123", mock_client)
     assert result is not None
-    assert "databricks-claude-haiku-4-5" in result["self"]
-    assert "databricks-claude-opus-4-8" in result["self"]
-    assert "databricks-claude-sonnet-4-6" in result["claude_code"]
+    assert "claude-haiku-4-5" in result["self"]
+    assert "claude-opus-4-8" in result["self"]
+    assert "claude-sonnet-4-6" in result["claude_code"]
 
 
 @pytest.mark.asyncio
@@ -561,7 +531,7 @@ async def test_fetch_runner_models_returns_none_on_empty_workers() -> None:
 )
 async def test_route_turn_uses_caps_routing_client() -> None:
     expected = RoutingResult(
-        model="databricks-claude-haiku-4-5",
+        model="claude-haiku-4-5",
         rationale="trivial",
         harness="claude-sdk",
     )
@@ -576,7 +546,7 @@ async def test_route_turn_uses_caps_routing_client() -> None:
             session_id="conv_123",
             runner_client=_catalog_client(),
         )
-    assert model == "databricks-claude-haiku-4-5"
+    assert model == "claude-haiku-4-5"
     assert v is not None
     assert "tier" not in v
 
@@ -612,7 +582,7 @@ async def test_route_turn_unknown_harness() -> None:
 async def test_route_turn_uses_runner_catalog_when_available() -> None:
     """route_turn uses live runner catalog instead of static table when provided."""
     expected = RoutingResult(
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         rationale="complex task",
         harness="self",
     )
@@ -624,8 +594,8 @@ async def test_route_turn_uses_runner_catalog_when_available() -> None:
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-claude-haiku-4-5"},
-                    {"id": "databricks-claude-opus-4-8"},
+                    {"id": "claude-haiku-4-5"},
+                    {"id": "claude-opus-4-8"},
                 ],
                 "note": "",
             }
@@ -643,7 +613,7 @@ async def test_route_turn_uses_runner_catalog_when_available() -> None:
             session_id="conv_123",
             runner_client=mock_client,
         )
-    assert model == "databricks-claude-opus-4-8"
+    assert model == "claude-opus-4-8"
     # Runner endpoint was called
     mock_client.get.assert_called_once()
     call_url = mock_client.get.call_args[0][0]
@@ -657,7 +627,7 @@ async def test_route_turn_uses_runner_catalog_when_available() -> None:
 async def test_route_turn_prefers_the_callers_session_vocabulary() -> None:
     """A pane can only switch onto its picker rows, so those win over the gateway."""
     expected = RoutingResult(
-        model="databricks-claude-opus-5",
+        model="claude-opus-5",
         rationale="complex task",
         harness="self",
     )
@@ -667,7 +637,7 @@ async def test_route_turn_prefers_the_callers_session_vocabulary() -> None:
             "self": {
                 "source": "catalog",
                 "verified": True,
-                "models": [{"id": "databricks-claude-opus-4-8"}],
+                "models": [{"id": "claude-opus-4-8"}],
                 "note": "",
             }
         }
@@ -684,14 +654,14 @@ async def test_route_turn_prefers_the_callers_session_vocabulary() -> None:
             "complex task",
             session_id="conv_123",
             runner_client=mock_client,
-            catalog=["databricks-claude-opus-5", "databricks-gpt-5-5"],
+            catalog=["claude-opus-5", "gpt-5-5"],
         )
 
-    assert model == "databricks-claude-opus-5"
+    assert model == "claude-opus-5"
     # The wider runner catalog was never consulted, and the out-of-family id
     # in the vocabulary was still dropped.
     mock_client.get.assert_not_called()
-    assert routing_client.offered == [{"claude-native": ["databricks-claude-opus-5"]}]
+    assert routing_client.offered == [{"claude-native": ["claude-opus-5"]}]
 
 
 @pytest.mark.asyncio
@@ -707,9 +677,9 @@ async def test_route_turn_drops_out_of_family_catalog_models() -> None:
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-gpt-5-5"},
-                    {"id": "databricks-claude-opus-4-8"},
-                    {"id": "databricks-gpt-5-4-mini"},
+                    {"id": "gpt-5-5"},
+                    {"id": "claude-opus-4-8"},
+                    {"id": "gpt-5-4-mini"},
                 ],
                 "note": "",
             }
@@ -720,7 +690,7 @@ async def test_route_turn_drops_out_of_family_catalog_models() -> None:
     mock_client.get = AsyncMock(return_value=mock_response)
 
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-5", rationale="gpt task", harness="codex-native")
+        RoutingResult(model="gpt-5-5", rationale="gpt task", harness="codex-native")
     )
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
         model, _v = await route_turn(
@@ -729,8 +699,8 @@ async def test_route_turn_drops_out_of_family_catalog_models() -> None:
             session_id="conv_123",
             runner_client=mock_client,
         )
-    assert model == "databricks-gpt-5-5"
-    assert client.offered == [{"codex-native": ["databricks-gpt-5-5", "databricks-gpt-5-4-mini"]}]
+    assert model == "gpt-5-5"
+    assert client.offered == [{"codex-native": ["gpt-5-5", "gpt-5-4-mini"]}]
 
 
 @pytest.mark.asyncio
@@ -751,10 +721,10 @@ async def test_route_turn_offers_and_applies_a_glm_pick_on_codex() -> None:
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-gpt-5-5"},
-                    {"id": "databricks-glm-5-2"},
-                    {"id": "databricks-kimi-k2-6"},
-                    {"id": "databricks-claude-opus-4-8"},
+                    {"id": "gpt-5-5"},
+                    {"id": "glm-5-2"},
+                    {"id": "kimi-k2-6"},
+                    {"id": "claude-opus-4-8"},
                 ],
                 "note": "",
             }
@@ -765,7 +735,7 @@ async def test_route_turn_offers_and_applies_a_glm_pick_on_codex() -> None:
     mock_client.get = AsyncMock(return_value=mock_response)
 
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-glm-5-2", rationale="delegate arm", harness="codex-native")
+        RoutingResult(model="glm-5-2", rationale="delegate arm", harness="codex-native")
     )
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
         model, _v = await route_turn(
@@ -777,13 +747,13 @@ async def test_route_turn_offers_and_applies_a_glm_pick_on_codex() -> None:
     assert client.offered == [
         {
             "codex-native": [
-                "databricks-gpt-5-5",
-                "databricks-glm-5-2",
-                "databricks-kimi-k2-6",
+                "gpt-5-5",
+                "glm-5-2",
+                "kimi-k2-6",
             ]
         }
     ]
-    assert model == "databricks-glm-5-2"
+    assert model == "glm-5-2"
 
 
 @pytest.mark.asyncio
@@ -798,11 +768,14 @@ async def test_route_turn_falls_back_to_static_when_runner_unavailable() -> None
     mock_client.get = AsyncMock(side_effect=httpx.HTTPError("runner down"))
 
     expected = RoutingResult(
-        model="databricks-claude-haiku-4-5",
+        model="claude-haiku-4-5",
         rationale="simple",
         harness="claude-sdk",
     )
-    caps = FakeCaps(routing_client=FakeRoutingClient(expected))
+    caps = FakeCaps(
+        routing_client=FakeRoutingClient(expected),
+        routing_settings=RoutingSettings(current_generation_models={"claude": [expected.model]}),
+    )
     with patch("triune.runtime._globals._caps", new=caps):
         model, _v = await route_turn(
             "claude-sdk",
@@ -811,7 +784,7 @@ async def test_route_turn_falls_back_to_static_when_runner_unavailable() -> None
             runner_client=mock_client,
         )
     # Still routes — fell back to the static infer_models table.
-    assert model == "databricks-claude-haiku-4-5"
+    assert model == "claude-haiku-4-5"
 
 
 # ── ExternalRoutingClient ─────────────────────────────────────────────
@@ -853,7 +826,7 @@ async def test_external_routing_client_sends_snake_case_and_parses() -> None:
         )
 
     client = ExternalRoutingClient(
-        base_url="https://host/ai-gateway/routing/v1", router_name="task_v0"
+        base_url="https://host/custom/routing/v1", router_name="task_v0"
     )
     with _patch_httpx(httpx.MockTransport(handler)):
         result = await client.route(
@@ -865,7 +838,7 @@ async def test_external_routing_client_sends_snake_case_and_parses() -> None:
     assert result.model == "claude-opus-4-8"
     assert result.harness == "claude"
     assert result.rationale == "task_v0 matched rule 'bugfix_to_opus'."
-    assert captured["url"] == "https://host/ai-gateway/routing/v1/routes:select"
+    assert captured["url"] == "https://host/custom/routing/v1/routes:select"
     body = captured["body"]
     assert body["route_selector"]["router_name"] == "task_v0"  # snake_case
     assert body["task"]["prompt"] == "fix this code: x = y + 2"
@@ -879,7 +852,7 @@ async def test_external_routing_client_sends_snake_case_and_parses() -> None:
 async def test_external_routing_client_roundtrips_provider_prefix() -> None:
     """Send bare ids out; recover the exact catalog id from the bare answer.
 
-    A Databricks catalog carries a ``databricks-`` prefix the router doesn't
+    A custom catalog carries a ``org/`` prefix the router doesn't
     want, so we send bare ids and map the router's (bare) pick back to the
     local prefixed id the runner needs.
     """
@@ -898,12 +871,10 @@ async def test_external_routing_client_roundtrips_provider_prefix() -> None:
         )
 
     client = ExternalRoutingClient(
-        base_url="https://host/v1", router_name="task_v0", model_prefixes=["databricks-"]
+        base_url="https://host/v1", router_name="task_v0", model_prefixes=["org/"]
     )
     with _patch_httpx(httpx.MockTransport(handler)):
-        result = await client.route(
-            "hi", {"self": ["databricks-claude-opus-4-8", "databricks-gpt-5-5"]}
-        )
+        result = await client.route("hi", {"self": ["org/claude-opus-4-8", "org/gpt-5-5"]})
 
     # Outbound: configured prefix stripped for the router's vocabulary.
     assert captured["body"]["route_options"] == [
@@ -912,7 +883,7 @@ async def test_external_routing_client_roundtrips_provider_prefix() -> None:
     ]
     # Inbound: mapped back to the local (prefixed) catalog id.
     assert result is not None
-    assert result.model == "databricks-claude-opus-4-8"
+    assert result.model == "org/claude-opus-4-8"
 
 
 @pytest.mark.asyncio
@@ -934,11 +905,11 @@ async def test_external_routing_client_strips_first_matching_prefix() -> None:
     client = ExternalRoutingClient(
         base_url="https://host/v1",
         router_name="task_v0",
-        model_prefixes=["databricks-", "system.ai."],
+        model_prefixes=["org/", "team."],
     )
     with _patch_httpx(httpx.MockTransport(handler)):
         result = await client.route(
-            "hi", {"self": ["databricks-claude-opus-4-8", "system.ai.claude-sonnet-5"]}
+            "hi", {"self": ["org/claude-opus-4-8", "team.claude-sonnet-5"]}
         )
 
     # Each id has its own matching prefix stripped.
@@ -947,14 +918,14 @@ async def test_external_routing_client_strips_first_matching_prefix() -> None:
         {"model": "claude-sonnet-5", "harness": "self"},
     ]
     assert result is not None
-    assert result.model == "databricks-claude-opus-4-8"
+    assert result.model == "org/claude-opus-4-8"
 
 
 @pytest.mark.asyncio
 async def test_external_routing_client_maps_back_by_harness() -> None:
     """The same bare id under two harnesses maps back to distinct local ids.
 
-    A Databricks-authed harness carries the ``databricks-`` prefix while a
+    A configured harness carries the ``org/`` prefix while a
     subscription harness (e.g. Codex) uses the bare id; both reduce to the
     same router id, so the (harness, router-id) key keeps them distinct.
     """
@@ -973,12 +944,12 @@ async def test_external_routing_client_maps_back_by_harness() -> None:
         )
 
     client = ExternalRoutingClient(
-        base_url="https://host/v1", router_name="task_v0", model_prefixes=["databricks-"]
+        base_url="https://host/v1", router_name="task_v0", model_prefixes=["org/"]
     )
     with _patch_httpx(httpx.MockTransport(handler)):
         result = await client.route(
             "hi",
-            {"pi": ["databricks-gpt-5-5"], "codex": ["gpt-5-5"]},
+            {"pi": ["org/gpt-5-5"], "codex": ["gpt-5-5"]},
         )
 
     # Both harnesses reduce to router id "gpt-5-5"; the pick maps back to the
@@ -989,13 +960,7 @@ async def test_external_routing_client_maps_back_by_harness() -> None:
 
 
 @pytest.mark.asyncio
-async def test_external_routing_client_strips_the_default_prefixes() -> None:
-    """Unconfigured, the client still speaks the one shared prefix list.
-
-    The server-side seam and the client must agree about which prefixes a
-    catalog id carries; a client left on an empty list is exactly the
-    double-resolution downgrade. Ids carrying no known prefix pass through.
-    """
+async def test_external_routing_client_preserves_unconfigured_model_ids() -> None:
     import httpx
 
     from triune.server.smart_routing import ExternalRoutingClient
@@ -1006,20 +971,20 @@ async def test_external_routing_client_strips_the_default_prefixes() -> None:
         captured["body"] = json.loads(request.content)
         return httpx.Response(
             200,
-            json={"route_selection": [{"route_option": {"model": "claude-opus-4-8"}}]},
+            json={"route_selection": [{"route_option": {"model": "username/model"}}]},
         )
 
     client = ExternalRoutingClient(base_url="https://host/v1", router_name="task_v0")
     with _patch_httpx(httpx.MockTransport(handler)):
-        result = await client.route("hi", {"self": ["databricks-claude-opus-4-8", "gpt-5-5"]})
+        result = await client.route("hi", {"self": ["username/model", "gpt-5-5"]})
 
     assert captured["body"]["route_options"] == [
-        {"model": "claude-opus-4-8", "harness": "self"},
+        {"model": "username/model", "harness": "self"},
         {"model": "gpt-5-5", "harness": "self"},
     ]
     # Restored to the exact catalog id the runner needs.
     assert result is not None
-    assert result.model == "databricks-claude-opus-4-8"
+    assert result.model == "username/model"
 
 
 @pytest.mark.asyncio
@@ -1116,56 +1081,11 @@ async def test_external_routing_client_sends_bearer_auth() -> None:
         )
 
     client = ExternalRoutingClient(
-        base_url="https://host/v1", router_name="task_v0", auth=_bearer_auth("dapi-XYZ")
+        base_url="https://host/v1", router_name="task_v0", auth=_bearer_auth("test-key")
     )
     with _patch_httpx(httpx.MockTransport(handler)):
         await client.route("hi", {"h": ["m"]})
-    assert captured["authorization"] == "Bearer dapi-XYZ"
-
-
-@pytest.mark.asyncio
-async def test_external_routing_client_mints_fresh_token_per_call_from_profile() -> None:
-    """With a databricks_profile, each call re-authenticates (OAuth refresh)."""
-    import httpx
-
-    from triune.server.smart_routing import ExternalRoutingClient
-
-    tokens = iter(["Bearer tok-1", "Bearer tok-2"])
-    captured: list[str | None] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured.append(request.headers.get("Authorization"))
-        return httpx.Response(
-            200,
-            json={"route_selection": [{"route_option": {"model": "m", "harness": "h"}}]},
-        )
-
-    client = ExternalRoutingClient(
-        base_url="https://host/v1", router_name="task_v0", databricks_profile="agent"
-    )
-
-    # Stub the SDK Config so each authenticate() yields the next token — proving
-    # the client re-resolves auth per call rather than caching a stale bearer.
-    class _FakeConfig:
-        def authenticate(self) -> dict[str, str]:
-            return {"Authorization": next(tokens)}
-
-    client._sdk_config = _FakeConfig()  # type: ignore[attr-defined]
-
-    with _patch_httpx(httpx.MockTransport(handler)):
-        await client.route("hi", {"h": ["m"]})
-        await client.route("hi again", {"h": ["m"]})
-    assert captured == ["Bearer tok-1", "Bearer tok-2"]
-
-
-# ── Per-request auth: auth_provider and the ambient SDK chain ──────────────
-#
-# One managed process serves many workspaces, so the credential cannot be bound
-# at construction: ``auth_provider`` is evaluated per route() call and carries
-# the calling identity. The ambient chain covers the other server posture — no
-# profile, no api_key, a workspace credential in the environment — and engages
-# only when the ambient host IS the router host, so an unauthenticated endpoint
-# stays unauthenticated.
+    assert captured["authorization"] == "Bearer test-key"
 
 
 def _auth_handler(captured: list[str | None]) -> Any:
@@ -1203,6 +1123,37 @@ async def test_auth_provider_is_evaluated_on_every_call() -> None:
 
 
 @pytest.mark.asyncio
+async def test_per_caller_auth_does_not_share_errors_or_replay_credentials() -> None:
+    import httpx
+
+    from triune.server.smart_routing import ExternalRoutingClient, _bearer_auth
+
+    credentials = iter([{"Authorization": "Bearer first"}, None, {"Authorization": "Bearer last"}])
+    sent: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers["Authorization"])
+        if len(sent) == 1:
+            return httpx.Response(404, json={"message": "routes:select is not enabled"})
+        return httpx.Response(200, json={"route_selection": [{"route_option": {"model": "m"}}]})
+
+    client = ExternalRoutingClient(
+        base_url="https://router.example/api",
+        router_name="custom",
+        auth=_bearer_auth("unused"),
+        auth_provider=lambda: next(credentials),
+    )
+    with _patch_httpx(httpx.MockTransport(handle)):
+        assert await client.route("first", {"pi": ["m"]}) is None
+        assert client.permanently_unavailable is False
+        assert await client.route("missing", {"pi": ["m"]}) is None
+        assert client.last_error == "router credentials unavailable"
+        assert await client.route("last", {"pi": ["m"]}) is not None
+        assert client.last_error is None
+    assert sent == ["Bearer first", "Bearer last"]
+
+
+@pytest.mark.asyncio
 async def test_auth_provider_wins_over_the_static_auth() -> None:
     import httpx
 
@@ -1213,7 +1164,6 @@ async def test_auth_provider_wins_over_the_static_auth() -> None:
         base_url="https://host/v1",
         router_name="task_v0",
         auth=_bearer_auth("static-key"),
-        databricks_profile="agent",
         auth_provider=lambda: {"Authorization": "Bearer per-caller"},
     )
     with _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
@@ -1223,8 +1173,8 @@ async def test_auth_provider_wins_over_the_static_auth() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("headers", [None, {}, {"Authorization": "  "}])
-async def test_auth_provider_returning_nothing_sends_no_credential(headers: Any) -> None:  # type: ignore[explicit-any]
-    """The provider is the sole authority: no credential means unauthenticated."""
+async def test_auth_provider_without_credentials_prevents_dispatch(headers: Any) -> None:  # type: ignore[explicit-any]
+    """Without the requested identity the external router must not see the prompt."""
     import httpx
 
     from triune.server.smart_routing import ExternalRoutingClient, _bearer_auth
@@ -1238,12 +1188,12 @@ async def test_auth_provider_returning_nothing_sends_no_credential(headers: Any)
     )
     with _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
         await client.route("hi", {"h": ["m"]})
-    assert captured == [None]
+    assert captured == []
+    assert client.last_error == "router credentials unavailable"
 
 
 @pytest.mark.asyncio
-async def test_a_raising_auth_provider_still_routes() -> None:
-    """A provider that blows up degrades to unauthenticated, not to a failed turn."""
+async def test_a_raising_auth_provider_prevents_dispatch() -> None:
     import httpx
 
     from triune.server.smart_routing import ExternalRoutingClient
@@ -1256,13 +1206,14 @@ async def test_a_raising_auth_provider_still_routes() -> None:
         base_url="https://host/v1", router_name="task_v0", auth_provider=boom
     )
     with _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
-        assert await client.route("hi", {"h": ["m"]}) is not None
-    assert captured == [None]
+        assert await client.route("hi", {"h": ["m"]}) is None
+    assert captured == []
+    assert client.last_error == "router credential provider failed"
 
 
 @pytest.mark.asyncio
 async def test_auth_provider_carries_more_than_the_bearer_header() -> None:
-    """A managed provider may need to name the workspace as well as the caller."""
+    """A managed provider may need to name the request ID as well as the caller."""
     import httpx
 
     from triune.server.smart_routing import ExternalRoutingClient
@@ -1273,7 +1224,7 @@ async def test_auth_provider_carries_more_than_the_bearer_header() -> None:
         captured.update(
             {
                 "authorization": request.headers.get("Authorization"),
-                "workspace": request.headers.get("X-Databricks-Workspace-Id"),
+                "request ID": request.headers.get("X-Request-Id"),
                 "content_type": request.headers.get("Content-Type"),
             }
         )
@@ -1286,159 +1237,29 @@ async def test_auth_provider_carries_more_than_the_bearer_header() -> None:
         router_name="task_v0",
         auth_provider=lambda: {
             "Authorization": "Bearer u-1",
-            "X-Databricks-Workspace-Id": "42",
+            "X-Request-Id": "42",
         },
     )
     with _patch_httpx(httpx.MockTransport(handler)):
         await client.route("hi", {"h": ["m"]})
     assert captured == {
         "authorization": "Bearer u-1",
-        "workspace": "42",
+        "request ID": "42",
         "content_type": "application/json",
     }
 
 
-class _AmbientConfig:
-    """Stand-in for a databricks-sdk ``Config`` resolved from the environment."""
-
-    def __init__(self, host: str, token: str = "ambient-tok") -> None:
-        self.host = host
-        self._token = token
-        self.calls = 0
-
-    def authenticate(self) -> dict[str, str]:
-        self.calls += 1
-        return {"Authorization": f"Bearer {self._token}-{self.calls}"}
-
-
-@contextmanager
-def _ambient_sdk(config: Any) -> Any:  # type: ignore[explicit-any]
-    """Patch the SDK ``Config`` the ambient chain builds; ``None`` raises."""
-
-    def factory(**kwargs: Any) -> Any:  # type: ignore[explicit-any]
-        assert not kwargs, "the ambient chain takes no profile"
-        if config is None:
-            raise ValueError("default auth: cannot configure default credentials")
-        return config
-
-    with patch("databricks.sdk.config.Config", factory):
-        yield
-
-
-@pytest.mark.databricks
 @pytest.mark.asyncio
-async def test_ambient_credential_is_used_when_it_names_the_router_host() -> None:
-    """No profile, no api_key: the workspace credential in the environment answers."""
-    import httpx
-
-    from triune.server.smart_routing import ExternalRoutingClient
-
-    captured: list[str | None] = []
-    client = ExternalRoutingClient(
-        base_url="https://ws.example.invalid/ai-gateway/routing/v1", router_name="task_v0"
-    )
-    config = _AmbientConfig("https://ws.example.invalid")
-    with _ambient_sdk(config), _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
-        await client.route("hi", {"h": ["m"]})
-        await client.route("hi again", {"h": ["m"]})
-    # Re-authenticated per call, so an expiring OAuth token is refreshed.
-    assert captured == ["Bearer ambient-tok-1", "Bearer ambient-tok-2"]
-
-
-@pytest.mark.databricks
-@pytest.mark.asyncio
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-598d988359e356"
-)
-async def test_ambient_credential_is_withheld_from_another_host() -> None:
-    """The guard: a workspace token never reaches an endpoint off that workspace."""
-    import httpx
-
-    from triune.server.smart_routing import ExternalRoutingClient
-
-    captured: list[str | None] = []
-    client = ExternalRoutingClient(
-        base_url="https://router.acme.invalid/v1", router_name="task_v0"
-    )
-    config = _AmbientConfig("https://ws.example.invalid")
-    with _ambient_sdk(config), _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
-        await client.route("hi", {"h": ["m"]})
-        await client.route("hi again", {"h": ["m"]})
-    assert captured == [None, None]
-    # The chain is probed once, not on every call.
-    assert config.calls == 0
-
-
-@pytest.mark.databricks
-@pytest.mark.asyncio
-async def test_no_ambient_credential_leaves_the_request_unauthenticated() -> None:
-    """A plain unauthenticated endpoint keeps working when the SDK resolves nothing."""
+async def test_no_configured_credentials_sends_no_authorization() -> None:
     import httpx
 
     from triune.server.smart_routing import ExternalRoutingClient
 
     captured: list[str | None] = []
     client = ExternalRoutingClient(base_url="http://localhost:6767/v1", router_name="task_v0")
-    with _ambient_sdk(None), _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
+    with _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
         await client.route("hi", {"h": ["m"]})
     assert captured == [None]
-
-
-@pytest.mark.databricks
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("host", "expected"),
-    [
-        # Scheme-less and trailing-slash spellings still match the router host.
-        ("ws.example.invalid", "Bearer ambient-tok-1"),
-        ("https://ws.example.invalid/", "Bearer ambient-tok-1"),
-        # A same-suffix host is a DIFFERENT host, not a match.
-        ("https://evil-ws.example.invalid", None),
-        ("", None),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b9cb783cf841de"
-)
-async def test_ambient_host_matching(host: str, expected: str | None) -> None:
-    import httpx
-
-    from triune.server.smart_routing import ExternalRoutingClient
-
-    captured: list[str | None] = []
-    client = ExternalRoutingClient(
-        base_url="https://ws.example.invalid/ai-gateway/routing/v1", router_name="task_v0"
-    )
-    with (
-        _ambient_sdk(_AmbientConfig(host)),
-        _patch_httpx(httpx.MockTransport(_auth_handler(captured))),
-    ):
-        await client.route("hi", {"h": ["m"]})
-    assert captured == [expected]
-
-
-@pytest.mark.databricks
-@pytest.mark.asyncio
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-82eb59dd998310"
-)
-async def test_the_ambient_chain_is_skipped_when_any_other_mode_is_configured() -> None:
-    """Explicit config wins; the ambient chain is the last resort only."""
-    import httpx
-
-    from triune.server.smart_routing import ExternalRoutingClient, _bearer_auth
-
-    captured: list[str | None] = []
-    config = _AmbientConfig("https://ws.example.invalid")
-    client = ExternalRoutingClient(
-        base_url="https://ws.example.invalid/v1",
-        router_name="task_v0",
-        auth=_bearer_auth("static-key"),
-    )
-    with _ambient_sdk(config), _patch_httpx(httpx.MockTransport(_auth_handler(captured))):
-        await client.route("hi", {"h": ["m"]})
-    assert captured == ["Bearer static-key"]
-    assert config.calls == 0
 
 
 @pytest.mark.asyncio
@@ -1570,7 +1391,7 @@ async def test_route_session_harness_surfaces_router_error_detail() -> None:
 async def test_route_session_harness_picks_harness_and_model() -> None:
     """route_session_harness returns (harness, model, verdict) from the router."""
     expected = RoutingResult(
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         rationale="complex codebase task",
         harness="claude-sdk",
     )
@@ -1582,7 +1403,7 @@ async def test_route_session_harness_picks_harness_and_model() -> None:
             runner_client=_catalog_client(),
         )
     assert harness == "claude-sdk"
-    assert model == "databricks-claude-opus-4-8"
+    assert model == "claude-opus-4-8"
     assert verdict is not None
     assert "rationale" in verdict
     assert error is None
@@ -1601,7 +1422,7 @@ async def test_route_session_harness_passes_discovered_sdk_harnesses() -> None:
             self, _message: str, available_models: dict[str, list[str]]
         ) -> RoutingResult | None:
             received_harnesses.extend(available_models.keys())
-            return RoutingResult(model="databricks-claude-haiku-4-5", rationale="x", harness="pi")
+            return RoutingResult(model="claude-haiku-4-5", rationale="x", harness="pi")
 
     caps = FakeCaps(routing_client=_CapturingClient())
     with patch("triune.runtime._globals._caps", new=caps):
@@ -1676,15 +1497,15 @@ async def test_route_session_harness_uses_live_catalog_skips_absent_harness() ->
                 "source": "catalog",
                 "verified": True,
                 "models": [
-                    {"id": "databricks-claude-haiku-4-5"},
-                    {"id": "databricks-claude-opus-4-8"},
+                    {"id": "claude-haiku-4-5"},
+                    {"id": "claude-opus-4-8"},
                 ],
                 "note": "",
             },
             "codex": {
                 "source": "catalog",
                 "verified": True,
-                "models": [{"id": "databricks-gpt-5-4-nano"}],
+                "models": [{"id": "gpt-5-4-nano"}],
                 "note": "",
             },
         }
@@ -1701,7 +1522,7 @@ async def test_route_session_harness_uses_live_catalog_skips_absent_harness() ->
         ) -> RoutingResult | None:
             received_harnesses.extend(available_models.keys())
             return RoutingResult(
-                model="databricks-claude-haiku-4-5", rationale="simple", harness="claude-sdk"
+                model="claude-haiku-4-5", rationale="simple", harness="claude-sdk"
             )
 
     caps = FakeCaps(routing_client=_CapturingClient())
@@ -1716,7 +1537,7 @@ async def test_route_session_harness_uses_live_catalog_skips_absent_harness() ->
     assert "claude-sdk" in received_harnesses
     assert "codex" in received_harnesses
     assert harness == "claude-sdk"
-    assert model == "databricks-claude-haiku-4-5"
+    assert model == "claude-haiku-4-5"
 
 
 @pytest.mark.asyncio
@@ -1734,13 +1555,13 @@ async def test_route_session_harness_maps_worker_names_to_harnesses() -> None:
             "claude_code": {
                 "source": "catalog",
                 "verified": True,
-                "models": [{"id": "databricks-claude-opus-4-8"}],
+                "models": [{"id": "claude-opus-4-8"}],
                 "note": "",
             },
             "codex": {
                 "source": "catalog",
                 "verified": True,
-                "models": [{"id": "databricks-gpt-5-4-nano"}],
+                "models": [{"id": "gpt-5-4-nano"}],
                 "note": "",
             },
         }
@@ -1757,7 +1578,7 @@ async def test_route_session_harness_maps_worker_names_to_harnesses() -> None:
         ) -> RoutingResult | None:
             received.extend(available_models.keys())
             return RoutingResult(
-                model="databricks-claude-opus-4-8", rationale="complex", harness="claude-sdk"
+                model="claude-opus-4-8", rationale="complex", harness="claude-sdk"
             )
 
     caps = FakeCaps(routing_client=_CapturingClient())
@@ -1771,7 +1592,7 @@ async def test_route_session_harness_maps_worker_names_to_harnesses() -> None:
     assert "claude-sdk" in received
     assert "codex" in received
     assert harness == "claude-sdk"
-    assert model == "databricks-claude-opus-4-8"
+    assert model == "claude-opus-4-8"
     assert error is None
 
 
@@ -1795,7 +1616,7 @@ async def test_route_session_harness_falls_back_when_catalog_has_only_self() -> 
             "self": {
                 "source": "catalog",
                 "verified": True,
-                "models": [{"id": "databricks-claude-opus-4-8"}],
+                "models": [{"id": "claude-opus-4-8"}],
                 "note": "",
             },
         }
@@ -1805,11 +1626,17 @@ async def test_route_session_harness_falls_back_when_catalog_has_only_self() -> 
     mock_client.get = AsyncMock(return_value=mock_response)
 
     routing_client = FakeRoutingClient(
-        RoutingResult(
-            model="databricks-claude-haiku-4-5", rationale="simple", harness="claude-sdk"
-        )
+        RoutingResult(model="claude-haiku-4-5", rationale="simple", harness="claude-sdk")
     )
-    caps = FakeCaps(routing_client=routing_client)
+    caps = FakeCaps(
+        routing_client=routing_client,
+        routing_settings=RoutingSettings(
+            current_generation_models={
+                family: _TEST_MODELS[harness]
+                for family, harness in (("claude", "claude-sdk"), ("gpt", "codex"), ("pi", "pi"))
+            }
+        ),
+    )
     with patch("triune.runtime._globals._caps", new=caps):
         harness, model, _verdict, error = await route_session_harness(
             "hello",
@@ -1818,7 +1645,7 @@ async def test_route_session_harness_falls_back_when_catalog_has_only_self() -> 
         )
     assert error is None
     assert harness == "claude-sdk"
-    assert model == "databricks-claude-haiku-4-5"
+    assert model == "claude-haiku-4-5"
     # The self-only row never reached the router; the static table did.
     assert routing_client.offered
     assert set(routing_client.offered[0]) == set(_AUTO_ROUTING_HARNESSES)
@@ -1870,7 +1697,7 @@ async def test_route_session_harness_sends_full_candidate_set_unfiltered() -> No
             self, _message: str, available_models: dict[str, list[str]]
         ) -> RoutingResult | None:
             pi_models.extend(available_models.get("pi", []))
-            return RoutingResult(model="databricks-gpt-5-4-nano", rationale="x", harness="codex")
+            return RoutingResult(model="gpt-5-4-nano", rationale="x", harness="codex")
 
     caps = FakeCaps(routing_client=_CapturingClient())
     with patch("triune.runtime._globals._caps", new=caps):
@@ -1878,8 +1705,8 @@ async def test_route_session_harness_sends_full_candidate_set_unfiltered() -> No
             "hello", session_id="conv_123", runner_client=_catalog_client()
         )
     # Every discovered Pi model is still sent to the router.
-    assert "databricks-claude-haiku-4-5" in pi_models
-    assert "databricks-gpt-5-5" in pi_models
+    assert "claude-haiku-4-5" in pi_models
+    assert "gpt-5-5" in pi_models
 
 
 @pytest.mark.asyncio
@@ -1887,22 +1714,15 @@ async def test_route_session_harness_sends_full_candidate_set_unfiltered() -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cb916dbec979d4"
 )
 async def test_route_session_harness_keeps_responses_capable_model_on_pi() -> None:
-    """Pi can keep a model whose catalog advertises the Responses wire.
-
-    Uses gpt-5-4-nano rather than gpt-5-5: pi's own completions path 400s on
-    gpt-5.5+ reasoning models regardless of what the endpoint advertises, so
-    :data:`_HARNESS_EXCLUDED_MODELS` bars those outright.
-    """
-    expected = RoutingResult(
-        model="databricks-gpt-5-4-nano", rationale="responses-capable", harness="pi"
-    )
+    """Pi can keep a model whose catalog advertises the Responses wire."""
+    expected = RoutingResult(model="gpt-5-4-nano", rationale="responses-capable", harness="pi")
     caps = FakeCaps(routing_client=FakeRoutingClient(expected))
     with patch("triune.runtime._globals._caps", new=caps):
         harness, model, _verdict, error = await route_session_harness(
             "do something", session_id="conv_123", runner_client=_catalog_client()
         )
     assert harness == "pi"
-    assert model == "databricks-gpt-5-4-nano"
+    assert model == "gpt-5-4-nano"
     assert error is None
 
 
@@ -1911,39 +1731,39 @@ async def test_route_session_harness_keeps_responses_capable_model_on_pi() -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-474a64b6bb811d"
 )
 async def test_route_session_harness_redirects_claude_on_pi_to_claude_sdk() -> None:
-    """A Claude endpoint without Messages support is redirected off Pi.
-
-    sonnet-4-6 is not in :data:`_HARNESS_EXCLUDED_MODELS`, so the move is the
-    catalog's advertised wire set alone.
-    """
-    expected = RoutingResult(model="databricks-claude-sonnet-4-6", rationale="mid", harness="pi")
+    """A Claude endpoint without Messages support is redirected off Pi."""
+    expected = RoutingResult(model="claude-sonnet-4-6", rationale="mid", harness="pi")
     caps = FakeCaps(routing_client=FakeRoutingClient(expected))
     with patch("triune.runtime._globals._caps", new=caps):
         harness, model, _verdict, error = await route_session_harness(
             "quick q", session_id="conv_123", runner_client=_catalog_client()
         )
     assert harness == "claude-sdk", f"claude on pi should redirect to claude-sdk, got {harness!r}"
-    assert model == "databricks-claude-sonnet-4-6"
+    assert model == "claude-sonnet-4-6"
     assert error is None
+
+    with patch("triune.runtime._globals._caps", new=caps):
+        harness, model, verdict, error = await route_session_harness(
+            "quick q", session_id="conv_123", runner_client=_catalog_client(), allowed_family="pi"
+        )
+    assert (harness, model, verdict) == (None, None, None)
+    assert error is not None and "claude-sonnet-4-6" in error
 
 
 # ── task_v1 contract fixtures ─────────────────────────────────────────────
-#
-# Freeze the confirmed task_v1 behavior: the router infers a scenario from the
-# model families offered, demands that scenario's full arm menu (extra models
-# ignored), echoes the harness tag without reading it, and may select an arm
-# this workspace has no endpoint for.
-
 _CLAUDE_ARMS = ("claude-opus-4-8", "claude-sonnet-5")
 _CODEX_ARMS = ("glm-5-2", "gpt-5-6-sol", "gpt-5-6-luna")
+
+
+_TEST_MENUS = {"cc": _CLAUDE_ARMS, "codex": _CODEX_ARMS, "both": _CLAUDE_ARMS + _CODEX_ARMS}
 
 
 def _task_v1_client(**kwargs: Any) -> Any:
     from triune.server.smart_routing import ExternalRoutingClient
 
-    kwargs.setdefault("base_url", "https://host/ai-gateway/routing/v1")
+    kwargs.setdefault("base_url", "https://host/custom/routing/v1")
     kwargs.setdefault("router_name", "task_v1")
-    kwargs.setdefault("model_prefixes", ["databricks-", "system.ai."])
+    kwargs.setdefault("menus", _TEST_MENUS)
     return ExternalRoutingClient(**kwargs)
 
 
@@ -1960,8 +1780,8 @@ def _capturing_handler(captured: dict[str, Any], pick: dict[str, Any]) -> Any:
     return handler
 
 
-_CODEX_CATALOG_ONLY = {"codex": ["databricks-gpt-5-4"]}
-_CLAUDE_CATALOG_ONLY = {"claude-sdk": ["databricks-claude-haiku-4-5"]}
+_CODEX_CATALOG_ONLY = {"codex": ["gpt-5-4"]}
+_CLAUDE_CATALOG_ONLY = {"claude-sdk": ["claude-haiku-4-5"]}
 
 
 @pytest.mark.asyncio
@@ -1979,8 +1799,6 @@ _CLAUDE_CATALOG_ONLY = {"claude-sdk": ["databricks-claude-haiku-4-5"]}
     [
         # A codex-only session offers the codex menu and none of the claude
         # arms — the router must not be able to pick an unspawnable harness.
-        # glm has no endpoint here and its fallback (luna) is not served either,
-        # so the pick declines — the menu still followed the vocabulary.
         (
             "task_v1",
             _CODEX_CATALOG_ONLY,
@@ -1992,8 +1810,6 @@ _CLAUDE_CATALOG_ONLY = {"claude-sdk": ["databricks-claude-haiku-4-5"]}
             "gpt-5-4",
             False,
         ),
-        # sonnet-5 has no endpoint here and the claude fallback is sonnet-5
-        # itself, so the pick declines.
         (
             "task_v1",
             _CLAUDE_CATALOG_ONLY,
@@ -2004,8 +1820,6 @@ _CLAUDE_CATALOG_ONLY = {"claude-sdk": ["databricks-claude-haiku-4-5"]}
             None,
             False,
         ),
-        # Both harnesses spawnable: every arm of both menus is on offer. opus
-        # is unserved and the claude fallback (sonnet-5) is absent too → decline.
         (
             "task_v1",
             {**_CLAUDE_CATALOG_ONLY, **_CODEX_CATALOG_ONLY},
@@ -2043,7 +1857,7 @@ async def test_task_v1_menu_follows_the_session_vocabulary(
     import httpx
 
     captured: dict[str, Any] = {}
-    client = _task_v1_client(router_name=router_name)
+    client = _task_v1_client(router_name=router_name, menus={} if exact_menu else _TEST_MENUS)
     with _patch_httpx(httpx.MockTransport(_capturing_handler(captured, pick))):
         result = await client.route("refactor it", catalog)
 
@@ -2056,8 +1870,6 @@ async def test_task_v1_menu_follows_the_session_vocabulary(
         assert arm in offered
     for arm in absent:
         assert arm not in offered
-    # The menu is the invariant; the result resolves only when the pick or its
-    # family fallback is servable, else it declines (a sanctioned outcome).
     if expect_resolved:
         assert result is not None
         assert result.harness == pick["harness"]
@@ -2081,7 +1893,7 @@ async def test_task_v1_partial_menu_error_surfaces_last_error() -> None:
 
     client = _task_v1_client()
     with _patch_httpx(httpx.MockTransport(handler)):
-        result = await client.route("hi", {"codex": ["databricks-gpt-5-4"]})
+        result = await client.route("hi", {"codex": ["gpt-5-4"]})
 
     assert result is None
     assert "requires its full menu" in (client.last_error or "")
@@ -2089,7 +1901,7 @@ async def test_task_v1_partial_menu_error_surfaces_last_error() -> None:
 
 @pytest.mark.asyncio
 async def test_task_v1_unservable_arm_maps_to_servable_id() -> None:
-    """gpt-5-6-sol has no endpoint here; the pick lands on the gpt family fallback."""
+    """gpt-5-6-sol has no endpoint here; the pick lands on same model line."""
     import httpx
 
     captured: dict[str, Any] = {}
@@ -2099,12 +1911,10 @@ async def test_task_v1_unservable_arm_maps_to_servable_id() -> None:
             _capturing_handler(captured, {"model": "gpt-5-6-sol", "harness": "codex"})
         )
     ):
-        result = await client.route(
-            "hi", {"codex": ["databricks-gpt-5-4", "databricks-gpt-5-6-luna"]}
-        )
+        result = await client.route("hi", {"codex": ["gpt-5-4", "gpt-5-7-sol"]})
 
     assert result is not None
-    assert result.model == "databricks-gpt-5-6-luna"  # the gpt family fallback
+    assert result.model == "gpt-5-7-sol"  # same model line
     assert result.raw_model == "gpt-5-6-sol"  # what the router actually said
     assert result.harness == "codex"
 
@@ -2126,16 +1936,14 @@ async def test_task_v1_ignores_echoed_harness_and_derives_from_arm() -> None:
         result = await client.route(
             "refactor",
             {
-                "claude-sdk": ["databricks-claude-haiku-4-5", "databricks-claude-sonnet-5"],
-                "codex": ["databricks-gpt-5-4"],
+                "claude-sdk": ["claude-haiku-4-5", "claude-opus-5"],
+                "codex": ["gpt-5-4"],
             },
         )
 
-    # opus has no endpoint here, so it lands on the claude fallback (sonnet-5) —
-    # and the harness derives from the arm's family, never the nonsense echo.
     assert result is not None
     assert result.harness == "claude-sdk"
-    assert result.model == "databricks-claude-sonnet-5"
+    assert result.model == "claude-opus-5"
     assert result.raw_model == "claude-opus-4-8"
 
 
@@ -2148,7 +1956,7 @@ async def test_task_v1_sends_selection_model_as_selector_config() -> None:
     with _patch_httpx(
         httpx.MockTransport(_capturing_handler(captured, {"model": "glm-5-2", "harness": "codex"}))
     ):
-        await client.route("hi", {"codex": ["databricks-gpt-5-4"]})
+        await client.route("hi", {"codex": ["gpt-5-4"]})
 
     assert captured["body"]["route_selector"]["config"] == {"model": "gpt-5-4-mini"}
 
@@ -2162,7 +1970,7 @@ async def test_task_v1_omits_selector_config_without_selection_model() -> None:
     with _patch_httpx(
         httpx.MockTransport(_capturing_handler(captured, {"model": "glm-5-2", "harness": "codex"}))
     ):
-        await client.route("hi", {"codex": ["databricks-gpt-5-4"]})
+        await client.route("hi", {"codex": ["gpt-5-4"]})
 
     assert "config" not in captured["body"]["route_selector"]
 
@@ -2177,7 +1985,7 @@ async def test_task_v1_keeps_raw_prompt_and_4000_char_cap() -> None:
     with _patch_httpx(
         httpx.MockTransport(_capturing_handler(captured, {"model": "glm-5-2", "harness": "codex"}))
     ):
-        await client.route(prompt, {"codex": ["databricks-gpt-5-4"]})
+        await client.route(prompt, {"codex": ["gpt-5-4"]})
 
     assert captured["body"]["task"]["prompt"] == "x" * 4000
 
@@ -2189,7 +1997,7 @@ async def test_task_v1_keeps_raw_prompt_and_4000_char_cap() -> None:
 async def test_route_session_harness_keeps_raw_pick_in_verdict() -> None:
     """An unservable pick is applied as a servable id but reported verbatim."""
     expected = RoutingResult(
-        model="databricks-gpt-5-5",
+        model="gpt-5-5",
         rationale="cheapest arm",
         harness="codex",
         raw_model="gpt-5-6-sol",
@@ -2199,10 +2007,10 @@ async def test_route_session_harness_keeps_raw_pick_in_verdict() -> None:
         harness, model, verdict, error = await route_session_harness(
             "do it",
             harness_candidates=("codex",),
-            catalog={"codex": ["databricks-gpt-5-5"]},
+            catalog={"codex": ["gpt-5-5"]},
         )
     assert harness == "codex"
-    assert model == "databricks-gpt-5-5"
+    assert model == "gpt-5-5"
     assert verdict is not None
     assert verdict["raw_model"] == "gpt-5-6-sol"
     assert error is None
@@ -2216,7 +2024,7 @@ def test_route_option_source_offers_only_the_catalog_for_another_router() -> Non
     from triune.server.smart_routing import TaskV1RouteOptionSource
 
     source = TaskV1RouteOptionSource(router_name="task_v9")
-    options = source.build_route_options(["codex"], {"codex": ["databricks-gpt-5-4"]})
+    options = source.build_route_options(["codex"], {"codex": ["gpt-5-4"]})
     assert [o.model for o in options] == ["gpt-5-4"]
 
 
@@ -2226,9 +2034,9 @@ def test_build_route_options_sends_canonical_harness_names() -> None:
     options = source.build_route_options(
         ["codex-native", "claude-native", "claude-sdk"],
         {
-            "codex-native": ["system.ai.glm-5-3"],
-            "claude-native": ["system.ai.claude-sonnet-5"],
-            "claude-sdk": ["databricks-claude-opus-4-8"],
+            "codex-native": ["glm-5-3"],
+            "claude-native": ["claude-sonnet-5"],
+            "claude-sdk": ["claude-opus-4-8"],
         },
     )
     assert [(o.model, o.harness) for o in options] == [
@@ -2240,8 +2048,8 @@ def test_build_route_options_sends_canonical_harness_names() -> None:
 
 def test_injected_menu_arms_carry_canonical_harness_names() -> None:
     """Arms the task_v1 menu injects are tagged codex/claude, not native ids."""
-    source = TaskV1RouteOptionSource()
-    options = source.build_route_options(["codex-native"], {"codex-native": ["system.ai.glm-5-3"]})
+    source = TaskV1RouteOptionSource(menus={"codex": _CODEX_ARMS})
+    options = source.build_route_options(["codex-native"], {"codex-native": ["glm-5-3"]})
     assert len(options) > 1, "the codex scenario menu should inject arms"
     assert {o.harness for o in options} == {"codex"}
 
@@ -2249,9 +2057,7 @@ def test_injected_menu_arms_carry_canonical_harness_names() -> None:
 def test_pi_options_are_tagged_by_the_models_own_family() -> None:
     """The multi-model pi harness tags each option by its model's family."""
     source = TaskV1RouteOptionSource(router_name="task_v3")
-    options = source.build_route_options(
-        ["pi"], {"pi": ["databricks-claude-sonnet-5", "databricks-gpt-5-5"]}
-    )
+    options = source.build_route_options(["pi"], {"pi": ["claude-sonnet-5", "gpt-5-5"]})
     assert [(o.model, o.harness) for o in options] == [
         ("claude-sonnet-5", "claude"),
         ("gpt-5-5", "codex"),
@@ -2269,28 +2075,26 @@ def test_route_option_source_rejects_never_offered_pick() -> None:
     from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource
 
     source = TaskV1RouteOptionSource()
-    catalog = {"codex": ["databricks-gpt-5-4"]}
+    catalog = {"codex": ["gpt-5-4"]}
     assert source.resolve_selection(RoutePick(model="hallucinated"), ["codex"], catalog) is None
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ab9e147cff9d64"
 )
-def test_route_option_source_redirects_excluded_pick_off_pi() -> None:
-    """A pick pi bars moves to a harness that runs it — when one is on offer."""
+def test_route_option_source_prefers_a_matching_family_over_pi() -> None:
+    """Prefer the single-family harness for a model also listed on Pi."""
     from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource
 
     source = TaskV1RouteOptionSource()
     catalog = {
-        "pi": ["databricks-gpt-5-5", "databricks-claude-haiku-4-5"],
-        "codex": ["databricks-gpt-5-5"],
-        "claude-sdk": ["databricks-claude-haiku-4-5"],
+        "pi": ["gpt-5-5", "claude-haiku-4-5"],
+        "codex": ["gpt-5-5"],
+        "claude-sdk": ["claude-haiku-4-5"],
     }
     harnesses = ["pi", "codex", "claude-sdk"]
-    gpt = source.resolve_selection(RoutePick(model="databricks-gpt-5-5"), harnesses, catalog)
-    claude = source.resolve_selection(
-        RoutePick(model="databricks-claude-haiku-4-5"), harnesses, catalog
-    )
+    gpt = source.resolve_selection(RoutePick(model="gpt-5-5"), harnesses, catalog)
+    claude = source.resolve_selection(RoutePick(model="claude-haiku-4-5"), harnesses, catalog)
     assert gpt is not None and gpt.harness == "codex"
     assert claude is not None and claude.harness == "claude-sdk"
 
@@ -2299,84 +2103,36 @@ def test_route_option_source_redirects_excluded_pick_off_pi() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd23f46e891ac4"
 )
 def test_resolve_selection_never_leaves_the_offered_harnesses() -> None:
-    """pi alone on offer: a barred pick is substituted or declined, never redirected away.
-
-    The redirect targets (codex / claude-sdk) are not candidates here, so
-    choosing one would hand a child a harness its parent's family forbids.
-    """
-    # pi (not a routed harness, plan 3k) declines when the fallback is barred —
-    # the session keeps its default.
+    """Only Pi may run this child's model."""
     from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource
 
     source = TaskV1RouteOptionSource()
-    catalog = {"pi": list(infer_models("pi") or ())}
-    # haiku's claude fallback (sonnet-5) is servable and unbarred on pi.
-    haiku = source.resolve_selection(
-        RoutePick(model="databricks-claude-haiku-4-5"), ["pi"], catalog
-    )
+    catalog = {"pi": _TEST_MODELS["pi"]}
+    haiku = source.resolve_selection(RoutePick(model="claude-haiku-4-5"), ["pi"], catalog)
     assert haiku is not None
     assert haiku.harness == "pi"
-    assert not harness_bars_model("pi", haiku.model)
-    # luna's gpt fallback is luna itself, which pi bars → honest decline (None).
-    # A decline never returns a harness outside the offer, so the invariant holds.
+    assert haiku.model == "claude-haiku-4-5"
     luna = source.resolve_selection(RoutePick(model="gpt-5-6-luna"), ["pi"], catalog)
     assert luna is None
-
-
-# ── GLM arm resolves to the gateway's model-route spelling ─────────────────
-#
-# glm has no local codex endpoint; the arm resolves through apply_servable_alias
-# to the ``system.ai.glm-5-2`` model route the gateway actually serves.
-
-
-def _substitute(arm: str, models: Sequence[str], harness: str = "codex") -> str:
-    from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource
-
-    source = TaskV1RouteOptionSource(model_prefixes=["databricks-", "system.ai."])
-    resolved = source.resolve_selection(RoutePick(model=arm), [harness], {harness: list(models)})
-    assert resolved is not None, f"{arm} resolved to nothing"
-    assert resolved.raw_model == arm
-    return resolved.model
-
-
-@pytest.mark.parametrize(
-    "catalog",
-    [
-        ("databricks-gpt-5-5", "databricks-glm-5-2"),
-        ("databricks-gpt-5-5", "system.ai.glm-5-2"),
-        ("databricks-gpt-5-5", "databricks-glm-5-2", "system.ai.glm-5-2"),
-        # The picker's dotted spelling still keys to the dashed arm.
-        ("databricks-gpt-5-5", "databricks-glm-5.2"),
-    ],
-)
-def test_glm_arm_applies_the_gateway_model_route_spelling(catalog: Sequence[str]) -> None:
-    """The glm arm applies as ``system.ai.glm-5-2`` whatever the catalog spells."""
-    assert _substitute("glm-5-2", catalog) == "system.ai.glm-5-2"
 
 
 def test_servable_alias_leaves_other_arms_alone() -> None:
     from triune.server.smart_routing import apply_servable_alias
 
-    for model in ("databricks-gpt-5-5", "system.ai.claude-opus-4-8", "databricks-kimi-k2-6"):
+    for model in ("gpt-5-5", "claude-opus-4-8", "kimi-k2-6"):
         assert apply_servable_alias(model) == model
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-625d9ee191d701"
 )
-def test_aliased_glm_pick_reports_no_substitution() -> None:
-    """The alias is a spelling, so the decision must not show a swap arrow."""
-    from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource, _bare_id
+def test_an_alias_only_applies_with_explicit_configuration() -> None:
+    from triune.server.smart_routing import RoutePick
 
-    source = TaskV1RouteOptionSource(model_prefixes=["databricks-", "system.ai."])
-    resolved = source.resolve_selection(
-        RoutePick(model="glm-5-2"),
-        ["codex"],
-        {"codex": ["databricks-gpt-5-5", "databricks-glm-5-2"]},
-    )
+    source = TaskV1RouteOptionSource(servable_aliases={"fast": "username/model"})
+    resolved = source.resolve_selection(RoutePick(model="fast"), ["pi"], {"pi": ["fast"]})
     assert resolved is not None
-    assert resolved.model == "system.ai.glm-5-2"
-    assert _bare_id(resolved.model) == _bare_id(resolved.raw_model) == "glm-5-2"
+    assert (resolved.raw_model, resolved.model) == ("fast", "username/model")
 
 
 # ── routing_settings / routing_last_error accessors ───────────────────────
@@ -2435,16 +2191,14 @@ async def test_llm_routing_client_records_last_error_on_fail_open() -> None:
             raise RuntimeError("judge exploded")
 
     client = LLMRoutingClient(_Boom())
-    assert await client.route("hi", {"claude-sdk": ["databricks-claude-haiku-4-5"]}) is None
+    assert await client.route("hi", {"claude-sdk": ["claude-haiku-4-5"]}) is None
     assert client.last_error is not None
     assert "judge exploded" in client.last_error
 
 
 # ── model_prefixes flow from RoutingSettings to the seam ───────────────────
 
-_PREFIXED_CODEX_CATALOG: dict[str, list[str]] = {
-    "codex": ["databricks-gpt-5-6-sol", "databricks-gpt-5-5-pro"]
-}
+_PREFIXED_CODEX_CATALOG: dict[str, list[str]] = {"codex": ["org/gpt-5-6-sol", "org/gpt-5-5-pro"]}
 
 
 @pytest.mark.skipif(
@@ -2453,34 +2207,26 @@ _PREFIXED_CODEX_CATALOG: dict[str, list[str]] = {
 def test_route_option_source_takes_model_prefixes_from_the_settings() -> None:
     from triune.server.smart_routing import RoutePick, RoutingSettings, route_option_source
 
-    caps = _SettingsCaps(routing_settings=RoutingSettings(model_prefixes=("databricks-",)))
+    caps = _SettingsCaps(routing_settings=RoutingSettings(model_prefixes=("org/",)))
     with patch("triune.runtime._globals._caps", new=caps):
         resolved = route_option_source().resolve_selection(
             RoutePick(model="gpt-5-6-sol"), ["codex"], _PREFIXED_CODEX_CATALOG
         )
     assert resolved is not None
-    assert resolved.model == "databricks-gpt-5-6-sol"
+    assert resolved.model == "org/gpt-5-6-sol"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6988cff4e78a5"
 )
-def test_route_option_source_defaults_to_the_shared_catalog_prefixes() -> None:
-    """A deployment with no ``routing:`` block still matches catalog ids.
-
-    The zero-config Databricks path resolves picks with the same prefix list
-    the client uses; an empty default here silently downgraded a servable arm
-    (a routed gpt-5-6-sol landing on gpt-5-5-pro).
-    """
+def test_route_option_source_preserves_unconfigured_namespaces() -> None:
     from triune.server.smart_routing import RoutePick, RoutingSettings, route_option_source
 
     with patch("triune.runtime._globals._caps", new=_SettingsCaps(RoutingSettings())):
         resolved = route_option_source().resolve_selection(
             RoutePick(model="gpt-5-6-sol"), ["codex"], _PREFIXED_CODEX_CATALOG
         )
-    assert resolved is not None
-    assert resolved.raw_model == "gpt-5-6-sol"
-    assert resolved.model == "databricks-gpt-5-6-sol"
+    assert resolved is None
 
 
 @pytest.mark.skipif(
@@ -2489,43 +2235,29 @@ def test_route_option_source_defaults_to_the_shared_catalog_prefixes() -> None:
 def test_explicit_model_prefixes_win_over_the_settings() -> None:
     from triune.server.smart_routing import RoutePick, RoutingSettings, route_option_source
 
-    catalog = {"codex": ["system.ai.gpt-5-6-sol"]}
-    caps = _SettingsCaps(routing_settings=RoutingSettings(model_prefixes=("databricks-",)))
+    catalog = {"codex": ["org.gpt-5-6-sol"]}
+    caps = _SettingsCaps(routing_settings=RoutingSettings(model_prefixes=("org/",)))
     with patch("triune.runtime._globals._caps", new=caps):
-        resolved = route_option_source(model_prefixes=["system.ai."]).resolve_selection(
+        resolved = route_option_source(model_prefixes=["org."]).resolve_selection(
             RoutePick(model="gpt-5-6-sol"), ["codex"], catalog
         )
     assert resolved is not None
-    assert resolved.model == "system.ai.gpt-5-6-sol"
-
-
-# ── The frozen router tables are deployment-overridable ───────────────────
-#
-# The arm menus, the served-spelling aliases and the current-generation arms are
-# facts probed against ONE gateway's catalog. A managed deployment fronting a
-# different catalog sets them in its ``routing:`` block; the module constants
-# stay the default so nothing changes for a deployment that names none of them.
+    assert resolved.model == "org.gpt-5-6-sol"
 
 
 def test_route_option_source_offers_a_configured_arm_menu() -> None:
     from triune.server.smart_routing import RoutingSettings, route_option_source
 
     settings = RoutingSettings(menus={"codex": ("acme-large", "acme-small")})
-    options = route_option_source(settings).build_route_options(
-        ["codex"], {"codex": ["databricks-gpt-5-4"]}
-    )
-    # The configured arms are injected and the default task_v1 ones are not.
+    options = route_option_source(settings).build_route_options(["codex"], {"codex": ["gpt-5-4"]})
     assert [o.model for o in options] == ["gpt-5-4", "acme-large", "acme-small"]
 
 
 def test_a_configured_menu_applies_to_a_router_other_than_task_v1() -> None:
-    """The router-name gate only guards the DEFAULT menu, not a configured one."""
     from triune.server.smart_routing import RoutingSettings, route_option_source
 
     settings = RoutingSettings(router_name="task_v9", menus={"codex": ("acme-large",)})
-    options = route_option_source(settings).build_route_options(
-        ["codex"], {"codex": ["databricks-gpt-5-4"]}
-    )
+    options = route_option_source(settings).build_route_options(["codex"], {"codex": ["gpt-5-4"]})
     assert [o.model for o in options] == ["gpt-5-4", "acme-large"]
 
 
@@ -2533,9 +2265,7 @@ def test_an_unconfigured_menu_stays_off_for_a_router_other_than_task_v1() -> Non
     from triune.server.smart_routing import RoutingSettings, route_option_source
 
     settings = RoutingSettings(router_name="task_v9")
-    options = route_option_source(settings).build_route_options(
-        ["codex"], {"codex": ["databricks-gpt-5-4"]}
-    )
+    options = route_option_source(settings).build_route_options(["codex"], {"codex": ["gpt-5-4"]})
     assert [o.model for o in options] == ["gpt-5-4"]
 
 
@@ -2544,9 +2274,7 @@ def test_an_empty_configured_menu_means_no_arms() -> None:
     from triune.server.smart_routing import RoutingSettings, route_option_source
 
     settings = RoutingSettings(menus={})
-    options = route_option_source(settings).build_route_options(
-        ["codex"], {"codex": ["databricks-gpt-5-4"]}
-    )
+    options = route_option_source(settings).build_route_options(["codex"], {"codex": ["gpt-5-4"]})
     assert [o.model for o in options] == ["gpt-5-4"]
 
 
@@ -2557,11 +2285,11 @@ def test_a_configured_alias_maps_a_pick_onto_the_served_spelling() -> None:
     from triune.server.smart_routing import RoutePick, RoutingSettings, route_option_source
 
     settings = RoutingSettings(
-        model_prefixes=("databricks-",),
+        model_prefixes=("org/",),
         servable_aliases={"gpt-5-6-sol": "acme.serving.sol"},
     )
     resolved = route_option_source(settings).resolve_selection(
-        RoutePick(model="gpt-5-6-sol"), ["codex"], {"codex": ["databricks-gpt-5-6-sol"]}
+        RoutePick(model="gpt-5-6-sol"), ["codex"], {"codex": ["org/gpt-5-6-sol"]}
     )
     assert resolved is not None
     assert (resolved.model, resolved.raw_model) == ("acme.serving.sol", "gpt-5-6-sol")
@@ -2572,26 +2300,19 @@ def test_apply_servable_alias_reads_the_deployment_table() -> None:
 
     settings = RoutingSettings(servable_aliases={"gpt-5-6-sol": "acme.serving.sol"})
     with patch("triune.runtime._globals._caps", new=_SettingsCaps(settings)):
-        assert apply_servable_alias("databricks-gpt-5-6-sol") == "acme.serving.sol"
-        # A configured table replaces the default one wholesale.
-        assert apply_servable_alias("databricks-glm-5-2") == "databricks-glm-5-2"
-    assert apply_servable_alias("databricks-glm-5-2") == "system.ai.glm-5-2"
+        assert apply_servable_alias("gpt-5-6-sol") == "acme.serving.sol"
+        assert apply_servable_alias("glm-5-2") == "glm-5-2"
+    assert apply_servable_alias("glm-5-2") == "glm-5-2"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e04fbe93073c1d"
 )
 def test_infer_models_takes_the_current_generation_arms_from_the_settings() -> None:
-    from triune.server.smart_routing import RoutingSettings
-
-    settings = RoutingSettings(current_generation_models={"gpt": ("databricks-acme-1",)})
+    settings = RoutingSettings(current_generation_models={"gpt": ("acme-1",)})
     with patch("triune.runtime._globals._caps", new=_SettingsCaps(settings)):
         models = infer_models("codex")
-    assert models is not None
-    assert models[-1] == "databricks-acme-1"
-    assert "databricks-glm-5-2" not in models
-    # The curated cost/capability spread is not a deployment knob.
-    assert models[0] == "databricks-gpt-5-4-nano"
+    assert models == ["acme-1"]
 
 
 def test_task_v1_claude_arms_follows_a_configured_menu() -> None:
@@ -2601,7 +2322,7 @@ def test_task_v1_claude_arms_follows_a_configured_menu() -> None:
     settings = RoutingSettings(menus={"cc": ("acme-opus", "acme-sonnet")})
     with patch("triune.runtime._globals._caps", new=_SettingsCaps(settings)):
         assert task_v1_claude_arms() == ("acme-opus", "acme-sonnet")
-    assert task_v1_claude_arms() == ("claude-opus-4-8", "claude-sonnet-5")
+    assert task_v1_claude_arms() == ()
 
 
 @pytest.mark.skipif(
@@ -2654,21 +2375,19 @@ def test_configured_tables_reach_the_behaviour_through_the_config_block() -> Non
 
     settings = parse_routing_settings(
         {
-            "model_prefix": ["databricks-"],
+            "model_prefix": ["org/"],
             "menus": {"codex": ["acme-sol"]},
             "servable_aliases": {"acme-sol": "acme.serving.sol"},
         }
     )
     source = route_option_source(settings)
-    catalog = {"codex": ["databricks-gpt-5-4"]}
+    catalog = {"codex": ["org/gpt-5-4"]}
     assert [o.model for o in source.build_route_options(["codex"], catalog)] == [
         "gpt-5-4",
         "acme-sol",
     ]
-    # The injected arm is unservable here, so it substitutes — and the pick that
-    # IS servable resolves through the configured alias.
     resolved = source.resolve_selection(
-        RoutePick(model="acme-sol"), ["codex"], {"codex": ["databricks-acme-sol"]}
+        RoutePick(model="acme-sol"), ["codex"], {"codex": ["org/acme-sol"]}
     )
     assert resolved is not None
     assert resolved.model == "acme.serving.sol"
@@ -2688,7 +2407,7 @@ _PREFIXES_DEFAULT = "<MODEL_ID_PREFIXES>"
         (
             None,
             {
-                "router_name": "task_v1",
+                "router_name": "",
                 "selection_model": None,
                 "model_prefixes": _PREFIXES_DEFAULT,
             },
@@ -2699,12 +2418,12 @@ _PREFIXES_DEFAULT = "<MODEL_ID_PREFIXES>"
                 "provider": "external",
                 "router_name": "task_v2",
                 "selection_model": "gpt-5-4-mini",
-                "model_prefix": ["databricks-", "system.ai."],
+                "model_prefix": ["org/", "org."],
             },
             {
                 "router_name": "task_v2",
                 "selection_model": "gpt-5-4-mini",
-                "model_prefixes": ("databricks-", "system.ai."),
+                "model_prefixes": ("org/", "org."),
             },
         ),
         # A scalar prefix is wrapped; a malformed one falls back to the shared list.
@@ -2731,105 +2450,65 @@ def test_parse_routing_settings(
         assert got == (MODEL_ID_PREFIXES if want is _PREFIXES_DEFAULT else want), field
 
 
-# ── Default-on AIGW routing ───────────────────────────────────────────────
+def test_explicit_external_router_rejects_profile() -> None:
+    import click
+
+    from triune.cli import parse_routing_settings
+
+    with pytest.raises(click.ClickException, match="profile"):
+        parse_routing_settings({"provider": "external", "profile": "old"})
 
 
-@pytest.mark.parametrize(
-    ("cfg", "global_providers", "expected_profile"),
-    [
-        # The default databricks provider in the server's own config.
-        (
-            {
-                "providers": {
-                    "other": {"kind": "key"},
-                    "ws": {
-                        "kind": "databricks",
-                        "profile": "test-routing-profile",
-                        "default": True,
-                    },
-                }
-            },
-            None,
-            "test-routing-profile",
-        ),
-        # No providers in the server config: the global block is consulted.
-        (
-            {},
-            {"ws": {"kind": "databricks", "profile": "oss"}},
-            "oss",
-        ),
-    ],
-)
-def test_default_on_synthesizes_client_for_databricks_provider(
-    cfg: dict[str, Any],  # type: ignore[explicit-any]
-    global_providers: dict[str, Any] | None,  # type: ignore[explicit-any]
-    expected_profile: str,
+@pytest.mark.asyncio
+async def test_explicit_router_sends_configured_ids_and_preserves_the_applied_model(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from triune.cli import _build_default_databricks_routing_client, parse_routing_settings
-    from triune.server.smart_routing import ExternalRoutingClient
+    import httpx
 
-    host = f"https://{expected_profile}.cloud.databricks.com"
-    creds = MagicMock()
-    creds.host = host
+    from triune.cli import _build_routing_backends, parse_routing_settings
+
+    monkeypatch.setenv("TEST_ROUTER_KEY", "explicit-key")
+    cfg = {
+        "provider": "external",
+        "base_url": "https://router.example/service/",
+        "router_name": "custom",
+        "api_key": "${TEST_ROUTER_KEY}",
+        "model_prefix": ["department/"],
+        "servable_aliases": {"fast": "username/model"},
+    }
+    settings = parse_routing_settings(cfg)
+    caps = FakeCaps(
+        routing_backends=_build_routing_backends({"routing": cfg}, None, settings),
+        routing_settings=settings,
+    )
+    sent = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(
+            200,
+            json={"route_selection": [{"route_option": {"model": "fast"}}], "rationale": "quick"},
+        )
+
     with (
-        patch(
-            "triune.onboarding.provider_config.load_config",
-            return_value={"providers": global_providers or {}},
-        ),
-        patch(
-            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-            return_value=creds,
-        ),
+        patch("triune.runtime._globals._caps", new=caps),
+        _patch_httpx(httpx.MockTransport(handle)),
     ):
-        client = _build_default_databricks_routing_client(cfg, parse_routing_settings(None))
-
-    assert isinstance(client, ExternalRoutingClient)
-    # The two things the synthesis decides: which workspace to POST to and
-    # which profile mints its token. The router name and model prefixes come
-    # straight from the settings, pinned in test_parse_routing_settings.
-    assert client._url == f"{host}/ai-gateway/routing/v1/routes:select"
-    assert client._databricks_profile == expected_profile
-
-
-@pytest.mark.parametrize(
-    ("cfg", "global_providers", "resolve_error"),
-    [
-        # The server config names providers, none of kind "databricks".
-        ({"providers": {"openrouter": {"kind": "gateway"}}}, {}, None),
-        # No providers in the server config either, and the global block has
-        # no databricks provider to fall back to.
-        ({}, {"openrouter": {"kind": "gateway"}}, None),
-        # A databricks provider whose workspace host can't be resolved: no
-        # url to POST to, so no client rather than a broken one.
-        (
-            {"providers": {"ws": {"kind": "databricks", "profile": "gone"}}},
-            {},
-            OSError("no such profile"),
-        ),
-    ],
-)
-def test_default_on_skips_without_a_routable_databricks_workspace(
-    cfg: dict[str, Any],  # type: ignore[explicit-any]
-    global_providers: dict[str, Any],  # type: ignore[explicit-any]
-    resolve_error: Exception | None,
-) -> None:
-    from triune.cli import _build_default_databricks_routing_client, parse_routing_settings
-
-    creds = MagicMock()
-    creds.host = "https://ws.cloud.databricks.com"
-    with (
-        patch(
-            "triune.onboarding.provider_config.load_config",
-            return_value={"providers": global_providers},
-        ),
-        patch(
-            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-            side_effect=resolve_error,
-            return_value=creds,
-        ),
-    ):
-        client = _build_default_databricks_routing_client(cfg, parse_routing_settings(None))
-    assert client is None
+        model, verdict = await route_turn(
+            "pi", "synthetic task", catalog=["department/fast", "username/large", "bare"]
+        )
+    assert len(sent) == 1
+    assert str(sent[0].url) == "https://router.example/service/routes:select"
+    assert sent[0].headers["Authorization"] == "Bearer explicit-key"
+    body = json.loads(sent[0].content)
+    assert [row["model"] for row in body["route_options"]] == ["fast", "username/large", "bare"]
+    assert model == "username/model"
+    assert verdict == {
+        "model": model,
+        "raw_model": "fast",
+        "router_source": "external",
+        "rationale": "quick",
+    }
 
 
 @pytest.mark.asyncio
@@ -2838,7 +2517,7 @@ def test_default_on_skips_without_a_routable_databricks_workspace(
 )
 async def test_route_session_harness_keeps_unknown_pi_compatibility() -> None:
     """Missing wire metadata from an older runner does not imply incompatibility."""
-    expected = RoutingResult(model="databricks-claude-sonnet-4-6", rationale="mid", harness="pi")
+    expected = RoutingResult(model="claude-sonnet-4-6", rationale="mid", harness="pi")
     client = _catalog_client()
     payload = client.get.return_value.json.return_value
     sonnet = next(
@@ -2853,7 +2532,7 @@ async def test_route_session_harness_keeps_unknown_pi_compatibility() -> None:
         )
 
     assert harness == "pi"
-    assert model == "databricks-claude-sonnet-4-6"
+    assert model == "claude-sonnet-4-6"
     assert error is None
 
 
@@ -2864,7 +2543,7 @@ async def test_route_session_harness_keeps_unknown_pi_compatibility() -> None:
 async def test_route_session_harness_falls_back_by_model_when_harness_absent() -> None:
     """When the router returns no harness, fall back to finding it by model."""
     expected = RoutingResult(
-        model="databricks-gpt-5-4-nano",
+        model="gpt-5-4-nano",
         rationale="cheap task",
         harness=None,
     )
@@ -2878,7 +2557,7 @@ async def test_route_session_harness_falls_back_by_model_when_harness_absent() -
     # codex precedes pi in _AUTO_ROUTING_HARNESSES, so a GPT model owned by both
     # deterministically resolves to codex.
     assert harness == "codex"
-    assert model == "databricks-gpt-5-4-nano"
+    assert model == "gpt-5-4-nano"
 
 
 # ── Single resolution authority (no double-resolution) ─────────────────────
@@ -2893,15 +2572,15 @@ async def test_route_session_harness_falls_back_by_model_when_harness_absent() -
     [
         (
             "claude-native",
-            "databricks-claude-opus-4-8",
+            "org/claude-opus-4-8",
             "claude-opus-4-8",
-            ["databricks-claude-opus-4-8", "databricks-claude-sonnet-5"],
+            ["org/claude-opus-4-8", "org/claude-sonnet-5"],
         ),
         (
             "codex-native",
-            "databricks-gpt-5-6-luna",
+            "org/gpt-5-6-luna",
             "gpt-5-6-luna",
-            ["databricks-gpt-5-4-mini", "databricks-gpt-5-6-luna"],
+            ["org/gpt-5-4-mini", "org/gpt-5-6-luna"],
         ),
     ],
 )
@@ -2914,7 +2593,10 @@ async def test_route_session_harness_applies_the_clients_pick_verbatim(
     expected = RoutingResult(
         model=model, rationale="client-resolved", harness=harness, raw_model=raw_model
     )
-    caps = FakeCaps(routing_client=FakeRoutingClient(expected))
+    caps = FakeCaps(
+        routing_client=FakeRoutingClient(expected),
+        routing_settings=RoutingSettings(model_prefixes=("org/",)),
+    )
     with patch("triune.runtime._globals._caps", new=caps):
         got_harness, got_model, verdict, error = await route_session_harness(
             "do the thing",
@@ -2930,21 +2612,12 @@ async def test_route_session_harness_applies_the_clients_pick_verbatim(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9e5688fb6f34ff"
 )
-async def test_route_turn_substitutes_a_model_the_harness_gateway_bars() -> None:
-    """A turn cannot change harness, so a barred pick moves to its family fallback."""
-    client = FakeRoutingClient(
-        RoutingResult(
-            model="databricks-claude-haiku-4-5",
-            rationale="cheap arm",
-            harness="pi",
-            raw_model="claude-haiku-4-5",
-        )
-    )
+async def test_route_turn_preserves_the_model_offered_on_pi() -> None:
+    client = FakeRoutingClient(RoutingResult(model="claude-haiku-4-5", rationale="quick"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
-        model, verdict = await route_turn("pi", "quick lookup")
-    # haiku 400s on pi's completions path; the claude fallback (sonnet-5) does not.
-    assert model == "databricks-claude-sonnet-5"
-    assert verdict is not None and verdict["raw_model"] == "claude-haiku-4-5"
+        model, verdict = await route_turn("pi", "quick lookup", catalog=["claude-haiku-4-5"])
+    assert model == "claude-haiku-4-5"
+    assert verdict is not None and "raw_model" not in verdict
 
 
 @pytest.mark.asyncio
@@ -2952,13 +2625,9 @@ async def test_route_turn_substitutes_a_model_the_harness_gateway_bars() -> None
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73f2513b60ad99"
 )
 async def test_route_turn_declines_when_nothing_the_harness_runs_fits() -> None:
-    client = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-5", rationale="capable", harness="pi")
-    )
+    client = FakeRoutingClient(RoutingResult(model="gpt-5-5", rationale="capable", harness="pi"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
-        model, verdict = await route_turn(
-            "pi", "hard task", catalog=["databricks-gpt-5-5", "databricks-gpt-5-5-pro"]
-        )
+        model, verdict = await route_turn("pi", "hard task", catalog=[])
     assert (model, verdict) == (None, None)
 
 
@@ -2968,14 +2637,14 @@ async def test_route_turn_declines_when_nothing_the_harness_runs_fits() -> None:
 def test_resolve_selection_accepts_an_already_local_id() -> None:
     from triune.server.smart_routing import RoutePick, TaskV1RouteOptionSource
 
-    source = TaskV1RouteOptionSource(model_prefixes=["databricks-", "system.ai."])
-    catalog = {"claude-native": ["databricks-claude-opus-4-8"]}
+    source = TaskV1RouteOptionSource(model_prefixes=["organization-", "catalog."])
+    catalog = {"claude-native": ["organization-claude-opus-4-8"]}
     resolved = source.resolve_selection(
-        RoutePick(model="databricks-claude-opus-4-8"), ["claude-native"], catalog
+        RoutePick(model="organization-claude-opus-4-8"), ["claude-native"], catalog
     )
     assert resolved is not None
     assert resolved.harness == "claude-native"
-    assert resolved.model == "databricks-claude-opus-4-8"
+    assert resolved.model == "organization-claude-opus-4-8"
 
 
 # ── Prefix stripping never leaves a separator ──────────────────────────────
@@ -2984,10 +2653,10 @@ def test_resolve_selection_accepts_an_already_local_id() -> None:
 @pytest.mark.parametrize(
     ("prefix", "model", "expected"),
     [
-        ("system.ai", "system.ai.claude-opus-5", "claude-opus-5"),
-        ("system.ai.", "system.ai.claude-opus-5", "claude-opus-5"),
-        ("databricks", "databricks-gpt-5-6-sol", "gpt-5-6-sol"),
-        ("databricks-", "databricks-gpt-5-6-sol", "gpt-5-6-sol"),
+        ("catalog", "catalog.claude-opus-5", "claude-opus-5"),
+        ("catalog.", "catalog.claude-opus-5", "claude-opus-5"),
+        ("organization", "organization-gpt-5-6-sol", "gpt-5-6-sol"),
+        ("organization-", "organization-gpt-5-6-sol", "gpt-5-6-sol"),
     ],
 )
 def test_to_router_id_never_yields_a_leading_separator(
@@ -3002,12 +2671,12 @@ def test_to_router_id_never_yields_a_leading_separator(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb0516ad4f0c67"
 )
-def test_dotless_system_ai_prefix_still_offers_routable_arms() -> None:
+def test_dotless_catalog_prefix_still_offers_routable_arms() -> None:
     from triune.server.smart_routing import TaskV1RouteOptionSource
 
-    source = TaskV1RouteOptionSource(model_prefixes=["system.ai"])
+    source = TaskV1RouteOptionSource(model_prefixes=["catalog"])
     options = source.build_route_options(
-        ["claude-native"], {"claude-native": ["system.ai.claude-opus-5"]}
+        ["claude-native"], {"claude-native": ["catalog.claude-opus-5"]}
     )
     assert "claude-opus-5" in [option.model for option in options]
     assert not any(option.model.startswith(".") for option in options)
@@ -3017,39 +2686,28 @@ def test_dotless_system_ai_prefix_still_offers_routable_arms() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e9dac15768971"
 )
-async def test_route_turn_never_offers_pi_a_model_its_gateway_bars() -> None:
-    """The barred rows are pruned before the router ever sees them."""
-    offered: dict[str, list[str]] = {}
-
-    class _CapturingClient:
-        async def route(
-            self, _message: str, available_models: dict[str, list[str]]
-        ) -> RoutingResult | None:
-            offered.update(available_models)
-            return None
-
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=_CapturingClient())):
-        await route_turn("pi", "hello")
-    assert offered, "pi should still have candidates"
-    for model in offered["pi"]:
-        assert not harness_bars_model("pi", model), model
+async def test_route_turn_offers_the_exact_pi_catalog() -> None:
+    client = FakeRoutingClient()
+    catalog = ["username/model", "bare", "gpt-5.6-luna"]
+    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
+        await route_turn("pi", "hello", catalog=catalog)
+    assert client.offered == [{"pi": catalog}]
 
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2d17675180210b"
 )
-async def test_route_turn_declines_when_every_candidate_is_barred() -> None:
-    client = FakeRoutingClient(RoutingResult(model="databricks-gpt-5-5", rationale="x"))
+async def test_route_turn_declines_when_the_catalog_is_empty() -> None:
+    client = FakeRoutingClient(RoutingResult(model="gpt-5-5", rationale="x"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
-        model, verdict = await route_turn("pi", "hi", catalog=["databricks-gpt-5-6-luna"])
+        model, verdict = await route_turn("pi", "hi", catalog=[])
     assert (model, verdict) == (None, None)
 
 
 # ── Picker spellings with dots ──────────────────────────────────────────────
 #
-# Non-Databricks codex panes spell rows ``gpt-5.6-sol`` while the router's arms
-# are dashed, so unnormalized ids missed every substitution chain.
+# Match dotted Codex catalog IDs to dashed menu entries.
 
 _DOTTED_CODEX_CATALOG: list[str] = ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.5", "gpt-5.4-mini"]
 
@@ -3059,8 +2717,6 @@ _DOTTED_CODEX_CATALOG: list[str] = ["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.5", "g
     [
         ("gpt-5-6-sol", "gpt-5.6-sol"),
         ("gpt-5-6-luna", "gpt-5.6-luna"),
-        # glm has no local endpoint; it falls back to luna, which this pane serves.
-        ("glm-5-2", "gpt-5.6-luna"),
     ],
 )
 @pytest.mark.skipif(
@@ -3082,7 +2738,7 @@ def test_dot_spelled_picker_rows_match_the_router_arms(arm: str, expected: str) 
 def test_dot_spelled_rows_are_not_offered_twice() -> None:
     from triune.server.smart_routing import TaskV1RouteOptionSource
 
-    source = TaskV1RouteOptionSource()
+    source = TaskV1RouteOptionSource(menus={"codex": _CODEX_ARMS})
     options = source.build_route_options(["codex"], {"codex": list(_DOTTED_CODEX_CATALOG)})
     models = [option.model for option in options]
     assert len(models) == len(set(models))
@@ -3095,29 +2751,18 @@ def test_dot_spelled_rows_are_not_offered_twice() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model", ["databricks-claude-haiku-4-5", "databricks-gpt-5-5"])
+@pytest.mark.parametrize("model", ["claude-haiku-4-5", "gpt-5-5"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-daee50828cb8af"
 )
 async def test_route_session_harness_keeps_a_pi_child_on_pi(model: str) -> None:
     """``allowed_family="pi"`` must never yield codex or claude-sdk."""
-    # A pi child either stays on pi or declines (harness None) — a decline is
-    # acceptable and never cross-harness. haiku steps to its servable claude
-    # fallback (sonnet-5) and stays on pi; gpt-5-5 is barred on pi and its gpt
-    # fallback (luna) is barred too with no pi fallback, so it declines.
     client = FakeRoutingClient(RoutingResult(model=model, rationale="x", harness="pi"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
         harness, routed, _verdict, error = await route_session_harness(
-            "do it", allowed_family="pi"
+            "do it", allowed_family="pi", catalog={"pi": [model]}
         )
-    assert harness in ("pi", None), f"a pi child must stay on pi or decline, got {harness!r}"
-    if harness == "pi":
-        assert routed is not None and not harness_bars_model("pi", routed), routed
-        assert error is None
-    else:
-        # A decline hands back nothing (never a non-pi harness), with a reason.
-        assert routed is None
-        assert error is not None
+    assert (harness, routed, error) == ("pi", model, None)
 
 
 @pytest.mark.asyncio
@@ -3126,14 +2771,12 @@ async def test_route_session_harness_keeps_a_pi_child_on_pi(model: str) -> None:
 )
 async def test_route_session_harness_declines_when_no_offered_harness_fits() -> None:
     """Nothing on offer runs the pick and nothing substitutes: decline, loudly."""
-    client = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-5", rationale="x", harness="pi")
-    )
+    client = FakeRoutingClient(RoutingResult(model="gpt-5-5", rationale="x", harness="codex"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
         harness, routed, verdict, error = await route_session_harness(
             "do it",
             allowed_family="pi",
-            catalog={"pi": ["databricks-gpt-5-5"]},
+            catalog={"pi": ["gpt-5-5"]},
         )
     assert (harness, routed, verdict) == (None, None, None)
     assert error is not None
@@ -3147,14 +2790,14 @@ async def test_route_turn_keeps_the_rationale_off_info(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-4", rationale="secret prompt paraphrase")
+        RoutingResult(model="gpt-5-4", rationale="secret prompt paraphrase")
     )
     with (
         caplog.at_level(logging.INFO, logger="triune.server.smart_routing"),
         patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)),
     ):
-        model, _verdict = await route_turn("codex", "hello")
-    assert model == "databricks-gpt-5-4"
+        model, _verdict = await route_turn("codex", "hello", catalog=["gpt-5-4"])
+    assert model == "gpt-5-4"
     assert "secret prompt paraphrase" not in caplog.text
 
 
@@ -3163,24 +2806,20 @@ async def test_route_session_harness_keeps_the_rationale_off_info(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-4", rationale="secret prompt paraphrase")
+        RoutingResult(model="gpt-5-4", rationale="secret prompt paraphrase")
     )
     with (
         caplog.at_level(logging.INFO, logger="triune.server.smart_routing"),
         patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)),
     ):
-        harness, _model, _verdict, _error = await route_session_harness("hello")
+        harness, _model, _verdict, _error = await route_session_harness(
+            "hello", catalog={"codex": ["gpt-5-4"]}
+        )
     assert harness is not None
     assert "secret prompt paraphrase" not in caplog.text
 
 
 # ── Router source selection ─────────────────────────────────────────────────
-#
-# Gateway backing selects WHICH router answers, not whether Smart Routing is
-# offered. Off the gateway the external client's ``databricks-*`` picks are
-# unreachable from the pane, so the built-in judge answers instead — and the
-# static ``infer_models`` table, which is nothing but ``databricks-*`` ids, must
-# not be offered as candidates at all.
 
 
 def _both_backends(external: FakeRoutingClient, local: FakeRoutingClient) -> RoutingBackends:
@@ -3191,9 +2830,9 @@ def _both_backends(external: FakeRoutingClient, local: FakeRoutingClient) -> Rou
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-89d8550a62ba37"
 )
-async def test_route_session_harness_declines_rather_than_offer_gateway_ids_off_gateway() -> None:
+async def test_route_session_harness_declines_without_models() -> None:
     local = FakeRoutingClient(
-        RoutingResult(model="databricks-claude-opus-4-8", rationale="big", harness="claude-native")
+        RoutingResult(model="claude-opus-4-8", rationale="big", harness="claude-native")
     )
     caps = FakeCaps(routing_client=local, routing_backends=RoutingBackends(local=local))
     with patch("triune.runtime._globals._caps", new=caps):
@@ -3201,12 +2840,10 @@ async def test_route_session_harness_declines_rather_than_offer_gateway_ids_off_
             "refactor everything",
             harness_candidates=("claude-native", "codex-native"),
             catalog={},
-            gateway_backed=False,
             allow_static_fallback=False,
         )
     assert (harness, model, verdict) == (None, None, None)
     assert error is not None
-    # The router was never called, so no databricks-* id could have been offered.
     assert local.offered == []
 
 
@@ -3214,14 +2851,13 @@ async def test_route_session_harness_declines_rather_than_offer_gateway_ids_off_
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a13574d963194"
 )
-async def test_route_turn_declines_rather_than_offer_gateway_ids_off_gateway() -> None:
-    local = FakeRoutingClient(RoutingResult(model="databricks-claude-opus-4-8", rationale="big"))
+async def test_route_turn_declines_without_models() -> None:
+    local = FakeRoutingClient(RoutingResult(model="claude-opus-4-8", rationale="big"))
     caps = FakeCaps(routing_client=local, routing_backends=RoutingBackends(local=local))
     with patch("triune.runtime._globals._caps", new=caps):
         model, verdict = await route_turn(
             "claude-native",
             "refactor everything",
-            gateway_backed=False,
             allow_static_fallback=False,
         )
     assert (model, verdict) == (None, None)
@@ -3232,7 +2868,7 @@ async def test_route_turn_declines_rather_than_offer_gateway_ids_off_gateway() -
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ef8af5281914c6"
 )
-async def test_route_session_harness_skips_the_static_top_up_off_gateway() -> None:
+async def test_route_session_harness_skips_the_static_top_up() -> None:
     """A partial pre-session catalog is offered as-is, not topped up."""
     local = FakeRoutingClient(
         RoutingResult(model="claude-sonnet-4-6", rationale="mid", harness="claude-native")
@@ -3243,7 +2879,6 @@ async def test_route_session_harness_skips_the_static_top_up_off_gateway() -> No
             "hello",
             harness_candidates=("claude-native", "codex-native"),
             catalog={"claude-native": ["claude-sonnet-4-6", "claude-opus-4-8"]},
-            gateway_backed=False,
             allow_static_fallback=False,
         )
     assert error is None
@@ -3251,14 +2886,14 @@ async def test_route_session_harness_skips_the_static_top_up_off_gateway() -> No
     # Only the harness the caller could answer for; codex-native was NOT topped
     # up from the static table.
     assert list(local.offered[0]) == ["claude-native"]
-    assert not any(m.startswith("databricks-") for m in local.offered[0]["claude-native"])
+    assert local.offered[0]["claude-native"] == ["claude-sonnet-4-6", "claude-opus-4-8"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e4407dab7e6bd0"
 )
-async def test_route_turn_skips_the_static_table_off_gateway_but_takes_the_catalog() -> None:
+async def test_route_turn_skips_the_static_table_but_takes_the_catalog() -> None:
     local = FakeRoutingClient(RoutingResult(model="claude-sonnet-4-6", rationale="mid"))
     caps = FakeCaps(routing_client=local, routing_backends=RoutingBackends(local=local))
     with patch("triune.runtime._globals._caps", new=caps):
@@ -3266,7 +2901,6 @@ async def test_route_turn_skips_the_static_table_off_gateway_but_takes_the_catal
             "claude-native",
             "hello",
             catalog=["claude-sonnet-4-6", "claude-opus-4-8"],
-            gateway_backed=False,
             allow_static_fallback=False,
         )
     assert model == "claude-sonnet-4-6"
@@ -3276,54 +2910,62 @@ async def test_route_turn_skips_the_static_table_off_gateway_but_takes_the_catal
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("gateway_backed", "expected_source"),
-    [(True, "databricks-aigw"), (False, "oss-llm")],
+    ("has_external", "expected_source"),
+    [(True, "external"), (False, "oss-llm")],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4fad5e06b50ad6"
 )
-async def test_route_turn_picks_the_router_gateway_backing_allows(
-    gateway_backed: bool, expected_source: str
+async def test_route_turn_reports_the_selected_backend(
+    has_external: bool, expected_source: str
 ) -> None:
-    external = FakeRoutingClient(RoutingResult(model="databricks-gpt-5-4", rationale="external"))
-    local = FakeRoutingClient(RoutingResult(model="databricks-gpt-5-5", rationale="local"))
-    caps = FakeCaps(routing_client=external, routing_backends=_both_backends(external, local))
+    external = FakeRoutingClient(RoutingResult(model="gpt-5-4", rationale="external"))
+    local = FakeRoutingClient(RoutingResult(model="gpt-5-5", rationale="local"))
+    caps = FakeCaps(
+        routing_client=external,
+        routing_backends=_both_backends(external, local)
+        if has_external
+        else RoutingBackends(local=local),
+    )
     with patch("triune.runtime._globals._caps", new=caps):
-        model, verdict = await route_turn("codex", "hello", gateway_backed=gateway_backed)
+        model, verdict = await route_turn("codex", "hello", catalog=["gpt-5-4", "gpt-5-5"])
     assert verdict is not None
     assert verdict["router_source"] == expected_source
-    if gateway_backed:
-        assert (model, local.offered) == ("databricks-gpt-5-4", [])
+    if has_external:
+        assert (model, local.offered) == ("gpt-5-4", [])
     else:
-        assert (model, external.offered) == ("databricks-gpt-5-5", [])
+        assert (model, external.offered) == ("gpt-5-5", [])
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("gateway_backed", "expected_source"),
-    [(True, "databricks-aigw"), (False, "oss-llm")],
+    ("has_external", "expected_source"),
+    [(True, "external"), (False, "oss-llm")],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0dcafdf30d7df"
 )
-async def test_route_session_harness_picks_the_router_gateway_backing_allows(
-    gateway_backed: bool, expected_source: str
+async def test_route_session_harness_reports_the_selected_backend(
+    has_external: bool, expected_source: str
 ) -> None:
     external = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-4", rationale="external", harness="codex")
+        RoutingResult(model="gpt-5-4", rationale="external", harness="codex")
     )
-    local = FakeRoutingClient(
-        RoutingResult(model="databricks-gpt-5-5", rationale="local", harness="codex")
+    local = FakeRoutingClient(RoutingResult(model="gpt-5-5", rationale="local", harness="codex"))
+    caps = FakeCaps(
+        routing_client=external,
+        routing_backends=_both_backends(external, local)
+        if has_external
+        else RoutingBackends(local=local),
     )
-    caps = FakeCaps(routing_client=external, routing_backends=_both_backends(external, local))
     with patch("triune.runtime._globals._caps", new=caps):
         _harness, model, verdict, error = await route_session_harness(
-            "hello", gateway_backed=gateway_backed
+            "hello", catalog={"codex": ["gpt-5-4", "gpt-5-5"]}
         )
     assert error is None
     assert verdict is not None
     assert verdict["router_source"] == expected_source
-    assert model == ("databricks-gpt-5-4" if gateway_backed else "databricks-gpt-5-5")
+    assert model == ("gpt-5-4" if has_external else "gpt-5-5")
 
 
 @pytest.mark.asyncio
@@ -3343,12 +2985,11 @@ async def test_routing_is_unavailable_when_neither_backend_is_configured() -> No
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-370fffa046236d"
 )
-async def test_external_only_deployment_cannot_route_off_the_gateway() -> None:
-    """No built-in judge means an off-gateway harness has no source at all."""
-    external = FakeRoutingClient(RoutingResult(model="databricks-gpt-5-4", rationale="x"))
+async def test_external_only_deployment_needs_candidates() -> None:
+    external = FakeRoutingClient(RoutingResult(model="gpt-5-4", rationale="x"))
     caps = FakeCaps(routing_client=external, routing_backends=RoutingBackends(external=external))
     with patch("triune.runtime._globals._caps", new=caps):
-        assert await route_turn("codex", "hello", gateway_backed=False) == (None, None)
+        assert await route_turn("codex", "hello") == (None, None)
     assert external.offered == []
 
 
@@ -3358,9 +2999,9 @@ async def test_external_only_deployment_cannot_route_off_the_gateway() -> None:
 )
 async def test_a_legacy_single_routing_client_is_classified_as_the_oss_judge() -> None:
     """``routing_backends`` unset derives the pair from ``routing_client``."""
-    client = FakeRoutingClient(RoutingResult(model="databricks-gpt-5-4", rationale="x"))
+    client = FakeRoutingClient(RoutingResult(model="gpt-5-4", rationale="x"))
     with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=client)):
-        _model, verdict = await route_turn("codex", "hello", gateway_backed=True)
+        _model, verdict = await route_turn("codex", "hello", catalog=["gpt-5-4"])
     assert verdict is not None
     assert verdict["router_source"] == "oss-llm"
 
@@ -3371,7 +3012,7 @@ async def test_a_legacy_single_routing_client_is_classified_as_the_oss_judge() -
 )
 async def test_llm_routing_client_serves_a_cross_harness_verdict_without_a_raw_model() -> None:
     """The built-in judge picks from the menu, so its pick needs no resolution."""
-    llm = _FakeLLMClient({"model": "databricks-gpt-5-5", "harness": "codex-native"})
+    llm = _FakeLLMClient({"model": "gpt-5-5", "harness": "codex-native"})
     client = LLMRoutingClient(llm)
     caps = FakeCaps(routing_client=client, routing_backends=RoutingBackends(local=client))
     with patch("triune.runtime._globals._caps", new=caps):
@@ -3379,14 +3020,13 @@ async def test_llm_routing_client_serves_a_cross_harness_verdict_without_a_raw_m
             "hello",
             harness_candidates=("claude-native", "codex-native"),
             catalog={
-                "claude-native": ["databricks-claude-sonnet-5"],
-                "codex-native": ["databricks-gpt-5-5"],
+                "claude-native": ["claude-sonnet-5"],
+                "codex-native": ["gpt-5-5"],
             },
-            gateway_backed=False,
             allow_static_fallback=False,
         )
     assert error is None
-    assert (harness, model) == ("codex-native", "databricks-gpt-5-5")
+    assert (harness, model) == ("codex-native", "gpt-5-5")
     assert verdict is not None
     assert verdict["router_source"] == "oss-llm"
     assert "raw_model" not in verdict
@@ -3542,7 +3182,7 @@ async def test_the_judge_declines_rather_than_hang_on_a_stalled_model() -> None:
 
     client = LLMRoutingClient(_Stalled())
     with patch("asyncio.wait_for", new=_recording_wait_for):
-        assert await client.route("hi", {"claude-sdk": ["databricks-claude-haiku-4-5"]}) is None
+        assert await client.route("hi", {"claude-sdk": ["claude-haiku-4-5"]}) is None
     assert budgets == [ROUTING_REQUEST_TIMEOUT_S]
     assert client.last_error is not None
 
@@ -3564,7 +3204,7 @@ async def test_the_judge_is_capped_by_its_own_request_timeout_too() -> None:
             raise RuntimeError("no verdict today")
 
     client = LLMRoutingClient(_Recording())
-    assert await client.route("hi", {"claude-sdk": ["databricks-claude-haiku-4-5"]}) is None
+    assert await client.route("hi", {"claude-sdk": ["claude-haiku-4-5"]}) is None
     assert seen["timeout"] == ROUTING_REQUEST_TIMEOUT_S
 
 
@@ -3627,12 +3267,12 @@ def _counting_catalog_client(models: Sequence[str]) -> MagicMock:
 @pytest.mark.asyncio
 async def test_a_warm_catalog_cache_costs_no_runner_round_trip() -> None:
     """The second turn of a session reads the cache instead of the runner."""
-    client = _counting_catalog_client(["databricks-claude-haiku-4-5"])
+    client = _counting_catalog_client(["claude-haiku-4-5"])
 
     first = await fetch_runner_models("conv_warm", client)
     second = await fetch_runner_models("conv_warm", client)
 
-    assert first == second == {"self": ["databricks-claude-haiku-4-5"]}
+    assert first == second == {"self": ["claude-haiku-4-5"]}
     client.get.assert_called_once()
 
 
@@ -3643,13 +3283,11 @@ async def test_a_warm_catalog_cache_costs_no_runner_round_trip() -> None:
 async def test_a_cold_cache_still_fetches_and_routes() -> None:
     """Nothing cached is the ordinary first turn: it fetches, and it routes."""
     expected = RoutingResult(
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         rationale="complex task",
         harness="self",
     )
-    client = _counting_catalog_client(
-        ["databricks-claude-haiku-4-5", "databricks-claude-opus-4-8"]
-    )
+    client = _counting_catalog_client(["claude-haiku-4-5", "claude-opus-4-8"])
     caps = FakeCaps(routing_client=FakeRoutingClient(expected))
     with patch("triune.runtime._globals._caps", new=caps):
         model, _verdict = await route_turn(
@@ -3659,7 +3297,7 @@ async def test_a_cold_cache_still_fetches_and_routes() -> None:
             runner_client=client,
         )
 
-    assert model == "databricks-claude-opus-4-8"
+    assert model == "claude-opus-4-8"
     client.get.assert_called_once()
 
 
@@ -3672,13 +3310,11 @@ async def test_a_warm_cache_routes_a_turn_without_touching_the_runner() -> None:
     from triune.server.smart_routing import prefetch_runner_catalog
 
     expected = RoutingResult(
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         rationale="complex task",
         harness="self",
     )
-    client = _counting_catalog_client(
-        ["databricks-claude-haiku-4-5", "databricks-claude-opus-4-8"]
-    )
+    client = _counting_catalog_client(["claude-haiku-4-5", "claude-opus-4-8"])
     await prefetch_runner_catalog("conv_prefetched", client)
     client.get.reset_mock()
 
@@ -3691,7 +3327,7 @@ async def test_a_warm_cache_routes_a_turn_without_touching_the_runner() -> None:
             runner_client=client,
         )
 
-    assert model == "databricks-claude-opus-4-8"
+    assert model == "claude-opus-4-8"
     client.get.assert_not_called()
 
 
@@ -3700,7 +3336,7 @@ async def test_invalidating_the_catalog_makes_the_next_turn_re_fetch() -> None:
     """A rebind changes which models a pane can take, so the cache must drop."""
     from triune.server.smart_routing import invalidate_runner_catalog
 
-    client = _counting_catalog_client(["databricks-claude-haiku-4-5"])
+    client = _counting_catalog_client(["claude-haiku-4-5"])
     await fetch_runner_models("conv_rebound", client)
     invalidate_runner_catalog("conv_rebound")
     await fetch_runner_models("conv_rebound", client)
@@ -3729,7 +3365,7 @@ async def test_a_runner_rebind_invalidates_the_routing_catalog() -> None:
     """The snapshot-overlay invalidation seam is wired to the routing cache."""
     from triune.server.routes.sessions import _invalidate_runner_backed_snapshot_state
 
-    client = _counting_catalog_client(["databricks-claude-haiku-4-5"])
+    client = _counting_catalog_client(["claude-haiku-4-5"])
     await fetch_runner_models("conv_overlay", client)
     _invalidate_runner_backed_snapshot_state(
         "conv_overlay", cancel_inflight=True, drop_model_options=False

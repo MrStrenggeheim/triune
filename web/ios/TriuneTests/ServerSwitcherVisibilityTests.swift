@@ -8,7 +8,7 @@ import XCTest
 final class ServerSwitcherVisibilityTests: XCTestCase {
   func testNativeMenuFollowsSurfaceVisibilityForEveryServerKind() {
     for address in [
-      "https://workspace.cloud.databricks.com/triune?o=123",
+      "https://server.example.test/team/triune",
       "https://example.com",
     ] {
       let shell = makeShell(address)
@@ -22,7 +22,7 @@ final class ServerSwitcherVisibilityTests: XCTestCase {
 
   func testWatchdogRevealsTheWorkspaceSwitcherWhenThePageDoesNotRespond() async throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d01a590634b551")
-    let shell = makeShell("https://workspace.cloud.databricks.com/triune?o=123")
+    let shell = makeShell("https://server.example.test/team/triune")
     let model = WebViewModel()
     let revealed = expectation(description: "watchdog reveals the native switcher")
     let subscription = model.$serverSwitcherHidden.filter { !$0 }.first().sink { _ in
@@ -41,7 +41,7 @@ final class ServerSwitcherVisibilityTests: XCTestCase {
 
   func testCancelledWatchdogKeepsSelectionInTheSidebar() async throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-1f9a1eba3743ed")
-    let shell = makeShell("https://workspace.cloud.databricks.com/triune?o=123")
+    let shell = makeShell("https://server.example.test/team/triune")
     let model = WebViewModel()
     let revealed = expectation(description: "cancelled watchdog must not reveal the switcher")
     revealed.isInverted = true
@@ -76,19 +76,5 @@ final class RecoveryPageTests: XCTestCase {
     XCTAssertEqual(page.url(for: server), URL(string: "https://triune.example.com/c/old"))
     XCTAssertNil(page.url(for: URL(string: "https://triune.example.com/c/new")!))
     XCTAssertNil(page.url(for: URL(string: "https://other.example.com")!))
-  }
-}
-
-final class RecoveryIntentTests: XCTestCase {
-  func testRecoveryAppliesOnlyToTheDestinationItWasStartedFor() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-7bfda905e36882")
-    let workspace = URL(string: "https://workspace.cloud.databricks.com/triune?o=1")!
-    let intent = RecoveryIntent(initialURL: workspace)
-    XCTAssertEqual(intent.intent(for: workspace), .recover)
-    XCTAssertEqual(intent.intent(for: URL(string: "https://triune.example.com")!), .connect)
-    XCTAssertEqual(
-      intent.intent(
-        for: URL(string: "https://workspace.cloud.databricks.com/triune/c/x?o=1")!),
-      .connect)
   }
 }

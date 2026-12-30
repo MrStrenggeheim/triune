@@ -389,9 +389,7 @@ def test_opening_the_directory_browser_does_not_flash_a_header_tooltip(
 
 
 def _simulate_frontdoor_slash_merge(page: Page, session_id: str) -> None:
-    """Rewrite the session's filesystem/search requests the way the Databricks
-    Apps front door does, so a local server (which has no such proxy) exercises
-    the exact production condition.
+    """Simulate a reverse proxy merging repeated slashes in filesystem and search URLs.
 
     That front door percent-decodes ``%2F`` and then merges any resulting
     ``//`` in the path to a single ``/`` — ``//health`` 301-redirects to
@@ -441,7 +439,7 @@ def test_absolute_browse_survives_a_slash_merging_proxy(
 
     Regression test for the deployed file browser showing "No files in
     workspace" for any directory above/outside the working folder: the
-    Databricks Apps front door merges the ``//`` that the old ``%2F`` wire form
+    reverse proxy merges the ``//`` that the old ``%2F`` wire form
     decodes to, so the absolute path arrived at the server looking
     workspace-relative and listed nothing — even though the picker dropdown
     (a different, merge-safe endpoint) showed the very same directories.

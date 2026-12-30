@@ -16,7 +16,7 @@ fires at DBAPI import time, before any connection attempt.
 
 These tests require the Postgres driver to be ABSENT from the
 environment (the base-install condition of the bug); they skip when
-psycopg / psycopg2 is importable (e.g. the databricks extra lane).
+psycopg / psycopg2 is importable.
 
 Expected behavior (the acceptance criteria) asserted here:
 
@@ -27,8 +27,7 @@ Expected behavior (the acceptance criteria) asserted here:
    DBAPI) gets dialect-correct guidance too — either normalized to
    ``postgresql+psycopg://`` or an actionable psycopg-naming error.
    (FAILS on the buggy build.)
-3. A dedicated ``postgres`` extra exists in packaging so the driver is
-   not only reachable via the heavyweight ``databricks`` extra.
+3. A dedicated ``postgres`` extra installs the driver.
    (FAILS on the buggy build.)
 4. The failure must never echo the database password, and must not
    print the misleading "run `triune setup`" model-credential hint
@@ -63,8 +62,6 @@ _DB_PASSWORD = "s3cretpw-e2e-missing-driver"  # deliberately fake
 # test or break the isolated-HOME containment (mirrors
 # test_local_server_lifecycle_e2e._ENV_TO_CLEAR).
 _ENV_TO_CLEAR = (
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_CONFIG_PROFILE",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "CLAUDE_CODE",
@@ -206,12 +203,7 @@ def test_bare_postgresql_uri_gets_dialect_correct_guidance(tmp_path: Path) -> No
 
 
 def test_postgres_extra_is_packaged() -> None:
-    """A dedicated ``postgres`` extra must exist in packaging.
-
-    Standalone Postgres users must not have to discover that the driver
-    hides inside the ``databricks`` extra (which also drags in
-    databricks-sdk, databricks-mcp, opentelemetry-distro, pymysql).
-    """
+    """A dedicated ``postgres`` extra must exist in packaging."""
     import tomllib
 
     pyproject = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text())

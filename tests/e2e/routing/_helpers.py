@@ -3,7 +3,7 @@
 
 Every assertion in this suite is a routing artifact — a decision item, a
 session field, a bridge-dir file, a pane capture — never the text a model
-answered with. Answers here run against a real gateway, so a slow or failed
+answered with. Answers here run against a local mock model, so a slow or failed
 generation must not be able to redden a routing test.
 """
 
@@ -159,11 +159,7 @@ def session_snapshot(client: httpx.Client, session_id: str) -> dict[str, Any]:
 def same_arm(left: str | None, right: str | None) -> bool:
     """Whether two model ids name the same arm.
 
-    Folds catalog prefixes, dots-vs-dashes and case, so a codex ``config.toml``
-    spelling ``gpt-5.6-luna``, a catalog ``databricks-gpt-5-6-luna`` and the
-    router's ``gpt-5-6-luna`` all compare equal. Mandatory: the codex apply
-    layer deliberately writes codex's own slug, so a byte comparison against
-    the router's vocabulary is a false red.
+    Compare case and dotted or dashed versions while retaining namespaces.
 
     :param left: A model id, or ``None``.
     :param right: A model id, or ``None``.
@@ -208,7 +204,8 @@ def codex_bridge_dir(session_id: str) -> Path:
     """
     from triune.harnesses.codex_native.bridge import bridge_dir_for_bridge_id
 
-    return bridge_dir_for_bridge_id(session_id)
+    # The bridge module may have been imported before the fixture set HOME.
+    return Path.home() / ".triune" / "codex-native" / bridge_dir_for_bridge_id(session_id).name
 
 
 def wait_for_bridge_file(bridge_dir: Path, name: str, *, timeout: float) -> Path:

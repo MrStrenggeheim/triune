@@ -25,7 +25,7 @@ _MODELS = [
 ]
 
 
-@pytest.mark.parametrize("unavailable", [False, True], ids=["astra-max", "default-fallback"])
+@pytest.mark.parametrize("unavailable", [False, True], ids=["mini-max", "default-fallback"])
 def test_optional_gateway_preview_without_a_host(
     seeded_session: tuple[str, str], tmp_path: Path, unavailable: bool
 ) -> None:
@@ -49,8 +49,8 @@ async def _drive_gateway(
             )
             info = json.loads(_managed_info_body())
             info.update(
-                sandbox_provider="arclet",
-                sandbox_provider_capabilities={"arclet": {"default_models": True}},
+                sandbox_provider="modal",
+                sandbox_provider_capabilities={"modal": {"default_models": True}},
             )
             await page.route("**/v1/info", lambda route: route.fulfill(json=info))
             await page.route("**/v1/hosts", lambda route: route.fulfill(json={"hosts": []}))
@@ -69,8 +69,8 @@ async def _drive_gateway(
                         if unavailable
                         else [
                             {
-                                "id": "system.ai.gpt-6-astra",
-                                "displayName": "Astra 6",
+                                "id": "gpt-5.4-mini",
+                                "displayName": "GPT-5.4 Mini",
                                 "supportedReasoningEfforts": [
                                     {"reasoningEffort": value}
                                     for value in ("low", "medium", "high", "max")
@@ -92,7 +92,7 @@ async def _drive_gateway(
             await page.goto(base_url)
             await _open_entry_models(page, "ag_codex_e2e")
             await expect(page.get_by_test_id("sandbox-model-provider")).to_have_text("AI Gateway")
-            assert requests and "/arclet/harnesses/codex-native/" in requests[-1]
+            assert requests and "/modal/harnesses/codex-native/" in requests[-1]
             assert creates == []
             if unavailable:
                 await expect(
@@ -100,9 +100,7 @@ async def _drive_gateway(
                 ).to_be_visible()
                 await page.get_by_test_id("new-chat-landing-agent-model-default").click()
             else:
-                await page.get_by_test_id(
-                    "new-chat-landing-agent-model-system.ai.gpt-6-astra"
-                ).click()
+                await page.get_by_test_id("new-chat-landing-agent-model-gpt-5.4-mini").click()
                 await page.get_by_test_id("new-chat-landing-agent-effort-max").click()
                 await expect(
                     page.get_by_test_id("new-chat-landing-agent-effort-max")
@@ -115,14 +113,14 @@ async def _drive_gateway(
             await expect(page).to_have_url(re.compile(rf"/c/{session_id}$"))
             assert len(creates) == 1
             assert creates[0]["host_type"] == "managed"
-            assert creates[0]["sandbox_provider"] == "arclet"
+            assert creates[0]["sandbox_provider"] == "modal"
             assert "host_id" not in creates[0]
             assert "inference_configuration_revision" not in creates[0]
             if unavailable:
                 assert "model_override" not in creates[0]
                 assert "reasoning_effort" not in creates[0]
             else:
-                assert creates[0]["model_override"] == "system.ai.gpt-6-astra"
+                assert creates[0]["model_override"] == "gpt-5.4-mini"
                 assert creates[0]["reasoning_effort"] == "max"
         finally:
             await browser.close()
@@ -136,12 +134,12 @@ def test_stale_model_preview_keeps_draft(seeded_session: tuple[str, str]) -> Non
     _run_in_fresh_loop(_drive(*seeded_session, stale=True))
 
 
-def test_unconnected_unity_links_to_integrations(seeded_session: tuple[str, str]) -> None:
-    _run_in_fresh_loop(_drive(*seeded_session, stale=False, needs_connection=True))
+def test_missing_api_key_blocks_launch_and_keeps_draft(seeded_session: tuple[str, str]) -> None:
+    _run_in_fresh_loop(_drive(*seeded_session, stale=False, missing_key=True))
 
 
 async def _drive(
-    base_url: str, session_id: str, *, stale: bool, needs_connection: bool = False
+    base_url: str, session_id: str, *, stale: bool, missing_key: bool = False
 ) -> None:
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch()
@@ -162,7 +160,7 @@ async def _drive(
 
             async def models(route: Route) -> None:
                 catalog_requests.append(route.request.url)
-                if needs_connection:
+                if missing_key:
                     await route.fulfill(
                         json={
                             "configured": True,
@@ -171,10 +169,7 @@ async def _drive(
                             "configuration_revision": None,
                             "provider_label": None,
                             "default_model": None,
-                            "error": (
-                                "Connect Databricks before using this harness's "
-                                "Unity Gateway provider."
-                            ),
+                            "error": "Configure an API key for this gateway.",
                         }
                     )
                     return
@@ -214,11 +209,15 @@ async def _drive(
                 await page.route(re.compile(r"/v1/sessions(?:\?.*)?$"), reject_create)
 
             await page.goto(base_url)
-            if needs_connection:
+            if missing_key:
                 await page.get_by_test_id("new-chat-landing-input").fill("Reply with READY.")
                 await expect(page.get_by_test_id("new-chat-landing-submit")).to_be_disabled()
-                await page.get_by_test_id("sandbox-catalog-error-integrations-link").click()
-                await expect(page).to_have_url(re.compile(r"/settings/integrations$"))
+                await expect(
+                    page.get_by_role("alert").filter(has_text="Configure an API key")
+                ).to_be_visible()
+                await expect(page.get_by_test_id("new-chat-landing-input")).to_have_value(
+                    "Reply with READY."
+                )
                 assert catalog_requests
                 assert creates == []
                 return
@@ -291,8 +290,8 @@ async def _drive_unsupported_harness(base_url: str, session_id: str, *, evidence
             )
             info = json.loads(_managed_info_body())
             info.update(
-                sandbox_provider="arclet",
-                sandbox_provider_capabilities={"arclet": {"default_models": True}},
+                sandbox_provider="modal",
+                sandbox_provider_capabilities={"modal": {"default_models": True}},
             )
             await page.route("**/v1/info", lambda route: route.fulfill(json=info))
             await page.route("**/v1/hosts", lambda route: route.fulfill(json={"hosts": []}))
@@ -309,7 +308,7 @@ async def _drive_unsupported_harness(base_url: str, session_id: str, *, evidence
                         "status": "unsupported" if codex else "ready",
                         "models": []
                         if codex
-                        else [{"id": "system.ai.claude-opus-4-8", "displayName": "Opus 4.8"}],
+                        else [{"id": "claude-opus-4-8", "displayName": "Opus 4.8"}],
                         "configuration_revision": None,
                         "provider_label": "AI Gateway",
                         "default_model": None,

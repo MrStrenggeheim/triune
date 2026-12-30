@@ -395,11 +395,11 @@ async def test_host_model_options_returns_prelaunch_catalog(
         "models": [
             {
                 "id": "sonnet",
-                "model": "system.ai.claude-sonnet-4-6[1m]",
+                "model": "claude-sonnet-4-6[1m]",
                 "displayName": "Sonnet 4.6",
             }
         ],
-        "routable_models": ["system.ai.claude-sonnet-4-6[1m]"],
+        "routable_models": ["claude-sonnet-4-6[1m]"],
     }
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -412,13 +412,13 @@ async def test_host_model_options_returns_prelaunch_catalog(
         "models": [
             {
                 "id": "sonnet",
-                "model": "system.ai.claude-sonnet-4-6[1m]",
+                "model": "claude-sonnet-4-6[1m]",
                 "displayName": "Sonnet 4.6",
             }
         ],
         # The frame's routable set reaches the web client instead of being
         # dropped at the route boundary.
-        "routable_models": ["system.ai.claude-sonnet-4-6[1m]"],
+        "routable_models": ["claude-sonnet-4-6[1m]"],
         # A healthy catalog has no reason to report.
         "error": None,
     }

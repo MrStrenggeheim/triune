@@ -114,7 +114,7 @@ async def test_forwarder_uses_auth_to_refresh_token_per_request(tmp_path: Path) 
 
     Regression test for the production bug where the forwarder
     captured the bearer at startup and never refreshed it. After the
-    ~1h Databricks OAuth token TTL, the stale token caused the
+    token expired, the stale token caused the
     forwarder to spin in a permanent retry loop while the runner
     kept processing turns — results never reached the UI. The fix
     threads an ``httpx.Auth`` through the forwarder so the
@@ -788,7 +788,7 @@ def test_parse_json_response_returns_value_on_valid_json() -> None:
 )
 def test_parse_json_response_raises_diagnosable_error_on_html_body() -> None:
     """
-    An HTML body (e.g. an expired Databricks Apps OAuth login page served
+    An HTML body (e.g. an expired reverse proxy OAuth login page served
     with a 200) raises a ``RuntimeError`` naming the content type and a
     body snippet, not an opaque ``json.JSONDecodeError``. The original
     parser error is preserved as ``__cause__`` for debugging.

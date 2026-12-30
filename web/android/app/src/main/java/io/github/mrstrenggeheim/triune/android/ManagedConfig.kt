@@ -50,7 +50,6 @@ data class ManagedConfig(
                 raw
                     .split('\n', '\r', ',')
                     .mapNotNull { normalizeServerUrl(it) }
-                    .filter(::supportsServer)
                     // The app pins by origin, so same-origin entries are one server.
                     .distinctBy { originOf(it) ?: it }
                     .take(MAX_PRESETS)

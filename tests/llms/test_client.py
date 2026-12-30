@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
+from triune.errors import TriuneError
 from triune.llms.client import Client
 from triune.llms.errors import (
     ContextWindowExceededError,
@@ -201,6 +202,58 @@ def retry_config() -> RetryPolicy:
 
 
 # ── Tests ────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "model",
+    [
+        "",
+        "openai/",
+        "unconfigured",
+        "databricks/endpoint",
+        "databricks-gpt-5-4",
+        "system.ai.model",
+    ],
+)
+async def test_invalid_route_stops_before_adapter_lookup(
+    model: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_adapter(provider: str) -> None:
+        pytest.fail(f"invalid model reached {provider} adapter")
+
+    monkeypatch.setattr("triune.llms.client.get_adapter", unexpected_adapter)
+    with pytest.raises(TriuneError, match="model"):
+        await Client().responses.create(model=model, input=[])
+
+
+@pytest.mark.asyncio
+async def test_bare_model_uses_only_configured_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"model": "local-model", "output": []})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    client = Client()
+    with pytest.raises(TriuneError, match="base_url"):
+        await client.responses.create(
+            model="local-model", input=[], connection_params={"base_url": "", "api_key": "test"}
+        )
+    result = await client.responses.create(
+        model="local-model", input=[], connection_params={"base_url": "http://localhost:9000/v1"}
+    )
+    assert isinstance(result, Response)
+    assert result.model == "local-model"
+    assert [str(request.url) for request in requests] == ["http://localhost:9000/v1/responses"]
+    assert "authorization" not in requests[0].headers
+    assert json.loads(requests[0].content)["model"] == "local-model"
 
 
 @pytest.mark.asyncio
@@ -759,10 +812,10 @@ async def test_context_overflow_content_length_cap_pattern(
     retry_config: RetryPolicy,
 ) -> None:
     """
-    A content-length cap rejection (Databricks front door, byte sizes)
+    A content-length cap rejection expressed in bytes
     raises ContextWindowExceededError with approximate token counts.
     """
-    databricks_body = json.dumps(
+    error_body = json.dumps(
         {
             "error_code": "BAD_REQUEST",
             "message": (
@@ -777,7 +830,7 @@ async def test_context_overflow_content_length_cap_pattern(
         request=httpx.Request("POST", "http://test"),
         response=httpx.Response(
             400,
-            content=databricks_body.encode(),
+            content=error_body.encode(),
             headers={"content-type": "application/json"},
         ),
     )
@@ -802,7 +855,7 @@ async def test_context_overflow_content_length_cap_pattern(
     # The original rejection body is preserved verbatim for the UI detail,
     # not replaced by the token approximation.
     assert exc_info.value.detail is not None
-    assert exc_info.value.detail.response_body == databricks_body
+    assert exc_info.value.detail.response_body == error_body
 
 
 @pytest.mark.asyncio
@@ -890,14 +943,14 @@ async def test_text_json_schema_translated_to_response_format(
 
     Without this translation, the ``text`` kwarg is sent as-is in the
     Chat Completions body and rejected with 400 by providers that don't
-    recognise it (e.g. Databricks). A failure here means the structured
+    recognise it. A failure here means the structured
     output schema is lost or malformed in the Chat Completions path.
     """
     from triune.llms.routing import RoutedModel
 
     captured: list[dict[str, Any]] = []
     adapter = _CapturingAdapter(captured)
-    routed = RoutedModel(provider="databricks", model="test-model")
+    routed = RoutedModel(provider="groq", model="test-model")
 
     monkeypatch.setattr("triune.llms.client.parse_model_string", lambda model: routed)
     monkeypatch.setattr("triune.llms.client.get_adapter", lambda provider: adapter)
@@ -913,7 +966,7 @@ async def test_text_json_schema_translated_to_response_format(
     client = Client()
     await client.responses.create(
         input=[{"role": "user", "content": "test"}],
-        model="databricks/test-model",
+        model="groq/test-model",
         text={
             "format": {
                 "type": "json_schema",
@@ -963,7 +1016,7 @@ async def test_text_without_json_schema_not_translated(
 
     captured: list[dict[str, Any]] = []
     adapter = _CapturingAdapter(captured)
-    routed = RoutedModel(provider="databricks", model="test-model")
+    routed = RoutedModel(provider="groq", model="test-model")
 
     monkeypatch.setattr("triune.llms.client.parse_model_string", lambda model: routed)
     monkeypatch.setattr("triune.llms.client.get_adapter", lambda provider: adapter)
@@ -979,7 +1032,7 @@ async def test_text_without_json_schema_not_translated(
     client = Client()
     await client.responses.create(
         input=[{"role": "user", "content": "test"}],
-        model="databricks/test-model",
+        model="groq/test-model",
         text={"format": {"type": "text"}},
     )
 

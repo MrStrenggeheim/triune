@@ -12,8 +12,7 @@ Supports both server-managed hosts (``host_type="managed"`` sessions)
 and the CLI bootstrap flow. The one unsupported primitive is
 ``forward_local_port``: E2B only exposes sandbox ports OUTWARD via a
 public URL (``sandbox.get_host(port)``) — there is no local→sandbox
-path — so the in-sandbox Databricks App OAuth flow doesn't apply and
-managed hosts authenticate with a server-minted launch token instead.
+path. Managed hosts authenticate with a server-minted launch token.
 
 Notes that shape this launcher:
 
@@ -368,8 +367,6 @@ class E2BSandboxLauncher(SandboxLauncher):
     """
 
     provider: ClassVar[str] = "e2b"
-    # E2B exposes sandbox ports OUTWARD only (get_host(port) → public
-    # URL); there is no local→sandbox path for the App OAuth callback.
     supports_local_port_forward: ClassVar[bool] = False
 
     def __init__(self, *, template: str | None = None, env: Sequence[str] | None = None) -> None:

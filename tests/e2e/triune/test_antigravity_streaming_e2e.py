@@ -26,11 +26,8 @@ streamed text channel can silently corrupt:
    non-empty final answer (we assert the answer sentinel, not the reasoning
    internals, which the harness maps separately as :class:`ReasoningChunk`).
 
-**Gating (mirrors the cursor per-harness test):** the antigravity harness is
-Gemini-native — it authenticates with a Gemini / Antigravity API key and has NO
-Databricks-gateway path — so this test SKIPS (rather than fails) when its
-prerequisites are absent, keeping the e2e shards green where no Gemini key is
-provisioned. It runs for real wherever the prerequisites are present:
+Set ``TRIUNE_E2E_ANTIGRAVITY=1`` to opt in.
+This integration requires a Gemini API key and the Antigravity SDK.
 
 - ``google.antigravity`` (the ``google-antigravity`` package) is importable, and
 - a Gemini key is configured (``antigravity_api_key_configured()``) or present
@@ -74,11 +71,9 @@ from tests.e2e.conftest import (
     send_user_message_to_session,
     upload_agent,
 )
-from triune.onboarding.antigravity_auth import antigravity_api_key_configured
 
 # Gemini id that runs on a plain AI-Studio key. ``gemini-3-pro`` 404s without
-# Pro access, so the suite pins a Flash model; left un-rewritten (the harness is
-# Gemini-native — a Databricks model map / profile stamp would break it).
+# Pro access, so the suite pins a Flash model.
 _MODEL = "gemini-3.5-flash"
 _HARNESS = "antigravity"
 
@@ -91,11 +86,6 @@ _RUN_TIMEOUT_SEC = 240.0
 
 def _antigravity_skip_reason() -> str | None:
     """Return why the antigravity harness can't run for real, or ``None``.
-
-    Mirrors the cursor per-harness gate's spirit: the harness is Gemini-native
-    (no Databricks-gateway fallback), so when its prerequisites are absent the
-    suite SKIPS rather than fails — CI shards without a provisioned Gemini key
-    stay green, and the test runs for real wherever a key is present.
 
     Two prerequisites, both probed against the *running* interpreter (the e2e
     server + runner the ``live_server`` fixture spawns with ``sys.executable``
@@ -114,6 +104,10 @@ def _antigravity_skip_reason() -> str | None:
 
     :returns: A skip-reason string when a prerequisite is missing, else ``None``.
     """
+    if os.environ.get("TRIUNE_E2E_ANTIGRAVITY") != "1":
+        return "Set TRIUNE_E2E_ANTIGRAVITY=1 for live Gemini SDK tests."
+    from triune.onboarding.antigravity_auth import antigravity_api_key_configured
+
     if importlib.util.find_spec("google.antigravity") is None:
         return (
             "antigravity prerequisite missing: the 'google-antigravity' package "
@@ -133,27 +127,18 @@ def _antigravity_skip_reason() -> str | None:
     return None
 
 
-# Skip the whole module at COLLECTION time when the harness can't run. This must
-# precede fixture setup: the live-server stack here is session-scoped (and the
-# e2e suite's own ``--llm-api-key`` gate lives on a session fixture), and
-# higher-scoped fixtures resolve before any function-scoped skip-guard could
-# fire — so a function-level gate would surface as a fixture ERROR instead of a
-# clean SKIP when a prerequisite is absent. ``allow_module_level`` runs the gate
-# before any of that, yielding a clean skip with no server/runner spawned.
-_SKIP_REASON = _antigravity_skip_reason()
-if _SKIP_REASON is not None:
-    pytest.skip(_SKIP_REASON, allow_module_level=True)
+@pytest.fixture(scope="session")
+def antigravity_ready() -> None:
+    """Check credentials only during explicitly selected live execution."""
+    reason = _antigravity_skip_reason()
+    if reason is not None:
+        pytest.skip(reason)
 
 
 def _write_antigravity_agent_yaml(tmp_path: Path, *, prompt: str) -> Path:
     """Write a minimal single-file ``harness: antigravity`` Triune bundle.
 
-    Deliberately carries NO ``executor.auth`` and NO Databricks ``profile``: the
-    harness resolves its Gemini key Gemini-natively (configured ``antigravity:``
-    block, then ambient ``GEMINI_API_KEY`` / ``ANTIGRAVITY_API_KEY``) — a global
-    ``auth:`` / profile would be the OpenAI-gateway key the SDK can't use. The
-    bundle is uploaded with ``rewrite_model_for_databricks=False`` so the Gemini
-    model id and ``antigravity`` harness pass through unmangled.
+    The harness resolves its Gemini key independently of the model server.
 
     :param tmp_path: Per-test temp dir to materialize the bundle directory in.
     :param prompt: The agent's system prompt (per-test, so each scenario can
@@ -280,6 +265,7 @@ def _max_repeated_run(text: str, *, block: int) -> int:
 
 
 def test_antigravity_long_output_not_truncated_or_duplicated(
+    antigravity_ready: None,
     http_client: httpx.Client,
     live_runner_id: str,
     tmp_path: Path,
@@ -311,7 +297,6 @@ def test_antigravity_long_output_not_truncated_or_duplicated(
                 "Never abbreviate, summarize, or skip a section."
             ),
         ),
-        rewrite_model_for_databricks=False,
     )
     session_id = _run_one_shot(
         http_client,
@@ -352,6 +337,7 @@ def test_antigravity_long_output_not_truncated_or_duplicated(
 
 
 def test_antigravity_unicode_fidelity_round_trips(
+    antigravity_ready: None,
     http_client: httpx.Client,
     live_runner_id: str,
     tmp_path: Path,
@@ -377,7 +363,6 @@ def test_antigravity_unicode_fidelity_round_trips(
                 "emoji, CJK, and accents. Never transliterate, escape, or normalize."
             ),
         ),
-        rewrite_model_for_databricks=False,
     )
     session_id = _run_one_shot(
         http_client,
@@ -413,6 +398,7 @@ def test_antigravity_unicode_fidelity_round_trips(
 
 
 def test_antigravity_reasoning_heavy_task_final_answer(
+    antigravity_ready: None,
     http_client: httpx.Client,
     live_runner_id: str,
     tmp_path: Path,
@@ -438,7 +424,6 @@ def test_antigravity_reasoning_heavy_task_final_answer(
                 "'FINAL ANSWER: <number>'."
             ),
         ),
-        rewrite_model_for_databricks=False,
     )
     # 3 crates * 4 boxes * 6 widgets = 72; +5 spares = 77. A unique integer the
     # model is very unlikely to emit except as the correct result.

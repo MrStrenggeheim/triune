@@ -2,25 +2,19 @@
 """Tests for OpenAIAgentsSDKExecutor with a fake Agents SDK module."""
 
 import asyncio
+import base64
 import contextlib
 import os
-import sys
 import types
 import unittest
 from dataclasses import dataclass
-from pathlib import Path
+from functools import partial
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
 from agents.usage import InputTokensDetails, Usage
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-import base64
-
-import databricks.sdk.config as _sdk_config_mod
 
 from triune.inner.executor import (
     ExecutorConfig,
@@ -876,42 +870,6 @@ class TestOpenAIAgentsSDKExecutor(unittest.TestCase):
         _run(_t())
 
     @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a657a3bc9384cc"
-    )
-    def test_databricks_client_default_model_uses_databricks_model(self):
-        async def _t():
-            _FakeRunner.last_calls = []
-            _FakeRunner.next_result = _FakeResult(events=[], final_output="done")
-            client = types.SimpleNamespace(
-                base_url="https://profile-host.example.com/ai-gateway/openai/v1"
-            )
-            executor = OpenAIAgentsSDKExecutor(client=client)
-            with patch(
-                "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
-                return_value=_fake_agents_sdk(),
-            ):
-                events = [
-                    e
-                    async for e in executor.run_turn(
-                        [{"role": "user", "content": "hi", "session_id": "s1"}],
-                        [],
-                        "",
-                    )
-                ]
-
-            self.assertEqual(events[-1].response, "done")
-            self.assertEqual(
-                _FakeRunner.last_calls[0]["agent"].model,
-                "catalog-databricks-openai-default",
-            )
-            self.assertEqual(
-                _FakeRunner.last_calls[0]["run_config"].kwargs["model"],
-                "catalog-databricks-openai-default",
-            )
-
-        _run(_t())
-
-    @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-de2ca4de1a6d80"
     )
     def test_parallel_tool_calls_can_be_overridden(self):
@@ -1236,7 +1194,7 @@ class TestOpenAIAgentsSDKExecutor(unittest.TestCase):
 
         input_file blocks with data: URIs are normalised to input_text before
         reaching the SDK runner (the openai-agents chatcmpl_converter and the
-        Databricks endpoint don't support the ``file`` content block type).
+        compatible endpoint don't support the ``file`` content block type).
         The key invariant is that the content arrives as a proper list, not a
         json.dumps'd string.
         """
@@ -1946,43 +1904,88 @@ class TestOpenAIAgentsSDKExecutor(unittest.TestCase):
         _run(_t())
 
 
-# ── _get_openai_async_client: --profile priority ──────────────
-#
-# Function-based tests for the profile-precedence fix. When a
-# user passes ``--profile X``, the resolved Databricks credentials
-# must win over any ``OPENAI_API_KEY`` / ``OPENAI_BASE_URL`` the
-# shell happens to have set — otherwise an old export silently
-# redirects the call to ``api.openai.com`` and the user's
-# requested workspace is ignored.
+@pytest.mark.parametrize(
+    "override, inherited, key, command, target, expected_key",
+    [
+        (None, None, "direct", None, "https://api.openai.com/v1", "direct"),
+        (None, "https://proxy.invalid/v4", "spec", None, "https://proxy.invalid/v4", "spec"),
+        (None, "https://proxy.invalid/v1", None, None, "https://proxy.invalid/v1", "ambient"),
+        (
+            "http://127.0.0.1:8000/v1",
+            "https://stale.invalid",
+            "local",
+            None,
+            "http://127.0.0.1:8000/v1",
+            "local",
+        ),
+        (
+            "https://proxy.invalid/chat/v1",
+            "https://stale.invalid",
+            None,
+            "printf refreshed",
+            "https://proxy.invalid/chat/v1",
+            "refreshed",
+        ),
+    ],
+)
+async def test_generation_pins_url_and_credential_on_the_wire(
+    monkeypatch, override, inherited, key, command, target, expected_key
+):
+    """Inspect an actual SDK generation request without opening a network connection."""
+    import openai
+
+    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
+
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+    if inherited is None:
+        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_BASE_URL", inherited)
+    seen = []
+
+    def respond(request):
+        seen.append(request)
+        return httpx.Response(200, json={"id": "test", "output": []})
+
+    monkeypatch.setattr(
+        openai,
+        "DefaultAsyncHttpxClient",
+        partial(openai.DefaultAsyncHttpxClient, transport=httpx.MockTransport(respond)),
+    )
+    async with _get_openai_async_client(
+        api_key=key, base_url_override=override, gateway_auth_command=command
+    ) as client:
+        assert not client._client.follow_redirects
+        assert client._client.trust_env == target.startswith("https:")
+        await client.responses.create(input="test", model="test-model")
+    assert len(seen) == 1
+    assert seen[0].method == "POST"
+    assert str(seen[0].url) == f"{target}/responses"
+    assert seen[0].headers["authorization"] == f"Bearer {expected_key}"
 
 
-def test_get_openai_client_profile_uses_callback_auth(monkeypatch):
-    """Explicit ``profile`` uses httpx callback auth, not a static ``api_key``.
+@pytest.mark.parametrize("inherited", [True, False])
+@pytest.mark.parametrize(
+    "url",
+    [" ", "https://user:sentinel@host.invalid", "relative", "https://host.invalid/?key=sentinel"],
+)
+def test_invalid_agents_base_never_constructs_a_client(monkeypatch, inherited, url):
+    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
 
-    Verifies that a Unity Catalog model-service name does not override an
-    explicit Databricks profile. The client is constructed with an
-    ``http_client`` carrying a
-    ``_DatabricksBearerAuth`` that refreshes tokens per-request,
-    and that the ``api_key`` is a placeholder (not the real token).
+    monkeypatch.setenv("OPENAI_BASE_URL", url if inherited else "https://unrelated.invalid")
+    with patch("openai.AsyncOpenAI") as client, pytest.raises(ValueError) as error:
+        _get_openai_async_client(api_key="sentinel", base_url_override=None if inherited else url)
+    assert "sentinel" not in str(error.value)
+    client.assert_not_called()
 
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
+
+async def test_get_openai_client_uses_auth_command(monkeypatch):
     import httpx
 
     from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
 
     monkeypatch.setenv("OPENAI_API_KEY", "should-not-be-used")
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-
-    class _FakeConfig:
-        host = "https://profile-host.example.com"
-        profile = "dev"
-
-        def authenticate(self):
-            return {"Authorization": "Bearer fresh-tok"}
-
-    monkeypatch.setattr(_sdk_config_mod, "Config", lambda **_kw: _FakeConfig())
-
     captured: dict[str, Any] = {}
 
     class _StubAsyncOpenAI:
@@ -1993,34 +1996,43 @@ def test_get_openai_client_profile_uses_callback_auth(monkeypatch):
 
     with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
         _get_openai_async_client(
-            profile="dev",
-            model="production.agents.support_assistant",
+            base_url_override="https://gateway.example/v1",
+            gateway_auth_command="printf token",
         )
 
-    assert captured["base_url"] == "https://profile-host.example.com/ai-gateway/openai/v1"
+    assert captured["base_url"] == "https://gateway.example/v1"
     assert captured["api_key"] != "should-not-be-used"
     assert isinstance(captured["http_client"], httpx.AsyncClient)
+    await captured["http_client"].aclose()
 
 
-def test_get_openai_client_host_override_uses_ucode_auth_command(monkeypatch):
-    """ucode host override uses ucode auth command without profile lookup.
+def test_command_auth_requires_an_explicit_endpoint(monkeypatch):
+    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.example/v1")
+    with pytest.raises(OSError, match="base URL"):
+        _get_openai_async_client(gateway_auth_command="printf token")
+
+
+async def test_custom_endpoint_does_not_inherit_an_unrelated_key(monkeypatch):
+    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
+
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    with patch("openai.AsyncOpenAI") as client:
+        _get_openai_async_client(base_url_override="http://localhost:9000/v1")
+    assert client.call_args.kwargs["base_url"] == "http://localhost:9000/v1"
+    assert client.call_args.kwargs["api_key"] != "unrelated"
+    await client.call_args.kwargs["http_client"].aclose()
+
+
+async def test_get_openai_client_api_key_falls_back_to_env_base_url(monkeypatch):
+    """A spec-level api_key with no override honors ambient ``OPENAI_BASE_URL``.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
-    import httpx
-
-    import triune.inner.databricks_executor as db_exec
-    import triune.inner.openai_agents_sdk_executor as oa_exec
     from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
 
-    monkeypatch.setattr(oa_exec, "IS_WINDOWS", False)
-    monkeypatch.setenv("OPENAI_API_KEY", "should-not-be-used")
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.setattr(
-        db_exec,
-        "_resolve_databricks_auth",
-        lambda _profile: (_ for _ in ()).throw(AssertionError("profile lookup used")),
-    )
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.example.com/v1")
 
     captured: dict[str, Any] = {}
 
@@ -2031,199 +2043,17 @@ def test_get_openai_client_host_override_uses_ucode_auth_command(monkeypatch):
     import openai as _openai_mod
 
     with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
-        _get_openai_async_client(
-            profile="missing-profile",
-            host_override="https://example.databricks.com/",
-            base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-            databricks_auth_command="printf token",
-        )
+        _get_openai_async_client(api_key="synthetic-token", base_url_override=None)
 
-    assert captured["base_url"] == "https://example.databricks.com/ai-gateway/codex/v1"
-    assert captured["api_key"] != "should-not-be-used"
-    assert isinstance(captured["http_client"], httpx.AsyncClient)
-
-
-def test_get_openai_client_host_override_mints_profile_token_on_windows(monkeypatch):
-    """Windows has no ``sh`` for the ucode auth command, so the profile mints in-process.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    import httpx
-
-    import triune.inner.databricks_executor as db_exec
-    import triune.inner.openai_agents_sdk_executor as oa_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    sdk_auth = httpx.Auth()
-    monkeypatch.setattr(oa_exec, "IS_WINDOWS", True)
-    monkeypatch.setattr(
-        db_exec,
-        "_resolve_databricks_auth",
-        lambda profile: (sdk_auth, "https://example.databricks.com"),
-    )
-
-    captured: dict[str, Any] = {}
-
-    class _StubAsyncOpenAI:
-        def __init__(self, **kwargs):
-            captured.update(kwargs)
-
-    import openai as _openai_mod
-
-    with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
-        _get_openai_async_client(
-            profile="DEV",
-            host_override="https://example.databricks.com/",
-            base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-            databricks_auth_command="printf token",
-        )
-
-    assert captured["base_url"] == "https://example.databricks.com/ai-gateway/codex/v1"
-    assert captured["http_client"].auth is sdk_auth
-
-
-def test_get_openai_client_host_override_windows_profile_host_mismatch_raises(monkeypatch):
-    """Windows profile pointing at a different workspace than the gateway host must fail loud.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    import httpx
-
-    import triune.inner.databricks_executor as db_exec
-    import triune.inner.openai_agents_sdk_executor as oa_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    sdk_auth = httpx.Auth()
-    monkeypatch.setattr(oa_exec, "IS_WINDOWS", True)
-    monkeypatch.setattr(
-        db_exec,
-        "_resolve_databricks_auth",
-        lambda profile: (sdk_auth, "https://other.databricks.com"),
-    )
-
-    called: dict[str, Any] = {}
-
-    class _StubAsyncOpenAI:
-        def __init__(self, **kwargs):
-            called["constructed"] = True
-
-    import openai as _openai_mod
-
-    with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
-        with pytest.raises(OSError, match=r"other\.databricks\.com") as exc_info:
-            _get_openai_async_client(
-                profile="DEV",
-                host_override="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-                databricks_auth_command="printf token",
-            )
-
-    message = str(exc_info.value)
-    assert "example.databricks.com" in message
-    assert "DEV" in message
-    assert "constructed" not in called
-
-
-def test_get_openai_client_host_override_windows_without_profile_raises(monkeypatch):
-    """Windows with no profile must fail loud instead of shelling out to a nonexistent 'sh'.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    import triune.inner.openai_agents_sdk_executor as oa_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    monkeypatch.setattr(oa_exec, "IS_WINDOWS", True)
-
-    class _ExplodingShellAuth:
-        def __init__(self, *_a, **_kw):
-            raise AssertionError("_ShellCommandBearerAuth constructed on Windows")
-
-    monkeypatch.setattr(oa_exec, "_ShellCommandBearerAuth", _ExplodingShellAuth)
-
-    with pytest.raises(OSError, match="Databricks profile"):
-        _get_openai_async_client(
-            profile=None,
-            host_override="https://example.databricks.com/",
-            base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-            databricks_auth_command="printf token",
-        )
-
-
-def test_get_openai_client_host_override_requires_base_url(monkeypatch):
-    """ucode host override fails loud when ucode omits the base URL.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-
-    with pytest.raises(OSError, match="GATEWAY_BASE_URL"):
-        _get_openai_async_client(
-            profile="missing-profile",
-            host_override="https://example.databricks.com/",
-            databricks_auth_command="printf token",
-        )
-
-
-def test_get_openai_client_host_override_requires_auth_command(monkeypatch):
-    """ucode host override fails loud when ucode omits the auth command.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-
-    with pytest.raises(OSError, match="GATEWAY_AUTH_COMMAND"):
-        _get_openai_async_client(
-            profile="missing-profile",
-            host_override="https://example.databricks.com/",
-            base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-        )
-
-
-def test_get_openai_client_api_key_falls_back_to_env_base_url(monkeypatch):
-    """A spec-level api_key with NO override honors ambient ``OPENAI_BASE_URL``.
-
-    Regression for the residual gateway 401 (continuation-turn daemon
-    spawns): the api_key is frequently a gateway credential (e.g. a
-    Databricks Unity Gateway PAT detected from ``OPENAI_API_KEY``), and the
-    companion base_url can be dropped on the daemon → runner → harness
-    propagation chain (the spec-auth bake omits it when ``OPENAI_BASE_URL``
-    is absent at materialization time; a reused local daemon may predate the
-    env var). Without the ambient fallback, the gateway PAT is sent to
-    ``api.openai.com`` and 401s. The runner inherits ``OPENAI_BASE_URL``, so
-    honoring it here keeps the gateway target present on every turn.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.example.com/ai-gateway/openai/v1")
-
-    captured: dict[str, Any] = {}
-
-    class _StubAsyncOpenAI:
-        def __init__(self, **kwargs):
-            captured.update(kwargs)
-
-    import openai as _openai_mod
-
-    with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
-        _get_openai_async_client(api_key="dapi-gateway-token", base_url_override=None)
-
-    assert captured["api_key"] == "dapi-gateway-token"
-    assert captured["base_url"] == "https://gateway.example.com/ai-gateway/openai/v1", (
+    assert captured["api_key"] == "synthetic-token"
+    assert captured["base_url"] == "https://gateway.example.com/v1", (
         "A spec-level api_key with no base_url override must fall back to the "
-        "ambient OPENAI_BASE_URL the runner inherits; routing to api.openai.com "
-        "(base_url=None) sends a gateway PAT to OpenAI and 401s."
+        "ambient OPENAI_BASE_URL the runner inherits."
     )
+    await captured["http_client"].aclose()
 
 
-def test_get_openai_client_api_key_override_wins_over_env_base_url(monkeypatch):
+async def test_get_openai_client_api_key_override_wins_over_env_base_url(monkeypatch):
     """An explicit base_url override wins over the ambient ``OPENAI_BASE_URL``.
 
     The baked ``executor.auth.base_url`` (threaded via
@@ -2246,19 +2076,18 @@ def test_get_openai_client_api_key_override_wins_over_env_base_url(monkeypatch):
 
     with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
         _get_openai_async_client(
-            api_key="dapi-gateway-token",
+            api_key="synthetic-token",
             base_url_override="https://spec-gateway.example.com/openai/v1",
         )
 
     assert captured["base_url"] == "https://spec-gateway.example.com/openai/v1"
+    await captured["http_client"].aclose()
 
 
-def test_get_openai_client_api_key_no_env_defaults_to_openai(monkeypatch):
+async def test_get_openai_client_api_key_no_env_defaults_to_openai(monkeypatch):
     """A genuine OpenAI key with no gateway anywhere still defaults to OpenAI.
 
-    With no override and no ambient ``OPENAI_BASE_URL``, ``base_url`` stays
-    ``None`` so the AsyncOpenAI client targets ``api.openai.com`` — the
-    correct behavior for a real ``sk-...`` key.
+    Pin the resolved endpoint so the SDK cannot re-read a changed environment.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
@@ -2278,10 +2107,11 @@ def test_get_openai_client_api_key_no_env_defaults_to_openai(monkeypatch):
         _get_openai_async_client(api_key="sk-real-openai-key", base_url_override=None)
 
     assert captured["api_key"] == "sk-real-openai-key"
-    assert captured["base_url"] is None
+    assert captured["base_url"] == "https://api.openai.com/v1"
+    await captured["http_client"].aclose()
 
 
-def test_get_openai_client_no_profile_honors_env_vars(monkeypatch):
+async def test_get_openai_client_no_profile_honors_env_vars(monkeypatch):
     """Without an explicit profile, the env-var branch still works.
 
     :param monkeypatch: Pytest monkeypatch fixture.
@@ -2291,7 +2121,7 @@ def test_get_openai_client_no_profile_honors_env_vars(monkeypatch):
     monkeypatch.setenv("OPENAI_BASE_URL", "https://env-host.example.com/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "env-key")
 
-    captured: dict[str, str] = {}
+    captured: dict[str, Any] = {}
 
     class _StubAsyncOpenAI:
         def __init__(self, **kwargs):
@@ -2300,244 +2130,42 @@ def test_get_openai_client_no_profile_honors_env_vars(monkeypatch):
     import openai as _openai_mod
 
     with patch.object(_openai_mod, "AsyncOpenAI", _StubAsyncOpenAI, create=True):
-        _get_openai_async_client(profile=None)
+        _get_openai_async_client()
 
     assert captured["base_url"] == "https://env-host.example.com/v1"
     assert captured["api_key"] == "env-key"
-    assert "http_client" not in captured
+    assert not captured["http_client"].follow_redirects
+    await captured["http_client"].aclose()
 
 
 def test_get_openai_client_model_service_without_provider_fails_loudly(monkeypatch):
-    """A model-service name alone does not imply ambient Databricks routing.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
     from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
 
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    with pytest.raises(ValueError, match="No provider credentials"):
+    with pytest.raises(OSError, match="OPENAI_API_KEY"):
         _get_openai_async_client(model="production.agents.support_assistant")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6ddcbcb5bf4972"
 )
-def test_get_openai_client_unpinned_model_does_not_route_to_databricks(monkeypatch):
-    """An unpinned model is not a Databricks signal.
-
-    Leaving the model unset means "use the provider default", not
-    "this is Databricks-hosted". Routing it to ambient Databricks auth
-    made a credential-less OpenAI agent fail with an "install
-    databricks-sdk" error instead of naming the missing OpenAI key.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
+def test_get_openai_client_unpinned_model_requires_connection(monkeypatch):
     from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
 
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    with pytest.raises(ValueError, match="no model is pinned"):
+    with pytest.raises(OSError, match="OPENAI_API_KEY"):
         _get_openai_async_client(model=None)
 
 
-def test_get_openai_client_databricks_model_still_uses_ambient_auth(monkeypatch):
-    """A ``databricks-`` model keeps the ambient Databricks fallback.
-
-    Guards the unpinned-model fix from over-reaching into the legacy
-    Databricks routing path.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-
-    calls: list[str | None] = []
-
-    def _fake_resolve(profile=None, **kwargs):
-        calls.append(profile)
-        return httpx.BasicAuth("token", ""), "https://example.databricks.com"
-
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _fake_resolve)
-
-    client = _get_openai_async_client(model="databricks-gpt-5-5")
-
-    assert calls == [None], "a 'databricks-' model must still resolve ambient Databricks auth"
-    assert (
-        str(client.base_url).rstrip("/") == "https://example.databricks.com/ai-gateway/openai/v1"
-    )
-
-
-def test_get_openai_client_invalid_profile_raises_auth_error(monkeypatch):
-    """An invalid profile raises ``DatabricksAuthError`` with login instructions.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    import pytest
-
-    import triune.inner.databricks_executor as db_exec
-    from triune.inner.databricks_executor import DatabricksAuthError
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    def _failing_config(**_kw):
-        raise ValueError("no credentials")
-
-    monkeypatch.setattr(_sdk_config_mod, "Config", _failing_config)
-    monkeypatch.setattr(db_exec, "_read_databrickscfg", lambda _p: None)
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-
-    with pytest.raises(DatabricksAuthError, match="databricks auth login -p dogfood"):
-        _get_openai_async_client(profile="dogfood")
-
-
-def test_get_openai_client_invalid_profile_with_env_fallback_warns(monkeypatch, caplog):
-    """Profile auth failure with OPENAI_BASE_URL available warns and falls through.
-
-    When ``_get_openai_async_client`` is called with a named profile that
-    cannot be resolved (``DatabricksAuthError``), but ``OPENAI_BASE_URL``
-    is set, the function must:
-
-      1. Log a warning mentioning the profile name and the fallback.
-      2. Return a client configured from OPENAI_BASE_URL, NOT re-raise.
-
-    This preserves backward compatibility for CI environments (OIDC tokens
-    injected via OPENAI_BASE_URL) that specify a profile in the agent spec
-    but rely on env-var credentials at runtime.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param caplog: Pytest log capture fixture.
-    """
-    import logging
-
-    import triune.inner.databricks_executor as db_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    def _failing_config(**_kw):
-        raise ValueError("no credentials")
-
-    monkeypatch.setattr(_sdk_config_mod, "Config", _failing_config)
-    monkeypatch.setattr(db_exec, "_read_databrickscfg", lambda _p: None)
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.databricks.com/serving-endpoints")
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-
-    with caplog.at_level(logging.WARNING):
-        client = _get_openai_async_client(profile="dogfood")
-
-    # Should not raise — fell through to OPENAI_BASE_URL.
-    # A warning must be emitted so the fallback is not silent.
-    assert any(
-        "dogfood" in record.message and "OPENAI_BASE_URL" in record.message
-        for record in caplog.records
-    ), (
-        f"Expected a warning mentioning 'dogfood' and 'OPENAI_BASE_URL'. "
-        f"Got: {[r.message for r in caplog.records]}"
-    )
-
-    # Client must use OPENAI_BASE_URL, not the (failed) profile host.
-    assert client.base_url.host == "example.databricks.com", (
-        f"Expected client to use OPENAI_BASE_URL host 'example.databricks.com', "
-        f"got {client.base_url.host!r}. The profile-failure fallthrough may be broken."
-    )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb58e49bc11b32"
-)
-def test_get_openai_client_missing_databricks_sdk_raises_actionable_error(monkeypatch):
-    """Missing ``databricks-sdk`` with no env-var fallback gives an actionable error.
-
-    When a Databricks-hosted model is requested, ``databricks-sdk`` is not
-    installed, and no ``OPENAI_API_KEY``/``OPENAI_BASE_URL`` fallback is
-    available, the function must raise ``ImportError`` with install
-    instructions — not crash with an opaque traceback.
-
-    Regression test: the SDK-missing path must fail loudly, not silently.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    import pytest
-
-    import triune.inner.databricks_executor as db_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    def _import_error(*_args, **_kw):
-        raise ImportError("No module named 'databricks.sdk'")
-
-    monkeypatch.setattr(db_exec, "_resolve_databricks_auth", _import_error)
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-
-    with pytest.raises(ImportError, match="pip install"):
-        _get_openai_async_client(profile=None, model="databricks-gpt-5")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c364b3ada1f5e5"
-)
-def test_get_openai_client_missing_databricks_sdk_with_env_falls_through(monkeypatch, caplog):
-    """Missing ``databricks-sdk`` with OPENAI_API_KEY set falls through gracefully.
-
-    When ``databricks-sdk`` is absent but env-var credentials are available,
-    the function should log a warning and return a client configured from the
-    env vars — not crash.
-
-    Regression test: a missing ``databricks-sdk`` must degrade to the
-    env-var client with a warning, not crash.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param caplog: Pytest log capture fixture.
-    """
-    import logging
-
-    import triune.inner.databricks_executor as db_exec
-    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
-
-    def _import_error(*_args, **_kw):
-        raise ImportError("No module named 'databricks.sdk'")
-
-    monkeypatch.setattr(db_exec, "_resolve_databricks_auth", _import_error)
-    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-
-    with caplog.at_level(logging.WARNING):
-        client = _get_openai_async_client(profile="dev", model="databricks-gpt-5")
-
-    assert any("databricks-sdk" in record.message for record in caplog.records), (
-        f"Expected a warning about missing databricks-sdk. "
-        f"Got: {[r.message for r in caplog.records]}"
-    )
-    assert client is not None
-
-
 def test_run_turn_auth_error_yields_actionable_message(monkeypatch):
-    """``run_turn`` yields the actionable ``DatabricksAuthError`` message,
-    not the raw ``__cause__`` string.
+    from triune.inner.openai_agents_sdk_executor import _GatewayAuthError
 
-    When the agents SDK raises a ``DatabricksAuthError`` (e.g. from
-    ``_DatabricksBearerAuth.auth_flow`` when the OAuth refresh token has
-    expired), the ``ExecutorError.message`` must be the high-level
-    "Run: databricks auth login -p X" guidance — not the underlying SDK
-    exception text like "token expired".
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    # DatabricksAuthError carries the actionable message; its __cause__ is
-    # the raw SDK exception that is NOT suitable to show the user.
     raw_sdk_exc = ValueError("token expired")
-    auth_error = DatabricksAuthError(
-        "Databricks authentication failed for profile 'dev'. Run: databricks auth login -p dev"
-    )
+    auth_error = _GatewayAuthError("Gateway auth command failed")
     auth_error.__cause__ = raw_sdk_exc
 
     _FakeRunner.last_calls = []
@@ -2564,15 +2192,7 @@ def test_run_turn_auth_error_yields_actionable_message(monkeypatch):
         f"Expected exactly 1 ExecutorError, got {len(error_events)}. Events: {events!r}"
     )
 
-    # The message must be the DatabricksAuthError text (actionable), not
-    # the __cause__ text ("token expired"). If str(exc.__cause__) were used
-    # instead of str(exc), this assertion would fail with "token expired".
-    assert "databricks auth login -p dev" in error_events[0].message, (
-        f"Expected actionable 'databricks auth login' guidance in message, "
-        f"got: {error_events[0].message!r}. "
-        f"If 'token expired' appears instead, auth_msg is reading exc.__cause__ "
-        f"rather than str(exc)."
-    )
+    assert "Gateway auth command failed" in error_events[0].message
     assert "token expired" not in error_events[0].message, (
         f"Raw SDK exception text leaked into the user-facing error message: "
         f"{error_events[0].message!r}. This means auth_msg is using "
@@ -2583,10 +2203,8 @@ def test_run_turn_auth_error_yields_actionable_message(monkeypatch):
 def test_run_turn_generic_error_redacts_cause_from_user_message(monkeypatch, caplog):
     """A secret in the cause's text must not leak into the user-visible ExecutorError.
 
-    Transport failures collapse into a bare "Connection error."; the
-    underlying cause can carry raw header values (e.g. a Bearer token).
-    The type name is safe to show; the cause's text is not, even though
-    it's still logged (redacted).
+    Both the SDK error and the underlying cause can echo credential values.
+    Retain the exception types and traceback frames without either message.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :param caplog: Pytest log capture fixture.
@@ -2596,7 +2214,7 @@ def test_run_turn_generic_error_redacts_cause_from_user_message(monkeypatch, cap
 
     secret = "fake-bearer-token-0123456789abcdef"
     cause = ValueError(f"Illegal header value b'Bearer {secret}'")
-    outer = RuntimeError("Connection error.")
+    outer = RuntimeError(f"Connection error. Unrecognized token {secret}")
     outer.__cause__ = cause
 
     _FakeRunner.last_calls = []
@@ -3379,7 +2997,7 @@ def test_turn_usage_cached_tokens_multi_call_sums_across_responses() -> None:
 
 
 # ── Empty-turn retry / fail-loud ────────────────────────────────────
-# The Databricks gateway occasionally returns a completed turn with no
+# A provider occasionally returns a completed turn with no
 # text, no tool calls, and no output items. ``run_turn`` retries such a
 # turn once (``_EMPTY_TURN_MAX_ATTEMPTS``) and, if still empty AND the
 # gateway billed zero output tokens, surfaces a loud retryable
@@ -3419,14 +3037,9 @@ def _nonempty_raw_response() -> _FakeRawResponse:
     return _FakeRawResponse(usage=_FakeUsage(input_tokens=10, output_tokens=1))
 
 
-def _make_databricks_executor() -> OpenAIAgentsSDKExecutor:
-    """An executor whose client points at the Databricks gateway base URL.
-
-    Matches the production path the empty-output bug occurs on.
-    """
-    client = types.SimpleNamespace(
-        base_url="https://profile-host.example.com/ai-gateway/openai/v1"
-    )
+def _make_gateway_executor() -> OpenAIAgentsSDKExecutor:
+    """Use a synthetic compatible endpoint for empty-turn recovery."""
+    client = types.SimpleNamespace(base_url="https://profile-host.example.com/v1")
     return OpenAIAgentsSDKExecutor(client=client)
 
 
@@ -3457,7 +3070,7 @@ def test_empty_turn_retries_then_succeeds() -> None:
                 raw_responses=[_nonempty_raw_response()],
             ),
         ]
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=_fake_agents_sdk(),
@@ -3510,7 +3123,7 @@ def test_empty_turn_retry_exhausted_yields_retryable_error() -> None:
             _FakeResult(events=[], final_output="", raw_responses=[_empty_raw_response()]),
             _FakeResult(events=[], final_output="", raw_responses=[_empty_raw_response()]),
         ]
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=_fake_agents_sdk(),
@@ -3568,7 +3181,7 @@ def test_tool_call_without_text_is_not_retried() -> None:
                 raw_responses=[_nonempty_raw_response()],
             ),
         ]
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=_fake_agents_sdk(),
@@ -3619,7 +3232,7 @@ def test_reasoning_only_turn_is_treated_as_empty() -> None:
                 raw_responses=[_nonempty_raw_response()],
             ),
         ]
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=_fake_agents_sdk(),
@@ -3664,7 +3277,7 @@ def test_empty_turn_with_output_tokens_is_not_errored() -> None:
             _FakeResult(events=[], final_output="", raw_responses=[_nonempty_raw_response()]),
             _FakeResult(events=[], final_output="", raw_responses=[_nonempty_raw_response()]),
         ]
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=_fake_agents_sdk(),
@@ -3738,7 +3351,7 @@ def test_empty_turn_retry_rewinds_sdk_session() -> None:
 
         fake_sdk = _fake_agents_sdk()
         fake_sdk.Runner = types.SimpleNamespace(run_streamed=_runner)
-        executor = _make_databricks_executor()
+        executor = _make_gateway_executor()
         with patch(
             "triune.inner.openai_agents_sdk_executor._ensure_agents_sdk",
             return_value=fake_sdk,
@@ -3866,7 +3479,7 @@ def test_no_compaction_item_no_compaction_event() -> None:
 def test_gateway_turn_without_sh_reports_the_auth_failure(monkeypatch, tmp_path):
     """A gateway turn on a host with no ``sh`` must name the auth failure.
 
-    The bearer-token hook launches the ucode auth command through ``sh``;
+    The bearer-token hook launches the provider auth command through ``sh``;
     native Windows has none, and the OpenAI SDK wraps the resulting
     ``FileNotFoundError`` into an opaque ``APIConnectionError``. The turn
     may still fail, but not as "Connection error.".
@@ -3874,35 +3487,27 @@ def test_gateway_turn_without_sh_reports_the_auth_failure(monkeypatch, tmp_path)
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Empty directory used as the entire ``PATH``.
     """
-    import json
     import subprocess
-    import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    import openai
 
     from triune.spec.types import RetryPolicy
 
-    class _RejectToken(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            body = json.dumps({"error": {"message": "bad token"}}).encode()
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+    def reject(request):
+        pytest.fail("A failed auth command must stop before HTTP dispatch")
 
-        def log_message(self, *_args: object) -> None:
-            return
-
-    gateway = ThreadingHTTPServer(("127.0.0.1", 0), _RejectToken)
-    threading.Thread(target=gateway.serve_forever, daemon=True).start()
+    monkeypatch.setattr(
+        openai,
+        "DefaultAsyncHttpxClient",
+        partial(openai.DefaultAsyncHttpxClient, transport=httpx.MockTransport(reject)),
+    )
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(FileNotFoundError):
         subprocess.run(["sh", "-c", "true"], check=False)
 
     executor = OpenAIAgentsSDKExecutor(
-        model="databricks-gpt-6-astra",
-        gateway_host=f"http://127.0.0.1:{gateway.server_port}",
-        base_url_override=f"http://127.0.0.1:{gateway.server_port}/v1",
+        model="gpt-5.4",
+        base_url_override="https://gateway.invalid/v1",
         gateway_auth_command="printf %s mock-token",
         retry_policy=RetryPolicy(max_retries=0),
     )
@@ -3917,9 +3522,8 @@ def test_gateway_turn_without_sh_reports_the_auth_failure(monkeypatch, tmp_path)
                 )
             )
         )
-        _run(executor.close())
     finally:
-        gateway.shutdown()
+        _run(executor.close())
 
     errors = [e for e in events if isinstance(e, ExecutorError)]
     assert errors, f"expected the turn to report its failure, got {events!r}"
@@ -3958,25 +3562,25 @@ def test_shell_command_bearer_auth_reports_missing_sh(monkeypatch, tmp_path):
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Empty directory used as the entire ``PATH``.
     """
-    from triune.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.openai_agents_sdk_executor import _GatewayAuthError
 
     monkeypatch.setenv("PATH", str(tmp_path))
 
-    with pytest.raises(DatabricksAuthError, match="`sh`"):
+    with pytest.raises(_GatewayAuthError, match="`sh`"):
         next(_shell_auth_flow("printf %s minted-token"))
 
 
 def test_shell_command_bearer_auth_reports_failed_command(caplog):
-    """A failing auth command raises the surfaced auth error and logs its stderr.
+    """A failing auth command raises the surfaced auth error without logging its stderr.
 
     :param caplog: Pytest log capture fixture.
     """
     import logging
 
-    from triune.inner.databricks_executor import DatabricksAuthError
+    from triune.inner.openai_agents_sdk_executor import _GatewayAuthError
 
     with caplog.at_level(logging.ERROR, logger="triune.inner.openai_agents_sdk_executor"):
-        with pytest.raises(DatabricksAuthError, match=r"exit 3"):
+        with pytest.raises(_GatewayAuthError, match=r"exit 3"):
             next(_shell_auth_flow("echo 'no cached OAuth token' >&2; exit 3"))
 
-    assert "no cached OAuth token" in caplog.text
+    assert "no cached OAuth token" not in caplog.text

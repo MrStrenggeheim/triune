@@ -1723,11 +1723,11 @@ def test_harness_error_response_error_parses_runner_error_bodies(
         # web UI can de-duplicate it against the persisted error item.
         (
             {
-                "code": "databricks_sign_in_pending",
+                "code": "sign_in_pending",
                 "message": "Codex is waiting for a sign-in.",
             },
             {
-                "code": "databricks_sign_in_pending",
+                "code": "sign_in_pending",
                 "message": "Codex is waiting for a sign-in.",
             },
         ),
@@ -3045,15 +3045,15 @@ def test_clone_os_env_spec_preserves_all_sandbox_fields() -> None:
 
     sandbox = OSEnvSandboxSpec(
         type="darwin_seatbelt",
-        read_paths=["~/.databrickscfg"],
+        read_paths=["~/.config/example/client.toml"],
         write_paths=["."],
         write_files=["~/.ssh/known_hosts"],
         allow_network=True,
         cwd_allow_hidden=[".git", ".venv"],
         cwd_hidden_scan_max_entries=12345,
         cwd_hidden_scan_overflow="warn",
-        env_passthrough=["DATABRICKS_HOST", "DATABRICKS_TOKEN"],
-        egress_rules=["GET api.github.com/repos/databricks/*/**"],
+        env_passthrough=["SERVICE_HOST", "SERVICE_TOKEN"],
+        egress_rules=["GET api.github.com/repos/example/*/**"],
         egress_allow_private_destinations=True,
     )
     spec = OSEnvSpec(
@@ -4136,9 +4136,9 @@ def _spec_with_subagent_harness(harness: str) -> SimpleNamespace:
 @pytest.mark.parametrize(
     ("harness", "model"),
     [
-        pytest.param("claude-native", "databricks-claude-sonnet-4-6", id="claude-native"),
-        pytest.param("codex-native", "databricks-gpt-5-4", id="codex-native"),
-        pytest.param("claude-sdk", "databricks-claude-sonnet-4-6", id="claude-sdk"),
+        pytest.param("claude-native", "claude-sonnet-4-6", id="claude-native"),
+        pytest.param("codex-native", "gpt-5-4", id="codex-native"),
+        pytest.param("claude-sdk", "claude-sonnet-4-6", id="claude-sdk"),
     ],
 )
 @pytest.mark.skipif(
@@ -4503,20 +4503,12 @@ async def test_sys_session_send_model_rejected_for_unplumbed_harness(
 @pytest.mark.parametrize(
     ("harness", "model", "expected_rule"),
     [
-        pytest.param(
-            "claude-native", "databricks-gpt-5-4", "only runs Claude models", id="gpt-on-claude"
-        ),
+        pytest.param("claude-native", "gpt-5-4", "only runs Claude models", id="gpt-on-claude"),
         pytest.param(
             "codex-native",
-            "databricks-claude-sonnet-4-6",
+            "claude-sonnet-4-6",
             "only runs codex-compatible models",
             id="claude-on-codex",
-        ),
-        pytest.param(
-            "claude-native",
-            "databricks-meta-llama-3.3-70b-instruct",
-            "only runs Claude models",
-            id="unknown-family-on-claude",
         ),
     ],
 )
@@ -4661,10 +4653,7 @@ def _spec_with_real_subagent(harness: str) -> AgentSpec:
     """
     Build a real parent :class:`AgentSpec` with one ``worker`` sub-agent.
 
-    Unlike :func:`_spec_with_subagent_harness` (a structural stub), this
-    is a fully-typed spec the model-provider resolution can walk — the
-    normalization gate resolves ``executor.auth`` / ``profile`` / config
-    providers on the sub-spec.
+    The nested executor can carry explicit provider settings for the worker.
 
     :param harness: The sub-agent's declared harness, e.g.
         ``"claude-native"``.
@@ -4695,7 +4684,6 @@ def _isolate_model_providers(
     :param yaml_text: The config contents, e.g. a ``providers:`` block.
     """
     isolate_provider_resolution(monkeypatch, tmp_path)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     (tmp_path / "config.yaml").write_text(yaml_text)
 
 
@@ -4777,94 +4765,14 @@ async def _dispatch_model_send(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("harness", "model", "expected"),
-    [
-        pytest.param(
-            "claude-native",
-            "claude-sonnet-4-6",
-            "databricks-claude-sonnet-4-6",
-            id="canonical-claude-localized",
-        ),
-        pytest.param(
-            "codex-native", "gpt-5-4", "databricks-gpt-5-4", id="canonical-gpt-localized"
-        ),
-        pytest.param(
-            "claude-native",
-            "databricks-claude-sonnet-4-6",
-            "databricks-claude-sonnet-4-6",
-            id="already-local-unchanged",
-        ),
-        pytest.param(
-            "claude-native",
-            "us.anthropic.claude-sonnet-4-6",
-            "us.anthropic.claude-sonnet-4-6",
-            id="non-mechanical-passthrough",
-        ),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd1de8dbc279cd"
-)
-async def test_sys_session_send_localizes_canonical_model_for_gateway_child(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    harness: str,
-    model: str,
-    expected: str,
-) -> None:
-    """
-    A gateway-routed child persists the gateway-local spelling.
-
-    With a Databricks default provider, a bare canonical vendor id
-    (``claude-sonnet-4-6``) would die at the gateway ("model not
-    found"); the gate must persist the ``databricks-``-prefixed
-    spelling as ``model_override`` — and ONLY for mechanical ids:
-    already-local and vendor-prefixed shapes pass through verbatim.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir for the isolated provider config.
-    :param harness: The sub-agent harness under test.
-    :param model: The requested per-dispatch model id.
-    :param expected: The id the create body must persist.
-    """
-    _isolate_model_providers(
-        monkeypatch,
-        tmp_path,
-        "providers:\n  workspace:\n    kind: databricks\n    profile: prof-a\n    default: true\n",
-    )
-    result = await _dispatch_model_send(
-        monkeypatch,
-        agent_spec=_spec_with_real_subagent(harness),
-        model=model,
-        conv_id="conv_parent_norm_gateway",
-    )
-    payload = json.loads(result.output)
-    assert payload["status"] == "launching"
-    # The persisted override is the localized id — this is the value the
-    # server stores and the harness launch consumes.
-    assert len(result.create_bodies) == 1
-    assert result.create_bodies[0]["model_override"] == expected
-
-
-@pytest.mark.asyncio
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1a0f0cd7289fef"
 )
-async def test_sys_session_send_strips_gateway_prefix_for_vendor_direct_child(
+async def test_sys_session_send_preserves_explicit_provider_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """
-    A vendor-direct child persists the bare canonical spelling.
-
-    With an Anthropic API-key default provider, a ``databricks-``
-    prefixed id would be rejected by the vendor API; the gate must
-    strip the prefix before persisting.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir for the isolated provider config.
-    """
+    """A configured provider must receive the exact selected model."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     _isolate_model_providers(
         monkeypatch,
@@ -4880,13 +4788,12 @@ async def test_sys_session_send_strips_gateway_prefix_for_vendor_direct_child(
     result = await _dispatch_model_send(
         monkeypatch,
         agent_spec=_spec_with_real_subagent("claude-native"),
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         conv_id="conv_parent_norm_direct",
     )
     payload = json.loads(result.output)
     assert payload["status"] == "launching"
     assert len(result.create_bodies) == 1
-    # Stripped: the vendor API only routes the bare canonical id.
     assert result.create_bodies[0]["model_override"] == "claude-opus-4-8"
 
 
@@ -4903,7 +4810,7 @@ async def test_sys_session_send_preserves_acp_model_id_through_launch(
     from triune.runner.app import _build_spawn_env_from_spec
     from triune.spec.types import ProviderAuth
 
-    model = "databricks-gpt-5-4"
+    model = "team/model-5.4"
     _isolate_model_providers(
         monkeypatch,
         tmp_path,
@@ -4956,9 +4863,7 @@ async def test_sys_session_send_passes_model_through_when_provider_undeterminabl
     """
     An undeterminable child provider leaves the requested id untouched.
 
-    The structural sub-spec stub has no auth/profile attributes, so
-    provider resolution degrades to "none" — the gate must neither
-    crash the dispatch nor guess a transform.
+    The worker stub has no provider settings.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir for the isolated provider config.
@@ -4982,26 +4887,11 @@ async def test_sys_session_send_passes_model_through_when_provider_undeterminabl
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0e021baaf368e0"
 )
-async def test_sys_session_send_family_guard_runs_before_normalization(
+async def test_sys_session_send_family_guard_quotes_requested_model(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """
-    The family guard fires on the RAW requested id, before any localize.
-
-    A GPT id on a claude worker must be rejected quoting exactly what
-    the caller sent (``gpt-5-4``, not ``databricks-gpt-5-4``) and no
-    child may be created — even though the gateway provider would have
-    localized the id had the guard passed.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir for the isolated provider config.
-    """
-    _isolate_model_providers(
-        monkeypatch,
-        tmp_path,
-        "providers:\n  workspace:\n    kind: databricks\n    profile: prof-a\n    default: true\n",
-    )
+    _isolate_model_providers(monkeypatch, tmp_path, "providers: {}\n")
     result = await _dispatch_model_send(
         monkeypatch,
         agent_spec=_spec_with_real_subagent("claude-native"),
@@ -13561,16 +13451,16 @@ _SSE_RESPONSE_FAILED_SIGN_IN = (
     "event: response.failed\ndata: "
     '{"type":"response.failed","response":{"status":"failed"},'
     '"error":{"message":"The agent is waiting for a sign-in in this session\'s terminal.",'
-    '"code":"databricks_sign_in_pending"}}\n\n'
+    '"code":"sign_in_pending"}}\n\n'
 )
 _SIGN_IN_PROMPT_SCREEN = (
-    "dbcert: If the browser does not open automatically, please open the following URL:\n"
-    "\n\thttps://example.okta.com/oauth2/v1/authorize?client_id=0oa1&state=T4IU\n\n"
+    "Sign in to continue. Open this URL in your browser.\n"
+    "\n\thttps://login.example.invalid/oauth2/authorize?client_id=demo&state=test\n\n"
 )
 _SIGNED_IN_SCREENS = {
-    # Codex draws inline: dbcert's lines stay above its banner.
+    # Codex draws inline, leaving the login prompt above its banner.
     "codex-native": (
-        _SIGN_IN_PROMPT_SCREEN + "dbcert: All credentials successfully written\n"
+        _SIGN_IN_PROMPT_SCREEN + "Sign-in complete\n"
         "╭── OpenAI Codex (v0.156.1) ──╮\n"
         "› Ask Codex to do anything\n"
     ),
@@ -13592,7 +13482,7 @@ async def test_sign_in_pending_failure_posts_a_notice_once_the_agent_is_ready(
     rotated: bool,
 ) -> None:
     """
-    A turn that failed on a pending Databricks sign-in is followed by one "signed in" notice.
+    A turn that failed on a pending sign-in is followed by one "signed in" notice.
 
     The runner watches the session's pane after the failure. While the sign-in
     prompt is on screen nothing is posted. Once the prompt is gone and the
@@ -13677,7 +13567,7 @@ async def test_sign_in_pending_failure_posts_a_notice_once_the_agent_is_ready(
             if url.endswith(f"/v1/sessions/{conv}/events")
             and isinstance(body, dict)
             and body.get("type") == "external_conversation_item"
-            and body["data"]["item_data"].get("code") == "databricks_sign_in_completed"
+            and body["data"]["item_data"].get("code") == "sign_in_completed"
         ]
 
     async with _runner_test_client(app) as http:
@@ -13705,7 +13595,7 @@ async def test_sign_in_pending_failure_posts_a_notice_once_the_agent_is_ready(
     agent = "Codex" if harness == "codex-native" else "Claude Code"
     assert notice["data"]["item_type"] == "error"
     assert item["level"] == "info"
-    assert item["title"] == "Signed in to Databricks"
+    assert item["title"] == "Signed in"
     assert item["message"] == f"{agent} is ready. Send your message again."
     # The prompt screen was seen (and ignored) before the agent came up.
     assert reads >= 3

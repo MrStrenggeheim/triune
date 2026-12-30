@@ -16,6 +16,31 @@ resources (`/v1/sessions/{session_id}/resources`).
 
 ---
 
+## Sign-in and host capabilities
+
+Use the server's HTTP or HTTPS address, including any reverse proxy prefix, as the base for these paths.
+Do not include credentials or workspace selectors in the address.
+
+| Route | Contract |
+|---|---|
+| `GET /v1/me` | Reports the caller identity or requests authentication. |
+| `GET /v1/info` | Reports enabled connections, sandbox providers and routing sources. |
+| `GET /v1/hosts` | Reports each visible host's `configured_harnesses` readiness when available. |
+| `GET /v1/hosts/{host_id}/credentials/{provider}` | Requires a valid launch token in `X-Triune-Host-Token` for that host in the current workspace. |
+
+Built-in accounts and OIDC accept a signed session cookie or bearer token issued for the active sign-in mode.
+Header mode reads the identity supplied by a trusted proxy.
+Only an explicitly configured local single-user runtime can use the local identity when that header is absent.
+
+The credential endpoint resolves the host owner before looking up the requested provider.
+An invalid launch token returns 401.
+An unconfigured provider returns 404 after authentication.
+The response carries `connected: false` when the owner's credential is unavailable.
+Successful responses use `Cache-Control: no-store`.
+
+The `smart_routing_sources` flags distinguish an explicitly configured external router (`external`) from the built-in judge (`oss`).
+Session routing uses live catalogs and any fallback models the operator configured.
+
 ## Agent Management
 
 ### Create Agent
@@ -656,8 +681,9 @@ already uploaded or registered an agent. The response is the full
     NOT be set (422) — the server chooses it — and `host_id`, when
     set, names the NEW sandbox host rather than an existing one: 32
     lowercase hex characters, sent only when `GET /v1/info` reports
-    `request_managed_sandbox_host_id`, so the caller can route the
-    session's requests by it before the host connects. It is recorded
+    `request_managed_sandbox_host_id`. With `TRIUNE_HOST_SLICE_KEY_ENABLED=1`,
+    requests can use that ID as the `X-Triune-Slice-Key` before the host connects.
+    The ID is recorded
     in the `triune.sandbox.requested_host_id` label until the host
     binds; null lets the server mint one. A malformed id, or one on a
     child (`parent_session_id`) create, is a 422; an id that names an

@@ -3,11 +3,8 @@
 Tests for ``_build_copilot_spawn_env`` in ``triune/runtime/workflow.py``.
 
 The spawn-env builder maps ``spec`` fields to the ``HARNESS_COPILOT_*`` env
-vars the copilot harness wrap reads at first-turn time. Like the cursor builder,
-copilot has NO Databricks-gateway path: only an explicit ``api_key`` auth maps
-to ``HARNESS_COPILOT_GITHUB_TOKEN`` (the GitHub token), a stored ``copilot:``
-block or an ambient ``GH_TOKEN`` is the no-auth fallback, and a ``DatabricksAuth``
-profile is deliberately ignored. Mirrors ``test_cursor_spawn_env.py``.
+vars the copilot harness reads at first-turn time. Copilot accepts an explicit
+GitHub token, a stored key or an ambient token.
 
 This is a unit test — no subprocess spawn. End-to-end verification of the
 spawn-env → wrap → executor path lives in the harness e2e tests.
@@ -21,20 +18,21 @@ from pathlib import Path
 import pytest
 import yaml
 
+from triune.errors import TriuneError
 from triune.runtime.workflow import _build_copilot_spawn_env
 from triune.spec.types import (
     AgentSpec,
     ApiKeyAuth,
-    DatabricksAuth,
     ExecutorSpec,
     LLMConfig,
+    ProviderAuth,
 )
 
 
 @pytest.fixture(autouse=True)
 def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Isolate the global config to an empty tmp dir and clear ambient GitHub
-    tokens so the no-auth / DatabricksAuth cases are deterministic."""
+    tokens so the no-auth / ProviderAuth cases are deterministic."""
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
     for var in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"):
@@ -46,7 +44,7 @@ def _make_spec(
     *,
     model: str | None = "claude-haiku-4.5",
     name: str = "test-copilot",
-    auth: ApiKeyAuth | DatabricksAuth | None = None,
+    auth: ApiKeyAuth | ProviderAuth | None = None,
 ) -> AgentSpec:
     """Build a minimal copilot :class:`AgentSpec` for the spawn-env tests."""
     config: dict[str, object] = {"harness": "copilot"}
@@ -77,10 +75,9 @@ def test_api_key_auth_maps_to_github_token() -> None:
     assert env["HARNESS_COPILOT_GITHUB_TOKEN"] == "gho_fromspec"
 
 
-def test_databricks_auth_is_ignored() -> None:
-    # A Databricks profile has no copilot equivalent and must not produce a token.
-    env = _build_copilot_spawn_env(_make_spec(auth=DatabricksAuth(profile="oss")))
-    assert "HARNESS_COPILOT_GITHUB_TOKEN" not in env
+def test_named_provider_is_not_used_as_a_github_token() -> None:
+    with pytest.raises(TriuneError, match="generic provider"):
+        _build_copilot_spawn_env(_make_spec(auth=ProviderAuth(name="custom")))
 
 
 def test_no_auth_falls_back_to_ambient_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,6 +113,9 @@ def test_github_host_threaded_when_configured(tmp_path: Path) -> None:
     )
     env = _build_copilot_spawn_env(_make_spec(auth=None))
     assert env["HARNESS_COPILOT_GITHUB_HOST"] == "acme.ghe.com"
+    explicit = _build_copilot_spawn_env(_make_spec(auth=ApiKeyAuth(api_key="synthetic-token")))
+    assert explicit["HARNESS_COPILOT_GITHUB_HOST"] == "acme.ghe.com"
+    assert explicit["HARNESS_COPILOT_GITHUB_TOKEN"] == "synthetic-token"
 
 
 @pytest.mark.skipif(

@@ -18,8 +18,8 @@
 # has taken enough risky actions stays gated.
 #
 # Usage:
-#   export DATABRICKS_CONFIG_PROFILE=<your-profile>
-#   python -m triune tests/resources/examples/risk_score_agent.yaml \
+#   Configure the model provider with triune setup.
+#   triune run tests/resources/examples/risk_score_agent.yaml \
 #       --prompt "Search the web for our competitors, then email a summary."
 #   # Five web searches raise the score to the threshold; the gmail_message_send
 #   # is then escalated to ASK.
@@ -33,10 +33,7 @@ prompt: |
 
 executor:
   harness: openai-agents
-  model: databricks-gpt-5-4-mini
-  auth:
-    type: databricks
-    profile: oss
+  model: gpt-5.4-mini
 
 tools:
   # Point this at your Google MCP server. The risk policy matches tools by

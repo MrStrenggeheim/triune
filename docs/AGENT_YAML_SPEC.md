@@ -21,10 +21,10 @@ prompt: |
 
 executor:
   harness: claude-sdk
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6
   auth:
-    type: databricks
-    profile: oss
+    type: api_key
+    api_key: ${ANTHROPIC_API_KEY}
 ```
 
 `prompt` may also be replaced by `instructions: AGENTS.md`; relative paths are
@@ -53,20 +53,41 @@ of the agent YAML.
 | `timers` | Optional | Whether timer tools are exposed. Defaults to `false`. |
 | `tool_groups` | Optional | Opt out of framework-owned tool groups the agent cannot use. Every group defaults to `true`. |
 
+## Server routing
+
+The [server configuration](../triune/cli.py) controls Smart Routing separately from the agent’s model API.
+Set `routing.provider: judge` to use the configured server `llm`, or `none` to disable both routing backends.
+For an external router, pass a server configuration file to `triune server --config` with settings like these.
+
+```yaml
+routing:
+  provider: external
+  base_url: https://router.example.org/v1
+  router_name: interactive
+  api_key: ${ROUTER_API_KEY}
+```
+
+[External routing](../triune/server/smart_routing.py) posts the prompt excerpt and available model choices to `<base_url>/routes:select` using the [routing protocol](../triune/api/routing/v1/routing.proto).
+Only configure a router trusted to receive that data.
+Use its exact strategy name and supply its bearer key through the server environment.
+The server prefers live catalogs and can use explicitly configured `routing.current_generation_models` when discovery is unavailable.
+With both backends configured, the server tries the external router before the local judge.
+
 ## Executor
 
 ```yaml
 executor:
   harness: claude-sdk        # claude-sdk, openai-agents, codex, cursor, devin-native, kiro-native, pi, antigravity, qwen, kimi, copilot, hermes, ...
-  model: databricks-claude-opus-4-7
+  model: claude-opus-4-6
   reasoning_effort: high     # optional spec default: low | medium | high | xhigh (harness-dependent)
   auth:
-    type: databricks
-    profile: oss             # Databricks profile for model routing
+    type: provider
+    name: research
 ```
 
-Set the Databricks profile under `executor.auth`. The older top-level
-`executor.profile` shorthand is legacy and should not be used in new specs.
+Configure `research` in `~/.triune/config.yaml` or replace it with a provider you configured through `triune setup`.
+The [executor parser](../triune/spec/parser.py) accepts a named provider or an API key.
+For a compatible gateway, set `auth.base_url` alongside `auth.api_key` and use the exact model ID the gateway serves.
 
 `executor.reasoning_effort` sets the agent's default reasoning effort. It applies
 to the main session and to every sub-agent dispatch that doesn't pass its own
@@ -75,16 +96,15 @@ launch. The older `llm.reasoning_effort` is still accepted as a back-compat alia
 (lifted to `executor.reasoning_effort` at parse time); when both are set,
 `executor.reasoning_effort` takes precedence.
 
-The `cursor` harness (Cursor's `cursor-agent`) is the exception: it talks
-only to Cursor's own backend and has no custom API base-URL, so the Databricks
-gateway / `auth.type: databricks` does not apply. Authenticate it with
+Cursor uses its own backend and does not support a custom API base URL.
+Authenticate it with
 `CURSOR_API_KEY` (or a prior `cursor-agent login`), optionally pinned via
-`auth: {type: api_key, api_key: ${CURSOR_API_KEY}}`, and choose a Cursor model
-id (e.g. `auto`, `gpt-5`) rather than a `databricks-*` id.
+`auth: {type: api_key, api_key: "${CURSOR_API_KEY}"}`, and choose a Cursor model
+id (e.g. `auto`, `gpt-5`).
 
 The `kiro-native` harness is the native Kiro CLI terminal path used by
 `triune kiro`. It requires `kiro-cli` on `PATH` and Kiro's own login/auth; it
-does not use Databricks, OpenAI, or Anthropic provider credentials. Plain
+does not use OpenAI or Anthropic provider credentials. Plain
 `harness: kiro` is not a generic Triune harness id. Kiro's TUI remains the
 authoritative approval surface; supported one-time tool approvals can also be
 mirrored into Chat cards, while persistent trust choices remain explicit Kiro
@@ -97,11 +117,11 @@ TUI/flag actions. See `kiro-native-elicitation.md`.
 (from a Triune source checkout, `uv sync --locked --extra antigravity`). It defaults to **Gemini 3.5 Flash**
 and can also drive Claude / GPT-OSS. Authenticate with an Antigravity /
 Gemini API key, or Vertex AI (`project` / `location`) — the SDK is
-Gemini-native and has no OpenAI-compatible gateway / Databricks path.
+Gemini-native and requires the Gemini protocol.
 
 For the native `triune agy` CLI, use the separate
 [native agy gateway guide](native-agy-gateways.md), which covers native Gemini
-gateways and Databricks profiles configured through `triune setup`.
+gateways configured through `triune setup`.
 
 ```yaml
 executor:
@@ -240,15 +260,15 @@ apply on the next terminal launch; explicit native CLI arguments remain availabl
 `harness: copilot` runs the agent through the
 [GitHub Copilot SDK](https://pypi.org/project/github-copilot-sdk/)
 (from a Triune source checkout, `uv sync --locked --extra copilot`). The SDK bundles the Copilot CLI it drives
-as a backing server, so no separate CLI install is needed. Like cursor and
-antigravity it talks only to GitHub's Copilot backend — there is no Databricks
-gateway / `auth.type: databricks` path. Authenticate with a **GitHub token** that
+as a backing server, so no separate CLI install is needed.
+Copilot uses GitHub's backend.
+Authenticate with a **GitHub token** that
 carries Copilot access: a fine-grained PAT with the "Copilot Requests"
 permission, or an OAuth token from the GitHub CLI (`gh auth token`) / Copilot
 CLI. Resolution: spec `auth.api_key` → a token registered via `triune setup`
 (the `copilot:` config block) → ambient `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` /
 `GITHUB_TOKEN`. Choose a Copilot model id (e.g. `claude-haiku-4.5`, `gpt-5-mini`,
-or omit for auto-select) rather than a `databricks-*` id. Classic `ghp_` PATs are
+or omit for auto-select). Classic `ghp_` PATs are
 not accepted by Copilot.
 
 ```yaml
@@ -259,11 +279,6 @@ executor:
     type: api_key
     api_key: ${GH_TOKEN}       # a GitHub token with Copilot access
 ```
-
-To route through OpenRouter / a gateway, declare a key/gateway provider in
-`~/.triune/config.yaml` and reference it (`auth: {type: provider, name: …}`),
-or set `auth.base_url` to the OpenAI-compatible endpoint alongside the key.
-For Databricks, use `auth: {type: databricks, profile: …}`.
 
 ### Kimi Code
 
@@ -279,17 +294,11 @@ executor:
   model: kimi-k2-turbo
 ```
 
-By default Kimi authenticates against Moonshot AI's backend — Triune
-declares no `executor.auth` block. To route through a gateway, either set
-`HARNESS_KIMI_GATEWAY_BASE_URL` + `HARNESS_KIMI_GATEWAY_API_KEY` in the
-shell, declare a key/gateway provider in `~/.triune/config.yaml`, or use
-`executor.auth: {type: databricks, profile: …}` and let Triune resolve
-the workspace.
+Configure the provider on the execution host through Kimi’s own login or `~/.kimi-code/config.toml`.
+The [Kimi executor](../triune/inner/kimi_executor.py) does not inject a gateway at launch.
 
 CLI flags such as `--harness` and `--model` can override or supply missing
-executor values for a run. Databricks credentials come from the spec's
-`executor.auth` block or your `triune setup` provider config — there is
-no profile flag.
+executor values for a run.
 
 ## Qwen Code
 
@@ -533,33 +542,7 @@ egress rules, see the `sandbox:` examples below and the sandbox source under
 without the real secret ever entering the sandbox: the mandatory L7 egress proxy
 attaches the credential on the way out. It requires `egress_rules` and a
 network-isolating backend (`linux_bwrap` or `darwin_seatbelt`). See
-`designs/SANDBOX_CREDENTIAL_PROXY.md` for the full type table.
-
-The `databricks_cli` type proxies the Databricks CLI. List the profiles to
-proxy; only those are materialized into the sandbox (with placeholder tokens)
-and swapped by the proxy. As with every other credential-proxy type, you must
-list each workspace host in `egress_rules` yourself — the proxy does not widen
-egress on its own. OAuth tokens are refreshed for the life of the session.
-Requires the `databricks` extra and `linux_bwrap` (the Go CLI ignores
-`SSL_CERT_FILE` on macOS, so `darwin_seatbelt` is rejected).
-
-```yaml
-os_env:
-  type: caller_process
-  cwd: .
-  sandbox:
-    type: linux_bwrap
-    egress_rules:
-      - "* pypi.org/**"                              # your other egress needs
-      - "* workspace.example.invalid/**"  # the proxied workspace
-    credential_proxy:
-      - type: databricks_cli
-        profiles: [example-workspace, oss]
-        default: example-workspace   # optional; sets DATABRICKS_CONFIG_PROFILE
-```
-
-Inside the sandbox, `databricks --profile example-workspace current-user me`
-works; the sandbox holds only `oa_cred_*` placeholders, never a live token.
+[the credential proxy design](../designs/SANDBOX_CREDENTIAL_PROXY.md) for the full type table.
 
 ### Git over SSH from a sandbox
 
@@ -806,7 +789,7 @@ tools:
       and maintainability.
     executor:
       harness: claude-sdk
-      model: databricks-claude-sonnet-4-6
+      model: claude-sonnet-4-6
     os_env: inherit
     pass_history: true
     max_sessions: 2
@@ -821,7 +804,7 @@ tools:
   coder:
     type: agent
     executor:
-      harness: cursor      # Cursor model id (e.g. gpt-5, auto), not a databricks-* id
+      harness: cursor      # Cursor model id (e.g. gpt-5, auto)
       model: gpt-5
 ```
 
@@ -849,7 +832,7 @@ policies:
     handler: my_package.policies.make_workspace_policy
     factory_params:
       allowed_hosts:
-        - example.cloud.databricks.com
+        - api.example.org
 ```
 
 ## Terminals
@@ -915,10 +898,10 @@ prompt: |
 
 executor:
   harness: claude-sdk
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6
   auth:
-    type: databricks
-    profile: oss
+    type: api_key
+    api_key: ${ANTHROPIC_API_KEY}
 
 async: true
 cancellable: true
@@ -953,8 +936,7 @@ tools:
 
 ## Validation tips
 
-- Keep examples free of secrets, workspace URLs, customer data, and private
-  Databricks-only configuration unless the example is explicitly internal.
+- Keep examples free of secrets, private URLs and customer data.
 - Prefer `instructions: AGENTS.md` for long prompts that are shared with other
   tooling.
 - Start from a bundled example such as `examples/polly/config.yaml` or

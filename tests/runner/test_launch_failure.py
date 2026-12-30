@@ -183,11 +183,7 @@ def test_command_path_is_matched_by_basename() -> None:
 @pytest.mark.parametrize(
     "message",
     [
-        (
-            "API Error: Request rejected (429) · REQUEST_LIMIT_EXCEEDED: Exceeded "
-            "workspace input tokens per minute rate limit for databricks-test-model. "
-            "Work with your Databricks account team to request a higher FMAPI rate limit tier."
-        ),
+        ("API Error: Request rejected (429) · Input token limit exceeded for test-model."),
         "API Error: Request rejected (429)",
         'API Error: 429 {"error": {"type": "rate_limit_error"}}',
         "REQUEST_LIMIT_EXCEEDED: request throttled",
@@ -510,9 +506,7 @@ def test_client_update_diagnosis_ignores_unrelated_errors() -> None:
     assert diagnose_client_update_required("") is None
 
 
-@pytest.mark.parametrize(
-    "model", ["system.ai.gpt-6-1-sol", "openai/example-model", "future-model-id"]
-)
+@pytest.mark.parametrize("model", ["gpt-6-1-sol", "openai/example-model", "future-model-id"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-41f66b5ed0638a"
 )
@@ -667,7 +661,7 @@ def test_codex_compaction_model_failure_names_both_models_and_the_way_out(
     code: str, title: str, cause_start: str, remediation_start: str, category: ErrorCategory
 ) -> None:
     diagnosis = diagnose_codex_compaction_model_failure(
-        code, compaction_model="system.ai.gpt-6-astra", selected_model="system.ai.gpt-6-1-sol"
+        code, compaction_model="gpt-6-astra", selected_model="gpt-6-1-sol"
     )
 
     assert diagnosis.title == title
@@ -692,8 +686,8 @@ def test_codex_compaction_model_failure_cause_fits_its_label(code: str) -> None:
 
     diagnosis = diagnose_codex_compaction_model_failure(
         code,
-        compaction_model=f"system.ai.{'p' * 40}",
-        selected_model=f"system.ai.{'s' * 40}",
+        compaction_model=f"{'p' * 40}",
+        selected_model=f"{'s' * 40}",
     )
 
     assert len(diagnosis.cause) <= LABEL_VALUE_MAX_LEN
@@ -726,7 +720,7 @@ def test_compaction_model_failure_code_survives_its_budget_text() -> None:
         ("transient_upstream_error", "temporary error"),
         ("client_update_required", "too old for the selected model"),
         ("budget_exhausted", "budget"),
-        ("databricks_sign_in_pending", "Databricks sign-in"),
+        ("sign_in_pending", "sign-in"),
         ("agent_startup_pending", "still starting"),
         ("codex_thread_not_started", "never ran"),
         ("codex_compaction_model_failed", "previous model"),

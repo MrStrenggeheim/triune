@@ -610,8 +610,7 @@ def test_stream_exec_merges_stderr_without_pty(monkeypatch: pytest.MonkeyPatch) 
     process = ModalSandboxLauncher().stream_exec("sb-1", "echo hi")
 
     assert sandbox.exec_calls == [_ExecCall(argv=["bash", "-lc", "echo hi 2>&1"], pty=False)]
-    # The same iterator resumes across reads (contract used by the
-    # OAuth URL scraper).
+    # The same iterator resumes across reads.
     assert next(process.lines) == "line-1\n"
     assert list(process.lines) == ["line-2\n"]
     assert process.wait() == 0
@@ -626,10 +625,8 @@ def test_stream_exec_pty_skips_shell_merge(monkeypatch: pytest.MonkeyPatch) -> N
     """A PTY already interleaves the streams — no 2>&1 rewrite."""
     state = _install_fake_modal(monkeypatch)
     sandbox = _seed_sandbox(state)
-    ModalSandboxLauncher().stream_exec("sb-1", "databricks auth login", pty=True)
-    assert sandbox.exec_calls == [
-        _ExecCall(argv=["bash", "-lc", "databricks auth login"], pty=True)
-    ]
+    ModalSandboxLauncher().stream_exec("sb-1", "tty", pty=True)
+    assert sandbox.exec_calls == [_ExecCall(argv=["bash", "-lc", "tty"], pty=True)]
 
 
 # ── forward_local_port (unsupported) ────────────────────────
@@ -639,16 +636,12 @@ def test_stream_exec_pty_skips_shell_merge(monkeypatch: pytest.MonkeyPatch) -> N
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f32924daafca9"
 )
 def test_forward_local_port_raises_capability_error() -> None:
-    """
-    Modal has no local→sandbox path; the launcher must keep the base
-    default (capability error naming --no-auth) and advertise the gap
-    via the flag the bootstrap fail-fasts on.
-    """
+    """Modal advertises no local forwarding and rejects the operation."""
     launcher = ModalSandboxLauncher()
     assert ModalSandboxLauncher.supports_local_port_forward is False
     with pytest.raises(SandboxCapabilityError) as exc:
         launcher.forward_local_port("sb-1", 8022)
-    assert "App auth" in str(exc.value)
+    assert "forward a local port" in str(exc.value)
     assert "modal" in str(exc.value)
 
 

@@ -197,60 +197,13 @@ def test_open_conversation_link_warns_when_opener_raises_oserror(
     ]
 
 
-def test_conversation_url_maps_workspace_hosted_server_to_ui_mount(tmp_path, monkeypatch) -> None:
-    """Workspace-hosted servers link to the SPA mount with the org selector.
-
-    The server base is the API proxy (``/api/2.0/triune``) — linking
-    there returns JSON, not the web UI. The browser URL must land on
-    ``/triune`` and carry ``?o=<org>`` recorded by ``triune
-    login`` so multi-org workspaces open in the right one.
-    """
-    from triune.cli_auth import store_databricks_auth
+def test_conversation_url_preserves_mount_without_query_or_fragment() -> None:
     from triune.conversation_browser import conversation_url
 
-    monkeypatch.setattr(
-        "triune.cli_auth._token_file_path",
-        lambda: tmp_path / "auth_tokens.json",
+    assert (
+        conversation_url("https://chat.example.test/team/?token=private#more", "conv/a")
+        == "https://chat.example.test/team/c/conv%2Fa"
     )
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_auth(
-        server,
-        "https://example.databricks.com",
-        org_id="4000000000000040",
-    )
-
-    url = conversation_url(server, "conv_abc123")
-
-    assert url == ("https://example.databricks.com/triune/c/conv_abc123?o=4000000000000040")
-
-
-def test_conversation_url_workspace_hosted_without_org_record(tmp_path, monkeypatch) -> None:
-    """No recorded org id → SPA mount link without the ?o selector.
-
-    Single-org workspaces resolve fine without it; inventing an org id
-    would be worse than omitting it.
-    """
-    from triune.conversation_browser import conversation_url
-
-    monkeypatch.setattr(
-        "triune.cli_auth._token_file_path",
-        lambda: tmp_path / "auth_tokens.json",
-    )
-
-    url = conversation_url("https://example.databricks.com/api/2.0/triune", "conv_abc123")
-
-    assert url == "https://example.databricks.com/triune/c/conv_abc123"
-
-
-def test_conversation_url_plain_server_unchanged(tmp_path, monkeypatch) -> None:
-    """Non-workspace servers keep the plain /c/<id> link shape."""
-    from triune.conversation_browser import conversation_url
-
-    monkeypatch.setattr(
-        "triune.cli_auth._token_file_path",
-        lambda: tmp_path / "auth_tokens.json",
-    )
-
     assert (
         conversation_url("http://127.0.0.1:6767", "conv_abc123")
         == "http://127.0.0.1:6767/c/conv_abc123"
@@ -262,17 +215,17 @@ def test_conversation_url_plain_server_unchanged(tmp_path, monkeypatch) -> None:
     [
         # The URL a user copies from the address bar with a conversation open.
         (
-            "https://app.databricksapps.com/c/9bed9ec6fd244725b60e159dc0052fea",
-            "https://app.databricksapps.com",
+            "https://chat.example.test/c/9bed9ec6fd244725b60e159dc0052fea",
+            "https://chat.example.test",
         ),
-        ("https://app.databricksapps.com/c/conv_abc/", "https://app.databricksapps.com"),
+        ("https://chat.example.test/c/conv_abc/", "https://chat.example.test"),
         ("http://127.0.0.1:6767/c/conv_abc", "http://127.0.0.1:6767"),
-        # Workspace web-UI mount keeps its prefix; only the route is trimmed.
-        ("https://ws.databricks.com/triune/c/conv_abc", "https://ws.databricks.com/triune"),
+        # A path-based deployment keeps its prefix; only the route is trimmed.
+        ("https://example.test/triune/c/conv_abc", "https://example.test/triune"),
         # Real server bases must survive untouched.
         (
-            "https://ws.databricks.com/api/2.0/triune",
-            "https://ws.databricks.com/api/2.0/triune",
+            "https://example.test/team/chat",
+            "https://example.test/team/chat",
         ),
         ("http://127.0.0.1:6767", "http://127.0.0.1:6767"),
         # A path that merely contains /c/ elsewhere is not a conversation route.
@@ -294,20 +247,9 @@ def test_strip_conversation_path(url: str, expected: str) -> None:
     assert browser.strip_conversation_path(url) == expected
 
 
-def test_strip_conversation_path_inverts_conversation_url(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``strip_conversation_path`` undoes what ``conversation_url`` builds.
-
-    These two must stay inverses: the CLI prints a conversation link with one
-    and has to accept that same link back through the other. If either changes
-    shape independently, a pasted link silently becomes an unusable server URL.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
-    base = "https://app.databricksapps.com"
+def test_strip_conversation_path_inverts_conversation_url() -> None:
+    """Pasting the printed conversation link recovers the same server mount."""
+    base = "https://chat.example.test/team"
     link = browser.conversation_url(base, "conv_abc123")
     assert link == f"{base}/c/conv_abc123"
     assert browser.strip_conversation_path(link) == base

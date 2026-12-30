@@ -54,8 +54,7 @@ class _ParkedHarnessElicitation:
         native terminal, so the parked hook long-poll returns promptly
         instead of blocking until its timeout. This positive,
         application-level signal is needed because
-        ``request.is_disconnected()`` does not fire promptly behind the
-        Databricks Apps proxy's idle-connection heartbeats.
+        ``request.is_disconnected()`` can be delayed by proxy heartbeats.
     :param request_fingerprint: Digest of the elicitation's request
         params, e.g. a sha256 hex string. Copied onto a verdict
         tombstone written while this waiter may be a zombie, so a

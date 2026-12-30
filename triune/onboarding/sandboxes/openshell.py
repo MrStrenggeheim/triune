@@ -29,9 +29,7 @@ Notes that shape this launcher:
 - **No file-transfer RPC.** OpenShell exposes command execution but no
   upload primitive, so :meth:`put` sends a snapshot of the file to ``cat``
   in bounded exec stdin chunks to stay under the gateway's message cap.
-- **No local port forwarding.** OpenShell has no local→sandbox port
-  forward for the in-sandbox App OAuth callback, so the CLI skips that
-  auth step automatically (``supports_local_port_forward = False``).
+- **No local port forwarding.** OpenShell has no local→sandbox port forward.
 """
 
 # Modified for Triune.
@@ -217,11 +215,13 @@ class _OpenShellClient:
         """Create a sandbox from *image*, wait until ready, return its name."""
         from openshell._proto import openshell_pb2
 
-        template_kwargs: dict[str, object] = {"image": image}
-        if self._driver_config is not None:
-            template_kwargs["driver_config"] = self._driver_config
+        template = (
+            openshell_pb2.SandboxTemplate(image=image)
+            if self._driver_config is None
+            else openshell_pb2.SandboxTemplate(image=image, driver_config=self._driver_config)
+        )
         spec = openshell_pb2.SandboxSpec(
-            template=openshell_pb2.SandboxTemplate(**template_kwargs),
+            template=template,
             environment=env or {},
             providers=self._providers,
         )

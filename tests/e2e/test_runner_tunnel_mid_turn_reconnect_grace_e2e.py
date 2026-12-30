@@ -629,7 +629,6 @@ def test_mid_turn_tunnel_blackout_recovers_without_failed_edge(
         name=f"runner-reconnect-{uuid.uuid4().hex[:8]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="Return the configured answer.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -745,7 +744,6 @@ def test_reconnect_to_another_replica_does_not_fail_the_turn(
             name=f"runner-cross-replica-{uuid.uuid4().hex[:8]}",
             harness="openai-agents",
             model=model,
-            profile="",
             prompt="Return the configured answer.",
             mock_llm_base_url=f"{mock_llm_server_url}/v1",
         )
@@ -899,7 +897,6 @@ def test_server_retired_tunnel_handoff_does_not_fail_the_turn_when_store_reads_f
             name=f"runner-retire-handoff-{uuid.uuid4().hex[:8]}",
             harness="openai-agents",
             model=model,
-            profile="",
             prompt="Return the configured answer.",
             mock_llm_base_url=f"{mock_llm_server_url}/v1",
         )

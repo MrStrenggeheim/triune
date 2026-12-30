@@ -7,9 +7,7 @@ The native Claude terminal is normally spawned as ``claude <args>`` -- the
 ``_auto_create_claude_terminal`` in :mod:`triune.runner.app` (managed-host
 runner). Downstream integrations need to launch that *same* Claude Code process
 through a wrapper binary so the wrapper's process-level setup -- auth, telemetry,
-cost controls, enforcement hooks, plugin management -- is always applied. The
-motivating case is Databricks' ``isaac``, which wraps Claude/Codex with that
-tooling; running ``isaac claude`` instead of bare ``claude`` keeps it in force.
+cost controls, enforcement hooks, plugin management -- is always applied.
 
 Rather than hardcode the binary at each site, both paths route the
 ``(command, args)`` pair through :func:`resolve_claude_launch`. By default this
@@ -22,20 +20,20 @@ interface and registers it as a setuptools entry point in the
 
     # the plugin package's pyproject.toml
     [project.entry-points."triune.claude_launcher"]
-    isaac = "isaac_triune_launcher:IsaacClaudeLauncher"
+    wrapper = "wrapper_triune_launcher:ExampleClaudeLauncher"
 
-    # isaac_triune_launcher.py
+    # wrapper_triune_launcher.py
     from triune.claude_launcher import ClaudeLauncher
 
-    class IsaacClaudeLauncher(ClaudeLauncher):
+    class ExampleClaudeLauncher(ClaudeLauncher):
         def launch(self, command, args):
-            return "isaac", ["claude", "--", *args]
+            return "wrapper", ["claude", "--", *args]
 
 Any caller attaches a plugin by ``pip install``-ing such a package into the
 environment the runner runs in -- no Triune code change, no in-tree import
 path. At launch time, the ``TRIUNE_CLAUDE_LAUNCHER`` environment variable
 selects *which* registered launcher to use, by entry-point name (e.g.
-``TRIUNE_CLAUDE_LAUNCHER=isaac``). Unset -> default launch. The selected
+``TRIUNE_CLAUDE_LAUNCHER=wrapper``). Unset -> default launch. The selected
 launcher receives the fully-augmented argv (MCP config, hook settings and skill
 flags injected by :func:`augment_claude_args`), so a launcher that merely wraps
 the command preserves the Triune bridge unchanged.
@@ -124,7 +122,7 @@ def _load_launcher(name: str) -> ClaudeLauncher | None:
     Resolve and instantiate the launcher registered under *name* via entry points.
 
     :param name: Entry-point name from :data:`CLAUDE_LAUNCHER_ENV_VAR`, e.g.
-        ``"isaac"``.
+        ``"wrapper"``.
     :returns: A :class:`ClaudeLauncher` instance, or ``None`` when no matching
         entry point is registered, it fails to load/instantiate, or it does not
         implement :class:`ClaudeLauncher`.

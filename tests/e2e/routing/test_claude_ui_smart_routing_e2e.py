@@ -8,7 +8,7 @@ The web UI's "Claude Code + Model = Smart Routing" path, driven over the API:
    (a pin silently disables routing). A ``claude-native`` session's turns originate in the TUI,
    so the server has to route the model during the create or not at all.
 2. Score the create: one ``session``-scope decision whose ``router_source`` is
-   ``databricks-aigw`` (the external client answered — this deployment has no
+   ``external`` (the external client answered — this deployment has no
    built-in judge configured), carrying the router's own rule trace, with the
    pick applied to the session's ``model_override``.
 3. POST a spawn-inducing message and score the ``native_subagent`` decision the
@@ -98,7 +98,7 @@ def test_claude_session_create_routes_the_model_and_then_the_spawn(
     assert decision["rationale"] == expected.rationale, (
         f"the decision carries {decision['rationale']!r}, not the router's rule trace"
     )
-    assert decision["router_source"] == "databricks-aigw", (
+    assert decision["router_source"] == "external", (
         "the external routes:select client answered, so the chip must disclose the "
         f"gateway as the source; got {decision.get('router_source')!r}"
     )
@@ -161,7 +161,7 @@ def test_claude_session_create_routes_the_model_and_then_the_spawn(
     assert spawn_decision["rationale"] == decide(task, "cc").rationale, (
         "the spawn decision must carry the router's trace for the spawn's own task text"
     )
-    assert spawn_decision["router_source"] == "databricks-aigw"
+    assert spawn_decision["router_source"] == "external"
 
     # The spawn's own task text reached the router as a separate call.
     assert mock_router.calls_with("parse_duration"), (

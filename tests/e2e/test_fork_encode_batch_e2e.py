@@ -145,7 +145,6 @@ def _make_inline_bundle(name: str) -> bytes:
         "executor": {
             "harness": "openai-agents",
             "model": "gpt-4o",
-            "profile": "DEFAULT",
             "auth": {
                 "type": "api_key",
                 "api_key": "mock-key",

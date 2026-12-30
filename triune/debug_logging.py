@@ -1,18 +1,7 @@
-"""Client-side debug-log sink that ships process logs to a Databricks table.
+"""Correlate process events and deliver redacted batches to an explicit sender.
 
-Every Triune Python entrypoint (server / runner / host / harness) writes its
-logs to a local file via :mod:`triune.process_logging`. This module adds an
-extra logging handler that also forwards each record, as JSON, to a Databricks
-Delta table through the ZeroBus REST ingest endpoint, so a whole session's logs
-can be queried in one place.
-
-By default, the sink is enabled only when the ``TRIUNE_DEBUG_LOG_*``
-environment variables are present -- the internal ``triune`` config CLI sets them
-for internal users, so the feature is off by default for OSS users and
-customers. Integrations can instead provide their own batch-send function.
-Delivery is best-effort and fully non-blocking: records are queued and flushed
-by a daemon thread, and any failure drops rows rather than disrupting the
-process.
+A separate, opt-in local writer records only safe SSE event metadata.
+Neither handler discovers credentials or opens a network connection.
 """
 
 # Modified for Triune.
@@ -25,13 +14,10 @@ import json
 import logging
 import os
 import queue
-import shlex
 import socket
-import subprocess
 import threading
 import time
 import traceback
-import urllib.parse
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
@@ -40,23 +26,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
-
 from triune.errors import ErrorPhase, TriuneError, classify_exception
 from triune.process_logging import redact_log_text
 from triune.runner.identity import RUNNER_ID_ENV_VAR
 from triune.version import VERSION
 
 CAPTURED_STACK_TRACE_FIELD = "captured_stack_trace"
-
-# ── environment contract ────────────────────────────────────────────────────
-# The insert endpoint carries the table (in its path) and the workspace id (in
-# its host), so only four values are needed. See config_from_env.
-CLIENT_ID_ENV_VAR = "TRIUNE_DEBUG_LOG_CLIENT_ID"
-CLIENT_SECRET_ENV_VAR = "TRIUNE_DEBUG_LOG_CLIENT_SECRET"
-CLIENT_SECRET_COMMAND_ENV_VAR = "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND"
-WORKSPACE_URL_ENV_VAR = "TRIUNE_DEBUG_LOG_WORKSPACE_URL"
-ENDPOINT_ENV_VAR = "TRIUNE_DEBUG_LOG_ENDPOINT"
 
 # The host spawns a runner for one *primary* session and names the runner's log
 # file after it. Subagent child sessions co-locate in the same runner process,
@@ -95,41 +70,12 @@ _audit_attrs_var: ContextVar[dict[str, str] | None] = ContextVar(
     "triune_audit_attrs", default=None
 )
 
-# Origin deployment identity for the workspace_id/app_name columns. The
-# multi-tenant managed service stamps a per-request ``record.workspace_id`` (via
-# its logging ContextFilter), so the sink prefers that; the values below are the
-# process-constant fallback for single-tenant deployments -- the DATABRICKS_* env
-# a Databricks App injects, else parsed from the server URL a runner/host
-# connected to an App carries. All absent on OSS/local (columns stay null).
-ORIGIN_WORKSPACE_ID_ENV_VAR = "DATABRICKS_WORKSPACE_ID"
-APP_NAME_ENV_VAR = "DATABRICKS_APP_NAME"
-SERVER_URL_ENV_VAR = "RUNNER_SERVER_URL"
 
 # Batching / delivery defaults.
 _BATCH_MAX_RECORDS = 100
 _FLUSH_INTERVAL_S = 2.0
 _QUEUE_MAX_RECORDS = 10_000
-_TOKEN_REFRESH_SKEW_S = 300.0
-_HTTP_TIMEOUT_S = 10.0
-_SECRET_COMMAND_TIMEOUT_S = 30.0
-# At shutdown, don't start a request with less time than this left.
-_MIN_POST_BUDGET_S = 0.1
-# Transport errors raised before the request was fully sent, so a retry can't
-# duplicate it. Any other transport error (e.g. a read timeout) may mean the
-# insert already landed, so the batch is dropped rather than resent.
-_NOT_SENT_ERRORS: tuple[type[httpx.HTTPError], ...] = (
-    httpx.ConnectError,
-    httpx.ConnectTimeout,
-    httpx.PoolTimeout,
-    httpx.WriteError,
-    httpx.WriteTimeout,
-    httpx.ProxyError,
-    httpx.UnsupportedProtocol,
-    httpx.LocalProtocolError,
-)
-# Logger-name prefixes the sink drops as noise: httpx/httpcore emit an
-# "HTTP Request: …" line per call — high-volume plumbing the debug view doesn't
-# want (and the sink's own uploads go through httpx).
+_MIN_DRAIN_BUDGET_S = 0.1
 _IGNORED_LOGGER_PREFIXES = ("httpx", "httpcore")
 
 _HOSTNAME = socket.gethostname()
@@ -158,114 +104,9 @@ def _diag(key: str, msg: str, *args: object) -> None:
     _logger.warning("debug-log sink: " + msg, *args)
 
 
-def _body_snippet(response: httpx.Response, limit: int = 300) -> str:
-    """Return a short single-line preview of a response body for diagnostics."""
-    try:
-        text = " ".join(response.text.split())
-    except Exception:  # noqa: BLE001 — diagnostics must never raise
-        return "<unreadable body>"
-    return text[:limit]
-
-
 def _is_ignored_logger(name: str) -> bool:
     """Return whether a logger's records are dropped by the sink as noise."""
     return name.startswith(_IGNORED_LOGGER_PREFIXES)
-
-
-@dataclass(frozen=True)
-class DebugLogConfig:
-    """Resolved configuration for the debug-log sink."""
-
-    client_id: str
-    client_secret: str | None
-    client_secret_command: tuple[str, ...] | None
-    workspace_url: str  # OIDC token-mint host, e.g. https://dbc-….cloud.databricks.com
-    insert_url: str  # full ZeroBus …/tables/<table>/insert URL
-    table: str  # catalog.schema.table, parsed from insert_url
-    workspace_id: str  # numeric id, parsed from insert_url host
-
-
-def _parse_insert_url(insert_url: str) -> tuple[str, str] | None:
-    """Extract ``(table, workspace_id)`` from a ZeroBus insert URL.
-
-    The URL shape is a fixed API contract:
-    ``https://<workspace-id>.zerobus.<region>…/zerobus/v1/tables/<table>/insert``
-    -- the table is the path segment after ``/tables/`` and the workspace id is
-    the first DNS label of the host. Returns ``None`` if the URL is malformed.
-    """
-    try:
-        parsed = urllib.parse.urlparse(insert_url)
-        host = parsed.hostname or ""
-        workspace_id = host.split(".", 1)[0]
-        marker = "/tables/"
-        start = parsed.path.find(marker)
-        if start < 0:
-            return None
-        table = parsed.path[start + len(marker) :].split("/", 1)[0]
-        if not table or not workspace_id:
-            return None
-        return table, workspace_id
-    except ValueError:
-        return None
-
-
-def config_from_env() -> DebugLogConfig | None:
-    """Build the sink config from the environment, or ``None`` when disabled.
-
-    The client secret may be supplied directly or by a command. The command is
-    invoked lazily by the uploader thread, so a slow credential provider never
-    delays process startup. When no variables are set the sink stays silently
-    off; a partial or ambiguous configuration logs one warning and disables it.
-    """
-    client_id = os.environ.get(CLIENT_ID_ENV_VAR)
-    client_secret = os.environ.get(CLIENT_SECRET_ENV_VAR)
-    client_secret_command_text = os.environ.get(CLIENT_SECRET_COMMAND_ENV_VAR)
-    workspace_url = os.environ.get(WORKSPACE_URL_ENV_VAR)
-    insert_url = os.environ.get(ENDPOINT_ENV_VAR)
-    values = (client_id, client_secret, client_secret_command_text, workspace_url, insert_url)
-    if not any(values):
-        return None
-    if client_secret and client_secret_command_text:
-        _logger.warning(
-            "debug-log sink disabled: set only one of %s and %s",
-            CLIENT_SECRET_ENV_VAR,
-            CLIENT_SECRET_COMMAND_ENV_VAR,
-        )
-        return None
-    if not (
-        client_id
-        and (client_secret or client_secret_command_text)
-        and workspace_url
-        and insert_url
-    ):
-        _logger.warning("debug-log sink disabled: incomplete TRIUNE_DEBUG_LOG_* configuration")
-        return None
-    client_secret_command = None
-    if client_secret_command_text:
-        try:
-            client_secret_command = tuple(shlex.split(client_secret_command_text))
-        except ValueError:
-            _logger.warning(
-                "debug-log sink disabled: could not parse %s", CLIENT_SECRET_COMMAND_ENV_VAR
-            )
-            return None
-        if not client_secret_command:
-            _logger.warning("debug-log sink disabled: %s is empty", CLIENT_SECRET_COMMAND_ENV_VAR)
-            return None
-    parsed = _parse_insert_url(insert_url)
-    if parsed is None:
-        _logger.warning("debug-log sink disabled: could not parse %s", ENDPOINT_ENV_VAR)
-        return None
-    table, workspace_id = parsed
-    return DebugLogConfig(
-        client_id=client_id,
-        client_secret=client_secret,
-        client_secret_command=client_secret_command,
-        workspace_url=workspace_url.rstrip("/"),
-        insert_url=insert_url,
-        table=table,
-        workspace_id=workspace_id,
-    )
 
 
 def runner_primary_session_id() -> str | None:
@@ -387,7 +228,7 @@ def add_audit_attrs(**attrs: object) -> None:
     A no-op outside a request (bag unset -> e.g. on the runner). Mutates the
     bag in place so the value is visible to the middleware even though it runs
     the downstream app in a child context. Values are coerced to ``str`` and
-    ``None`` dropped, matching the ``MAP<STRING,STRING>`` attributes column.
+    ``None`` dropped so the attributes remain a string mapping.
     """
     bag = _audit_attrs_var.get()
     if bag is None:
@@ -417,105 +258,11 @@ def mark_request_audit_suppressed() -> None:
 
 
 def _clean(value: object) -> str | None:
-    """Coerce a missing/blank record attribute to ``None`` so a fallback engages.
-
-    The managed service's logging filter sets ``record.workspace_id`` to ``""``
-    (present-but-empty) for records emitted outside a workspace-bound request, so
-    an empty value must fall through to the process-constant fallback, not win.
-    """
+    """Convert an optional deployment attribute to a nonempty string."""
     if value is None:
         return None
     text = str(value).strip()
     return text or None
-
-
-def _parse_databricks_app_host(url: str | None) -> tuple[str | None, str | None]:
-    """Parse ``(app_name, workspace_id)`` from a Databricks Apps server URL.
-
-    Apps URLs are ``https://<app_name>-<workspace_id>.<region>.databricksapps.com``;
-    the app name may itself contain hyphens, so split on the last one and require a
-    numeric workspace-id suffix. ``(None, None)`` for any non-Apps URL -- the
-    managed service (``dbc-<hash>...``), localhost, or a custom domain.
-    """
-    if not url:
-        return None, None
-    host = urllib.parse.urlparse(url).hostname or ""
-    if not host.endswith(".databricksapps.com"):
-        return None, None
-    label = host.split(".", 1)[0]
-    app_name, sep, workspace_id = label.rpartition("-")
-    if not sep or not app_name or not workspace_id.isdigit():
-        return None, None
-    return app_name, workspace_id
-
-
-def _process_identity() -> tuple[str | None, str | None]:
-    """Best-available ``(workspace_id, app_name)`` for single-tenant deployments.
-
-    The fallback the sink applies when a record carries no per-request identity:
-    the ``DATABRICKS_*`` env (a Databricks App injects it; a host connected to a
-    managed service resolves its workspace id and publishes it there, and injects
-    it into each runner it spawns), else the values parsed from the server URL a
-    runner/host connected to an App carries. ``(None, None)`` on the managed
-    service (which supplies identity per-record) and on OSS/local. Read fresh per
-    call, not cached: the host resolves and sets the env after import.
-    """
-    url_app, url_ws = _parse_databricks_app_host(os.environ.get(SERVER_URL_ENV_VAR))
-    workspace_id = _clean(os.environ.get(ORIGIN_WORKSPACE_ID_ENV_VAR)) or url_ws
-    app_name = _clean(os.environ.get(APP_NAME_ENV_VAR)) or url_app
-    return workspace_id, app_name
-
-
-# Workspace-id probe results by API base, success or not, so a process probes a
-# server at most once.
-_probed_workspace_ids: dict[str, str | None] = {}
-_WORKSPACE_ID_PROBE_TIMEOUT_S = 3.0
-
-
-def _probe_workspace_id(api_base: str) -> str | None:
-    """Read the workspace id a workspace-hosted server's proxy stamps on responses.
-
-    The Databricks API proxy sets ``x-databricks-org-id`` even on a 401, so this
-    unauthenticated request needs no credential and can run before any exists.
-    """
-    if api_base in _probed_workspace_ids:
-        return _probed_workspace_ids[api_base]
-    workspace_id: str | None = None
-    try:
-        resp = httpx.get(f"{api_base}/v1/me", timeout=_WORKSPACE_ID_PROBE_TIMEOUT_S)
-        header = _clean(resp.headers.get("x-databricks-org-id"))
-        workspace_id = header if header and header.isdecimal() else None
-    except httpx.HTTPError:
-        workspace_id = None
-    _probed_workspace_ids[api_base] = workspace_id
-    return workspace_id
-
-
-def publish_origin_identity(server_url: str) -> str | None:
-    """Publish the workspace id a client process's debug-log rows carry.
-
-    Host and CLI processes call this at startup, before anything they log or
-    spawn. The id comes from the URL's ``?o=`` or the stored login record, else
-    a one-time unauthenticated probe. Attribution never changes saved login
-    details; only an authenticated command may persist a workspace selector.
-
-    :param server_url: The server API base, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :returns: The workspace id, e.g. ``"2850744067564480"``, or ``None`` on a
-        non-Databricks server or when it cannot be resolved.
-    """
-    try:
-        from triune.util.server_url import ServerUrl
-
-        resolved = ServerUrl.from_api_base(server_url)
-        workspace_id = resolved.org_id
-        if workspace_id is None and resolved.is_workspace_hosted:
-            workspace_id = _probe_workspace_id(resolved.api_base)
-        if workspace_id:
-            os.environ[ORIGIN_WORKSPACE_ID_ENV_VAR] = workspace_id
-        return workspace_id
-    except Exception:  # noqa: BLE001 — attribution is best-effort
-        return None
 
 
 def debug_event(
@@ -635,11 +382,7 @@ def _resolve_error_phase(exc: BaseException | None) -> ErrorPhase | None:
 
 
 def record_to_row(record: logging.LogRecord, source: str) -> dict[str, object]:
-    """Serialize a log record into one debug-logs table row.
-
-    ``client_time`` is epoch microseconds and ``attributes`` a plain object --
-    the two shapes the ZeroBus JSON path requires for the ``TIMESTAMP`` and
-    ``MAP<STRING,STRING>`` columns respectively.
+    """Serialize a record with its event time in epoch microseconds.
 
     Session attribution prefers an explicit record field, then the active
     request/lifecycle scope, then the primary-session environment on runner
@@ -648,13 +391,8 @@ def record_to_row(record: logging.LogRecord, source: str) -> dict[str, object]:
     Request and runner IDs follow the same explicit-before-ambient rule in
     ``attributes``. Server and host rows never use runner environment defaults.
 
-    ``workspace_id``/``app_name`` describe the record's origin deployment: the
-    managed service stamps ``record.workspace_id`` per request (so it wins),
-    while single-tenant deployments fall back to the process-constant
-    :func:`_process_identity`. ``app_name`` has no per-request source, so it is
-    null on the managed service.
+    Deployment metadata must come from the record that produced the event.
     """
-    workspace_id, app_name = _process_identity()
     stack_trace = _stack_trace(record)
     return {
         "session_id": (
@@ -676,164 +414,9 @@ def record_to_row(record: logging.LogRecord, source: str) -> dict[str, object]:
         "attributes": _attributes(record, source),
         "log_id": uuid.uuid4().hex,
         "user_id": getattr(record, "user_id", None) or current_user_id(),
-        "workspace_id": _clean(getattr(record, "workspace_id", None)) or workspace_id,
-        "app_name": _clean(getattr(record, "app_name", None)) or app_name,
+        "workspace_id": _clean(getattr(record, "workspace_id", None)),
+        "app_name": _clean(getattr(record, "app_name", None)),
     }
-
-
-class _TokenSource:
-    """Mints and caches a ZeroBus-audience OAuth token from the SP creds.
-
-    The token must be minted for the ``zerobusDirectWriteApi`` resource via the
-    ``client_credentials`` grant -- a plain workspace token is rejected -- so we
-    do the OIDC exchange by hand rather than through the SDK.
-    """
-
-    def __init__(self, config: DebugLogConfig, client: httpx.Client) -> None:
-        self._config = config
-        self._client = client
-        self._lock = threading.Lock()
-        self._token: str | None = None
-        self._expires_at = 0.0
-        self._client_secret = config.client_secret
-
-    def token(self, *, deadline: float | None = None) -> str | None:
-        """Return a cached token or mint one.
-
-        With a monotonic shutdown *deadline*, the mint's HTTP call is bounded
-        by it, and an unresolved client-secret command (an unbounded
-        subprocess) is not run.
-        """
-        with self._lock:
-            if self._token and time.time() < self._expires_at - _TOKEN_REFRESH_SKEW_S:
-                return self._token
-            if deadline is not None and (
-                self._client_secret is None and self._config.client_secret_command is not None
-            ):
-                return None
-            minted = self._mint(deadline=deadline)
-            if minted is None:
-                return None
-            self._token, self._expires_at = minted
-            return self._token
-
-    def invalidate(self) -> None:
-        with self._lock:
-            self._token = None
-            self._expires_at = 0.0
-            if self._config.client_secret_command is not None:
-                self._client_secret = None
-
-    def _resolve_client_secret(self) -> str | None:
-        if self._client_secret is not None:
-            return self._client_secret
-        command = self._config.client_secret_command
-        if command is None:
-            return None
-        try:
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                check=False,
-                stdin=subprocess.DEVNULL,
-                text=True,
-                timeout=_SECRET_COMMAND_TIMEOUT_S,
-            )
-        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
-            _diag("secret_command", "client-secret command failed: %s", type(exc).__name__)
-            return None
-        if completed.returncode != 0:
-            _diag(
-                "secret_command_status",
-                "client-secret command exited with status %d",
-                completed.returncode,
-            )
-            return None
-        secret = completed.stdout.strip()
-        if not secret:
-            _diag("secret_command_empty", "client-secret command returned no credential")
-            return None
-        self._client_secret = secret
-        return secret
-
-    def _authorization_details(self) -> str:
-        parts = self._config.table.split(".")
-        catalog = parts[0]
-        schema = ".".join(parts[:2])
-        return json.dumps(
-            [
-                {
-                    "type": "unity_catalog_privileges",
-                    "privileges": ["USE CATALOG"],
-                    "object_type": "CATALOG",
-                    "object_full_path": catalog,
-                },
-                {
-                    "type": "unity_catalog_privileges",
-                    "privileges": ["USE SCHEMA"],
-                    "object_type": "SCHEMA",
-                    "object_full_path": schema,
-                },
-                {
-                    "type": "unity_catalog_privileges",
-                    "privileges": ["SELECT", "MODIFY"],
-                    "object_type": "TABLE",
-                    "object_full_path": self._config.table,
-                },
-            ]
-        )
-
-    def _mint(self, *, deadline: float | None = None) -> tuple[str, float] | None:
-        client_secret = self._resolve_client_secret()
-        if client_secret is None:
-            return None
-        resource = f"api://databricks/workspaces/{self._config.workspace_id}/zerobusDirectWriteApi"
-        try:
-            response = self._client.post(
-                f"{self._config.workspace_url}/oidc/v1/token",
-                auth=(self._config.client_id, client_secret),
-                data={
-                    "grant_type": "client_credentials",
-                    "scope": "all-apis",
-                    "resource": resource,
-                    "authorization_details": self._authorization_details(),
-                },
-                timeout=_bounded_timeout(deadline),
-            )
-        except httpx.HTTPError as exc:
-            _diag(
-                "token_transport",
-                "token mint request to %s failed: %s",
-                self._config.workspace_url,
-                exc,
-            )
-            return None
-        if response.status_code != 200:
-            if (
-                response.status_code in (401, 403)
-                and self._config.client_secret_command is not None
-            ):
-                self._client_secret = None
-            # The body carries the OAuth error (invalid_client, unauthorized
-            # authorization_details, …) — the actionable part.
-            _diag(
-                "token_status",
-                "token mint failed: status=%s body=%s",
-                response.status_code,
-                _body_snippet(response),
-            )
-            return None
-        try:
-            body = response.json()
-        except ValueError:
-            _diag("token_decode", "token mint returned a non-JSON body")
-            return None
-        token = body.get("access_token")
-        if not token:
-            _diag("token_missing", "token mint response had no access_token")
-            return None
-        expires_in = float(body.get("expires_in", 3600))
-        return token, time.time() + expires_in
 
 
 DebugLogRow = dict[str, object]
@@ -845,27 +428,6 @@ _CLOSE_WAKEUP: DebugLogRow = {}
 
 def _remaining(deadline: float | None) -> float | None:
     return None if deadline is None else deadline - time.monotonic()
-
-
-class _ShutdownDeadline(Exception):
-    """A sender ran out of shutdown budget before sending *rows* rows."""
-
-    def __init__(self, rows: int) -> None:
-        super().__init__(rows)
-        self.rows = rows
-
-
-def _bounded_timeout(deadline: float | None) -> float:
-    """The HTTP timeout, cut to what is left before *deadline*."""
-    remaining = _remaining(deadline)
-    if remaining is None:
-        return _HTTP_TIMEOUT_S
-    return max(0.01, min(_HTTP_TIMEOUT_S, remaining))
-
-
-def _bounded_sleep(seconds: float, deadline: float | None) -> None:
-    remaining = _remaining(deadline)
-    time.sleep(seconds if remaining is None else max(0.0, min(seconds, remaining)))
 
 
 class DebugLogHandler(logging.Handler):
@@ -947,34 +509,29 @@ class DebugLogHandler(logging.Handler):
                     # get; dropping this row is acceptable for a best-effort sink.
                     pass
 
-    def _run(self) -> None:
-        dropped = 0  # rows lost to the shutdown deadline, reported once
+    def _deliver(self, batch: list[DebugLogRow]) -> None:
         try:
-            while not self._stop.is_set():
-                try:
-                    batch = self._collect_batch(self._FLUSH_WAIT)
-                    if batch:
-                        self._send(batch)
-                except _ShutdownDeadline as exc:
-                    dropped += exc.rows
-                except Exception:  # noqa: BLE001 — the uploader thread must never die
-                    # A sender failure must not kill the worker: emit()'s
-                    # self-heal only revives a *stopped* thread, so a crash would
-                    # silently end delivery for the process. Drop and continue.
-                    time.sleep(0.1)
-            # Best-effort drain until close()'s deadline; an in-flight request
-            # may delay drop accounting until after close() returns.
-            while remaining := self._collect_batch(0.0):
-                left = _remaining(self._drain_deadline)
-                if left is not None and left < _MIN_POST_BUDGET_S:
-                    dropped += len(remaining)
-                    continue  # keep collecting, only to count
-                try:
-                    self._send(remaining)
-                except _ShutdownDeadline as exc:
-                    dropped += exc.rows
-        except Exception:  # noqa: BLE001 — shutdown drain is best-effort
-            pass
+            self._send(batch)
+        except Exception as exc:  # noqa: BLE001 — isolate custom senders
+            # Delivery may already have succeeded. Never retry an ambiguous batch
+            # or log the sender's response, which could contain credentials.
+            _diag(
+                "send_failed", "sender failed (%s) for %d row(s)", type(exc).__name__, len(batch)
+            )
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            batch = self._collect_batch(self._FLUSH_WAIT)
+            if batch:
+                self._deliver(batch)
+
+        dropped = 0
+        while batch := self._collect_batch(0.0):
+            left = _remaining(self._drain_deadline)
+            if left is not None and left < _MIN_DRAIN_BUDGET_S:
+                dropped += len(batch)
+                continue
+            self._deliver(batch)
         if dropped:
             _diag("close_dropped", "shutdown deadline passed; dropped %d row(s)", dropped)
 
@@ -1032,106 +589,6 @@ class DebugLogHandler(logging.Handler):
         self.close(timeout=timeout)
 
 
-class ZerobusLogHandler(DebugLogHandler):
-    """Default batched debug-log handler that delivers through ZeroBus."""
-
-    def __init__(self, config: DebugLogConfig, source: str) -> None:
-        self._config = config
-        self._delivered_any = False
-        super().__init__(source, self._post)
-
-    def _start_worker(self) -> None:
-        # Recreate the transport on every worker start. After a fork, inherited
-        # httpx/token locks may be indeterminate and must not be reused.
-        self._client = httpx.Client(timeout=_HTTP_TIMEOUT_S)
-        self._tokens = _TokenSource(self._config, self._client)
-        super()._start_worker()
-
-    def _run(self) -> None:
-        # The worker owns the client captured at start, so close() never shuts
-        # it down while a post or token mint is in flight.
-        client = self._client
-        try:
-            super()._run()
-        finally:
-            with contextlib.suppress(Exception):
-                client.close()
-
-    def _require_budget(self, batch: list[DebugLogRow]) -> None:
-        left = _remaining(self._drain_deadline)
-        if left is not None and left < _MIN_POST_BUDGET_S:
-            raise _ShutdownDeadline(len(batch))
-
-    def _post(self, batch: list[DebugLogRow]) -> None:
-        """POST *batch*, retrying only while ZeroBus cannot have accepted it.
-
-        Once close() sets a deadline, new requests and backoffs use the
-        remaining budget; an in-flight request is not cancelled. Running out
-        raises :class:`_ShutdownDeadline` for the worker to count.
-        """
-        payload = json.dumps(batch)
-        for attempt in range(3):
-            self._require_budget(batch)
-            token = self._tokens.token(deadline=self._drain_deadline)
-            self._require_budget(batch)  # a slow mint may have used it up
-            if not token:
-                # Mint failed — _mint already logged why; note the data loss.
-                _diag("no_token", "no auth token (mint failing); dropping %d row(s)", len(batch))
-                return
-            deadline = self._drain_deadline
-            try:
-                response = self._client.post(
-                    self._config.insert_url,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Content-Type": "application/json",
-                    },
-                    content=payload,
-                    timeout=_bounded_timeout(deadline),
-                )
-            except _NOT_SENT_ERRORS as exc:
-                _diag(
-                    "post_transport", "insert POST to %s failed: %s", self._config.insert_url, exc
-                )
-                _bounded_sleep(min(0.5 * 2**attempt, 3.0), self._drain_deadline)
-                continue
-            except httpx.HTTPError as exc:
-                _diag(
-                    "post_unknown",
-                    "insert POST outcome unknown (%s); dropped %d row(s) to avoid duplicates",
-                    exc,
-                    len(batch),
-                )
-                return
-            if response.status_code == 200:
-                if not self._delivered_any:
-                    self._delivered_any = True
-                    _logger.info(
-                        "debug-log sink: first batch delivered to %s (%d row(s))",
-                        self._config.table,
-                        len(batch),
-                    )
-                return
-            if response.status_code in (401, 403):
-                # Wrong/expired token audience shows up here (not at mint).
-                _diag(
-                    "post_auth",
-                    "insert rejected: status=%s body=%s",
-                    response.status_code,
-                    _body_snippet(response),
-                )
-                self._tokens.invalidate()  # stale/rotated token — refresh and retry
-                continue
-            _diag(
-                "post_status",
-                "insert failed: status=%s body=%s",
-                response.status_code,
-                _body_snippet(response),
-            )
-            _bounded_sleep(min(0.5 * 2**attempt, 3.0), self._drain_deadline)
-        _diag("post_dropped", "dropped %d row(s) after 3 failed insert attempts", len(batch))
-
-
 @dataclass(frozen=True, slots=True)
 class _SseFileItem:
     """One queued SSE row: the safe fields pulled off the record in emit()."""
@@ -1160,8 +617,7 @@ class SseFileHandler(logging.Handler):
     session reopens (and keeps appending) on its next event. The queue is bounded
     and sheds the oldest record under sustained overload, so publish is never
     backpressured — best-effort debug data. Content is never written: only the
-    event name and whitelisted ids/dimensions, the same safe subset the ZeroBus
-    table gets.
+    event name and permitted identifiers and dimensions.
 
     Retention is the operator's responsibility: files are appended without
     rotation and old per-session files are never reaped, so ``<log_dir>`` grows
@@ -1393,44 +849,15 @@ class SseFileHandler(logging.Handler):
 # logging reconfigure closed the root handlers out from under us).
 _active_sink: DebugLogHandler | None = None
 _sink_lock = threading.Lock()
-
-# Dedicated logger for the server's outgoing SSE-event stream. It carries
-# ``propagate=False`` (wired in attach_debug_log_sink / attach_sse_file_sink) so
-# its high-volume records — one per emitted event, names + safe ids, never
-# content — reach only the opt-in sinks below and never the on-disk/stderr logs.
-# Two independent sinks may attach: the ZeroBus table (attach_debug_log_sink)
-# and a local JSONL file (attach_sse_file_sink); either, both, or neither.
+# Event loggers do not propagate to ordinary process logs.
 SSE_LOGGER_NAME = "triune.sse_events"
-
-# Dedicated logger for server request audit events (the per-method
-# start/ok/error envelope, WS lifecycle, and in-handler checkpoints). Like the
-# SSE logger it gets the sink as its sole handler with ``propagate=False``, so
-# audit rows populate the table without flooding the on-disk/stderr logs, and
-# they disappear entirely when the sink is off (no env vars -> no handler).
 AUDIT_LOGGER_NAME = "triune.audit_events"
-
-# Opt-in local file sink for the SSE-event stream, independent of the ZeroBus
-# table. Set TRIUNE_SSE_LOG_TO_FILE truthy (1/true/yes/on) to also append each
-# emitted event (safe subset — the same ids/dimensions the table gets, never
-# content) as JSONL, split per session into
-# ``<data-dir>/logs/<source>/<session_id>-sse.jsonl`` (e.g.
-# ``~/.triune/logs/server/<session_id>-sse.jsonl``); useful for offline
-# debugging when the table is unavailable. Files are not rotated or reaped —
-# operators must clean up the directory themselves. See attach_sse_file_sink.
 SSE_LOG_TO_FILE_ENV_VAR = "TRIUNE_SSE_LOG_TO_FILE"
 _sse_file_handler: SseFileHandler | None = None
 
 
 def debug_sink_enabled() -> bool:
-    """Whether the debug-log sink is active in this process.
-
-    A cheap gate for opt-in, table-only logging (e.g. the SSE-event stream):
-    callers skip building records entirely when the sink is off, so the feature
-    adds no cost for OSS / non-internal users who never enabled it.
-    """
-    # Intentionally lock-free: a single global-object read is atomic under the
-    # GIL, and this is a best-effort gate — a stale read only mis-times one
-    # record around enable/close, never corrupts state.
+    """Return whether a caller has installed a live sender."""
     return _active_sink is not None and not _active_sink.closed
 
 
@@ -1448,22 +875,12 @@ def close_debug_log_sink(timeout: float = 5.0) -> None:
 
 
 def sse_event_logger() -> logging.Logger:
-    """Return the table-only logger for SSE events (see :data:`SSE_LOGGER_NAME`).
-
-    Records go only to the debug sink (attached with ``propagate=False`` in
-    :func:`attach_debug_log_sink`); when the sink is disabled the logger has no
-    handlers and records are dropped -- so gate on :func:`debug_sink_enabled`.
-    """
+    """Return the logger for opt-in stream metadata."""
     return logging.getLogger(SSE_LOGGER_NAME)
 
 
 def audit_event_logger() -> logging.Logger:
-    """Return the table-only logger for server request audit events.
-
-    Records go only to the debug sink (attached with ``propagate=False`` in
-    :func:`attach_debug_log_sink`); when the sink is disabled the logger has no
-    handlers and records are dropped -- so gate on :func:`debug_sink_enabled`.
-    """
+    """Return the logger for request audit events."""
     return logging.getLogger(AUDIT_LOGGER_NAME)
 
 
@@ -1474,60 +891,28 @@ def attach_debug_log_sink(
     level: int,
     send: DebugLogSend | None = None,
 ) -> None:
-    """Attach the shared debug-log sink to *loggers* when configured.
+    """Wire an explicit process-wide sender or reuse one already installed.
 
-    ``send`` is an optional integration hook receiving each prepared batch on a
-    daemon thread. When omitted, the sink uses ZeroBus and is a no-op unless the
-    ``TRIUNE_DEBUG_LOG_*`` variables are set. Reuses one handler per process;
-    ``Logger.addHandler`` is idempotent for a given instance, so repeated calls
-    do not double-ship.
+    Without a configured sender the application uses ordinary local logs.
     """
     global _active_sink
-    config: DebugLogConfig | None = None
-    if send is None:
-        config = config_from_env()
-        if config is None:
-            return
     with _sink_lock:
         if _active_sink is None or _active_sink.closed:
+            if send is None:
+                return
             try:
-                if send is not None:
-                    _active_sink = DebugLogHandler(source, send)
-                elif config is not None:
-                    _active_sink = ZerobusLogHandler(config, source)
-                else:
-                    return
-            except Exception:  # the sink must never break logging setup
-                # Handler construction must not take down process logging setup.
+                _active_sink = DebugLogHandler(source, send)
+            except Exception:
                 _logger.warning("debug-log sink disabled: handler init failed", exc_info=True)
                 return
-            if config is None:
-                _logger.info("debug-log sink enabled: source=%s custom sender", source)
-            else:
-                _logger.info(
-                    "debug-log sink enabled: source=%s table=%s endpoint=%s",
-                    source,
-                    config.table,
-                    config.insert_url,
-                )
         _active_sink.setLevel(level)
         for target in loggers:
             target.addHandler(_active_sink)
-        # SSE-event logger: attach the table sink here and keep the logger from
-        # propagating to root, so per-token delta events populate the table
-        # without flooding the on-disk/stderr logs. The file sink (if enabled)
-        # attaches independently in attach_sse_file_sink.
-        sse_logger = logging.getLogger(SSE_LOGGER_NAME)
-        sse_logger.setLevel(level)
-        sse_logger.propagate = False
-        sse_logger.addHandler(_active_sink)
-        # Table-only server audit-event logger (same rationale as the SSE
-        # logger): sink-only, non-propagating, so request audit rows reach the
-        # table but never the on-disk/stderr logs.
-        audit_logger = logging.getLogger(AUDIT_LOGGER_NAME)
-        audit_logger.setLevel(level)
-        audit_logger.propagate = False
-        audit_logger.addHandler(_active_sink)
+        for name in (SSE_LOGGER_NAME, AUDIT_LOGGER_NAME):
+            logger = logging.getLogger(name)
+            logger.setLevel(level)
+            logger.propagate = False
+            logger.addHandler(_active_sink)
 
 
 def sse_file_sink_enabled() -> bool:
@@ -1540,7 +925,7 @@ def sse_file_sink_enabled() -> bool:
 
 
 def sse_logging_enabled() -> bool:
-    """Whether any SSE-event sink (ZeroBus table or local file) is active.
+    """Whether any SSE-event sink (custom sender or local file) is active.
 
     The gate for :func:`triune.runtime.session_stream._log_sse_event`: it
     builds a record only when at least one sink will consume it, so the feature
@@ -1555,7 +940,7 @@ def attach_sse_file_sink(*, source: str, level: int) -> None:
     A no-op unless the boolean env var is set (1/true/yes/on). Writes one JSONL
     file per session under ``<data-dir>/logs/<source>/`` (e.g.
     ``~/.triune/logs/server/<session_id>-sse.jsonl``). Independent of the
-    ZeroBus table sink: it configures the SSE logger's level and
+    custom sender: it configures the SSE logger's level and
     ``propagate=False`` itself, so enabling only the file sink still keeps the
     high-volume SSE records off the on-disk/stderr process logs. Idempotent per
     process.

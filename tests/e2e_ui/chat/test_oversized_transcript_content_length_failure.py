@@ -1,16 +1,14 @@
 # Modified for Triune.
 """Native byte-cap failures render the context-overflow headline, not a generic error.
 
-Journey: a turn, and its fork, fail with the Databricks front-door "exceeds
+Journey: a turn, and its fork, fail with the proxy "exceeds
 maximum allowed content length" rejection and must classify as a context-window
 overflow — pill headline "The conversation grew past the model's context
 window." — so the user is pointed at compaction.
 
-Environment fidelity: the 32 MiB cap is the Databricks Apps front-door limit,
-absent from this codebase. The test stands in for that host by injecting the
-exact reported rejection through the real native failed-status path; it does not
-provoke the cap itself. The oversized seed and fork reproduce the reported
-session shape but do not trigger the rejection.
+The proxy's 32 MiB cap is simulated by injecting a rejection through the
+native failed-status path.
+The oversized seed and fork exercise the UI for both sessions.
 """
 
 from __future__ import annotations

@@ -333,13 +333,7 @@ async def test_risk_score_web_searches_accrue_and_gate_send(
     assert gated.deciding_policy == "session_risk"
 
 
-# NOTE: the label-in-result scoring path (``sensitive_labels``) is intentionally
-# NOT exercised from this example YAML. There is no portable, cross-MCP
-# classification field to depend on (the field the demo previously used,
-# ``label_classification``, is specific to the Databricks-internal Google MCP),
-# so the shipped example leaves ``sensitive_labels`` commented out and drives the
-# threshold via ``tool_points`` alone. The label-scoring mechanism itself is
-# fully covered at the unit level in tests/policies/builtins/test_risk_score.py.
+# The example uses tool_points alone. See test_risk_score.py for label scoring.
 
 
 # Scenario 10 (secure_research_agent_os_env.yaml) is NOT tested

@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -47,24 +49,8 @@ def test_the_framework_tool_approvals_are_scoped_to_the_session_class() -> None:
     assert set(_FRAMEWORK_APPROVED_TOOLS) <= set(_ROUTED_TOOL_APPROVALS)
 
 
-# ── The codex-native session classes ────────────────────────────────
-#
-# Everything below is a per-class snapshot of the private CODEX_HOME a
-# codex-native session boots on. A plain session must be indistinguishable from
-# a pre-Smart-Routing one: codex's bundled model catalog (no ``codex debug
-# models`` probe), no ``spawn_agent`` routing gate in hooks.json, and only the
-# one framework tool approval.
-#
-# Every Smart Routing session — pinned harness or auto — adds the extended
-# catalog, the spawn gate and the routed-spawn approvals, because on this arm
-# the spawn tools are neither gated nor pre-approved without them and the spawn
-# simply stalls on a prompt nobody is watching. The home is therefore the same
-# shape for pinned and auto; what separates them is the cross-family framing in
-# ``developer_instructions``, which the launch site adds for auto-harness only
-# (``test_routed_spawn_note_appends_then_restores_the_user_base``).
-#
-# The catalog-only shape is still reachable: on a codex too old for the spawn
-# gate the advertisement is dropped, and the session degrades to it.
+# Routed sessions add the spawn gate and tool approvals only on supported
+# versions. All sessions retain the CLI catalog.
 
 
 def _stub_model_catalog_probe(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -169,7 +155,6 @@ async def test_a_smart_routing_codex_native_session_gains_the_spawn_apparatus(
     stalled on an approval prompt nobody was watching.
     """
     from triune.inner.codex_executor import (
-        CODEX_EXTENDED_CATALOG_ENV_VAR,
         CODEX_ROUTER_DIR_ENV_VAR,
         CODEX_ROUTER_SESSION_ID_ENV_VAR,
     )
@@ -180,15 +165,14 @@ async def test_a_smart_routing_codex_native_session_gains_the_spawn_apparatus(
         tmp_path,
         monkeypatch,
         env={
-            CODEX_EXTENDED_CATALOG_ENV_VAR: "1",
             CODEX_ROUTER_DIR_ENV_VAR: str(router_dir),
             CODEX_ROUTER_SESSION_ID_ENV_VAR: "conv_abc",
         },
     )
 
-    assert probes == ["/bin/codex"]
-    assert (codex_home / "model_catalog.json").is_file()
-    assert "model_catalog_json" in (codex_home / "config.toml").read_text(encoding="utf-8")
+    assert probes == []
+    assert not (codex_home / "model_catalog.json").exists()
+    assert "model_catalog_json" not in (codex_home / "config.toml").read_text(encoding="utf-8")
     assert _mcp_tool_approvals(codex_home) == _ROUTED_TOOL_APPROVALS
     # Triune's policy hook stays first, then the spawn gate, then user hooks.
     assert _hook_matchers(codex_home, "PreToolUse") == [None, _SPAWN_MATCHER, None]
@@ -197,18 +181,11 @@ async def test_a_smart_routing_codex_native_session_gains_the_spawn_apparatus(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3b6810754f30df"
 )
-async def test_an_old_codex_degrades_a_routed_session_to_catalog_only(
+async def test_an_old_codex_skips_the_routed_spawn_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Below the spawn gate's CLI floor the session launches, unrouted.
-
-    The advertisement is dropped, so everything keyed off it falls back to the
-    plain shape — no gate, no routed-spawn approvals — while the extended
-    catalog (keyed off its own env var) stays. The gear still offers the
-    subagent-routing row; the choice simply no-ops until codex is upgraded.
-    """
+    """Below the spawn gate CLI floor the session launches without routing."""
     from triune.inner.codex_executor import (
-        CODEX_EXTENDED_CATALOG_ENV_VAR,
         CODEX_ROUTER_DIR_ENV_VAR,
         CODEX_ROUTER_SESSION_ID_ENV_VAR,
     )
@@ -220,20 +197,20 @@ async def test_an_old_codex_degrades_a_routed_session_to_catalog_only(
         tmp_path,
         monkeypatch,
         env={
-            CODEX_EXTENDED_CATALOG_ENV_VAR: "1",
             CODEX_ROUTER_DIR_ENV_VAR: str(router_dir),
             CODEX_ROUTER_SESSION_ID_ENV_VAR: "conv_abc",
         },
     )
 
-    assert probes == ["/bin/codex"]
-    assert (codex_home / "model_catalog.json").is_file()
+    assert probes == []
+    assert not (codex_home / "model_catalog.json").exists()
     assert _mcp_tool_approvals(codex_home) == _PLAIN_TOOL_APPROVALS
     assert _SPAWN_MATCHER not in _hook_matchers(codex_home, "PreToolUse")
 
 
+@pytest.mark.parametrize("static", [False, True])
 async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, static: bool
 ) -> None:
     """Native app-server and remote TUI argv contain no provider secret."""
     from triune.harnesses.codex_native import app_server as codex_native_app_server
@@ -251,20 +228,55 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
     workspace.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(source_home))
     _disable_codex_startup_rpc(monkeypatch)
+    _set_codex_version(monkeypatch, (0, 177, 4))
+    monkeypatch.setattr(
+        codex_native_app_server, "acquire_codex_native_process_owner_lock", lambda: None
+    )
+    monkeypatch.setattr(codex_native_app_server, "unregister_codex_native_process", lambda _: None)
+    monkeypatch.setattr(codex_native_app_server, "harness_stderr_capture_enabled", lambda: False)
+    caplog.set_level("DEBUG", logger=codex_native_app_server.__name__)
+    secret = "sentinel-$literal-'test'"
+    command = "credential-helper --token sk-sentinel-do-not-use"
+    spawns = []
+
+    async def spawn(*args: str, **kwargs: Any) -> SimpleNamespace:
+        spawns.append(args)
+        assert secret not in " ".join(args)
+        assert secret not in kwargs["env"].values()
+        assert command not in " ".join(args)
+        stderr = asyncio.StreamReader()
+        if static:
+            stderr.feed_data(f"Invalid configuration: {secret}\n".encode())
+        stderr.feed_eof()
+        return SimpleNamespace(pid=1234, returncode=0, stderr=stderr)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
 
     server = _test_app_server(tmp_path, codex_home, bridge_dir, workspace)
+    server.reconcile_process_registry = False
+    if static:
+        server.env["OPENAI_CUSTOM_KEY"] = secret
     server.config_overrides = [
         *_provider_codex_config_overrides(
             model="test-model",
             base_url="https://provider.invalid/v1",
-            auth_command="credential-helper --token sk-sentinel-do-not-use",
+            api_key=secret if static else None,
+            auth_command=None if static else command,
             wire_api="responses",
         ),
         'approval_policy="never"',
         'sandbox_mode="danger-full-access"',
     ]
     await server.start()
+    assert server.stderr_task is not None
+    await server.stderr_task
     await server.close()
+    assert len(spawns) == 1
+    assert secret not in repr(server)
+    assert secret not in caplog.text
+    if static:
+        assert server.recent_stderr == ["Invalid configuration: [REDACTED]"]
+        assert secret not in server._codex_config_error_hint()
 
     app_server_argv = _build_native_codex_app_server_argv(
         tagged_argv0="codex session-tag",
@@ -279,6 +291,8 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
     )
     assert all("sk-sentinel-do-not-use" not in arg for arg in app_server_argv)
     assert all("sk-sentinel-do-not-use" not in arg for arg in remote_argv)
+    assert secret not in repr((app_server_argv, remote_argv, server.env))
+    assert secret not in (source_home / "config.toml").read_text()
     assert 'model_provider="triune_provider"' in app_server_argv
     assert 'model_provider="triune_provider"' in remote_argv
     assert 'approval_policy="never"' in app_server_argv
@@ -289,10 +303,13 @@ async def test_native_codex_materializes_provider_auth_for_app_server_and_tui(
     provider = config["model_providers"]["triune_provider"]
     assert config["model_providers"]["existing"]["name"] == "Existing"
     assert provider["base_url"] == "https://provider.invalid/v1"
-    assert provider["auth"]["args"] == [
-        "-c",
-        "credential-helper --token sk-sentinel-do-not-use",
-    ]
+    if static:
+        assert provider["experimental_bearer_token"] == secret
+        assert "auth" not in provider
+    else:
+        assert provider["auth"]["args"] == ["-c", command]
+        assert provider["auth"]["refresh_interval_ms"] > 0
+        assert "experimental_bearer_token" not in provider
     assert provider["wire_api"] == "responses"
     assert stat.S_IMODE(codex_home.stat().st_mode) == 0o700
     assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
@@ -309,6 +326,13 @@ def test_remote_codex_rejects_unmaterialized_provider_config() -> None:
         wire_api="responses",
     )[-1]
 
+    with pytest.raises(ValueError, match="must be materialized") as error:
+        _build_native_codex_app_server_argv(
+            tagged_argv0="codex",
+            listen_url="ws://127.0.0.1:9876",
+            config_overrides=[provider_override],
+        )
+    assert "sk-sentinel-do-not-use" not in str(error.value)
     with pytest.raises(ValueError, match="must be materialized"):
         codex_native_app_server.build_codex_remote_args(
             codex_args=(),
@@ -316,3 +340,65 @@ def test_remote_codex_rejects_unmaterialized_provider_config() -> None:
             remote_url="ws://127.0.0.1:9876",
             config_overrides=(provider_override,),
         )
+
+
+@pytest.mark.parametrize("extra", ['auth={command="other"}', 'env_key="OTHER"', ""])
+def test_invalid_static_codex_provider_does_not_expose_key(extra: str) -> None:
+    from triune.harnesses.codex_native import app_server
+
+    key = "synthetic-key" if extra else "synthetic-key\nother"
+    override = (
+        "model_providers.test={experimental_bearer_token="
+        + json.dumps(key)
+        + ("," + extra if extra else "")
+        + "}"
+    )
+    with pytest.raises(ValueError, match="credentials") as error:
+        app_server._native_provider_keys([override])
+    assert "synthetic-key" not in str(error.value)
+
+
+async def test_static_codex_probe_is_private_and_sanitizes_early_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from triune.harnesses.codex_native import app_server
+
+    secret = "synthetic-discovery-$VALUE"
+    endpoint = "https://gateway.invalid/mounted/v1"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "source"))
+    monkeypatch.setenv("OPENAI_CUSTOM_KEY", secret)
+    monkeypatch.setattr(app_server, "_allocate_loopback_port", lambda: 12345)
+    monkeypatch.setattr(app_server, "acquire_codex_native_process_owner_lock", lambda: None)
+    monkeypatch.setattr(app_server, "unregister_codex_native_process", lambda _: None)
+    homes: list[Path] = []
+
+    async def spawn(*args: str, **kwargs: Any) -> SimpleNamespace:
+        assert secret not in " ".join(args)
+        assert secret not in kwargs["env"].values()
+        home = Path(kwargs["env"]["CODEX_HOME"])
+        homes.append(home)
+        path = home / "config.toml"
+        assert path.stat().st_mode & 0o077 == 0
+        provider = tomllib.loads(path.read_text())["model_providers"]["triune_provider"]
+        assert provider["experimental_bearer_token"] == secret
+        assert provider["base_url"] == endpoint
+        assert "auth" not in provider
+        stderr = asyncio.StreamReader()
+        stderr.feed_data(f"rejected: {secret}\n".encode())
+        stderr.feed_eof()
+        return SimpleNamespace(
+            pid=None, returncode=1, stderr=stderr, wait=lambda: asyncio.sleep(0, result=1)
+        )
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    launch = app_server.NativeCodexLaunch(
+        config_overrides=_provider_codex_config_overrides(
+            model=None, base_url=endpoint, api_key=secret, auth_command=None, wire_api="responses"
+        ),
+        model=None,
+    )
+    with pytest.raises(RuntimeError) as error:
+        await app_server.probe_codex_model_options(codex_path="/fake/codex", launch=launch)
+    assert secret not in str(error.value)
+    assert secret not in caplog.text
+    assert len(homes) == 1 and not homes[0].exists()

@@ -3,12 +3,9 @@
 
 import asyncio
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 from triune.inner.os_env import (

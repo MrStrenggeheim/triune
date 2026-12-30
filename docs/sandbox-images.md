@@ -42,4 +42,4 @@ Kubernetes Agent Sandbox warm pools use the same image setting as Kubernetes.
 
 E2B uses a template in your own account, with `triune-host` as its default name.
 Set `sandbox.e2b.template` or `TRIUNE_E2B_TEMPLATE` to choose another template.
-Databricks and Gensee supply their own runtimes.
+Gensee supplies its own runtime.

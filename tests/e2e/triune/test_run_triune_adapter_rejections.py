@@ -96,7 +96,7 @@ def test_run_triune_rejects_unsupported_yaml(
 
     :param triune_python: Shared interpreter fixture.
     :param triune_repo_root: Subprocess cwd.
-    :param triune_credentials_env: Env with PAT + profile.
+    :param triune_credentials_env: Env with explicit model credentials.
     :param yaml_rel: Path under *triune_repo_root* to the
         example YAML to load.
     :param expected_error: Substring the adapter's

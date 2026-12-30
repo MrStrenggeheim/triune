@@ -1,6 +1,6 @@
+<!-- Modified for Triune. -->
 <!-- Claude Code wordmark glyph. Source: @lobehub/icons 5.18.0
-     (es/ClaudeCode/components/Color.js), fetched through the Databricks npm
-     proxy. This file previously held the Anthropic/Claude starburst — the
+     (es/ClaudeCode/components/Color.js). This file previously held the Anthropic/Claude starburst — the
      parent-brand mark, not the Claude Code product mark — despite its name.
      `fill-rule="evenodd"` is load-bearing: the two terminal "eyes" are holes
      punched out of a single path, so dropping it renders a solid block. -->

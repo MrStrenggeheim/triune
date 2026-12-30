@@ -30,7 +30,7 @@ from triune.host.daemon_launch import (
 def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate the machine's own host identity and runner slice-key env.
 
-    ``databricks_request_headers`` (reached via ``open_daemon_client`` with no
+    ``server_request_headers`` (reached via ``open_daemon_client`` with no
     explicit host) falls back to the CLI's own host_id, so on a machine that IS
     a host (a persisted ``~/.triune/config.yaml`` ``host:`` section) the
     "no slice key" assertions would pick up that ambient identity.
@@ -40,6 +40,7 @@ def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda *a, **k: None,
     )
     monkeypatch.delenv("TRIUNE_RUNNER_SLICE_KEY", raising=False)
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
 
 
 class _FlakyThenOnline:
@@ -368,8 +369,8 @@ async def test_wait_for_host_online_tolerates_html_fallback_then_online(
     assert handler.requests_seen == 3
 
 
-async def test_open_daemon_client_pins_slice_key_on_workspace_mount() -> None:
-    """On the workspace mount the client is pinned to the host's replica.
+async def test_open_daemon_client_pins_slice_key_when_enabled(monkeypatch) -> None:
+    """Replica routing pins the client to the host's replica.
 
     The host_id routing header is baked into the client's default headers, so
     every request it makes — the launch, runner-status polls, and the
@@ -377,8 +378,9 @@ async def test_open_daemon_client_pins_slice_key_on_workspace_mount() -> None:
     the launch) — reaches the replica holding the host's tunnels. Base headers
     are preserved.
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     async with open_daemon_client(
-        "https://ws.example.com/api/2.0/triune",
+        "https://server.example/team",
         {"Authorization": "Bearer t"},
         "host_abc123",
     ) as client:
@@ -386,15 +388,40 @@ async def test_open_daemon_client_pins_slice_key_on_workspace_mount() -> None:
         assert client.headers.get("Authorization") == "Bearer t"
 
 
-async def test_open_daemon_client_no_slice_key_off_workspace() -> None:
-    """An unsharded server has no sharding layer, so no key is baked."""
-    async with open_daemon_client("http://test", {}, "host_abc123") as client:
+async def test_open_daemon_client_no_slice_key_by_default(monkeypatch) -> None:
+    """Stale client headers must not re-enable routing or machine telemetry."""
+    from triune.telemetry.request_headers import INSTALLATION_ID_HEADER
+
+    monkeypatch.setattr("triune.telemetry.client.is_disabled", lambda: True)
+    headers = {TRIUNE_SLICE_KEY_HEADER.lower(): "old", INSTALLATION_ID_HEADER: "old"}
+    async with open_daemon_client("http://test", headers, "host_abc123") as client:
         assert TRIUNE_SLICE_KEY_HEADER not in client.headers
+        assert INSTALLATION_ID_HEADER not in client.headers
+    assert len(headers) == 2
 
 
-async def test_open_daemon_client_no_slice_key_without_host() -> None:
+@pytest.mark.parametrize(
+    "target",
+    ["https://other.example/team", "https://server.example/team-b", "/%2E%2E/other"],
+)
+async def test_daemon_client_rejects_requests_outside_its_mount(
+    target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unexpected_request(*args, **kwargs):
+        pytest.fail("No network request should reach the transport")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", unexpected_request)
+    async with open_daemon_client(
+        "https://server.example/team", {"Authorization": "Bearer synthetic"}, "host"
+    ) as client:
+        with pytest.raises(httpx.RequestError, match="outside"):
+            await client.get(target)
+
+
+async def test_open_daemon_client_no_slice_key_without_host(monkeypatch) -> None:
     """A hostless (local) session leaves routing to the default fallback."""
-    async with open_daemon_client("https://ws.example.com/api/2.0/triune", {}, None) as client:
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    async with open_daemon_client("https://server.example/team", {}, None) as client:
         assert TRIUNE_SLICE_KEY_HEADER not in client.headers
 
 

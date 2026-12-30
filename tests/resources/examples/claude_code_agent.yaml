@@ -10,18 +10,18 @@
 #   npm install -g @anthropic-ai/claude-code   (for CLI fallback mode)
 #
 # Environment:
-#   export ANTHROPIC_API_KEY=your-key
+#   Configure the Anthropic provider with triune setup.
 #
 # Usage:
 #   # Interactive coding session with custom tools
-#   python -m triune examples/claude_code_agent.yaml
+#   triune run tests/resources/examples/claude_code_agent.yaml
 #
 #   # One-shot coding task
-#   python -m triune examples/claude_code_agent.yaml \
+#   triune run tests/resources/examples/claude_code_agent.yaml \
 #       --prompt "Find all TODO comments and create a summary"
 #
 #   # Override model
-#   python -m triune examples/claude_code_agent.yaml \
+#   triune run tests/resources/examples/claude_code_agent.yaml \
 #       --harness claude-sdk
 
 name: code_assistant

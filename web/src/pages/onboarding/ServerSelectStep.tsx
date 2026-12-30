@@ -44,19 +44,18 @@ import {
 } from "@/pages/onboarding/primitives";
 import { cn } from "@/lib/utils";
 import { ownServerName } from "@/lib/serverNames";
-import "../../../electron/src/url.js";
+import {
+  INVALID_SERVER_URL,
+  isServerTarget,
+  normalizeServerUrl,
+  serverAddress,
+} from "./serverTargets";
 
-const DEFAULT_LOCAL = "http://localhost:6767";
+export { normalizeServerUrl } from "./serverTargets";
+
 const REMOTE_SETUP_URL = "https://github.com/MrStrenggeheim/triune#run-on-a-remote-server-ssh";
 // A URL pointing at the loopback interface is a local install.
 const LOCAL_HOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i;
-
-/** Strip the scheme for display, matching the shell's setup page. */
-function displayName(url: string): string {
-  // Strip the scheme and a bare trailing slash (origins normalize to
-  // "http://host/" — the slash is noise in the label).
-  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
-}
 
 function isLocal(url: string): boolean {
   return LOCAL_HOST_RE.test(url);
@@ -68,7 +67,7 @@ const LOCAL_SERVER_PORT = "6767";
 /** The CLI-managed local install (plain-HTTP loopback root on its port), which
  *  "Start Triune" boots. Any other loopback URL is an exact destination. */
 export function isLocalInstall(url: string): boolean {
-  if (!isLocal(url)) return false;
+  if (!isLocal(url) || !isServerTarget(url)) return false;
   const u = new URL(url);
   return u.protocol === "http:" && u.port === LOCAL_SERVER_PORT && u.pathname === "/";
 }
@@ -77,18 +76,9 @@ export function isLocalInstall(url: string): boolean {
  *  read as "Local installation (host)"; else the server's own name beside its
  *  host (display only), else the host. */
 function serverTitle(url: string, managedName?: string | null, ownName?: string | null): string {
-  if (managedName) return managedName;
-  if (isLocal(url)) return `Local installation (${displayName(url)})`;
-  return ownName ? `${ownName} (${displayName(url)})` : displayName(url);
-}
-
-/** Use the shell's URL rules for typed URLs on both onboarding screens. */
-export function normalizeServerUrl(raw: string): string | null {
-  try {
-    return globalThis.triuneUrl.normalizeUrl(raw);
-  } catch {
-    return null;
-  }
+  if (managedName) return `${managedName} (${serverAddress(url)})`;
+  if (isLocalInstall(url)) return `Local installation (${serverAddress(url)})`;
+  return ownName ? `${ownName} (${serverAddress(url)})` : serverAddress(url);
 }
 
 /** Advisory reachability status for a just-added server. */
@@ -143,6 +133,7 @@ export function ServerSelectStep({
   onRemove,
   onCopy,
   onCheckServer,
+  confirmServer,
   onAddModeChange,
 }: {
   initialUrl: string;
@@ -170,6 +161,7 @@ export function ServerSelectStep({
   onCopy: (text: string) => void;
   /** Advisory reachability probe for a just-added server or the local install. */
   onCheckServer: (url: string) => Promise<ServerCheckResult>;
+  confirmServer?: (url: string) => boolean;
 }) {
   // Servers the user added this session (prepended to the persisted recents;
   // they only become real recents once actually connected to).
@@ -179,14 +171,11 @@ export function ServerSelectStep({
   // Exclusive focus: EITHER a listed server is selected (Join connects to it)
   // OR the input is active (Add adds a server; Join is disabled). Focusing the
   // input deselects; selecting a server clears the input.
-  const [selected, setSelected] = useState<string | null>(null);
-  // Pre-fill the input with the just-failed URL (retry after a bad connect
-  // reloads with ?url=), else empty. The default localhost is a listed recent,
-  // not something to type.
-  const [typedUrl, setTypedUrl] = useState(
-    error && initialUrl && initialUrl !== DEFAULT_LOCAL ? initialUrl : "",
-  );
-  const [invalid, setInvalid] = useState(false);
+  const initialListed = listed.includes(initialUrl);
+  const failedUrl = error && initialUrl && !initialListed ? initialUrl : null;
+  const [selected, setSelected] = useState<string | null>(initialListed ? initialUrl : null);
+  const [typedUrl, setTypedUrl] = useState(failedUrl ?? "");
+  const [invalid, setInvalid] = useState(error === INVALID_SERVER_URL);
   // Message from a rejected connect, so a failed Join shows something.
   const [connectError, setConnectError] = useState<string | null>(null);
   // Advisory per-server reachability status (added servers + the local install).
@@ -195,10 +184,12 @@ export function ServerSelectStep({
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   // "list": pick from existing servers (with an "Add server" button). "add":
   // the URL-input view (heading + input + benefits). Empty list → start in add.
-  const [mode, setMode] = useState<"list" | "add">(listed.length === 0 ? "add" : "list");
+  const [mode, setMode] = useState<"list" | "add">(
+    invalid || listed.length === 0 || typedUrl ? "add" : "list",
+  );
   // Back from the add view returns to the list only when it was opened from
   // there; otherwise (empty list, or opened directly) it exits the step.
-  const [addFromList, setAddFromList] = useState(false);
+  const [addFromList, setAddFromList] = useState(listed.length > 0 && (invalid || !!typedUrl));
 
   // Tell the parent when the add (URL-input) view is showing, so it can swap the
   // panel band to the hero icons.
@@ -210,7 +201,7 @@ export function ServerSelectStep({
   // pre-selected"), but not while the user is composing a new URL.
   const firstListed = managedServers[0] ?? recentServers[0] ?? null;
   useEffect(() => {
-    if (firstListed !== null)
+    if (firstListed !== null && !invalid)
       setSelected((prev) => (prev === null && typedUrl === "" ? firstListed : prev));
     // typedUrl intentionally omitted: only seed once from the arriving list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -218,7 +209,7 @@ export function ServerSelectStep({
 
   // Probe the local-install rows (localhost and 127.0.0.1 can both be listed):
   // their action reads "Start" only when down.
-  const localRows = listed.filter(isLocalInstall);
+  const localRows = mode === "list" && !invalid ? listed.filter(isLocalInstall) : [];
   const localRowsKey = localRows.join(" ");
   useEffect(() => {
     for (const url of localRows) {
@@ -247,16 +238,20 @@ export function ServerSelectStep({
   // probe. Join is immediately usable on the added server; the check is async
   // and never blocks it.
   const addServer = () => {
-    const url = normalizeServerUrl(typedUrl);
+    const url =
+      typedUrl === failedUrl && isServerTarget(typedUrl) ? typedUrl : normalizeServerUrl(typedUrl);
     if (url === null) {
       setInvalid(true);
+      setTypedUrl("");
       return;
     }
+    if (globalThis.triuneUrl.isPlainHttpRemote(url) && !confirmServer?.(url)) return;
     if (!listed.includes(url)) setAddedServers((prev) => [url, ...prev]);
     setSelected(url);
     setTypedUrl("");
     clearInputState();
     setMode("list");
+    if (isLocalInstall(url) && !listed.includes(url)) return;
     setChecks((prev) => ({ ...prev, [url]: "checking" }));
     onCheckServer(url)
       .then((r) => setChecks((prev) => ({ ...prev, [url]: r.status })))
@@ -265,7 +260,7 @@ export function ServerSelectStep({
 
   // Connect to the selected server.
   const join = async () => {
-    if (selected === null) return;
+    if (selected === null || !listed.includes(selected)) return;
     setConnectError(null);
     const result = await onConnect(selected);
     setConnectError(result.error ?? null);
@@ -282,7 +277,10 @@ export function ServerSelectStep({
   // Joining the local install while it's down boots it → "Start", not "Open".
   const startsLocal =
     selected !== null && isLocalInstall(selected) && checks[selected] === "unreachable";
-  const actionInstalled = installed || (selected !== null && !isLocalInstall(selected));
+  const actionInstalled =
+    installed ||
+    (selected !== null &&
+      (!isLocalInstall(selected) || checks[selected] === "ok" || checks[selected] === "reachable"));
 
   const managedName = (url: string): string | null =>
     managedServers.includes(url) && managedServerNames && Object.hasOwn(managedServerNames, url)
@@ -307,6 +305,7 @@ export function ServerSelectStep({
         <div className="flex items-center gap-3">
           <TooltipButton
             type="button"
+            disabled={connection !== null}
             onClick={() => select(url)}
             className="flex min-w-0 flex-1 items-center gap-3 text-left"
             aria-pressed={isSelected}
@@ -328,7 +327,7 @@ export function ServerSelectStep({
               )}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-base text-foreground">
+              <span className="text-base wrap-anywhere text-foreground" title={url}>
                 {serverTitle(url, managedName(url), ownName(url))}
               </span>
               <span className="flex items-center gap-1.5 text-base text-muted-foreground">
@@ -365,7 +364,7 @@ export function ServerSelectStep({
             type="button"
             onClick={() => setExpandedUrl((prev) => (prev === url ? null : url))}
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={`${isExpanded ? "Collapse" : "Expand"} ${displayName(url)}`}
+            aria-label={`${isExpanded ? "Collapse" : "Expand"} ${serverAddress(url)}`}
             aria-expanded={isExpanded}
           >
             <ChevronDown
@@ -380,7 +379,8 @@ export function ServerSelectStep({
                 <TooltipButton
                   type="button"
                   className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label={`More options for ${displayName(url)}`}
+                  disabled={connection !== null}
+                  aria-label={`More options for ${serverAddress(url)}`}
                 >
                   <MoreHorizontal className="size-4" aria-hidden />
                 </TooltipButton>
@@ -406,10 +406,10 @@ export function ServerSelectStep({
         <OnboardingHeading>Join your team</OnboardingHeading>
       </div>
 
-      {(error || invalid || connectError) && (
+      {((error && error !== INVALID_SERVER_URL) || invalid || connectError) && (
         <div role="alert" className="mb-2 text-base text-destructive">
           {invalid ? (
-            "Enter a valid http(s) server URL."
+            INVALID_SERVER_URL
           ) : (
             <>
               <span className="font-medium">Couldn&apos;t connect to the server: </span>
@@ -443,6 +443,7 @@ export function ServerSelectStep({
                 placeholder="Enter Triune server URL"
                 className="border-0 px-0 shadow-none"
                 aria-label="Server URL"
+                aria-invalid={invalid}
               />
             </div>
             <Button type="button" disabled={typedUrl.trim().length === 0} onClick={addServer}>
@@ -465,6 +466,7 @@ export function ServerSelectStep({
               action={
                 <TooltipButton
                   type="button"
+                  disabled={connection !== null}
                   onClick={() => {
                     setSelected(null);
                     setAddFromList(true);
@@ -519,7 +521,7 @@ export function ServerSelectStep({
               Back
             </Button>
             <Button
-              disabled={selected === null || connection !== null}
+              disabled={selected === null || !listed.includes(selected) || connection !== null}
               aria-busy={connection !== null || undefined}
               loading={connection !== null && connection.phase !== "authenticating"}
               onClick={join}
@@ -564,7 +566,7 @@ function DetailRow({
 /** Inline server-detail body (icon-labeled rows). Shared by the list accordion
  *  and the single-server detail step. Mock org/admin fields for remote servers. */
 export function ServerDetails({ url, onCopy }: { url: string; onCopy: (text: string) => void }) {
-  const name = displayName(url);
+  const name = serverAddress(url);
   return (
     <div className="mt-2.5 flex flex-col border-t border-border pt-2.5 text-base">
       <DetailRow icon={Server} label="Server URL">

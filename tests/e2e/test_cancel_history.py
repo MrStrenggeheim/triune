@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test for cancellation history markers (mock LLM).
 
 Exercises:
@@ -201,7 +202,6 @@ def test_cancel_appends_history_marker_and_followup_sees_it(
         name=f"cancel-hist-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful assistant. Answer concisely.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -291,7 +291,6 @@ def test_cancel_mid_response_followup_succeeds(
         name=f"cancel-followup-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful assistant.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

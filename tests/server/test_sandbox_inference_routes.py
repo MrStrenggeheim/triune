@@ -257,7 +257,7 @@ async def test_preview_preserves_acp_slug_without_creating_session_or_sandbox(en
 
 @pytest.mark.parametrize(
     "rows",
-    [[{"id": "system.ai.gpt-6-astra", "displayName": "Astra 6", "isDefault": True}], []],
+    [[{"id": "gpt-6-astra", "displayName": "Astra 6", "isDefault": True}], []],
     ids=["ready", "empty"],
 )
 @pytest.mark.skipif(
@@ -365,9 +365,7 @@ async def test_gateway_failure_keeps_launch_selection_and_default_usable(
         executor={"type": "triune", "config": {"harness": "codex-native"}},
         include_llm=False,
     )
-    selection = (
-        {"model_override": "system.ai.gpt-6-astra", "reasoning_effort": "max"} if selected else {}
-    )
+    selection = {"model_override": "gpt-6-astra", "reasoning_effort": "max"} if selected else {}
     created = await env.client.post(
         "/v1/sessions",
         json={
@@ -533,8 +531,6 @@ async def test_malformed_providers_leave_the_unbound_preview_unconfigured(
     "connection",
     [
         {"auth": {"type": "provider", "name": "private"}},
-        {"profile": "private"},
-        {"config": {"harness": "codex", "profile": "private"}},
     ],
 )
 @pytest.mark.skipif(

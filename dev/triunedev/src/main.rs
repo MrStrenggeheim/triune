@@ -17,7 +17,6 @@ mod install;
 mod lan;
 mod lock;
 mod logs;
-mod triune_cmd;
 mod paths;
 mod pod;
 mod ports;
@@ -26,6 +25,7 @@ mod profile;
 mod shellhook;
 mod state;
 mod supervisor;
+mod triune_cmd;
 mod tui;
 mod update_check;
 mod watcher;
@@ -57,17 +57,14 @@ struct Args {
 /// passthrough requires a checkout (like the bare supervisor default).
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Install triune from git (defaults to the databricks extra, main).
+    /// Install Triune and its SDKs from a single Git ref.
     Install {
         /// Git ref (branch/tag/sha) to track.
         #[arg(long, default_value = install::DEFAULT_REF)]
         r#ref: String,
-        /// Extra to include (repeatable). Defaults to `databricks`.
+        /// Optional package extra to include (repeatable).
         #[arg(long = "extra")]
         extras: Vec<String>,
-        /// Omit the default databricks extra (install with no extras).
-        #[arg(long)]
-        no_default_extra: bool,
         /// Git repo URL.
         #[arg(long, default_value = install::DEFAULT_REPO)]
         repo: String,
@@ -149,16 +146,8 @@ fn main() -> Result<()> {
         Some(Command::Install {
             r#ref,
             extras,
-            no_default_extra,
             repo,
         }) => {
-            let extras = if !extras.is_empty() {
-                extras
-            } else if no_default_extra {
-                vec![]
-            } else {
-                vec![install::DEFAULT_EXTRA.to_string()]
-            };
             let config = InstallConfig {
                 repo,
                 git_ref: r#ref,

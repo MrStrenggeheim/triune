@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Harness capability test bench.
 
 A standardized, pluggable conformance suite that probes a harness and
@@ -13,8 +14,8 @@ Two entry points:
 - ``python -m tests.harness_bench --harness <name>`` renders the matrix
   for one harness (or all official harnesses with no ``--harness``).
 - ``tests/harness_bench/test_bench.py`` runs the offline conformance
-  layer on every PR and the live-probe layer when a ``--profile`` and
-  the harness CLI are available.
+  layer by default and the live probes with ``--integration``, provider
+  settings and a runnable harness CLI.
 """
 
 from __future__ import annotations

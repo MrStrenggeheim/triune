@@ -133,7 +133,6 @@ def test_coder_spawns_reviewer_and_collects(
         name=f"coder-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a coder. You have a reviewer sub-agent. "
             "Call sys_session_send(agent='reviewer', title='code-review', "
@@ -261,7 +260,6 @@ def test_coder_spawns_parallel_subagents(
         name=f"coder-parallel-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a coder with reviewer and researcher sub-agents. "
             "Spawn both using sys_session_send."

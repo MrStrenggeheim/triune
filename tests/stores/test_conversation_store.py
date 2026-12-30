@@ -2493,7 +2493,6 @@ def _captured_sql(store: SqlAlchemyConversationStore, run) -> list[str]:
     return statements
 
 
-@pytest.mark.databricks
 def test_list_conversations_search_sets_statement_timeout(
     conversation_store: SqlAlchemyConversationStore,
 ) -> None:
@@ -9437,7 +9436,7 @@ def test_get_conversation_costs_one_checkout(
     ``get_conversation`` reads the AP ``conversations`` row plus the Triune
     ``triune_conversation_metadata`` row. In single-DB mode both live on one
     engine, so the whole read must share a single checkout — every extra
-    checkout is a ``pool_pre_ping`` round trip on Lakebase, on the hottest read
+    checkout is a ``pool_pre_ping`` round trip on a remote database, on the hottest read
     in the product. Counting checkouts (not milliseconds) keeps this immune to
     load noise.
     """

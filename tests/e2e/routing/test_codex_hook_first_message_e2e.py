@@ -8,7 +8,7 @@ The codex half of CUJ 3, plus the two things only codex can show:
   the TUI warns about missing metadata and ``/model`` keeps highlighting the
   launch slug. The hook translates before ``thread/settings/update`` and mirrors
   the accepted value into the session's ``config.toml`` — which must therefore
-  read ``gpt-5.6-luna``, not ``databricks-gpt-5-6-luna``.
+  read ``gpt-5.6-luna``, not ``gpt-5-6-luna``.
 * **``/model`` highlights the routed arm.** The picker reads the live thread, so
   the routed arm showing up there is what proves the switch reached the process
   rather than only the file.
@@ -177,7 +177,7 @@ def _run_cuj(
     )
     expected = decide(first, "codex")
     assert decision["rationale"] == expected.rationale
-    assert decision["router_source"] == "databricks-aigw"
+    assert decision["router_source"] == "external"
     raw_pick = decision.get("raw_model") or decision["model"]
     assert same_arm(raw_pick, expected.model), (
         f"the hook routed to {raw_pick!r}, expected the {expected.model!r} arm"

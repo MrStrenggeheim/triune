@@ -56,8 +56,7 @@ Preconditions: read the [verification skill](./skills/verify-triune/SKILL.md)
 and the owning feature recipes. Use only an isolated instance you started.
 Record the exact commit, CLI/SDK versions and CI pins, OS, provider/model,
 transport, relevant feature gates and sandbox state. Keep native and SDK
-results separate, including `pi-native` versus `pi`. A self-hosted Triune instance using a Databricks gateway remains self-hosted.
-Managed refers to the [upstream](../NOTICE) deployment operated by Databricks and requires separate evidence.
+results separate, including `pi-native` versus `pi`.
 
 ### Select harnesses and existing checks
 
@@ -129,8 +128,7 @@ that tools still use the session workspace. Existing scenarios:
 `tests/e2e/triune/test_pi_bundle_extensions_cwd_e2e.py`,
 `tests/e2e/triune/test_pi_bundle_project_resources_e2e.py`, and
 `tests/e2e/triune/test_pi_managed_extensions_e2e.py`.
-The managed-extensions filename refers to extension provisioning, not Managed
-Triune. The uploaded-bundle and existing global-extension CLI scenarios cover
+The uploaded-bundle and existing global-extension CLI scenarios cover
 unsandboxed startup;
 the separate CLI bundle case covers real Bubblewrap isolation; a macOS skip does not
 validate that boundary. Native Pi resource discovery is a separate path.
@@ -185,7 +183,7 @@ paid live run, or automatic rollout requirement.
 
 Copy this table into the PR's Test Plan or linked evidence. Expand it for **every
 affected harness × checklist ID × entry point/configuration**; do not combine
-SDK/native, mock/live or self-hosted/upstream Managed results. Include gaps even where no test
+SDK/native, mock/live or different deployments. Include gaps even where no test
 exists. Add an owner/next step for unresolved rows.
 
 | Harness / transport / model | Checklist ID / entry point | Coverage | Run result | Evidence / gap / owner |
@@ -214,8 +212,7 @@ exists. Add an owner/next step for unresolved rows.
   bench observations; it does not validate this entire checklist or browser UI.
 - Tool, reasoning and interrupt probes are independent checks, not a substitute
   for a single session surviving tools, effort changes and follow-ups.
-- For Pi gateway reasoning, include a model whose metadata exists only in its
-  vendor catalog (for example GPT), alongside a Databricks-catalog model (Gemini).
+- For Pi gateway reasoning, compare a model with provider catalog metadata against one with explicit configuration.
   Observe outgoing effort through a tool result and follow-up; a pre-enriched
   model fixture or a visible High label alone misses catalog fallback failures.
 - Browser reload is not runner restart; neither is credential renewal. Test

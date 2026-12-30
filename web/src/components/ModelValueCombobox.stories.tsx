@@ -1,15 +1,11 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { userEvent, within } from "storybook/test";
 import { Badge } from "@/components/ui/badge";
 import { ModelValueCombobox } from "./ModelValueCombobox";
 
-const options = [
-  "databricks-claude-opus-4-8",
-  "databricks-claude-sonnet-5",
-  "databricks-claude-haiku-4-5",
-  "openai-gpt-5-4",
-];
+const options = ["claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5", "openai-gpt-5-4"];
 
 const noModels: string[] = [];
 
@@ -43,14 +39,14 @@ function ComboboxExample({ initialSelected = noModels }: { initialSelected?: str
 }
 
 export const OpenWithSelections: Story = {
-  render: () => <ComboboxExample initialSelected={["databricks-claude-sonnet-5"]} />,
+  render: () => <ComboboxExample initialSelected={["claude-sonnet-5"]} />,
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("textbox"));
   },
 };
 
 export const FilteredResults: Story = {
-  render: () => <ComboboxExample initialSelected={["databricks-claude-sonnet-5"]} />,
+  render: () => <ComboboxExample initialSelected={["claude-sonnet-5"]} />,
   play: async ({ canvasElement }) => {
     await userEvent.type(within(canvasElement).getByRole("textbox"), "opus");
   },

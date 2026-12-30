@@ -47,7 +47,6 @@ def test_policy_allows_subagent_dispatch(
         name=f"policy-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Dispatch the child and report its reply.",
         mock_llm_base_url=mock_base,
         extra_config={

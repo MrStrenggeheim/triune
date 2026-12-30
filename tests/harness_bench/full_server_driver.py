@@ -67,11 +67,9 @@ class FullServerDriver:
         self,
         profile: BenchProfile,
         *,
-        databricks_profile: str | None,
         shared: SharedFullServer | None = None,
     ) -> None:
         self._profile = profile
-        self._db_profile = databricks_profile
         self._shared = shared
         self._owns_shared = shared is None
         # Fixed-action policies must be baked into separate agent specs.
@@ -83,7 +81,7 @@ class FullServerDriver:
         return self._shared.client if self._shared is not None else None
 
     @staticmethod
-    def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+    def unavailable(profile: BenchProfile) -> str | None:
         """Return why this driver cannot run the profile, if applicable."""
         # Native harnesses require host-daemon provisioning.
         if profile.transport == "native-tui":
@@ -91,7 +89,7 @@ class FullServerDriver:
                 f"{profile.harness!r} is a native-tui harness; the full-server transport "
                 "registers via an agent bundle and cannot drive it (use --transport native-tui)"
             )
-        creds_skip = bench_creds_skip_reason(databricks_profile)
+        creds_skip = bench_creds_skip_reason(profile)
         if creds_skip is not None:
             return creds_skip
         if profile.cli_binary is not None:
@@ -100,7 +98,7 @@ class FullServerDriver:
 
     def __enter__(self) -> FullServerDriver:
         if self._shared is None:
-            self._shared = SharedFullServer(resolve_bench_env(self._db_profile))
+            self._shared = SharedFullServer(resolve_bench_env(self._profile))
             self._shared.__enter__()
         agent_name = self._shared.register_agent(self._profile, policy_action=None)
         self._session_id = self._shared.create_session(agent_name)

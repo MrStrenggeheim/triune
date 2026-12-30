@@ -5,7 +5,7 @@
 The first store build is a free companion for existing self-hosted accounts.
 The proposed bundle ID is `io.github.mrstrenggeheim.triune.ios`, version `0.2.0`, build `1`.
 Confirm Apple registration and seller ownership before signing.
-The project contains no signing team, associated domains or default Databricks client.
+The project contains no signing team or associated domains.
 
 ## Local verification
 

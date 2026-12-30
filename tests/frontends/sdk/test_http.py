@@ -45,7 +45,7 @@ def test_loopback_urls_are_detected(url: str) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "https://example.databricksapps.com",
+        "https://chat.example.test/team",
         "https://triune.internal:6767",
         # Private, but still another host — reaching it may require the proxy.
         "http://10.0.0.5:6767",
@@ -69,7 +69,7 @@ def test_remote_urls_are_not_loopback(url: str) -> None:
     [
         ("http://127.0.0.1:6767", False),
         ("http://localhost:6767", False),
-        ("https://example.databricksapps.com", True),
+        ("https://chat.example.test/team", True),
     ],
 )
 def test_client_bypasses_env_proxies_only_for_loopback(

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: share-and-collaborate user journey (mock LLM).
 
 Exercises the full collaboration lifecycle between two users (Alice and
@@ -90,7 +91,6 @@ def test_share_collaborate_revoke_journey(
             name=f"collab-journey-{suffix}",
             harness="openai-agents",
             model=model,
-            profile="",
             prompt=(
                 "You are a terse assistant. Follow instructions exactly. "
                 "When asked to address comments, call list_comments to see them, "

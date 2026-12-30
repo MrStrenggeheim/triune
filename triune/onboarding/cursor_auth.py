@@ -4,7 +4,7 @@
 Cursor is deliberately outside the anthropic/openai provider-family + gateway
 machinery (see :func:`triune.runtime.workflow._build_cursor_spawn_env`): the
 Cursor SDK (``cursor-sdk``) talks only to Cursor's own backend via a
-``CURSOR_API_KEY`` — which it requires — never the Databricks Unity Gateway. It
+``CURSOR_API_KEY``. It
 therefore has no ``providers:`` family entry, but a user should still be able to
 register a ``CURSOR_API_KEY`` once through ``triune setup`` rather than
 exporting it in every shell.
@@ -49,7 +49,6 @@ def cursor_sdk_installed() -> bool:
     The executor imports it lazily on the first turn
     (:mod:`triune.inner.cursor_executor`), so a key can be set with no SDK;
     setup uses this to detect that and offer to install it. Mirrors
-    :func:`triune.onboarding.databricks_config.databricks_sdk_installed` /
     :func:`triune.onboarding.antigravity_auth.antigravity_sdk_installed`:
     :func:`importlib.util.find_spec` avoids importing the heavy SDK, and the
     guard catches the ``ModuleNotFoundError`` it raises when a parent package is
@@ -60,8 +59,7 @@ def cursor_sdk_installed() -> bool:
     try:
         return importlib.util.find_spec("cursor_sdk") is not None
     except ModuleNotFoundError:
-        # Guard like the antigravity/databricks checks: find_spec can raise
-        # (not return None) when a parent package is absent.
+        # find_spec raises when a parent package is absent.
         return False
 
 

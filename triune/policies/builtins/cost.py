@@ -173,7 +173,7 @@ def _current_model(event: PolicyEvent) -> str | None:
 
     :param event: Policy event dict.
     :returns: ``event["context"]["model"]`` as a string, e.g.
-        ``"databricks-claude-opus-4-8"`` or the tier alias ``"opus"``;
+        ``"claude-opus-4-8"`` or the tier alias ``"opus"``;
         ``None`` when the engine could not determine a model (no
         ``model_override`` and no spec ``llm``).
     """
@@ -448,7 +448,7 @@ def cost_budget(
         identifying the model tiers blocked once over *max_cost_usd*,
         e.g. ``["opus", "gpt-5"]``. A token matches when it is a
         substring of the active model id (so ``"opus"`` matches both
-        ``"databricks-claude-opus-4-8"`` and the alias ``"opus"``).
+        ``"claude-opus-4-8"`` and the alias ``"opus"``).
         ``None`` (the default) or ``[]`` makes the hard cap a true hard
         stop: **all** models are blocked once the limit is reached. Pass
         an explicit non-empty list for a downgrade gate that only blocks

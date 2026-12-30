@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: default executor auto-collects sub-agent results (mock LLM).
 
 Verifies that sub-agent auto-collection works for the default (LLM)
@@ -104,7 +105,6 @@ def test_agent_spawns_and_auto_collects(
         name=f"autocollect-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a research assistant. You have a summarizer sub-agent. "
             "Call sys_session_send(agent='summarizer', title='photosynthesis', "

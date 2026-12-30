@@ -17,8 +17,6 @@ from triune.inner.datamodel import (
     CredentialProxyEntry,
     CredentialProxySpec,
     CredentialSourceSpec,
-    DatabricksProfileBinding,
-    DatabricksProxySpec,
     GitSshBinding,
     OSEnvSandboxSpec,
     OSEnvSpec,
@@ -39,6 +37,36 @@ _HARNESSES = [
     "pi",
     "qwen",
 ]
+
+
+@pytest.mark.parametrize(
+    ("name", "prefix"),
+    [
+        ("pi", "PI"),
+        ("qwen", "QWEN"),
+        ("claude_sdk", "CLAUDE_SDK"),
+        ("codex", "CODEX"),
+        ("openai_agents_sdk", "OPENAI_AGENTS"),
+    ],
+)
+@pytest.mark.parametrize("selector", ["DATABRICKS_PROFILE", "GATEWAY_HOST"])
+def test_harness_rejects_stale_launch_settings_before_using_ambient_auth(
+    name: str, prefix: str, selector: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = importlib.import_module(f"triune.inner.{name}_harness")
+    monkeypatch.setenv(f"HARNESS_{prefix}_{selector}", "obsolete")
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    with pytest.raises(ValueError, match="Unsupported setting"):
+        getattr(harness, f"_build_{name}_executor")()
+
+
+@pytest.mark.parametrize("model", ["databricks/old", "databricks-old", "system.ai.old"])
+def test_stale_model_cannot_reach_a_running_native_session(model: str) -> None:
+    from triune.errors import TriuneError
+    from triune.inner.executor import ExecutorConfig
+
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        ExecutorConfig(model=model)
 
 
 @pytest.fixture(params=_HARNESSES)
@@ -98,7 +126,7 @@ def test_harness_credential_proxy_resolves_parent_secret(
     assert "test-secret" not in runtime.helper_env_updates.values()
 
 
-def test_harness_preserves_nested_sources_and_databricks_profiles(
+def test_harness_preserves_nested_sources(
     decode_sandbox: Callable[[OSEnvSandboxSpec], OSEnvSandboxSpec],
 ) -> None:
     sources = [
@@ -117,11 +145,6 @@ def test_harness_preserves_nested_sources_and_databricks_profiles(
                 )
                 for source in sources
             ],
-            databricks=DatabricksProxySpec(
-                profiles=[DatabricksProfileBinding(profile="test-workspace")],
-                default="test-workspace",
-                config_env="TEST_DATABRICKS_CONFIG",
-            ),
         ),
     )
     assert decode_sandbox(sandbox) == sandbox
@@ -165,4 +188,17 @@ def test_harness_rejects_invalid_nested_credential_policy(
         '{"sandbox": {"type": "linux_bwrap", "credential_proxy": {"entries": "invalid"}}}',
     )
     with pytest.raises(ValueError, match=r"credential_proxy\.entries"):
+        harness._resolve_os_env()
+
+
+@pytest.mark.parametrize("harness_name", _HARNESSES)
+def test_harness_rejects_stale_credential_policy(
+    harness_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = importlib.import_module(f"triune.inner.{harness_name}_harness")
+    monkeypatch.setenv(
+        harness._ENV_OS_ENV,
+        '{"sandbox":{"credential_proxy":{"entries":[], "profiles":["old"]}}}',
+    )
+    with pytest.raises(ValueError, match="credential_proxy"):
         harness._resolve_os_env()

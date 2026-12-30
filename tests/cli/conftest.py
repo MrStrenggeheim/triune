@@ -10,7 +10,7 @@ import pytest
 def _no_ambient_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate the machine's own host identity and runner slice-key env var.
 
-    ``databricks_request_headers`` (reached via ``_remote_headers``,
+    ``server_request_headers`` (reached via ``_remote_headers``,
     ``open_daemon_client``, and the auth flow) resolves the slice key from,
     in order: an explicit ``host_id``, the ``TRIUNE_RUNNER_SLICE_KEY`` env
     var (set inside a runner process), then the CLI's own host identity. On a

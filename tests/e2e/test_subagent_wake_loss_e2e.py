@@ -444,7 +444,6 @@ def test_subagent_completion_survives_wake_post_outage(
         name=f"wl-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are the wake-loss E2E test fixture parent. Dispatch the "
             "researcher sub-agent via sys_session_send when asked, and read "

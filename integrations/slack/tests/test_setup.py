@@ -73,9 +73,6 @@ class FakeSetupClient:
     async def team_info(self, **kwargs: Any) -> dict[str, Any]:
         return {"ok": True, "team": {"id": kwargs.get("team", "T1"), "name": "Acme Corp"}}
 
-    async def users_info(self, **kwargs: Any) -> dict[str, Any]:
-        return {"ok": True, "user": {"profile": {"email": "user@example.com"}}}
-
 
 class SlackResponseLike:
     """Mimics slack_sdk's SlackResponse: not a dict, but proxies ``.get``/``[]``."""
@@ -529,7 +526,7 @@ async def test_unknown_argument_opens_setup_modal(tmp_path: Path) -> None:
 
 
 async def test_logout_revokes_all_and_clears_settings(tmp_path: Path) -> None:
-    """`/triune logout` revokes every server token and clears saved data."""
+    """`/triune logout` clears every saved token and the user's settings."""
 
     class FakeAuth:
         enabled = True
@@ -537,7 +534,8 @@ async def test_logout_revokes_all_and_clears_settings(tmp_path: Path) -> None:
         def __init__(self) -> None:
             self.logged_out_all: list[tuple[str, str]] = []
 
-        async def logout_all(self, team_id: str, user_id: str) -> int:
+        async def logout_all(self, team_id: str, user_id: str, *, server_url: str) -> int:
+            assert server_url == _SERVER
             self.logged_out_all.append((team_id, user_id))
             return 2
 
@@ -564,192 +562,42 @@ async def test_logout_revokes_all_and_clears_settings(tmp_path: Path) -> None:
     assert any("Logged out" in str(p.get("text", "")) for p in client.posts)
 
 
-class _EnrollAuth:
-    """Minimal auth manager stub for the Databricks enrollment path."""
-
-    enabled = True
-
-    def __init__(self) -> None:
-        self.awaited: list[dict[str, Any]] = []
-
-    def await_enrollment_in_background(self, **kwargs: Any) -> None:
-        self.awaited.append(kwargs)
-
-
-def _enroll_flow(
-    store: SQLiteStore, pool: TriuneClientPool, auth: Any, enrollment_url: Any
-) -> SetupFlow:
-    return SetupFlow(
-        store=store,
-        pool=pool,
-        server_url=_SERVER,
-        auth_manager=auth,
-        enrollment_url=enrollment_url,
-    )
-
-
-async def test_databricks_enrollment_shows_link_bound_to_slack_email(tmp_path: Path) -> None:
-    # The enrollment link must be built from the user's Slack email (looked up
-    # via users.info), so the callback can bind it to X-Forwarded-Email.
-    seen: list[tuple[str, str, str, str]] = []
-
-    def _url(team_id: str, user_id: str, email: str, team_name: str = "") -> str:
-        seen.append((team_id, user_id, email, team_name))
-        return f"https://bot.example.com/auth/callback?state=signed-{email}"
-
-    auth = _EnrollAuth()
-    pool = TriuneClientPool()
-    flow = _enroll_flow(await _store(tmp_path), pool, auth, _url)
-    client = FakeSetupClient()
-    try:
-        await flow._begin_databricks_enrollment(
-            client, team_id="T1", user_id="U1", server_url=_SERVER, view_id="V1"
-        )
-    finally:
-        await pool.aclose_all()
-
-    # Email + workspace name were resolved from Slack and passed to the minter.
-    assert seen == [("T1", "U1", "user@example.com", "Acme Corp")]
-    # The waiting modal shows the signed link and the poll was started.
-    body = _last_update(client)["blocks"][0]["text"]["text"]
-    assert "auth/callback?state=signed-user@example.com" in body
-    assert len(auth.awaited) == 1
-
-
+@pytest.mark.parametrize("accepted", [True, False])
 @respx.mock
-async def test_post_enrollment_advance_uses_freshly_stored_token(tmp_path: Path) -> None:
-    # Regression: setup pools a TOKENLESS client during the pre-login probe. The
-    # pool resolves auth only at client creation, so after enrollment stores a
-    # token the cached client still has none — its re-validate re-hits the auth
-    # wall and the modal stalls on "requires authentication". _on_success must
-    # invalidate that cached client so the re-fetch picks up the new token.
-    from triune_slack.triune import ClientAuth
+async def test_post_login_checks_new_token_before_showing_hosts(
+    tmp_path: Path, accepted: bool
+) -> None:
+    from triune_slack.auth_manager import AuthManager
+    from triune_slack.tokens import InMemoryTokenStore
 
-    # A mutable token that only appears after "enrollment".
-    token_box: dict[str, str | None] = {"token": None}
-
-    async def _resolver(server_url: str, user_id: str) -> ClientAuth | None:
-        tok = token_box["token"]
-        return ClientAuth(tok, lambda: _noop()) if tok else None
-
-    async def _noop() -> str | None:
-        return None
-
-    # /health and the listing endpoints require the bearer: 401 without it, 200
-    # with it — mirroring an auth-gated server.
-    def _needs_auth(request: httpx.Request) -> httpx.Response:
-        if request.headers.get("authorization") == "Bearer real-token":
-            return httpx.Response(200, json={"status": "ok"})
-        return httpx.Response(401)
-
-    respx.get(_SERVER + "/health").mock(side_effect=_needs_auth)
-    respx.get(_SERVER + "/v1/agents").mock(
+    tokens = InMemoryTokenStore()
+    auth = AuthManager(tokens)
+    pool = TriuneClientPool(auth_resolver=auth.resolve_auth)
+    flow = _flow(await _store(tmp_path), pool, auth)
+    client = FakeSetupClient()
+    health = respx.get(_SERVER + "/health").mock(
+        return_value=httpx.Response(200 if accepted else 401, json={"status": "ok"})
+    )
+    agents = respx.get(_SERVER + "/v1/agents").mock(
         return_value=httpx.Response(200, json={"data": [{"id": "ag_1", "name": "Helper"}]})
     )
-    respx.get(_SERVER + "/v1/hosts").mock(
-        return_value=httpx.Response(
-            200, json={"hosts": [{"host_id": "h1", "name": "H", "status": "online"}]}
+    respx.get(_SERVER + "/v1/hosts").mock(return_value=httpx.Response(200, json={"hosts": []}))
+    _mock_info(managed=True)
+    try:
+        # The tokenless client created before approval must not survive the callback.
+        await pool.get(_SERVER, "T1:U1")
+        await tokens.put("T1", "U1", _SERVER, access_token="fresh", refresh_token="")
+        await flow._revalidate_and_advance(
+            client, team_id="T1", user_id="U1", server_url=_SERVER, view_id="V1", context="login"
         )
+    finally:
+        await pool.aclose_all()
+
+    assert health.calls.last.request.headers["Authorization"] == "Bearer fresh"
+    assert agents.called is accepted
+    assert _last_update(client)["callback_id"] == (
+        "triune_setup_select" if accepted else CALLBACK_SETUP_INFO
     )
-    respx.get(_SERVER + "/v1/hosts/h1/filesystem").mock(
-        return_value=httpx.Response(
-            200,
-            json={"data": [{"name": ".bashrc", "path": "/home/bob/.bashrc", "type": "file"}]},
-        )
-    )
-    _mock_info()
-
-    def _url(team_id: str, user_id: str, email: str, team_name: str = "") -> str:
-        return "https://bot/callback"
-
-    auth = _EnrollAuth()
-    pool = TriuneClientPool()
-    pool.set_auth_resolver(_resolver)
-    flow = _enroll_flow(await _store(tmp_path), pool, auth, _url)
-    client = FakeSetupClient()
-
-    try:
-        # Full flow: _begin_setup probes the server (pooling a TOKENLESS client
-        # when validate 401s), which routes into the Databricks enrollment path.
-        await flow._begin_setup(client, team_id="T1", user_id="U1", view_id="V1")
-        # Enrollment stores the token, then fires the success hook.
-        token_box["token"] = "real-token"
-        on_success = auth.awaited[-1]["on_success"]
-        await on_success()
-    finally:
-        await pool.aclose_all()
-
-    # The modal advanced to the agent/host select rather than stalling.
-    view = _last_update(client)
-    assert view["callback_id"] == "triune_setup_select"
-
-
-async def test_databricks_enrollment_fails_closed_without_email(tmp_path: Path) -> None:
-    # If Slack won't give us the email (missing users:read.email scope), we must
-    # NOT issue an unverifiable link — show an error and don't start the poll.
-    class NoEmailClient(FakeSetupClient):
-        async def users_info(self, **kwargs: Any) -> dict[str, Any]:
-            return {"ok": True, "user": {"profile": {}}}
-
-    def _url(*args: Any, **kwargs: Any) -> str:  # pragma: no cover - must not be called
-        raise AssertionError("enrollment_url must not be called without an email")
-
-    auth = _EnrollAuth()
-    pool = TriuneClientPool()
-    flow = _enroll_flow(await _store(tmp_path), pool, auth, _url)
-    client = NoEmailClient()
-    try:
-        await flow._begin_databricks_enrollment(
-            client, team_id="T1", user_id="U1", server_url=_SERVER, view_id="V1"
-        )
-    finally:
-        await pool.aclose_all()
-
-    body = _last_update(client)["blocks"][0]["text"]["text"]
-    assert "email" in body.lower()
-    assert auth.awaited == []
-
-
-@respx.mock
-async def test_post_enrollment_validate_failure_shows_error_not_hang(tmp_path: Path) -> None:
-    # Regression: the callback stored a token (browser shows "You're connected"),
-    # but validating it against the server fails — e.g. the granted scope isn't
-    # accepted. The modal must show a failure screen, not hang on "waiting".
-    from triune_slack.triune import ClientAuth
-
-    async def _resolver(server_url: str, user_id: str) -> ClientAuth | None:
-        return ClientAuth("stored-but-rejected", lambda: _noop())
-
-    async def _noop() -> str | None:
-        return None
-
-    # The server keeps rejecting the token even after it's stored.
-    respx.get(_SERVER + "/health").mock(return_value=httpx.Response(401))
-
-    def _url(team_id: str, user_id: str, email: str, team_name: str = "") -> str:
-        return "https://bot/callback"
-
-    auth = _EnrollAuth()
-    pool = TriuneClientPool()
-    pool.set_auth_resolver(_resolver)
-    flow = _enroll_flow(await _store(tmp_path), pool, auth, _url)
-    client = FakeSetupClient()
-
-    try:
-        await flow._begin_databricks_enrollment(
-            client, team_id="T1", user_id="U1", server_url=_SERVER, view_id="V1"
-        )
-        # Fire the success hook as the poll would once the token lands.
-        on_success = auth.awaited[-1]["on_success"]
-        await on_success()
-    finally:
-        await pool.aclose_all()
-
-    view = _last_update(client)
-    # Not stuck on the waiting screen, and not advanced to select — a clear error.
-    assert view["callback_id"] != "triune_setup_select"
-    body = view["blocks"][0]["text"]["text"]
-    assert "didn't complete" in body.lower() or "rejected" in body.lower()
 
 
 @respx.mock

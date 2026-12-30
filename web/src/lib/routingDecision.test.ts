@@ -13,13 +13,13 @@ describe("routingExtrasFromWire", () => {
   it("maps the snake_case wire fields to camelCase", () => {
     expect(
       routingExtrasFromWire({
-        model: "databricks-claude-sonnet-5",
+        model: "claude-sonnet-5",
         harness: "codex-native",
         scope: "native_subagent",
         decision_id: "dec_1",
         raw_model: "gpt-5-6-sol",
-        attempted_override: "databricks-claude-opus-4-8",
-        router_source: "databricks-aigw",
+        attempted_override: "claude-opus-4-8",
+        router_source: "external",
         task_description: "Research auth flows",
       }),
     ).toEqual({
@@ -27,8 +27,8 @@ describe("routingExtrasFromWire", () => {
       scope: "native_subagent",
       decisionId: "dec_1",
       rawModel: "gpt-5-6-sol",
-      attemptedOverride: "databricks-claude-opus-4-8",
-      routerSource: "databricks-aigw",
+      attemptedOverride: "claude-opus-4-8",
+      routerSource: "external",
       taskDescription: "Research auth flows",
     });
   });

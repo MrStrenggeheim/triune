@@ -301,9 +301,9 @@ class _StartupHeader:
         orchestrator"``; ``None`` when the spec declares none.
     :param model_label: The resolved model id for the launch harness,
         e.g. ``"claude-sonnet-4-6"``; ``None`` when no model is pinned
-        (a subscription / Databricks profile picks it at run time).
+        (a subscription may select one at launch).
     :param credential: The launch harness's credential as glyph + label,
-        e.g. ``"🧱 Databricks (my-ws)"`` — a subscription renders
+        e.g. ``"🌐 Team Gateway"`` — a subscription renders
         glyphless as ``"Subscription"`` (see :func:`_header_glyph`);
         ``None`` when none resolves (e.g. a remote-URL target with no
         local harness).
@@ -453,7 +453,6 @@ def _build_startup_header(
                     cred_text = credential_label(
                         fallback.kind,
                         fallback.name,
-                        profile=fallback.profile,
                         display_name=fallback.display_name,
                     )
                     label = (
@@ -463,7 +462,6 @@ def _build_startup_header(
                 cred_text = credential_label(
                     entry.kind,
                     entry.name,
-                    profile=entry.profile,
                     display_name=entry.display_name,
                 )
                 label = f"{_header_glyph(entry.kind)} {cred_text}".strip()
@@ -520,24 +518,11 @@ def _render_startup_banner_ansi(
     :returns: ANSI-styled string ready to be written to stdout.
     """
     from triune.inner.banner import BannerLine, startup_banner_strings
-    from triune.util.server_url import display_server_url, is_workspace_hosted_url
+    from triune.util.server_url import display_server_url
 
     remote = _is_remote_server_url(server_url)
-    # User-facing form of the URL: a Databricks workspace-hosted server is
-    # connected to on its ``/api/2.0/triune`` API mount, but the banner
-    # should show the recognizable workspace ``/triune`` URL. Non-Databricks
-    # URLs pass through unchanged. The probe still uses the real base URL via
-    # the client; only the displayed string is mapped.
     display_url = display_server_url(server_url) if server_url else server_url
-    # Suppress the version on Databricks workspace mounts — a workspace build
-    # has no meaningful version string to show (authoritative gate; the call
-    # site also skips the probe there, but this guarantees it never renders
-    # regardless of caller).
-    version = (
-        None
-        if (server_url is not None and is_workspace_hosted_url(server_url))
-        else server_version
-    )
+    version = server_version
 
     if header is None:
         banner = startup_banner_strings(
@@ -607,7 +592,7 @@ async def _fetch_server_version(client: TriuneClient) -> str | None:
     the probe carries the SAME auth (bearer / cookie), base URL, and TLS /
     custom-CA configuration the REPL is already using. These endpoints are
     NOT universally unauthed — a hosted deployment (behind OIDC / accounts /
-    a Databricks front door) gates them like any other route, so a bare
+    a reverse proxy) gates them like any other route, so a bare
     credential-less GET would 401 and the version would silently never show
     on exactly the remote servers where the URL row is displayed. Reusing
     the authenticated client makes the probe answer there.
@@ -656,7 +641,7 @@ def _is_remote_server_url(url: str | None) -> bool:
     is meaningful context.
 
     :param url: Base URL string, e.g. ``"http://127.0.0.1:6767"``
-        or ``"https://example.databricks.com"``. ``None`` returns
+        or ``"https://chat.example.test"``. ``None`` returns
         ``False``.
     :returns: ``True`` when *url* parses to a non-loopback host.
     """
@@ -4708,20 +4693,8 @@ async def run_repl(
                 _header = _build_startup_header(harness, agent_description, used_families)
             except Exception:  # noqa: BLE001 — startup-UI boundary: a config read must never block REPL boot
                 _log.exception("Failed to build startup header; falling back to plain banner")
-        # Installed server version for the header's "server <ver>" row.
-        # Probed via the connected (authenticated) client so a short, bounded
-        # GET /v1/info never stalls boot and answers even on auth-gated hosted
-        # servers; None on any failure simply omits the row. Skipped when:
-        #   - there's no header (minimal banner ignores the version), or
-        #   - the server is a Databricks workspace mount — a workspace build
-        #     reports no meaningful version string (its /api/version returns a
-        #     placeholder like "source"), so showing it is noise.
-        from triune.util.server_url import is_workspace_hosted_url
-
-        _show_version = _header is not None and not (
-            server_url is not None and is_workspace_hosted_url(server_url)
-        )
-        server_version = await _fetch_server_version(client) if _show_version else None
+        # The minimal banner has no version row and needs no server probe.
+        server_version = await _fetch_server_version(client) if _header is not None else None
         _sys.stdout.write(
             _render_startup_banner_ansi(
                 ui_name,
@@ -5138,13 +5111,9 @@ def _build_model_readout_lines(
 
     Renders one ``Active:`` line — ``<model> · <glyph friendly-provider>
     · <source>`` via :func:`describe_active_credential` — using the kind
-    glyph in place of the kind word so a databricks provider named
-    ``databricks`` doesn't render as the redundant ``databricks ·
-    databricks``. When other providers are also configured, an ``Also
-    configured:`` line lists them (friendly names + glyphs) with honest
-    guidance: ``/model`` only changes the model within the active
-    provider — switching the active provider mid-session is not wired, so
-    it goes through ``triune setup`` + a restart. Falls
+    glyph to identify the credential type. List other configured providers
+    with friendly names and glyphs. ``/model`` changes the model within
+    the active provider. Switch providers with ``triune setup`` and restart. Falls
     back to the legacy ``(agent default)`` line when nothing is configured
     for the harness's surface.
 
@@ -5163,7 +5132,7 @@ def _build_model_readout_lines(
         ``"openai/gpt-5.5"``, or ``None``.
     :returns: Plain (un-markup) display lines, e.g.
         ``["Active:  claude-sonnet-4-6  ·  🔑 Anthropic API Key  ·  $ANTHROPIC_API_KEY",
-        "Also configured:  🧱 Databricks", "  /model <name> changes the model. …"]``.
+        "Also configured:  🌐 Team Gateway", "  /model <name> changes the model. …"]``.
     """
     from triune.onboarding.configure_models import (
         credential_label,
@@ -5206,22 +5175,13 @@ def _build_model_readout_lines(
         return lines
 
     # One clean "Active" line: <model> · <glyph friendly-provider> · <source>.
-    # The kind glyph stands in for the kind word, so a databricks provider
-    # named "databricks" no longer renders as the redundant "databricks ·
-    # databricks". A provider whose model is chosen elsewhere (databricks
-    # profile, subscription CLI) gets an explicit phrase instead of a model.
     if cred.model:
         model_label = cred.model
-    elif cred.kind == "databricks":
-        model_label = "(Databricks profile picks the model — pin one with /model <name>)"
     elif cred.kind == "subscription":
         model_label = "(CLI login picks the model — pin one with /model <name>)"
     else:
         model_label = "(no model pinned — set one with /model <name>)"
     glyph = kind_glyph(cred.kind)
-    # credential_label is the single source of truth shared with `configure
-    # harnesses` — a subscription reads "Subscription" (not the brand name
-    # "Claude"), a key names the vendor + "API Key", Databricks names itself.
     provider_label = f"{glyph} {credential_label(cred.kind, cred.provider_name)}".strip()
     lines.append(f"Active:  {model_label}  ·  {provider_label}  ·  {cred.source}")
 
@@ -5241,8 +5201,7 @@ def _build_model_readout_lines(
     if others:
         items = [
             (
-                f"{kind_glyph(e.kind)} "
-                f"{credential_label(e.kind, n, profile=e.profile, display_name=e.display_name)}"
+                f"{kind_glyph(e.kind)} {credential_label(e.kind, n, display_name=e.display_name)}"
             ).strip()
             for n, e in others
         ]
@@ -5455,7 +5414,7 @@ async def _cmd_model(
         # Bare active-provider name → resolve its configured default model.
         resolved = _resolve_provider_default_model(config, matched)
         if resolved is None:
-            # databricks / subscription pick their own model — nothing to set.
+            # This provider has no pinned model.
             host.output(
                 Text.from_markup(
                     f"  [{fmt.muted}]{provider_display_name(matched)} picks the model itself; "

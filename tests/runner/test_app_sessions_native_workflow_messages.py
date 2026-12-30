@@ -1312,7 +1312,7 @@ async def test_forwarded_model_override_reaches_the_harness() -> None:
                 "model": "test-agent",
                 "content": [{"type": "input_text", "text": "hi"}],
                 "harness": "claude-native",
-                "model_override": "databricks-claude-sonnet-5",
+                "model_override": "claude-sonnet-5",
             },
         )
         assert resp.status_code == 202
@@ -1322,7 +1322,7 @@ async def test_forwarded_model_override_reaches_the_harness() -> None:
             await asyncio.sleep(0.01)
 
     assert hc.posted_bodies, "harness never received a turn"
-    assert hc.posted_bodies[0].get("model_override") == "databricks-claude-sonnet-5", (
+    assert hc.posted_bodies[0].get("model_override") == "claude-sonnet-5", (
         "the routed model was dropped between the runner's message intake and "
         f"the harness body: {hc.posted_bodies[0].keys()}"
     )

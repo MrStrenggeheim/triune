@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: "first session to working code" user journey (mock LLM).
 
 Exercises the comment-tools part of the developer workflow:
@@ -58,7 +59,6 @@ def test_first_session_to_working_code_journey(
         name=f"code-journey-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a coding assistant. When asked to address "
             "review comments, call list_comments then update_comment."

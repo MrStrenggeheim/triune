@@ -1655,16 +1655,7 @@ function supersededSpawnGateRoutingChips(blocks: AnyBlock[]): Set<number> {
 function sameSpawnVerdict(gate: RoutingDecisionBlock, child: RoutingDecisionBlock): boolean {
   if (!gate.applied || !child.applied) return false;
   if (gate.rationale.length === 0 || gate.rationale !== child.rationale) return false;
-  return bareModelId(gate.model) === bareModelId(child.routing?.rawModel ?? child.model);
-}
-
-/**
- * A model id without its catalog prefix, for comparing two spellings of one arm
- * (`"databricks-claude-opus-4-8"` and the router's own `"claude-opus-4-8"`).
- */
-function bareModelId(model: string): string {
-  const lower = model.toLowerCase();
-  return lower.startsWith("databricks-") ? lower.slice("databricks-".length) : lower;
+  return gate.model === (child.routing?.rawModel ?? child.model);
 }
 
 /**

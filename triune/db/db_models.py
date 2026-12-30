@@ -195,7 +195,7 @@ class SqlAgent(TriuneBase):
 
     __tablename__ = "agents"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -265,7 +265,7 @@ class SqlFile(TriuneBase):
 
     __tablename__ = "files"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -329,7 +329,7 @@ class SqlUser(TriuneBase):
     __tablename__ = "users"
     account_generation: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -398,7 +398,7 @@ class SqlAccountToken(TriuneBase):
     __tablename__ = "account_tokens"
     account_generation: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -455,7 +455,7 @@ class SqlConnection(TriuneBase):
 
     __tablename__ = "connections"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -528,7 +528,7 @@ class SqlDeviceGrant(TriuneBase):
     __tablename__ = "device_grants"
     account_generation: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -592,7 +592,7 @@ class SqlSessionPermission(TriuneBase):
 
     __tablename__ = "session_permissions"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -770,7 +770,7 @@ class SqlProject(TriuneBase):
 
     __tablename__ = "projects"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -861,7 +861,7 @@ class SqlConversation(ConversationBase):
 
     __tablename__ = "conversations"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1002,7 +1002,7 @@ class SqlConversationItem(ConversationBase):
 
     __tablename__ = "conversation_items"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1124,7 +1124,7 @@ class SqlConversationLabel(ConversationBase):
 
     __tablename__ = "conversation_labels"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1189,7 +1189,7 @@ class SqlComment(TriuneBase):
 
     __tablename__ = "comments"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1291,7 +1291,7 @@ class SqlPolicy(TriuneBase):
 
     __tablename__ = "policies"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1371,7 +1371,7 @@ class SqlHost(TriuneBase):
     :param name: Human-readable name from ``config.yaml``, e.g.
         ``"corey-laptop"``. Displayed in the Web UI host picker. Max 64
         characters.
-    :param user_id: User ID from the Databricks auth Bearer token
+    :param user_id: Authenticated user ID
         presented during the host's WebSocket handshake, e.g.
         ``"alex@example.com"``.
     :param status: ``"online"`` when the host has an active WebSocket
@@ -1418,7 +1418,7 @@ class SqlHost(TriuneBase):
     __tablename__ = "hosts"
     account_generation: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1427,7 +1427,7 @@ class SqlHost(TriuneBase):
         default=current_workspace_id,
     )
     host_id: Mapped[str] = mapped_column(Uuid16(), primary_key=True)
-    # Session-owner identity from the Databricks auth Bearer token. String(128)
+    # Authenticated session owner. String(128)
     # matches session_permissions.user_id and every other user-identity column
     # in this schema.
     user_id: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -1516,7 +1516,7 @@ class SqlUserDailyCost(TriuneBase):
 
     __tablename__ = "user_daily_cost"
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1607,7 +1607,7 @@ class SqlScheduledTask(TriuneBase):
     # Opaque grant reference, never credentials.
     delegation_ref: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,
@@ -1729,7 +1729,7 @@ class SqlScheduledTaskRun(TriuneBase):
     host_id: Mapped[str | None] = mapped_column(Uuid16, nullable=True)
     lease_expires_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
-    # Tenant partition key: Databricks workspace id owning this row (0 = default). Part of the PK.
+    # Tenant partition key for this row (0 = default). Part of the primary key.
     workspace_id: Mapped[int] = mapped_column(
         BigInteger,
         primary_key=True,

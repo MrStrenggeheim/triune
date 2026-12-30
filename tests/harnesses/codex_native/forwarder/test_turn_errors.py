@@ -19,7 +19,7 @@ from tests.harnesses.codex_native.forwarder._support import (
     _RecordingClient,
 )
 from tests.test_codex_egress import FIRST_RETRY_TURN
-from triune.harnesses.codex_egress import detect_certificate_failure
+from triune.harnesses.codex_egress import CERTIFICATE_REMEDIATION, detect_certificate_failure
 from triune.harnesses.codex_native import forwarder as fwd
 from triune.harnesses.codex_native.bridge import (
     CodexNativeBridgeState,
@@ -88,7 +88,7 @@ def test_classify_codex_error_auth_vs_generic() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dddc0043493397"
 )
 def test_classify_codex_error_budget_exhausted_not_auth() -> None:
-    """AI-gateway budget exhaustion (HTTP 403) must not classify as auth.
+    """Provider budget exhaustion (HTTP 403) must not classify as auth.
 
     The gateway returns PERMISSION_DENIED with HTTP 403 when a spending budget
     is exhausted.  The 403 and the word "403" in the message would otherwise
@@ -501,7 +501,7 @@ async def _fail_turn(tmp_path: Path, compaction_status: str = "in_progress") -> 
     """Fail the active turn with a terminal error and return the posted status data."""
     client = _RecordingClient()
     forwarder_state = fwd._CodexForwarderState(
-        model="system.ai.gpt-6-1-sol", compaction_status_posted=compaction_status
+        model="proxy.gpt-6-1-sol", compaction_status_posted=compaction_status
     )
     await fwd._handle_event(
         client,  # type: ignore[arg-type]
@@ -525,8 +525,8 @@ async def _fail_turn(tmp_path: Path, compaction_status: str = "in_progress") -> 
 
 
 _COMPACTION_MODELS = {
-    "compaction_model": "system.ai.gpt-6-astra",
-    "selected_model": "system.ai.gpt-6-1-sol",
+    "compaction_model": "proxy.gpt-6-astra",
+    "selected_model": "proxy.gpt-6-1-sol",
 }
 _NO_COMPACTION_MODELS = {"compaction_model": None, "selected_model": None}
 
@@ -535,23 +535,23 @@ _NO_COMPACTION_MODELS = {"compaction_model": None, "selected_model": None}
 @pytest.mark.parametrize(
     ("rollout_model", "compaction_status", "catalog_entries", "reported"),
     [
-        ("system.ai.gpt-6-astra", "in_progress", None, True),
+        ("proxy.gpt-6-astra", "in_progress", None, True),
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             ({"comp_hash": "3000"}, {"comp_hash": "2911"}),
             True,
         ),
         # Matching catalog entries mean Codex compacted on the selected model itself.
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             ({"comp_hash": "3000"}, {"comp_hash": "3000"}),
             False,
         ),
         # With matching hashes, Codex compacts on the model with the larger usable window.
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             (
                 {"comp_hash": "3000", "effective_context_window_percent": 95},
@@ -560,7 +560,7 @@ _NO_COMPACTION_MODELS = {"compaction_model": None, "selected_model": None}
             True,
         ),
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             (
                 {
@@ -574,21 +574,21 @@ _NO_COMPACTION_MODELS = {"compaction_model": None, "selected_model": None}
         ),
         # A hash declared by only one model can't trigger it, so the windows decide.
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             ({"comp_hash": "3000"}, {}),
             False,
         ),
         # Without both windows, the catalog can't rule the compaction out.
         (
-            "system.ai.gpt-6-astra",
+            "proxy.gpt-6-astra",
             "in_progress",
             ({"comp_hash": "3000", "context_window": None}, {"comp_hash": "3000"}),
             True,
         ),
-        # Gateway and Codex spellings of the selected model compare equal.
-        ("gpt-6.1-sol", "in_progress", None, False),
-        ("system.ai.gpt-6-astra", "completed", None, False),
+        # Codex's dotted versions compare equal inside the same namespace.
+        ("proxy.gpt-6.1-sol", "in_progress", None, False),
+        ("proxy.gpt-6-astra", "completed", None, False),
         (None, "in_progress", None, False),
     ],
     ids=[
@@ -624,7 +624,7 @@ async def test_error_during_compaction_reports_the_previous_model_it_ran_on(
                     "models": [
                         {"slug": slug, "context_window": 272000, **entry}
                         for slug, entry in zip(
-                            ("system.ai.gpt-6-astra", "system.ai.gpt-6-1-sol"),
+                            ("proxy.gpt-6-astra", "proxy.gpt-6-1-sol"),
                             catalog_entries,
                             strict=True,
                         )
@@ -653,7 +653,7 @@ async def test_error_during_compaction_reports_the_previous_model_it_ran_on(
 )
 async def test_a_corrupt_rollout_line_does_not_hide_the_previous_model(tmp_path: Path) -> None:
     _seed_active_turn(tmp_path, "turn_123")
-    _write_rollout(tmp_path, b"\xff\xfe torn line\n" + _turn_context_line("system.ai.gpt-6-astra"))
+    _write_rollout(tmp_path, b"\xff\xfe torn line\n" + _turn_context_line("proxy.gpt-6-astra"))
 
     data = await _fail_turn(tmp_path)
 
@@ -1294,7 +1294,7 @@ async def test_handle_event_fails_retrying_turn_on_launcher_certificate_failure(
         "Codex could not connect to its model endpoint for gpt-5: the TLS certificate has expired"
     )
     assert "SSLV3_ALERT_CERTIFICATE_EXPIRED" in output
-    assert "run dbcert" in output
+    assert CERTIFICATE_REMEDIATION in output
     state = read_bridge_state(tmp_path)
     assert state is not None and state.active_turn_id is None
 

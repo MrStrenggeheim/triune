@@ -409,7 +409,7 @@ async def test_ensure_local_codex_resume_rollout_replays_before_history_fetch(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=tmp_path.resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -467,7 +467,7 @@ async def test_ensure_local_codex_resume_rollout_restores_a_zip_outside_the_work
                 external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
                 codex_home=codex_home,
                 workspace=workspace,
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
             assert expected.read_bytes() == zip_bytes
@@ -579,7 +579,7 @@ async def test_ensure_local_codex_resume_rollout_synthesizes_triune_history(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=workspace.resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -608,7 +608,7 @@ async def test_ensure_local_codex_resume_rollout_synthesizes_triune_history(
     # when model_provider is absent (verified against codex 0.136.0).
     assert records[0]["payload"]["timestamp"] == records[0]["timestamp"]
     assert records[0]["payload"]["cli_version"] == "0.0.0"
-    assert records[0]["payload"]["model_provider"] == "triune_databricks"
+    assert records[0]["payload"]["model_provider"] == "triune_provider"
     assert records[1]["payload"]["turn_id"] == "turn_1"
     assert records[1]["payload"]["cwd"] == str(workspace.resolve())
     assert records[2]["payload"] == {
@@ -687,7 +687,7 @@ def _replayed_function_calls(arguments: str) -> list[dict[str, Any]]:
         session_id="conv_codex",
         external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
         cwd=Path("/workspace"),
-        model_provider="triune_databricks",
+        model_provider="triune_provider",
         cli_version="0.154.0",
         window=2_000_000,
     )
@@ -785,7 +785,7 @@ def test_rollout_records_keep_function_call_namespace() -> None:
         session_id="conv_codex",
         external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
         cwd=Path("/workspace"),
-        model_provider="triune_databricks",
+        model_provider="triune_provider",
         cli_version="0.154.0",
     )
 
@@ -865,7 +865,7 @@ def test_rollout_records_replay_assistant_message_phases() -> None:
         session_id="conv_codex",
         external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
         cwd=Path("/workspace"),
-        model_provider="triune_databricks",
+        model_provider="triune_provider",
         cli_version="0.154.0",
     )
 
@@ -953,7 +953,7 @@ async def test_ensure_local_codex_resume_rollout_refreshes_existing_from_server(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=workspace,
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -991,7 +991,7 @@ async def test_ensure_local_codex_resume_rollout_empty_server_history_wins(
             external_session_id=thread_id,
             codex_home=codex_home,
             workspace=(tmp_path / "workspace").resolve(),
-            model_provider="triune_databricks",
+            model_provider="triune_provider",
             codex_path=None,
         )
 
@@ -1048,7 +1048,7 @@ async def test_ensure_local_codex_resume_rollout_uses_unique_atomic_temp_files(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1087,7 +1087,7 @@ async def test_ensure_local_codex_resume_rollout_requests_retry_when_server_unav
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1121,7 +1121,7 @@ async def test_ensure_local_codex_resume_rollout_does_not_fallback_on_4xx(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1159,7 +1159,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_invalid_local_fallback(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1193,7 +1193,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_non_object_server_item(
                 external_session_id=thread_id,
                 codex_home=codex_home,
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1293,7 +1293,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_malformed_tool_history(
                 external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
                 codex_home=tmp_path / "codex-home",
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1331,7 +1331,7 @@ async def test_ensure_local_codex_resume_rollout_rejects_unsafe_thread_id(
                 external_session_id="../../etc/passwd",
                 codex_home=tmp_path / "codex-home",
                 workspace=(tmp_path / "workspace").resolve(),
-                model_provider="triune_databricks",
+                model_provider="triune_provider",
                 codex_path=None,
             )
 
@@ -1450,7 +1450,7 @@ def test_rollout_records_replay_parallel_tool_outputs_in_call_order(
         session_id="conv_codex",
         external_session_id="019e96aa-0be2-7343-8d3b-6f914d60936b",
         cwd=Path("/workspace"),
-        model_provider="triune_databricks",
+        model_provider="triune_provider",
         cli_version="0.154.0",
     )
 

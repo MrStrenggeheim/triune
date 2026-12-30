@@ -38,16 +38,13 @@ describe("MCP account connections", () => {
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
   });
   // TRIUNE-FULL-AUDIT-1c602b2cfd3ee1
-  it.skip.each(["github", "databricks"])(
-    "links shared %s accounts to their provider controls",
-    async (auth) => {
-      vi.mocked(registryRequest).mockResolvedValue({ data: [{ ...service, auth }] });
-      render(<McpRegistryConnections />);
-      expect(
-        await screen.findByRole("link", { name: "Manage account in Sandbox Integrations" }),
-      ).toHaveAttribute("href", "/settings/integrations");
-    },
-  );
+  it.skip.each(["github"])("links shared %s accounts to their provider controls", async (auth) => {
+    vi.mocked(registryRequest).mockResolvedValue({ data: [{ ...service, auth }] });
+    render(<McpRegistryConnections />);
+    expect(
+      await screen.findByRole("link", { name: "Manage account in Sandbox Integrations" }),
+    ).toHaveAttribute("href", "/settings/integrations");
+  });
 
   it("saves a personal token, clears it, and tests the connected service", async () => {
     vi.mocked(registryRequest)
@@ -233,30 +230,6 @@ describe("MCP service selection", () => {
     ]);
     expect(screen.getByRole("switch", { name: "Custom conflict" })).toBeDisabled();
   });
-});
-
-// TRIUNE-FULL-AUDIT-bf7ac44fea886d
-it.skip("asks for a Databricks workspace before connecting and selecting it", async () => {
-  const databricks = { ...service, auth: "databricks", connect_provider: "databricks" };
-  vi.mocked(registryRequest).mockResolvedValueOnce({ data: [databricks] });
-  const toggle = vi.fn();
-  render(<McpRegistryPicker attached={[]} onToggle={toggle} busy={false} />);
-  fireEvent.click(await screen.findByRole("switch", { name: "Work tracker" }));
-  expect(authorizeRegistryService).not.toHaveBeenCalled();
-  expect(toggle).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Connect workspace" })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Databricks workspace URL"), {
-    target: { value: "https://workspace.example.test" },
-  });
-  vi.mocked(authorizeRegistryService).mockResolvedValue();
-  vi.mocked(registryRequest).mockResolvedValue({ data: [{ ...databricks, connected: true }] });
-  fireEvent.click(screen.getByRole("button", { name: "Connect workspace" }));
-  await waitFor(() => expect(toggle).toHaveBeenCalledWith("tracker", true));
-  expect(authorizeRegistryService).toHaveBeenCalledWith(
-    databricks,
-    expect.any(AbortSignal),
-    "https://workspace.example.test",
-  );
 });
 
 // TRIUNE-FULL-AUDIT-c20c33215cdcd5

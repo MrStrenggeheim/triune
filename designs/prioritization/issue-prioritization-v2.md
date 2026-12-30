@@ -189,7 +189,7 @@ We add granularity two ways (both, deliberately):
 | `comp:sandbox` | `comp:runner` | 1.2 (editorial) | Security-grade execution boundary. Security lift still comes from severity, not the weight. |
 | `comp:db` | `comp:server` | 1.2 (editorial) | Persistent state / migrations / local DB. Already an `areas.json` area; lift to label. |
 | `comp:ios`, `comp:android` | `comp:web-ui` | 1.0 (editorial) | Platform-specific app shells. These should sync from the intake Platform / device dropdown. |
-| `comp:auth` | `comp:server` | 1.2 (editorial) | Login / credentials / OIDC / OAuth / Databricks auth; a broken login blocks everything. |
+| `comp:auth` | `comp:server` | 1.2 (editorial) | Login / credentials / OIDC / OAuth; a broken login blocks everything. |
 
 
 
@@ -378,7 +378,7 @@ dropdowns (cheap for the reporter, better signal than free text):
 - **Harness + mode** (claude / codex / … + SDK / native) → component weight + `sub_area`.
 - **Platform / device** (macOS / Linux / Windows / desktop / iOS / Android / Docker) → `comp:ios` / `comp:android` / platform metadata.
 - **Impact / reach** (all / most / some / edge) → feeds severity (Axis 2).
-- **Auth type** (local / multi-user / OIDC / OAuth / Databricks) → `comp:auth`.
+- **Auth type** (local / multi-user / OIDC / OAuth) → `comp:auth`.
 
 ---
 
@@ -439,7 +439,7 @@ adds three labels instead of eleven and doesn't grow with the harness count.
   (`#4037`) links without
   closing; we keep dupes open and use their *count* as a reach signal (Axis 5).
 
-## Appendix C — Full ranking snapshot (top 200 of 360 open)
+## Appendix C — Selected entries from the original ranking (original ranks retained)
 
 Generated from the snapshot with `score_prototype.py --markdown 200` (regex
 severity grader — the same stand-in used throughout; production uses the LLM
@@ -486,7 +486,6 @@ ranking takes.
 | 20 | 84 | high | P1 | P1 | +42 | `#2748` Runner idle-shutdown deadlocks forever: codex-forwarder close()/flush( |
 | 21 | 84 | high | P2 | P1 ⚑ | +187 | `#2714` Upgrade openai-agents and remove the temporary openai<2.45 cap |
 | 22 | 84 | high | P1 | P1 | +43 | `#2629` web_fetch sub-agent spawn fails with unknown harness 'triune' — bare |
-| 23 | 84 | high | P1 | P1 | +44 | `#2575` pi-native: non-Claude Databricks models (GLM, Gemini, …) hang — provid |
 | 24 | 84 | high | P1 | P1 | +48 | `#2454` [Bug] Unbounded ~/.triune growth: per-session native-harness dirs ar |
 | 25 | 84 | high | P1 | P1 | +54 | `#2422` Windows: five chained defects break the documented degraded-mode subse |
 | 26 | 84 | high | P1 | P1 | +54 | `#2421` [Bug] codex app-server + MCP bridge children leak on ANY unclean runne |
@@ -559,10 +558,8 @@ ranking takes.
 | 93 | 54 | high | P1 | P2 ⚑ | +9 | `#1901` [Bug] kimi/qwen/goose/kiro forwarders blind-retry failed conversation- |
 | 94 | 54 | high | P1 | P2 ⚑ | +14 | `#1827` [Bug] kimi-native: torn UTF-8 wire read crashes the forwarder; supervi |
 | 95 | 52 | medium | P2 | P2 | +204 | `#1021` [Feature] GitHub Copilot as provider |
-| 96 | 50 | medium | P2 | P2 | +228 | `#377` gpt sub-agent fails on startup with missing databricks-sdk dependency |
 | 97 | 46 | medium | P2 | P2 | +107 | `#2744` [Bug] codex-native: custom agents time out at launch — native provider |
 | 98 | 46 | medium | P1 | P2 ⚑ | +22 | `#1113` Native sub-agent/runner failures surface as bare "failed" with no reas |
-| 99 | 42 | medium | P2 | P2 | +39 | `#3969` Databricks gateway sessions default to a stale model (opus-4-7) while  |
 | 100 | 42 | medium | P1 | P2 ⚑ | -90 | `#3952` A stale terminal exit removes the newer Codex resources of the same se |
 | 101 | 42 | medium | P1 | P2 ⚑ | -83 | `#3790` force_sandbox policy is evaluated but structurally unreachable from cl |
 | 102 | 42 | medium | P2 | P2 | +48 | `#3592` [Feature] Deterministic long-term memory (automatic recall/retain) — f |
@@ -588,7 +585,6 @@ ranking takes.
 | 122 | 42 | medium | P1 | P2 ⚑ | -15 | `#1831` claude-native workers ignore executor.model pin and per-dispatch args. |
 | 123 | 42 | medium | P1 | P2 ⚑ | -14 | `#1794` Bundled Polly: claude-sdk brain "Not logged in" + runaway spawn loop o |
 | 124 | 42 | medium | P2 | P2 | +130 | `#1789` Feature: Canvas — agent-authored artifact panel (#2) |
-| 125 | 42 | medium | P1 | P2 ⚑ | -15 | `#1781` codex harness: ambient DATABRICKS_BEARER/DATABRICKS_TOKEN overrides pr |
 | 126 | 42 | medium | P2 | P2 | +132 | `#1724` codex-native harness times out on WSL2 ("Codex TUI never started a thr |
 | 127 | 42 | medium | P1 | P2 ⚑ | -16 | `#1694` Reliability: parallel code-fix missions fail silently (5s tmux timeout |
 | 128 | 42 | medium | P2 | P2 | +141 | `#1594` Server-side idempotency for external_conversation_item (safe dedup on  |
@@ -598,7 +594,6 @@ ranking takes.
 | 132 | 42 | medium | P2 | P2 | +172 | `#890` [Bug] triune setup fails with npm EACCES when installing the Claude  |
 | 133 | 42 | medium | P1 | P2 ⚑ | -8 | `#668` [Bug] BUG？triune claude times out (60s) on macOS with native Claude Code |
 | 134 | 42 | medium | P2 | P2 | +183 | `#548` Recommend missing dependency install suggestions more gracefully in UI |
-| 135 | 42 | medium | P1 | P2 ⚑ | -5 | `#241` pi harness: GPT and Gemini dispatches 404 on the Databricks ucode gate |
 | 136 | 42 | medium | P2 | P2 | +192 | `#152` Harness availability is reported from binary presence, not from config |
 | 137 | 42 | medium | P3 | P2 ⚑ | +210 | `#147` Tracking: gradual decomposition of monolith modules (cli.py 9.1KLOC, c |
 | 138 | 40 | medium | P1 | P2 ⚑ | -96 | `#3101` Docker/Kubernetes entrypoint never wires project_store — first-class P |
@@ -608,7 +603,6 @@ ranking takes.
 | 142 | 36 | medium | P1 | P2 ⚑ | -129 | `#3898` [Bug] Pack function policies fail server-side input evaluation unless  |
 | 143 | 36 | medium | P1 | P2 ⚑ | -129 | `#3870` child-session creation returns 500 internal_error, breaking Polly/Debb |
 | 144 | 36 | medium | P2 | P2 | -2 | `#3864` [Bug] to_api_dict() drops ConversationItem.created_at, so flat items A |
-| 145 | 36 | medium | P1 | P2 ⚑ | -130 | `#3863` [Bug] Databricks Apps entrypoint never wires project_store — Projects  |
 | 146 | 36 | medium | P2 | P2 | +6 | `#3563` [Bug] Host-bound resume into a deleted workspace: host computes the ex |
 | 147 | 36 | medium | P2 | P2 | +8 | `#3550` [Bug] Missing signing alg's prevent using some OIDC providers |
 | 148 | 36 | medium | P2 | P2 | +9 | `#3531` SSH_AUTH_SOCK dropped at the host→runner env boundary, breaking ssh-ag |
@@ -625,7 +619,6 @@ ranking takes.
 | 159 | 36 | medium | P2 | P2 | +55 | `#2542` [Feature] Ambient-detect a local llama-server, mirroring Ollama detect |
 | 160 | 36 | medium | P1 | P2 ⚑ | -90 | `#2539` Named sys_session_send returns 404 after first child from a bundled se |
 | 161 | 36 | medium | P1 | P2 ⚑ | -90 | `#2524` [Bug] Registering remote host fails |
-| 162 | 36 | medium | P1 | P2 ⚑ | -89 | `#2444` Accounts JWT expiry falls through to Databricks auth and breaks persis |
 | 163 | 36 | medium | P1 | P2 ⚑ | -89 | `#2437` [Bug] Remote URL chat cannot create a fresh registered-agent session |
 | 164 | 36 | medium | P2 | P2 | +55 | `#2423` Web UI: new-session picker offers agents that cannot launch on the tar |
 | 165 | 36 | medium | P2 | P2 | +55 | `#2404` fix(runtime): orphan sweep can abort startup on unreadable shared-host |
@@ -662,5 +655,4 @@ ranking takes.
 | 196 | 35 | medium | P1 | P2 ⚑ | -152 | `#3076` [Bug] claude-sdk omits ToolSearch, eagerly loading every MCP schema |
 | 197 | 35 | medium | P3 | P2 ⚑ | +142 | `#2800` [Bug] Top-level custom codex-native agents drop reasoning effort and y |
 | 198 | 35 | medium | P1 | P2 ⚑ | -135 | `#2702` Native idle-detection fork+exec's tmux capture-pane at 5 Hz per termin |
-| 199 | 35 | medium | P2 | P2 | +25 | `#2369` [Bug] pi harness only lists databricks-claude-sonnet-4-6 |
 | 200 | 35 | medium | P1 | P2 ⚑ | -114 | `#2299` [Bug] claude-native resume transcripts flatten tool_result image block |

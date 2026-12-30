@@ -226,7 +226,6 @@ import {
 } from "@/lib/agentLabels";
 import {
   SMART_ROUTING_ARMS,
-  hostBacksHarnessWithGateway,
   smartRoutingDroppedMessage,
   smartRoutingSourceFor,
   smartRoutingUnavailableReason,
@@ -2090,10 +2089,7 @@ function LandingComposer({
   const info = useServerInfo();
   const managedSandboxesEnabled = info !== "loading" && info.managed_sandboxes_enabled;
   const smartRoutingEnabled = info !== "loading" && info.smart_routing_enabled;
-  // Which router can answer a pick. The external AI-Gateway router only covers
-  // a family the host runs through the gateway; the built-in judge covers any
-  // family. Read once here and reused by every routing gate below. "loading"
-  // reads as neither, so no routing surface flashes in before the probe lands.
+  // Wait for the server to report its routing sources.
   const externalRoutingConfigured = info !== "loading" && info.smart_routing_sources.external;
   const ossRoutingConfigured = info !== "loading" && info.smart_routing_sources.oss;
   // Keep manual instructions available when managed setup is disabled.
@@ -2128,9 +2124,6 @@ function LandingComposer({
   // attach a help tooltip with a clickable link.
   const docsLinks = getTriuneHostConfig().docsLinks;
   const newSandboxTooltipContent = docsLinks?.newSandbox;
-  // Embed-only docs seam for Databricks git auth setup. Standalone leaves this
-  // undefined, so no tooltip is rendered.
-  const databricksGitCredentialsTooltipContent = docsLinks?.databricksGitCredentials;
   const showDisabledSandboxWithDocs = !managedSandboxesEnabled && !!newSandboxTooltipContent;
 
   // Explicit draft picks survive; project defaults resolve before the browser default, then the existing remembered-agent fallback.
@@ -3279,7 +3272,7 @@ function LandingComposer({
     ? (sandboxModels.error?.message ??
       (sandboxModels.data !== undefined &&
       ["unavailable", "empty"].includes(sandboxModels.data.status)
-        ? (sandboxModels.data.error ?? "Could not load AI Gateway models.")
+        ? (sandboxModels.data.error ?? "Could not load sandbox models.")
         : null))
     : null;
   const sandboxCatalog = useMemo(
@@ -3343,22 +3336,18 @@ function LandingComposer({
   // whose running CLI accepts a per-turn model switch (the server injects
   // ``/model`` when cost_control_mode_override is "on"). Everything else routes
   // via the fully-auto harness instead, which picks harness + model up front.
-  // Each family gates on its OWN source: the external router's apply layer
-  // rewrites the model through the workspace Unity Gateway, so a host whose Claude
-  // Code runs off something else falls back to the built-in judge for that
-  // family instead of losing the row — and loses it only when neither router
-  // can answer.
+  const brainRoutable =
+    smartRoutingSourceFor({
+      externalConfigured: externalRoutingConfigured,
+      ossConfigured: ossRoutingConfigured,
+    }) !== null;
   const smartRoutingEligible =
     !sandboxHasModelCatalog &&
     !harnessAccountId &&
     smartRoutingEnabled &&
     selectedNativeHarness !== null &&
     SMART_ROUTING_ARMS.some((harness) => harness === selectedNativeHarness) &&
-    smartRoutingSourceFor({
-      externalConfigured: externalRoutingConfigured,
-      ossConfigured: ossRoutingConfigured,
-      gatewayBacked: hostBacksHarnessWithGateway(harnessWarningHost, selectedNativeHarness),
-    }) !== null;
+    brainRoutable;
   // Top-level Smart Routing (the "Harnesses" row, no bundle agent): the router
   // picks native Claude Code or Codex per task. It rides a placeholder wrapper
   // agent for the create call, so the pick lives in pickedHarness alone.
@@ -3366,14 +3355,6 @@ function LandingComposer({
   const selectedAgentHasAdvancedSettings = agentHasAdvancedSettings(
     selectedAgent,
     brainHarnessLabelsAll,
-  );
-  const brainRoutable = SMART_ROUTING_ARMS.every(
-    (harness) =>
-      smartRoutingSourceFor({
-        externalConfigured: externalRoutingConfigured,
-        ossConfigured: ossRoutingConfigured,
-        gatewayBacked: hostBacksHarnessWithGateway(harnessWarningHost, harness),
-      }) !== null,
   );
   const brainHarnessLabels = useMemo(() => {
     if (brainRoutable) return brainHarnessLabelsAll;
@@ -4523,28 +4504,11 @@ function LandingComposer({
         unreadyHarnesses: SMART_ROUTING_ARMS.filter((harness) =>
           harnessUnconfiguredOnHost(harness, harnessWarningHost),
         ),
-        // Picking the harness is the external router's job alone, so the row
-        // needs it configured AND both families on the gateway its apply layer
-        // rewrites through. The built-in judge routes a model inside one
-        // harness and can't stand in here.
         externalRoutingAvailable: externalRoutingConfigured,
-        notGatewayBackedHarnesses: SMART_ROUTING_ARMS.filter(
-          (harness) => !hostBacksHarnessWithGateway(harnessWarningHost, harness),
-        ),
       }),
     [smartRoutingEnabled, smartRoutingWrappers, harnessWarningHost, externalRoutingConfigured],
   );
   const smartRoutingHarnessAvailable = smartRoutingUnavailableCause === null;
-  // The fully-auto brain needs SOME router able to answer for both model
-  // families — the router may land the session's work on either, and an arm the
-  // external router can't reach (off the workspace Unity Gateway) is only a loss
-  // when the built-in judge can't cover it either. The judge picks the bundle
-  // brain's harness as well as its model, so unlike the native-pane row above
-  // this surface stays on a judge-only deployment. Source availability ONLY:
-  // the bundle brain routes across SDK harnesses, so the native wrappers/CLIs
-  // are deliberately not required here. Gates the OPTIONS map only — membership
-  // checks and the summary label for an existing pick keep reading
-  // `brainHarnessLabelsAll`.
   // Whether we know enough to judge availability: before the agent list, the
   // server flags, and the target (host or sandbox) land, "unavailable" only
   // means "not loaded yet". The target matters as much as the rest — with no
@@ -5898,8 +5862,6 @@ function LandingComposer({
                   // Name (not just id) so the in-session temp composer can evaluate
                   // routing eligibility (isCostRoutingSession needs a bound agent).
                   boundAgentName: agent?.display_name ?? agent?.name ?? null,
-                  // Chosen host so temp routing's per-family gateway guard uses the
-                  // real host (null for a sandbox create).
                   hostId: sandboxSelected ? null : selectedHostId,
                 });
           if (localConv !== null) navigate(sessionLocation(localConv.tempConvId));
@@ -6634,22 +6596,6 @@ function LandingComposer({
                                 <span className="text-sm font-medium text-foreground">
                                   Repositories (optional)
                                 </span>
-                                {databricksGitCredentialsTooltipContent && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <TooltipButton
-                                        type="button"
-                                        className="inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                                        aria-label="How to set up Databricks git credentials"
-                                      >
-                                        <CircleHelpIcon className="size-3.5" />
-                                      </TooltipButton>
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-64">
-                                      {databricksGitCredentialsTooltipContent}
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
                               </div>
                               {/* Stale over-cap selection (repos remembered/added under
                   a multi-repo provider, then switched to a single-repo one):
@@ -7190,16 +7136,6 @@ function LandingComposer({
               role="alert"
             >
               <span>{sandboxCatalogError}</span>
-              {sandboxCatalogError.includes("Connect Databricks") && (
-                <TooltipButton
-                  type="button"
-                  className="underline underline-offset-2 hover:no-underline"
-                  onClick={() => navigate("/settings/integrations")}
-                  data-testid="sandbox-catalog-error-integrations-link"
-                >
-                  Go to Integrations
-                </TooltipButton>
-              )}
             </p>
           )}
           {pickerSelectionError && (

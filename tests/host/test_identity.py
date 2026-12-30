@@ -227,7 +227,7 @@ def test_env_non_uuid_host_id_raises_actionable(
     tunnel as an opaque 403. Regression for the customer-reported case
     where host_id was a human-readable name.
     """
-    monkeypatch.setenv("TRIUNE_HOST_ID", "superagent-databricks-host")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "invalid-host-name")
     monkeypatch.setenv("TRIUNE_HOST_NAME", "supercell")
 
     with pytest.raises(ValueError) as excinfo:
@@ -236,7 +236,7 @@ def test_env_non_uuid_host_id_raises_actionable(
     msg = str(excinfo.value)
     assert "TRIUNE_HOST_ID" in msg, "error must name the env var to fix"
     assert "UUID" in msg, "error must state host ids are UUIDs"
-    assert "superagent-databricks-host" in msg, "error must echo the bad value"
+    assert "invalid-host-name" in msg, "error must echo the bad value"
 
 
 def test_env_dashed_uuid_host_id_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -309,7 +309,7 @@ def test_if_present_env_non_uuid_host_id_returns_none(monkeypatch: pytest.Monkey
     builder funnels through, so a bad id must degrade to "no slice key" rather
     than crash unrelated commands — the fail-fast lives on the connect path
     (load_or_create_host_identity)."""
-    monkeypatch.setenv("TRIUNE_HOST_ID", "superagent-databricks-host")
+    monkeypatch.setenv("TRIUNE_HOST_ID", "invalid-host-name")
     monkeypatch.setenv("TRIUNE_HOST_NAME", "supercell")
 
     assert load_host_identity_if_present(Path("/nonexistent/config.yaml")) is None
@@ -338,7 +338,7 @@ def test_reset_host_id_mints_fresh_id_and_keeps_name(tmp_path: Path) -> None:
         yaml.safe_dump(
             {
                 "host": {"host_id": "a" * 32, "name": "my-laptop"},
-                "server": "https://example.databricksapps.com",
+                "server": "https://server.example.test/team",
             }
         )
     )
@@ -353,7 +353,7 @@ def test_reset_host_id_mints_fresh_id_and_keeps_name(tmp_path: Path) -> None:
     cfg = yaml.safe_load(config_path.read_text())
     assert cfg["host"]["host_id"] == new_id
     assert cfg["host"]["name"] == "my-laptop", "reset must not clobber the host name"
-    assert cfg["server"] == "https://example.databricksapps.com", (
+    assert cfg["server"] == "https://server.example.test/team", (
         "reset must not touch unrelated config keys"
     )
 

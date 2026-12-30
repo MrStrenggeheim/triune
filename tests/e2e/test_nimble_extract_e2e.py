@@ -125,7 +125,6 @@ def test_nimble_extract_happy_path(
         name=f"nimble-extract-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model="gpt-4.1-mini",
-        profile="",
         prompt=(
             "You get structured search results. When asked to search, call the "
             'nimble_extract tool with params {"query": "<the query>"} and '

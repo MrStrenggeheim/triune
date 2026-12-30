@@ -3,12 +3,12 @@
 #
 # Copy to the persistent volume as `/data/config.yaml` (the default the
 # server looks for), or point TRIUNE_CONFIG at an explicit path. The
-# server (Docker entrypoint, Databricks Apps, and `triune server -c`)
+# server (Docker entrypoint and `triune server -c`)
 # reads the same keys — so a hosted deploy keeps its settings here just
 # like a laptop does, instead of a pile of env vars.
 #
-#   cp config.yaml.example /path/to/your/volume/config.yaml
-#   # then edit; takes effect on the next server start
+#   cp -n config.yaml.example /path/to/your/volume/config.yaml
+#   # Review the existing file before editing. Changes apply at the next start.
 #
 # ── Secrets do NOT go here ──────────────────────────────────────────
 # DATABASE_URL, the session cookie secret, and the OIDC client secret
@@ -26,7 +26,7 @@ admins:
 
 # OIDC access control: only these email domains may sign in (union'd
 # with TRIUNE_OIDC_ALLOWED_DOMAINS and the `<data_dir>/allowed_domains`
-# file). Admin-listed and invited identities bypass this. Omit / empty
+# file). Admin-listed and invited identities bypass this. Omit or set []
 # to allow any authenticated IdP user (the OSS default).
 allowed_domains:
   - example.com

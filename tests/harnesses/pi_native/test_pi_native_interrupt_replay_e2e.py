@@ -32,8 +32,8 @@ def _prepare_bridge(tmp_path: Path) -> tuple[Path, Path, Path]:
     extension_path, config_path = pi_native_bridge.write_extension_files(
         bridge_dir,
         session_id="conv_f18_e2e",
-        server_url="",
-        conversation_url="",
+        server_url="https://server.example.test/team",
+        conversation_url="https://server.example.test/team/c/conv_f18_e2e",
     )
     return bridge_dir, extension_path, config_path
 
@@ -48,9 +48,8 @@ def _run_extension_scenario(
     """
     Run a focused Node scenario against a generated pi-native extension file.
 
-    The scenario script mocks only the Pi event bus/context. Interrupt delivery
-    is not mocked: the Python side has already written an inbox payload via
-    ``enqueue_interrupt()``, and the real extension poller consumes it.
+    The script mocks Pi and HTTP responses.
+    The real extension poller consumes Python's interrupt payload.
     """
     script = tmp_path / f"{scenario}.mjs"
     script.write_text(
@@ -64,6 +63,14 @@ def _run_extension_scenario(
             const configPath = process.env.TRIUNE_PI_NATIVE_CONFIG;
             const scenario = process.env.PI_NATIVE_INTERRUPT_SCENARIO;
             const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+            const policyRequests = [];
+            globalThis.fetch = async (url) => {
+              if (url.endsWith("/policies/evaluate")) {
+                policyRequests.push(url);
+                return { ok: true, text: async () => '{"result":"POLICY_ACTION_ALLOW"}' };
+              }
+              return { ok: true, text: async () => "{}" };
+            };
 
             function assert(cond, message) {
               if (!cond) throw new Error(message);
@@ -133,6 +140,12 @@ def _run_extension_scenario(
                 assert(
                   !toolResult || toolResult.block !== true,
                   `idle interrupt blocked next turn tool_call: ${JSON.stringify(toolResult)}`,
+                );
+                assert(
+                  policyRequests.length === 1 &&
+                    policyRequests[0] ===
+                      config.serverUrl + "/v1/sessions/conv_f18_e2e/policies/evaluate",
+                  "the next turn must reach the policy endpoint on the same server mount",
                 );
               } else if (scenario === "agent_loop_interrupt_without_is_idle") {
                 const turnCtx = makeCtx(undefined);

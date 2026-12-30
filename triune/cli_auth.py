@@ -1,22 +1,8 @@
-"""CLI-side auth storage for ``triune login``.
+"""CLI-side authentication for ``triune login``.
 
-Persists per-server auth state in ``~/.triune/auth_tokens.json``
-keyed by server URL. Three record shapes live side by side:
-
-- **Session JWTs** from the browser-based OIDC / accounts login flow
-  (``{"token": ..., "user_id": ..., "expires_at": ...}``).
-- **Databricks Apps pointer records**
-  (``{"auth_type": "databricks", "workspace_host": ...}``) written by
-  ``triune login <apps-url>``. These deliberately store NO token:
-  Databricks OAuth access tokens expire after ~1 hour, so the record
-  just names the workspace whose host-keyed Databricks CLI OAuth cache
-  (``databricks auth login --host <ws>``) mints fresh bearers on
-  demand.
-- **Workspace routing selectors** (``{"org_id": ...}``) remembered while
-  normalizing a managed URL. They may stand alone or augment either credential
-  record so subprocesses route to the same workspace.
-
-See ``designs/OIDC_AUTH.md`` §CLI Login Flow.
+Store account and OIDC session tokens by server URL in ``~/.triune/auth_tokens.json``.
+The optional refresh grant renews a session with the same server.
+See ``designs/OIDC_AUTH.md`` for the login flow.
 """
 
 # Modified for Triune.
@@ -34,10 +20,8 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlencode
 
 from triune.process_logging import data_dir
-from triune.util.server_url import ServerUrl, is_workspace_hosted_url
 
 if TYPE_CHECKING:
     import httpx
@@ -89,7 +73,7 @@ def _safe_log_url(url: str) -> str:
     credentials, but sanitizing at the sink keeps that guarantee local to the
     log call instead of trusting every caller.
 
-    :param url: A server URL, e.g. ``"https://ws.example.com/api/2.0/triune"``.
+    :param url: A server URL, e.g. ``"https://chat.example.test/team/triune"``.
     :returns: The sanitized URL, or ``"<server>"`` when it cannot be parsed.
     """
     from urllib.parse import urlsplit, urlunsplit
@@ -214,66 +198,7 @@ def store_token(
     }
     if refresh_token is not None:
         entry["refresh_token"] = refresh_token
-    existing_org_id = load_databricks_org_id(server_url)
-    if existing_org_id is not None:
-        entry["org_id"] = existing_org_id
     _store_entry(server_url, entry)
-
-
-def store_databricks_auth(
-    server_url: str,
-    workspace_host: str,
-    user_id: str | None = None,
-    org_id: str | None = None,
-) -> None:
-    """Persist a Databricks Apps auth pointer record for a server.
-
-    Unlike :func:`store_token` this stores no bearer: Databricks OAuth
-    access tokens expire after ~1 hour, so the record only names the
-    workspace host whose ``databricks auth login --host <ws>`` OAuth
-    cache the auth chain should mint fresh tokens from (see
-    ``triune.inner.databricks_executor._resolve_databricks_auth``).
-
-    :param server_url: The Databricks Apps server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :param workspace_host: The workspace that fronts the app, e.g.
-        ``"https://example.databricks.com"``.
-    :param user_id: The authenticated user's email when known, e.g.
-        ``"alice@example.com"``. Display-only.
-    :param org_id: The workspace org id when known (from the
-        ``x-databricks-org-id`` response header), e.g.
-        ``"2850744067564480"``. Used to build workspace web-UI links
-        (the ``?o=`` query param).
-    """
-    entry: dict[str, str | float] = {
-        "auth_type": "databricks",
-        "workspace_host": workspace_host.rstrip("/"),
-    }
-    if user_id:
-        entry["user_id"] = user_id
-    if org_id:
-        entry["org_id"] = org_id
-    else:
-        existing_org_id = load_databricks_org_id(server_url)
-        if existing_org_id is not None:
-            entry["org_id"] = existing_org_id
-    _store_entry(server_url, entry)
-
-
-def store_databricks_org_id(server_url: str, org_id: str) -> None:
-    """Persist a verified workspace selector without replacing existing credentials.
-
-    Call after successful authentication and workspace validation. Before that,
-    use :func:`pin_databricks_org_id` to route this process and its children
-    without changing a saved login.
-
-    :param server_url: Canonical server API base.
-    :param org_id: Workspace selector accepted by the server.
-    """
-    existing = _load_entry(server_url) or {}
-    if existing.get("org_id") == org_id:
-        return
-    _store_entry(server_url, {**existing, "org_id": org_id})
 
 
 def _load_entry(server_url: str) -> dict[str, str | float] | None:
@@ -298,16 +223,27 @@ def _load_entry(server_url: str) -> dict[str, str | float] | None:
     if not isinstance(data, dict):
         return None
     entry = data.get(_normalize_server_url(server_url))
-    return entry if isinstance(entry, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    # A previous login may have depended on a workspace selector or a separate
+    # credential provider. Never use or renew it against the unqualified server.
+    if {"auth_type", "workspace_host", "org_id"}.intersection(entry):
+        return None
+    expires_at = entry.get("expires_at")
+    if (
+        not isinstance(expires_at, (int, float))
+        or isinstance(expires_at, bool)
+        or not math.isfinite(expires_at)
+    ):
+        return None
+    return entry
 
 
 def load_token(server_url: str, *, min_remaining_seconds: float = 0.0) -> str | None:
     """Load a stored session token for a server.
 
     Returns ``None`` if no token is stored, the token has expired,
-    or the file is unreadable. Databricks pointer records (which hold
-    no token) also return ``None`` — resolve those via
-    :func:`load_databricks_workspace_host` instead.
+    or the file is unreadable.
 
     :param server_url: The server URL, e.g.
         ``"http://localhost:6767"``.
@@ -322,12 +258,8 @@ def load_token(server_url: str, *, min_remaining_seconds: float = 0.0) -> str | 
     if entry is None:
         return None
 
-    # Records holding no session JWT — Databricks pointer records, malformed
-    # entries — read as "nothing stored". Checking expiry first would treat
-    # their missing expires_at as 0 and warn "expired on 1970-01-01" on
-    # every process, even though no login session ever existed.
     token = entry.get("token")
-    if not isinstance(token, str):
+    if not isinstance(token, str) or not token.strip():
         return None
 
     expires_at = entry.get("expires_at", 0)
@@ -391,11 +323,11 @@ def stored_token_status(server_url: str) -> str:
 
     :param server_url: The server URL.
     :returns: ``"ok"`` (valid token stored), ``"expired"`` (entry exists
-        but the token lapsed), or ``"absent"`` (no token entry at all;
-        includes Databricks pointer records, which hold no token).
+        but the token lapsed), or ``"absent"`` (no usable login record).
     """
     entry = _load_entry(server_url)
-    if entry is None or not isinstance(entry.get("token"), str):
+    token = entry.get("token") if entry else None
+    if entry is None or not isinstance(token, str) or not token.strip():
         return "absent"
     expires_at = entry.get("expires_at", 0)
     if isinstance(expires_at, (int, float)) and expires_at < time.time():
@@ -451,10 +383,7 @@ def refresh_stored_token(server_url: str, *, timeout: float = 10.0) -> str | Non
     :returns: A valid access token, or ``None``.
     """
     normalized = _normalize_server_url(server_url)
-    # Cheap pre-check BEFORE touching the lock file: with no refresh
-    # material there is nothing to do, and creating a lock file would
-    # raise on a read-only state directory — masking the caller's other
-    # credential sources (e.g. the Databricks SDK fallback).
+    # Avoid creating a lock in a read-only state directory when no grant exists.
     pre = _load_entry(server_url)
     if pre is None or not isinstance(pre.get("refresh_token"), str) or not pre["refresh_token"]:
         return None
@@ -465,7 +394,11 @@ def refresh_stored_token(server_url: str, *, timeout: float = 10.0) -> str | Non
         # Cannot lock/persist (read-only or full state dir) — a refresh we
         # could not store is worse than none, so decline and let the caller
         # fall through to its other credential sources.
-        _logger.debug("Token refresh for %s skipped, state dir unusable: %s", normalized, exc)
+        _logger.debug(
+            "Token refresh for %s skipped, state dir unusable: %s",
+            _safe_log_url(normalized),
+            type(exc).__name__,
+        )
         return None
 
 
@@ -484,24 +417,40 @@ def _refresh_locked(server_url: str, normalized: str, timeout: float) -> str | N
     token = entry.get("token")
     if (
         isinstance(token, str)
+        and token.strip()
         and isinstance(expires_at, (int, float))
         and expires_at - time.time() > REFRESH_MIN_REMAINING_SECONDS
     ):
         return token
     refresh_token = entry.get("refresh_token")
-    if not isinstance(refresh_token, str) or not refresh_token:
+    if not isinstance(refresh_token, str) or not refresh_token.strip():
         return None
 
     import httpx
+    from triune_client._http import is_loopback_url
 
+    from triune.util.server_url import ServerUrl
+
+    try:
+        address = ServerUrl(normalized)
+    except ValueError:
+        _logger.warning("Token refresh skipped for invalid address %s", safe)
+        return None
+    if address.api_base != normalized:
+        _logger.warning("Token refresh skipped for ambiguous address %s", safe)
+        return None
+
+    loopback = is_loopback_url(normalized)
     try:
         resp = httpx.post(
             f"{normalized}/oauth/token",
             data={"grant_type": "refresh_token", "refresh_token": refresh_token},
             timeout=timeout,
+            trust_env=not loopback,
+            follow_redirects=False,
         )
     except httpx.HTTPError as exc:
-        _logger.warning("Token refresh against %s failed: %s", safe, exc)
+        _logger.warning("Token refresh against %s failed: %s", safe, type(exc).__name__)
         return None
     if resp.status_code == 404:
         # No ``/oauth/token`` route: a local/header-mode dev server or an
@@ -511,9 +460,7 @@ def _refresh_locked(server_url: str, normalized: str, timeout: float) -> str | N
         # would otherwise spam a warning on every near-expiry reconnect, so
         # keep it at debug; a remote 404 (wrong URL / too-old server) still
         # warrants a visible, non-credential-blaming note.
-        from triune_client._http import is_loopback_url
-
-        if is_loopback_url(normalized):
+        if loopback:
             _logger.debug(
                 "Token refresh against %s skipped: server has no /oauth/token endpoint.",
                 safe,
@@ -543,16 +490,16 @@ def _refresh_locked(server_url: str, normalized: str, timeout: float) -> str | N
         _logger.warning("Token refresh against %s returned a malformed response", safe)
         return None
     access_token = payload.get("access_token")
-    new_refresh = payload.get("refresh_token")
+    # An omitted rotation leaves the grant unchanged. A present field must be usable.
+    new_refresh = payload.get("refresh_token", refresh_token)
     # Only overwrite the stored pair with genuinely usable material —
     # a null/non-string field must never clobber a working credential.
-    if not isinstance(access_token, str) or not access_token:
+    if not isinstance(access_token, str) or not access_token.strip():
         _logger.warning("Token refresh against %s returned no access token", safe)
         return None
-    if not isinstance(new_refresh, str) or not new_refresh:
-        # A server that renews without returning refresh material keeps the
-        # one we already hold (login grants deliberately do not rotate).
-        new_refresh = refresh_token
+    if not isinstance(new_refresh, str) or not new_refresh.strip():
+        _logger.warning("Token refresh against %s returned an invalid refresh grant", safe)
+        return None
     expires_in = _coerce_expires_in(payload.get("expires_in"))
 
     user_id = entry.get("user_id")
@@ -588,220 +535,40 @@ def _coerce_expires_in(raw: object) -> float:
     return value
 
 
-def load_databricks_workspace_host(server_url: str) -> str | None:
-    """Load the workspace host from a Databricks Apps pointer record.
-
-    :param server_url: The server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :returns: The workspace host, e.g.
-        ``"https://example.databricks.com"``, or ``None`` when the
-        stored record (if any) is not a Databricks pointer record.
-    """
-    entry = _load_entry(server_url)
-    if entry is None or entry.get("auth_type") != "databricks":
-        return None
-    host = entry.get("workspace_host")
-    return host if isinstance(host, str) and host else None
-
-
-# The ``?o=`` server URL this process and its children are bound to, e.g.
-# ``"https://acct.example.com/api/2.0/triune?o=123"``. It overrides the stored
-# record, which every workspace behind that server shares.
-PINNED_DATABRICKS_ORG_ENV_VAR = "TRIUNE_DATABRICKS_ORG_PIN"
-
-
-def databricks_org_pin(server_url: str, org_id: str) -> str:
-    """Return the :data:`PINNED_DATABRICKS_ORG_ENV_VAR` value binding *org_id* to *server_url*.
-
-    :param server_url: The server URL, e.g. ``"https://acct.example.com/api/2.0/triune"``.
-    :param org_id: The workspace org id, e.g. ``"2850744067564480"``.
-    :returns: e.g. ``"https://acct.example.com/api/2.0/triune?o=2850744067564480"``.
-    """
-    return f"{ServerUrl(api_base=server_url).api_base}?{urlencode({'o': org_id})}"
-
-
-def pinned_databricks_org_id(server_url: str) -> str | None:
-    """Return this process's pinned org id when it was pinned for *server_url*.
-
-    :param server_url: The server URL being called.
-    :returns: The pinned org id, or ``None`` when unpinned or pinned to another server.
-    """
-    pin = os.environ.get(PINNED_DATABRICKS_ORG_ENV_VAR)
-    if not pin:
-        return None
-    try:
-        pinned = ServerUrl(api_base=pin)
-        if pinned.api_base != ServerUrl(api_base=server_url).api_base:
-            return None
-    except ValueError:
-        # A malformed pin must not break header builds for every server.
-        return None
-    return pinned.org_id
-
-
-def pin_databricks_org_id(server_url: str, org_id: str) -> None:
-    """Bind this process, and the children it spawns, to *org_id* for *server_url*.
-
-    :param server_url: The server URL, e.g. ``"https://acct.example.com/api/2.0/triune"``.
-    :param org_id: The workspace selected for it, e.g. ``"2850744067564480"``.
-    """
-    os.environ[PINNED_DATABRICKS_ORG_ENV_VAR] = databricks_org_pin(server_url, org_id)
-
-
-def load_databricks_org_id(server_url: str) -> str | None:
-    """Load the workspace org id from this process's pin or the stored server record.
-
-    :param server_url: The server URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :returns: The org id, e.g. ``"2850744067564480"``, or ``None``
-        when neither the pin nor the stored record carries one.
-    """
-    pinned = pinned_databricks_org_id(server_url)
-    if pinned is not None:
-        return pinned
-    entry = _load_entry(server_url)
-    if entry is None:
-        return None
-    org_id = entry.get("org_id")
-    return org_id if isinstance(org_id, str) and org_id else None
-
-
-# Workspace-routing header. When a Databricks host fronts many workspaces
-# under one hostname, the bare host is the account; the API proxy routes a
-# workspace request by this header (equivalently to the ``?o=`` query param).
-DATABRICKS_ORG_ID_HEADER = "X-Databricks-Org-Id"
-
-# Replica-routing header for a host-sharded deployment. The sharding layer
-# routes requests by this value — else the default fallback — so a host's
-# control tunnel, its runners' tunnels, and their session traffic all land on
-# one replica when they carry the same key (the host_id). Omitted for an
-# unsharded / single-replica deployment, which needs no sticky routing.
-# The ingress and browser use this wire name independently of CLI branding.
 TRIUNE_SLICE_KEY_HEADER = "X-Triune-Slice-Key"
 
-# Opaque extra request headers for dev/test: a JSON object of header name→value
-# in :data:`DATABRICKS_EXTRA_HEADERS_ENV_VAR`. Databricks deployments use it to
-# carry request-routing selector headers so a request pins to a specific server
-# instance/replica instead of the default one. Folded into
-# :func:`databricks_request_headers` below so it travels with every
-# client→server connection built through that one helper — a per-call-site
-# bearer that skips this helper misses the selectors. Unset in prod.
-DATABRICKS_EXTRA_HEADERS_ENV_VAR = "TRIUNE_DATABRICKS_EXTRA_HEADERS"
 
-
-def _databricks_extra_headers() -> dict[str, str]:
-    """Return the opaque extra request headers when configured, else ``{}``.
-
-    Reads :data:`DATABRICKS_EXTRA_HEADERS_ENV_VAR`, a JSON object of header
-    name→value. Missing or malformed (unset, not JSON, or not an object) →
-    ``{}``, so production and local runs are unaffected.
-
-    :returns: A header dict parsed from the env var, or an empty dict.
-    """
-    raw = os.environ.get(DATABRICKS_EXTRA_HEADERS_ENV_VAR, "").strip()
-    if not raw:
-        return {}
-    try:
-        parsed = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return {}
-    if not isinstance(parsed, dict):
-        return {}
-    return {str(key): str(value) for key, value in parsed.items()}
-
-
-def databricks_request_headers(
-    server_url: str,
-    *,
-    bearer_token: str | None = None,
-    host_id: str | None = None,
-    org_id: str | None = None,
+def server_request_headers(
+    *, bearer_token: str | None = None, host_id: str | None = None
 ) -> dict[str, str]:
-    """Build the headers for a request to a Databricks-fronted server.
+    """Build the Triune request headers shared by CLI, host and runner clients.
 
-    The single source of truth for server-request headers. It always
-    includes the :data:`DATABRICKS_ORG_ID_HEADER` workspace-routing header
-    when ``triune login https://<host>/?o=<id>`` recorded a selector, and
-    adds ``Authorization`` when a bearer is supplied. Folding both into one
-    builder makes routing travel with auth: a caller that has a token gets
-    routing for free, and a caller whose credential is set elsewhere (an
-    httpx ``Auth`` that mints per request, or the managed-host token header)
-    omits the token and still gets routing.
-
-    Both values are omitted when absent, so single-workspace and
-    local-unauthenticated callers get ``{}`` and are unaffected.
-
-    Also folds in this machine's telemetry installation ID (omitted when
-    telemetry is opted out of), so a server-side emitter can attribute an event
-    to the machine that produced it without a lookup.
-
-    Also folds in any opaque dev/test headers from
-    :data:`DATABRICKS_EXTRA_HEADERS_ENV_VAR` (request-routing selectors set by
-    some Databricks deployments) so every chokepoint that builds headers through
-    this one helper carries them when set.
-
-    :param server_url: The server URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :param bearer_token: The workspace bearer token, or ``None`` when the
-        credential is supplied by a separate mechanism (or there is none).
-    :param host_id: The host a request is scoped to (its control tunnel, its
-        runners, and their session traffic all name it so they co-locate on one
-        replica). Pass it unconditionally: it is emitted (as the
-        :data:`TRIUNE_SLICE_KEY_HEADER` routing header) only when *server_url*
-        is a host-sharded mount or ``TRIUNE_HOST_SLICE_KEY_ENABLED=1``
-        explicitly enables host routing on an OSS server. ``None`` defaults to
-        the runner's own host_id inside a runner process (via
-        ``TRIUNE_RUNNER_SLICE_KEY``) and otherwise leaves routing to the default.
-    :param org_id: An explicit workspace selector captured from the current
-        server URL. When omitted, the selector from the stored login record is
-        used. An explicit value wins over stored state.
-    :returns: A header dict carrying ``Authorization``, ``X-Databricks-Org-Id``,
-        ``X-Triune-Slice-Key``, ``X-Triune-Installation-Id``,
-        and/or the configured extra headers as available, possibly empty.
+    :param bearer_token: Explicit session bearer for this server, if supplied.
+    :param host_id: Host for replica affinity when the deployment enables it.
+    :returns: The authentication, routing and permitted telemetry headers.
     """
     from triune.telemetry.request_headers import telemetry_request_headers
 
-    # This machine's installation ID, so a server-side telemetry emitter can
-    # name the machine an event came from without a lookup. Empty when
-    # telemetry is opted out of.
-    headers: dict[str, str] = telemetry_request_headers()
+    headers = telemetry_request_headers()
     if bearer_token:
         headers["Authorization"] = f"Bearer {bearer_token}"
-    org_id = org_id or load_databricks_org_id(server_url)
-    if org_id:
-        headers[DATABRICKS_ORG_ID_HEADER] = org_id
-    # Resolve the slice-key host_id when the caller names none, so every
-    # request still carries a key (routed by the sharding layer rather than
-    # depending on its default). Two ordered fallbacks, both host_ids:
-    #   1. In a runner process, the runner's own host_id (exported at launch as
-    #      TRIUNE_RUNNER_SLICE_KEY) — keys the runner's server traffic
-    #      (transcript posts, uploads, policy checks) onto its host's replica,
-    #      co-located with its tunnel.
-    #   2. Otherwise, on the CLI, this machine's OWN host_id if it already has a
-    #      host identity — a host-less CLI request (session list, /me-adjacent
-    #      reads, export) then keys to the replica holding this CLI's own hosts'
-    #      tunnels. Read-only (never mints an identity), so a non-host machine
-    #      stays unkeyed (→ default). Read only when host routing is enabled.
-    # An explicit opt-in also supports OSS ingress routing by the same host key.
-    slice_key_setting = os.environ.get("TRIUNE_HOST_SLICE_KEY_ENABLED")
-    host_routing = is_workspace_hosted_url(server_url) or slice_key_setting == "1"
+    if os.environ.get("TRIUNE_HOST_SLICE_KEY_ENABLED") != "1":
+        return headers
+
+    # A runner follows its control tunnel. CLI requests without a target
+    # can use the existing machine identity but must never create one.
     if host_id is None:
         from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
         host_id = os.environ.get(RUNNER_SLICE_KEY_ENV_VAR)
-    if host_id is None and host_routing:
+    if host_id is None:
         from triune.host.identity import load_host_identity_if_present
 
         identity = load_host_identity_if_present()
         if identity is not None:
             host_id = identity.host_id
-    # Workspace routing is on by default; OSS requires the explicit opt-in.
-    # Setting "0" disables the routing header for either deployment.
-    if host_id and host_routing and slice_key_setting != "0":
+    if host_id:
         headers[TRIUNE_SLICE_KEY_HEADER] = host_id
-    # Opaque dev/test extra headers (request-routing selectors); no-op in prod
-    # (env unset).
-    headers.update(_databricks_extra_headers())
     return headers
 
 
@@ -826,41 +593,18 @@ def open_server_client(
 ) -> httpx.AsyncClient:
     """Open an :class:`httpx.AsyncClient` to a Triune server, keyed for routing.
 
-    The one way to open a client to the server. It folds
-    :func:`databricks_request_headers` in for you, so a request to a host-sharded
-    mount automatically carries the org-id and slice-key routing headers (and any
-    dev/test selectors) — and a request to an unsharded server carries none.
-    Callers never reason about the deployment; a new server RPC opened through
-    this factory is routed correctly by construction, which is why it exists
-    rather than each site building headers by hand.
-
-    :param server_url: The server base URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``. Both the client's
-        ``base_url`` and the input to the routing-header builder.
-    :param auth: An httpx ``Auth`` when the credential is minted per request
-        (e.g. :class:`_RunnerDatabricksAuth`, which re-injects a fresh bearer and
-        the routing headers on the OAuth-redirect retry). Mutually exclusive with
-        *bearer_token* in practice: pass one or the other, not both.
-    :param bearer_token: A static workspace bearer, folded in as
-        ``Authorization``. Leave ``None`` when *auth* supplies the credential or
-        there is none.
+    :param server_url: The server base URL, including any deployment path.
+    :param auth: Per-request authentication, if supplied.
+    :param bearer_token: Static session bearer when no auth handler is required.
     :param headers: Extra request headers (e.g. the runner ``Origin`` sentinel).
         Merged *under* the routing headers, so routing always wins over a
         caller-supplied collision.
     :param timeout: An httpx timeout (``httpx.Timeout``, ``float``, or ``None``
         to disable). Omitted by default so httpx applies its own default rather
         than this factory silently overriding it.
-    :param follow_redirects: Passed through to httpx. Defaults to ``False``
-        (httpx's own default); callers relying on seeing a 3xx — e.g. an auth
-        flow that re-mints on the Databricks Apps OAuth login redirect — keep it
-        ``False``.
-    :param transport: An httpx ``AsyncBaseTransport`` to substitute for the
-        default network transport. Its one production-adjacent use is injecting a
-        test transport (e.g. ``httpx.MockTransport``); ``None`` uses the default.
-    :param host_id: The host a request is scoped to, forwarded to
-        :func:`databricks_request_headers` (which emits it as the slice-key only
-        on a host-sharded mount and otherwise falls back to the runner's own
-        host_id). Pass it unconditionally when known.
+    :param follow_redirects: Whether httpx should follow redirects. Off by default.
+    :param transport: Optional transport, such as a test server.
+    :param host_id: Optional host for :func:`server_request_headers`.
     :returns: A configured :class:`httpx.AsyncClient`.
     """
     import httpx
@@ -868,7 +612,7 @@ def open_server_client(
 
     pinned = {
         **(headers or {}),
-        **databricks_request_headers(server_url, bearer_token=bearer_token, host_id=host_id),
+        **server_request_headers(bearer_token=bearer_token, host_id=host_id),
     }
     kwargs: dict[str, Any] = {}
     if timeout is not _TIMEOUT_UNSET:
@@ -916,6 +660,6 @@ def clear_token(server_url: str) -> None:
         return
 
     key = _normalize_server_url(server_url)
-    if key in data:
+    if isinstance(data, dict) and key in data:
         del data[key]
         _write_tokens_file(path, data)

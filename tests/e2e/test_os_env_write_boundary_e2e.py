@@ -19,7 +19,7 @@ No API key needed — runs against the mock LLM server.
 
 Usage::
 
-    pytest tests/e2e/test_os_env_write_boundary_e2e.py -v --profile oss
+    pytest tests/e2e/test_os_env_write_boundary_e2e.py -v
 """
 
 from __future__ import annotations
@@ -101,7 +101,6 @@ def _register_guarded_agent(
         name=name,
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a coding assistant. Use sys_os_write to create files exactly as instructed."
         ),

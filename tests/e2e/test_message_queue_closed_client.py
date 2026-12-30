@@ -1,3 +1,4 @@
+# Modified for Triune.
 """A real runner completes queued turns with every submitting client closed.
 
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -56,7 +57,6 @@ def test_queue_delivers_fifo_after_every_submitting_client_closes(
                 name=model,
                 harness="openai-agents",
                 model=model,
-                profile="",
                 prompt="Answer each message briefly.",
                 mock_llm_base_url=f"{mock}/v1",
             )

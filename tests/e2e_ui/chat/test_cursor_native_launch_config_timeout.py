@@ -112,7 +112,6 @@ _AMBIENT_STRIP_PREFIXES = (
     "OPENAI_",
     "ANTHROPIC_",
     "CLAUDE_CODE_",
-    "DATABRICKS_",
     "CODEX_",
     "TRIUNE_RUNNER_",
     "TRIUNE_HOST_",

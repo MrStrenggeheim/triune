@@ -250,7 +250,10 @@ async function localServerHealthy(timeoutMs = 1500) {
   if (!rec || !isPidAlive(rec.pid)) return null;
   const localUrl = `http://127.0.0.1:${rec.port}`;
   try {
-    const resp = await fetch(`${localUrl}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    const resp = await fetch(`${localUrl}/health`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: "error",
+    });
     if (resp.ok) return { url: localUrl, pid: rec.pid, port: rec.port };
   } catch {
     // Refused / unreachable / timed out → not a healthy server we can reuse.
@@ -353,42 +356,11 @@ function resolveCliPath(configuredPath, deps = {}) {
   return null;
 }
 
-/**
- * Normalize a CLI invocation. Public paths pass a string (`/path/triune`);
- * Databricks-internal host enrollment passes an executable + fixed argv prefix
- * (`/usr/local/bin/isaac`, `["triune"]`). Both stay shell-free.
- *
- * @param {string | {
- *   executable: string,
- *   prefixArgs?: string[],
- *   displayName?: string,
- * }} command
- * @returns {{ executable: string, prefixArgs: string[], displayName: string }}
- */
-function cliCommandParts(command) {
-  if (typeof command === "string" && command !== "") {
-    return { executable: command, prefixArgs: [], displayName: path.basename(command) };
-  }
-  if (
-    command &&
-    typeof command === "object" &&
-    typeof command.executable === "string" &&
-    command.executable !== "" &&
-    (command.prefixArgs === undefined ||
-      (Array.isArray(command.prefixArgs) &&
-        command.prefixArgs.every((arg) => typeof arg === "string")))
-  ) {
-    const prefixArgs = command.prefixArgs ?? [];
-    return {
-      executable: command.executable,
-      prefixArgs,
-      displayName:
-        typeof command.displayName === "string" && command.displayName !== ""
-          ? command.displayName
-          : [path.basename(command.executable), ...prefixArgs].join(" "),
-    };
-  }
-  throw new TypeError("invalid CLI command");
+/** A global remote token has no destination binding. Let the CLI use its per-server login. */
+function cliEnvironment() {
+  const env = { ...process.env };
+  delete env.TRIUNE_REMOTE_AUTH_TOKEN;
+  return env;
 }
 
 /**
@@ -396,18 +368,17 @@ function cliCommandParts(command) {
  * rejects — a failure surfaces as a non-zero `code` plus stderr so callers can
  * decide. `execFile` (no shell) avoids quoting pitfalls.
  *
- * @param {Parameters<typeof cliCommandParts>[0]} command
+ * @param {string} command
  * @param {string[]} args
  * @param {{ timeoutMs?: number }} [opts]
  * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
  */
 function runCli(command, args, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const { executable, prefixArgs } = cliCommandParts(command);
   return new Promise((resolve) => {
     execFile(
-      executable,
-      [...prefixArgs, ...args],
-      { timeout: timeoutMs, encoding: "utf8" },
+      command,
+      args,
+      { timeout: timeoutMs, encoding: "utf8", env: cliEnvironment() },
       (err, stdout, stderr) => {
         // execFile sets err.code to the numeric exit code on a normal non-zero
         // exit, or a string errno (e.g. "ENOENT") when the spawn itself failed.
@@ -418,42 +389,15 @@ function runCli(command, args, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   });
 }
 
-/**
- * Whether the CLI holds valid stored credentials for a server — read straight
- * from `~/.triune/auth_tokens.json` (no subprocess), mirroring
- * triune/cli_auth.py: keyed by the trailing-slash-stripped URL, a record is
- * valid if it's a Databricks pointer (has `workspace_host`) or a non-expired
- * session token. The CLI's `state_dir()` is hardcoded to `~/.triune`.
- *
- * @param {string} serverUrl
- * @returns {boolean}
- */
+/** Whether the CLI has a usable session for this exact server URL. */
 function serverAuthed(serverUrl) {
-  if (typeof serverUrl !== "string" || serverUrl === "") return false;
-  const key = serverUrl.replace(/\/+$/, "");
-  let data;
-  try {
-    data = JSON.parse(fs.readFileSync(path.join(stateDir(), "auth_tokens.json"), "utf8"));
-  } catch {
-    return false;
-  }
-  const entry = data && typeof data === "object" ? data[key] : null;
-  if (!entry || typeof entry !== "object") return false;
-  if (entry.auth_type === "databricks") {
-    return typeof entry.workspace_host === "string" && entry.workspace_host !== "";
-  }
-  if (typeof entry.token === "string" && entry.token !== "") {
-    // expires_at is unix seconds (cli_auth uses time.time()); treat absent as
-    // non-expiring.
-    return typeof entry.expires_at === "number" ? entry.expires_at >= Date.now() / 1000 : true;
-  }
-  return false;
+  return bearerTokenFor(serverUrl) !== null;
 }
 
 /**
  * Run `triune login <serverUrl>` to authenticate the CLI to a server. It's a
  * no-op when the server needs no auth (header mode), opens the system browser
- * for OIDC / Databricks, and fails fast for password (TTY) modes when run
+ * for OIDC, and fails fast for password (TTY) modes when run
  * without a terminal. The default timeout is generous (~300s) so a human
  * completing the browser sign-in isn't SIGKILLed mid-flow — the CLI's own OIDC
  * ticket deadline (300s, `_CLI_LOGIN_TIMEOUT_SECONDS` in triune/cli.py)
@@ -912,19 +856,7 @@ function daemonServerUrl(record) {
 /**
  * The bearer token to authenticate an in-process request to `serverUrl`: a
  * non-expired session token stored by `triune login` in `auth_tokens.json`,
- * looked up by the exact server URL. Returns null for a Databricks-pointer login
- * (no token is stored — the SDK mints one per request) or when nothing is stored
- * for this URL.
- *
- * Unlike `_remote_headers()` (triune/chat.py), this deliberately does NOT
- * honor `TRIUNE_REMOTE_AUTH_TOKEN`. That token is destination-independent — it
- * authenticates to whatever URL it's sent to — and this function's only caller
- * (the status probe) targets a URL adjacent to an on-disk daemon record, so a
- * destination-blind token there could be sent to an attacker URL planted in
- * `~/.triune/daemons/`. The desktop never needs it: it's not inherited by a
- * GUI launch and the per-URL stored token below covers the real auth path. A
- * desktop started with the env var set just falls to the optimistic/unverified
- * status path — already the behavior for SDK / Databricks-pointer auth.
+ * looked up by the exact server URL. Never use a destination-independent token.
  *
  * @param {string} serverUrl
  * @returns {string | null}
@@ -939,7 +871,7 @@ function bearerTokenFor(serverUrl) {
     return null;
   }
   const entry = data && typeof data === "object" ? data[key] : null;
-  if (!entry || typeof entry !== "object") return null;
+  if (!entry || typeof entry !== "object" || entry.auth_type != null) return null;
   if (typeof entry.token === "string" && entry.token !== "") {
     if (typeof entry.expires_at === "number" && entry.expires_at < Date.now() / 1000) return null;
     return entry.token;
@@ -952,10 +884,7 @@ function bearerTokenFor(serverUrl) {
  * `GET {serverUrl}/v1/hosts/{host_id}`, reading `body.status` — the same probe
  * `_add_daemon_host_status()` (triune/cli.py) makes, minus the per-session
  * runner enumeration. Loopback servers are single-user (no auth); a remote
- * server needs a bearer ({@link bearerTokenFor}). When no bearer is obtainable
- * in-process (a Databricks-pointer login, or auth supplied only via the SDK /
- * the env var the desktop no longer reads), returns `authMissing` so the caller
- * can avoid falsely reporting the tunnel down.
+ * server needs a bearer. Return authMissing when tunnel health cannot be verified.
  *
  * @param {string} serverUrl
  * @param {string | null} hostId
@@ -967,11 +896,7 @@ async function probeHostTunnel(serverUrl, hostId, { timeoutMs = 2000 } = {}) {
     return { status: null, reachable: false, authMissing: false };
   }
   const headers = {};
-  // A loopback server is usually single-user (no auth), but send a stored token
-  // if one happens to exist so an authed loopback server still verifies. A
-  // remote server with no obtainable token can't be probed in-process (a
-  // Databricks-pointer login mints tokens via the SDK) → report authMissing so
-  // the caller falls back to the optimistic/unverified path, not "offline".
+  // Send only the credential stored for this target, including on loopback.
   const token = bearerTokenFor(serverUrl);
   if (token) headers.Authorization = `Bearer ${token}`;
   else if (!isLoopbackServer(serverUrl))
@@ -979,7 +904,11 @@ async function probeHostTunnel(serverUrl, hostId, { timeoutMs = 2000 } = {}) {
   const base = serverUrl.replace(/\/+$/, "");
   const target = `${base}/v1/hosts/${encodeURIComponent(hostId)}`;
   try {
-    const resp = await fetch(target, { headers, signal: AbortSignal.timeout(timeoutMs) });
+    const resp = await fetch(target, {
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (!resp.ok) return { status: null, reachable: true, authMissing: false };
     const body = await resp.json().catch(() => null);
     const status = body && typeof body.status === "string" ? body.status : null;
@@ -991,24 +920,9 @@ async function probeHostTunnel(serverUrl, hostId, { timeoutMs = 2000 } = {}) {
 }
 
 /**
- * Whether the CLI is authenticated to `serverUrl` right now, decided by the same
- * signal the Python side trusts to gate a connect: a single `GET
- * {serverUrl}/v1/me`. A 200 means authed; anything else (a 401, or a
- * Databricks-edge 302 to the workspace OAuth page) means a login is needed —
- * mirroring `_ensure_databricks_server_auth()` and the `login` command in
- * triune/cli.py, so the desktop and CLI agree on "is auth needed?".
- *
- * Sends a stored session token ({@link bearerTokenFor}) when one exists, so an
- * already-authed OIDC/accounts server answers 200 and we skip a needless
- * `triune login`. A Databricks-pointer login stores no in-process token (the
- * SDK mints one per request), so the probe is unauthenticated and returns
- * not-authed — which correctly defers to `triune login`, itself browserless
- * while the workspace grant is still live and refreshable.
- *
- * `redirect: "manual"` so a Databricks 302 is never followed into a 200 login
- * page — an opaque redirect surfaces as a non-200 status, which is the answer we
- * want. `reachable:false` (a thrown fetch) lets the caller skip a doomed login
- * and let the connect attempt raise its own, clearer error. Never throws.
+ * Only a 200 response from this server's /v1/me confirms authentication.
+ * Do not follow a redirect to a login page or another origin.
+ * On network failure, let the connection attempt report the underlying error.
  *
  * @param {string} serverUrl
  * @param {{ timeoutMs?: number }} [opts]
@@ -1043,7 +957,7 @@ async function probeServerAuth(serverUrl, { timeoutMs = 10000 } = {}) {
  * on-disk registry ({@link readDaemonRecords}), and tunnel health from one
  * basic request ({@link probeHostTunnel}). Returns `{ connected, process,
  * hostStatus, pid, error }` plus `verified` (false when the tunnel couldn't be
- * probed — e.g. Databricks-pointer auth — so process-alive is reported
+ * probed, so process-alive is reported
  * optimistically rather than as offline).
  *
  * @param {string} serverUrl
@@ -1103,8 +1017,7 @@ async function getHostConnectionFast(serverUrl, { probe = true, timeoutMs = 2000
   // to an unexpected host.)
   const res = await probeHostTunnel(serverUrl, hostId, { timeoutMs });
   if (res.authMissing) {
-    // Can't reproduce Databricks-pointer auth in-process → report the live
-    // process optimistically as connected, flagged unverified.
+    // Report the live process as unverified when credentials are unavailable.
     return {
       connected: true,
       process: "online",
@@ -1150,7 +1063,7 @@ module.exports = {
   isExecutableFile,
   whichTriune,
   resolveCliPath,
-  cliCommandParts,
+  cliEnvironment,
   runCli,
   parseJsonLoose,
   getCliStatus,

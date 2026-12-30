@@ -13,11 +13,9 @@ primary session) and must expose the error id the user was shown in the row's
 searchable ``attributes`` map. The same must hold on the expected
 missing-agent lifecycle path (``session_agent_missing``).
 
-Journey — all through the real product path (a real ``triune server``
-subprocess, a real runner subprocess, the real ZeroBus debug-log sink):
+Journey through the real server, runner and debug-log handler:
 
-1. Start the server plus a local capture endpoint implementing the ZeroBus
-   ingest contract (OIDC token mint + JSON row insert) that the sink posts to.
+1. Start a server and capture runner diagnostics in a temporary directory.
 2. Create a parent session; spawn the runner for it the way the host does
    (``TRIUNE_RUNNER_PRIMARY_SESSION_ID=<parent>``) with the sink enabled.
 3. Create a child session and bind it to the same runner.
@@ -36,13 +34,11 @@ searchable error id.
 from __future__ import annotations
 
 import contextlib
-import http.server
 import json
 import os
 import re
 import shlex
 import shutil
-import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -111,63 +107,37 @@ def _create_session_with_scoped_agent(base_url: str, name: str) -> tuple[str, st
     return str(body["session_id"]), str(body["agent_id"])
 
 
-class _ZeroBusCapture:
-    """Local HTTP endpoint implementing the ZeroBus ingest contract.
+@dataclass
+class _DebugCapture:
+    """Expose complete batches after the runner's sender publishes them."""
 
-    The runner's real debug-log sink mints a token from
-    ``<workspace_url>/oidc/v1/token`` and POSTs serialized row batches to the
-    insert URL; this server answers both and records every received row, so a
-    test can assert on exactly what the sink persisted.
-    """
-
-    def __init__(self) -> None:
-        self._rows: list[dict[str, object]] = []
-        self._lock = threading.Lock()
-        rows, lock = self._rows, self._lock
-
-        class _Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                if self.path.endswith("/oidc/v1/token"):
-                    payload = json.dumps({"access_token": "e2e-token", "expires_in": 3600})
-                elif "/tables/" in self.path:
-                    with lock:
-                        rows.extend(json.loads(body))
-                    payload = "{}"
-                else:
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                data = payload.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-
-            def log_message(self, *_args: object) -> None:
-                return
-
-        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+    directory: Path
 
     @property
-    def base_url(self) -> str:
-        return f"http://127.0.0.1:{self._server.server_address[1]}"
+    def bootstrap(self) -> str:
+        return f"""
+import json
+import logging
+from pathlib import Path
+import uuid
+from triune.debug_logging import attach_debug_log_sink
+from triune.runner._entry import main
 
-    @property
-    def insert_url(self) -> str:
-        return f"{self.base_url}/zerobus/v1/tables/main.triune.debug_logs/insert"
+def capture(rows):
+    path = Path({str(self.directory)!r}) / (uuid.uuid4().hex + ".tmp")
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    path.rename(path.with_suffix(".json"))
+
+attach_debug_log_sink([], source="runner", level=logging.DEBUG, send=capture)
+main()
+"""
 
     def rows(self) -> list[dict[str, object]]:
-        with self._lock:
-            return list(self._rows)
-
-    def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(timeout=5)
+        return [
+            row
+            for batch in self.directory.glob("*.json")
+            for row in json.loads(batch.read_text(encoding="utf-8"))
+        ]
 
 
 @dataclass
@@ -175,7 +145,7 @@ class _Stack:
     base_url: str
     runner_id: str
     parent_session_id: str
-    capture: _ZeroBusCapture
+    capture: _DebugCapture
     tmp_path: Path
 
     def runner_log_tail(self) -> str:
@@ -195,10 +165,7 @@ def _native_stack(
 ):
     """Spawn server + runner-for-a-parent-session with the debug-log sink live.
 
-    Mirrors production wiring: the parent session exists first, the runner is
-    spawned for it (``TRIUNE_RUNNER_PRIMARY_SESSION_ID``), and the sink is
-    enabled through the same ``TRIUNE_DEBUG_LOG_*`` env contract the internal
-    config CLI sets — pointed at the local ZeroBus capture endpoint.
+    The runner attaches an explicit sender before its normal logging setup.
     """
     # Stub Claude CLI on PATH so the launch path never blocks on a real
     # (unauthenticated) Claude TUI; the script decides how the launch behaves.
@@ -225,22 +192,21 @@ def _native_stack(
         )
         tmux_stub.chmod(0o755)
 
-    with contextlib.closing(_ZeroBusCapture()) as capture, server_runner(tmp_path) as stack:
+    capture = _DebugCapture(tmp_path / "diagnostics")
+    capture.directory.mkdir()
+    with server_runner(tmp_path) as stack:
         base_url, runner_id = stack.base_url, stack.runner_id
         # The host creates the parent before starting its runner.
         parent_session_id, _parent_agent_id = _create_session_with_scoped_agent(
             base_url, "parent-primary-fixture"
         )
         stack.start_runner(
+            bootstrap=capture.bootstrap,
             env={
                 "TRIUNE_RUNNER_PRIMARY_SESSION_ID": parent_session_id,
-                "TRIUNE_DEBUG_LOG_CLIENT_ID": "e2e-client",
-                "TRIUNE_DEBUG_LOG_CLIENT_SECRET": "e2e-secret",
-                "TRIUNE_DEBUG_LOG_WORKSPACE_URL": capture.base_url,
-                "TRIUNE_DEBUG_LOG_ENDPOINT": capture.insert_url,
                 "PATH": f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}",
                 **(runner_env or {}),
-            }
+            },
         )
         _http.patch(
             f"{base_url}/v1/sessions/{parent_session_id}",

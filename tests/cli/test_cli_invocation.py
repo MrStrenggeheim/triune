@@ -1,6 +1,6 @@
 """Tests for :mod:`triune.cli_invocation`.
 
-Followup hints must name the configured wrapper (``isaac triune stop``) when
+Followup hints must name the configured wrapper (``wrapper triune stop``) when
 ``TRIUNE_WRAPPER_COMMAND`` is set, and fall back to the naked binary token
 otherwise so default output is unchanged.
 """
@@ -35,9 +35,9 @@ def test_preserves_explicit_triune_executable_when_wrapper_unset() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9d9bb3aad69080"
 )
 def test_wrapper_command_overrides_default_and_explicit_executable() -> None:
-    env = {WRAPPER_COMMAND_ENV: "isaac triune"}
-    assert cli_invocation(env=env) == "isaac triune"
-    assert cli_invocation(name="/opt/bin/triune", env=env) == "isaac triune"
+    env = {WRAPPER_COMMAND_ENV: "wrapper triune"}
+    assert cli_invocation(env=env) == "wrapper triune"
+    assert cli_invocation(name="/opt/bin/triune", env=env) == "wrapper triune"
 
 
 @pytest.mark.skipif(
@@ -52,15 +52,15 @@ def test_blank_wrapper_command_is_ignored() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f85578914658e4"
 )
 def test_wrapper_command_is_stripped() -> None:
-    assert cli_invocation(env={WRAPPER_COMMAND_ENV: "  isaac triune  "}) == "isaac triune"
+    assert cli_invocation(env={WRAPPER_COMMAND_ENV: "  wrapper triune  "}) == "wrapper triune"
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-697ee0da067d65"
 )
 def test_reads_process_environment_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(WRAPPER_COMMAND_ENV, "isaac triune")
-    assert cli_invocation() == "isaac triune"
+    monkeypatch.setenv(WRAPPER_COMMAND_ENV, "wrapper triune")
+    assert cli_invocation() == "wrapper triune"
     monkeypatch.delenv(WRAPPER_COMMAND_ENV, raising=False)
     assert cli_invocation() == "triune"
 
@@ -69,6 +69,6 @@ def test_reads_process_environment_by_default(monkeypatch: pytest.MonkeyPatch) -
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-da1d53ac1b6f0e"
 )
 def test_rendered_hint_names_the_wrapper() -> None:
-    env = {WRAPPER_COMMAND_ENV: "isaac triune"}
-    assert f"Run `{cli_invocation(env=env)} stop`" == "Run `isaac triune stop`"
+    env = {WRAPPER_COMMAND_ENV: "wrapper triune"}
+    assert f"Run `{cli_invocation(env=env)} stop`" == "Run `wrapper triune stop`"
     assert f"Run `{cli_invocation(env={})} stop`" == "Run `triune stop`"

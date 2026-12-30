@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from triune.acp_cli_harnesses import ACP_CLI_HARNESSES, AcpCliHarness
+from triune.errors import TriuneError
 from triune.harness_aliases import canonicalize_harness
 from triune.harness_install_spec import HarnessInstallSpec
 from triune.harness_plugins import (
@@ -31,10 +32,11 @@ from triune.harness_plugins import (
     install_specs,
     valid_harnesses,
 )
+from triune.inference_config import inference_config_scope
 from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 from triune.onboarding.harness_install import ui_setup_steps
 from triune.runtime.workflow import _build_acp_cli_spawn_env
-from triune.spec.types import AgentSpec, ExecutorSpec
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec
 
 _FAKE_ROW = AcpCliHarness(
     install=HarnessInstallSpec(
@@ -111,66 +113,45 @@ def test_spawn_env_forwards_cwd_sandbox_and_quotes_command(
     assert "HARNESS_ACP_MODEL" not in env
 
 
-def test_jcode_connect_injects_gateway_env_and_passthrough(
-    monkeypatch: pytest.MonkeyPatch,
+def test_jcode_binding_injects_gateway_env_and_passthrough(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """On a managed-connect host (and no explicit spec key), the jcode row's spawn env
-    carries the broker bearer + JCODE_HOME + runtime dir and names ALL THREE in
-    HARNESS_ACP_ENV_PASSTHROUGH — mandatory, since the ACP wrap forwards only
-    passthrough-named vars to the jcode subprocess."""
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.api_key_auth_precludes_broker", lambda spec: False
-    )
-    monkeypatch.setattr(
-        "triune.host.jcode_databricks.connect_jcode_gateway_env",
-        lambda **_kw: {
-            "JCODE_DBX_TOKEN": "fresh-bearer",
-            "JCODE_HOME": "/tmp/jc-home",
-            "JCODE_RUNTIME_DIR": "/tmp/jc-home/run",
+    """The ACP wrap forwards only named variables to the Jcode process."""
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path))
+    monkeypatch.setenv("JCODE_TEST_KEY", "session-key")
+    config = {
+        "providers": {
+            "custom": {
+                "kind": "gateway",
+                "openai": {
+                    "base_url": "https://models.example/v1",
+                    "api_key_ref": "env:JCODE_TEST_KEY",
+                },
+            }
         },
-    )
-    env = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="sess-1")
-    assert env["JCODE_DBX_TOKEN"] == "fresh-bearer"
-    assert env["JCODE_HOME"] == "/tmp/jc-home"
-    assert env["JCODE_RUNTIME_DIR"] == "/tmp/jc-home/run"
+        "inference": {"harnesses": {"jcode": {"provider": "custom", "default_model": "model-a"}}},
+    }
+    with inference_config_scope(config):
+        env = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="sess-1")
+    assert env["TRIUNE_JCODE_GATEWAY_KEY"] == "session-key"
+    assert Path(env["JCODE_HOME"]).is_relative_to(tmp_path)
+    assert Path(env["JCODE_RUNTIME_DIR"]) == Path(env["JCODE_HOME"]) / "run"
     names = set(env["HARNESS_ACP_ENV_PASSTHROUGH"].split(","))
-    assert {"JCODE_DBX_TOKEN", "JCODE_HOME", "JCODE_RUNTIME_DIR"} <= names
+    assert {"TRIUNE_JCODE_GATEWAY_KEY", "JCODE_HOME", "JCODE_RUNTIME_DIR"} <= names
+
+    spec = _spec("jcode")
+    spec = dataclasses.replace(
+        spec, executor=dataclasses.replace(spec.executor, auth=ApiKeyAuth(api_key="agent-key"))
+    )
+    with inference_config_scope(config), pytest.raises(TriuneError, match="conflicts"):
+        _build_acp_cli_spawn_env(spec, harness="jcode", session_id="sess-1")
 
 
-def test_jcode_no_connect_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Off a managed-connect host (connect_jcode_gateway_env returns None), the jcode row's
-    spawn env carries no JCODE_* vars and no passthrough — laptop/non-connect untouched."""
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.api_key_auth_precludes_broker", lambda spec: False
-    )
-    monkeypatch.setattr(
-        "triune.host.jcode_databricks.connect_jcode_gateway_env",
-        lambda **_kw: None,
-    )
-    env = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="sess-1")
-    assert "JCODE_DBX_TOKEN" not in env
+def test_jcode_without_binding_keeps_native_login() -> None:
+    with inference_config_scope({}):
+        env = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="sess-1")
+    assert "TRIUNE_JCODE_GATEWAY_KEY" not in env
     assert "JCODE_HOME" not in env
-    assert "HARNESS_ACP_ENV_PASSTHROUGH" not in env
-
-
-def test_jcode_explicit_api_key_skips_broker(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A jcode agent with its own API key must NOT be rerouted through the owner's
-    gateway: when api_key_auth_precludes_broker(spec) is True, the connect helper is
-    never consulted and no JCODE_* vars are injected."""
-    called = False
-
-    def _should_not_run(**_kw):
-        nonlocal called
-        called = True
-        return {"JCODE_DBX_TOKEN": "x", "JCODE_HOME": "/y", "JCODE_RUNTIME_DIR": "/y/run"}
-
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.api_key_auth_precludes_broker", lambda spec: True
-    )
-    monkeypatch.setattr("triune.host.jcode_databricks.connect_jcode_gateway_env", _should_not_run)
-    env = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="sess-1")
-    assert called is False
-    assert "JCODE_DBX_TOKEN" not in env
     assert "HARNESS_ACP_ENV_PASSTHROUGH" not in env
 
 
@@ -395,8 +376,3 @@ def test_spawn_env_forwards_permission_mode(monkeypatch: pytest.MonkeyPatch) -> 
     assert "HARNESS_ACP_PERMISSION_MODE" not in _build_acp_cli_spawn_env(
         _spec("fakecli"), harness="fakecli"
     )
-
-
-# ---------------------------------------------------------------------------
-# jcode managed-connect support
-# ---------------------------------------------------------------------------

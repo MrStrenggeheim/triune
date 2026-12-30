@@ -1,7 +1,8 @@
+# Modified for Triune.
 """Build-output guard: the embed island ships no service worker.
 
 The **embed island** must ship no service worker or web manifest: it is mounted
-inside a host application (e.g. Databricks), so it must never register a worker
+inside a host application, so it must never register a worker
 or precache anything — a regression that added one would hijack the host page's
 origin with our service worker. This invariant outlived the retired PWA and its
 tombstone ``sw.js`` (removed in 0.11.0): the embed island must ship neither.

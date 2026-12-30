@@ -52,13 +52,16 @@ from triune.runner.subagent_routing import (
 )
 from triune.server.smart_routing import RoutingResult, RoutingSettings
 
-CLAUDE_MODEL = "databricks-claude-opus-4-8"
-GPT_MODEL = "databricks-gpt-5-5"
-GLM_MODEL = "databricks-glm-5-2"
-# The spelling the gateway actually serves GLM under; see ``_SERVABLE_ALIASES``.
-GLM_SERVABLE = "system.ai.glm-5-2"
-KIMI_MODEL = "databricks-kimi-k2-6"
-PARENT_MODEL = "databricks-claude-sonnet-4-6"
+CLAUDE_MODEL = "claude-opus-4-8"
+GPT_MODEL = "gpt-5-5"
+GLM_MODEL = "glm-5-2"
+KIMI_MODEL = "kimi-k2-6"
+PARENT_MODEL = "claude-sonnet-4-6"
+
+_SPAWN_CATALOG = {
+    "claude-native": [PARENT_MODEL, CLAUDE_MODEL],
+    "codex-native": [GPT_MODEL, GLM_MODEL],
+}
 
 # ── Stubs ───────────────────────────────────────────────────────────
 
@@ -96,7 +99,7 @@ def _request(**overrides: Any) -> SubagentRouteRequest:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19512869cd3999"
 )
 def test_candidate_models_stays_in_family_by_default() -> None:
-    candidates = candidate_models("claude-native")
+    candidates = candidate_models("claude-native", catalog=_SPAWN_CATALOG)
     assert set(candidates) == {"claude-native"}
     assert CLAUDE_MODEL in candidates["claude-native"]
 
@@ -106,20 +109,22 @@ def test_candidate_models_stays_in_family_by_default() -> None:
 )
 def test_candidate_models_prefers_the_live_catalog() -> None:
     """A model the workspace serves today must not look unservable."""
-    catalog = {"self": ["databricks-claude-sonnet-5", "databricks-claude-opus-4-8"]}
+    catalog = {"self": ["claude-sonnet-5", "claude-opus-4-8"]}
     candidates = candidate_models("claude-native", catalog=catalog)
-    assert candidates == {
-        "claude-native": ["databricks-claude-sonnet-5", "databricks-claude-opus-4-8"]
-    }
+    assert candidates == {"claude-native": ["claude-sonnet-5", "claude-opus-4-8"]}
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-829dbed289759f"
 )
 def test_candidate_models_falls_back_to_the_static_table_per_harness() -> None:
-    catalog = {"self": ["databricks-claude-sonnet-5"]}
-    candidates = candidate_models("claude-native", cross_harness=True, catalog=catalog)
-    assert candidates["claude-native"] == ["databricks-claude-sonnet-5"]
+    catalog = {"self": ["claude-sonnet-5"]}
+    from unittest.mock import patch
+
+    settings = RoutingSettings(current_generation_models={"gpt": [GPT_MODEL]})
+    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_settings=settings)):
+        candidates = candidate_models("claude-native", cross_harness=True, catalog=catalog)
+    assert candidates["claude-native"] == ["claude-sonnet-5"]
     # No codex row in the catalog — the static table fills that harness in.
     assert GPT_MODEL in candidates["codex-native"]
 
@@ -127,9 +132,8 @@ def test_candidate_models_falls_back_to_the_static_table_per_harness() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53f13ebf38b0d2"
 )
-def test_candidate_models_ignores_an_empty_catalog() -> None:
-    candidates = candidate_models("claude-native", catalog={})
-    assert CLAUDE_MODEL in candidates["claude-native"]
+def test_empty_catalog_has_no_implicit_candidates() -> None:
+    assert candidate_models("claude-native", catalog={}) == {}
 
 
 @pytest.mark.skipif(
@@ -145,7 +149,7 @@ def test_candidate_models_applies_the_family_constraint_to_catalog_rows() -> Non
     """
     catalog = {"self": [GPT_MODEL, GLM_MODEL, KIMI_MODEL, CLAUDE_MODEL]}
     candidates = candidate_models("codex-native", catalog=catalog)
-    assert candidates == {"codex-native": [GPT_MODEL, GLM_SERVABLE, KIMI_MODEL]}
+    assert candidates == {"codex-native": [GPT_MODEL, GLM_MODEL, KIMI_MODEL]}
     assert model_in_family(harness_family("codex-native"), GLM_MODEL) is True
     assert model_in_family(harness_family("claude-native"), GLM_MODEL) is False
 
@@ -153,48 +157,34 @@ def test_candidate_models_applies_the_family_constraint_to_catalog_rows() -> Non
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cc59cc9c996db0"
 )
-def test_candidate_models_offers_glm_under_its_servable_alias() -> None:
-    """Both catalog spellings collapse to the one the gateway serves.
+def test_candidate_models_applies_only_the_configured_alias() -> None:
+    from unittest.mock import patch
 
-    The offered id is what a rewrite spawns with, so it has to match the id
-    routing resolves the ``glm-5-2`` arm to.
-    """
-    catalog = {"self": [GPT_MODEL, GLM_MODEL, GLM_SERVABLE]}
-    assert candidate_models("codex-native", catalog=catalog) == {
-        "codex-native": [GPT_MODEL, GLM_SERVABLE]
-    }
+    alias = "team/glm-5-2"
+    settings = RoutingSettings(servable_aliases={GLM_MODEL: alias})
+    catalog = {"self": [GPT_MODEL, GLM_MODEL, alias]}
+    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_settings=settings)):
+        assert candidate_models("codex-native", catalog=catalog) == {
+            "codex-native": [GPT_MODEL, alias]
+        }
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fa65ae0ca9969a"
 )
-def test_every_codex_spawn_is_offered_glm() -> None:
-    """Policy: a codex session spawns codex OR glm subagents, always both.
-
-    GLM is in no discovery listing, so a live catalog row never carries it;
-    without the top-up a row that answers for the harness would hide GLM and
-    the session could not reach it.
-    """
-    for catalog in (
-        None,
-        {},
-        {"self": ["databricks-gpt-5-6-luna", "databricks-gpt-5-6-sol"]},
-        # A nested spawn (a codex subagent spawning again) has the same
-        # leaf-shaped catalog, so it must be offered GLM too.
-        {"self": [GPT_MODEL]},
-    ):
-        candidates = candidate_models("codex-native", catalog=catalog)
-        assert GLM_SERVABLE in candidates["codex-native"], catalog
-        # Never the raw catalog spelling — the gateway serves only the alias.
-        assert GLM_MODEL not in candidates["codex-native"], catalog
+def test_codex_spawns_only_offer_discovered_models() -> None:
+    for models in ([GPT_MODEL], [GPT_MODEL, GLM_MODEL]):
+        assert candidate_models("codex-native", catalog={"self": models}) == {
+            "codex-native": models
+        }
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d802f4854d2b9f"
 )
-def test_the_glm_top_up_does_not_widen_a_multi_model_harness() -> None:
-    """pi admits every family, but nothing proves its CLI can serve GLM."""
-    assert GLM_SERVABLE not in candidate_models("pi")["pi"]
+def test_multi_model_harness_only_offers_its_catalog() -> None:
+    catalog = {"self": [CLAUDE_MODEL, GPT_MODEL]}
+    assert candidate_models("pi", catalog=catalog) == {"pi": catalog["self"]}
 
 
 @pytest.mark.parametrize(
@@ -217,7 +207,7 @@ def test_spawn_candidates_respect_the_family_restriction(
     cross_harness: bool,
     expected_harnesses: set[str],
 ) -> None:
-    candidates = candidate_models(harness, cross_harness=cross_harness)
+    candidates = candidate_models(harness, cross_harness=cross_harness, catalog=_SPAWN_CATALOG)
     assert set(candidates) == expected_harnesses
     for name, models in candidates.items():
         family = harness_family(name)
@@ -236,7 +226,7 @@ def test_candidate_models_drops_a_harness_with_nothing_servable() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d0e8c0a82fc810"
 )
 def test_candidate_models_offers_both_families_for_auto_sessions() -> None:
-    candidates = candidate_models("claude-native", cross_harness=True)
+    candidates = candidate_models("claude-native", cross_harness=True, catalog=_SPAWN_CATALOG)
     assert set(candidates) == {"claude-native", "codex-native"}
     assert CLAUDE_MODEL in candidates["claude-native"]
     assert GPT_MODEL in candidates["codex-native"]
@@ -305,8 +295,10 @@ def test_auto_harness_session_is_the_only_cross_harness_enabler(
 )
 def test_pinned_sessions_are_never_offered_the_counterpart_family(harness: str) -> None:
     counterpart = "codex-native" if harness == "claude-native" else "claude-native"
-    assert counterpart not in candidate_models(harness, cross_harness=False)
-    assert counterpart in candidate_models(harness, cross_harness=True)
+    assert counterpart not in candidate_models(
+        harness, cross_harness=False, catalog=_SPAWN_CATALOG
+    )
+    assert counterpart in candidate_models(harness, cross_harness=True, catalog=_SPAWN_CATALOG)
 
 
 # ── Policy ──────────────────────────────────────────────────────────
@@ -320,7 +312,7 @@ async def test_same_family_pick_rewrites() -> None:
         RoutingResult(model=CLAUDE_MODEL, rationale="deep reasoning", harness="claude-sdk")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.action == "rewrite"
     assert decision.model == CLAUDE_MODEL
@@ -335,10 +327,10 @@ async def test_same_family_pick_rewrites() -> None:
     [
         # The router happened to pick the arm the spawn named: honored by
         # coincidence, and an honored ask is just the model.
-        (GLM_SERVABLE, "honored — the router picked the same arm", None),
+        (GLM_MODEL, "honored — the router picked the same arm", None),
         # It picked another: the router's pick is applied and the ask is
         # recorded as the override attempt.
-        (GPT_MODEL, "overridden — the router picked databricks-gpt-5-5", GLM_SERVABLE),
+        (GPT_MODEL, "overridden — the router picked gpt-5-5", GLM_MODEL),
     ],
     ids=["match", "mismatch"],
 )
@@ -357,7 +349,7 @@ async def test_an_explicit_in_family_ask_is_still_routed(
     words the rationale, and it lands only when the pick agrees.
     """
     client = FakeRoutingClient(RoutingResult(model=picked, rationale="default arm"))
-    req = _request(harness="codex-native", prompt=None, requested_model=GLM_SERVABLE)
+    req = _request(harness="codex-native", prompt=None, requested_model=GLM_MODEL)
     decision = await resolve_subagent_route(
         "conv_1",
         req,
@@ -368,7 +360,7 @@ async def test_an_explicit_in_family_ask_is_still_routed(
     assert decision.action == "rewrite"
     assert decision.model == picked
     # The router's own rationale stays first and intact.
-    assert decision.rationale == f"default arm Spawn requested {GLM_SERVABLE}; {note}."
+    assert decision.rationale == f"default arm Spawn requested {GLM_MODEL}; {note}."
     assert decision_record(req, decision).attempted_override == recorded_override
 
 
@@ -379,6 +371,7 @@ async def test_the_router_is_called_even_when_the_spawn_names_a_model() -> None:
     decision = await resolve_subagent_route(
         "conv_1",
         _request(requested_model=CLAUDE_MODEL),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
     )
     assert len(client.calls) == 1
@@ -390,16 +383,16 @@ async def test_the_router_is_called_even_when_the_spawn_names_a_model() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-37bea2b4f7d39f"
 )
 async def test_an_ask_matches_the_pick_on_the_bare_arm() -> None:
-    """Any spelling of the ask compares against the arm the router picked."""
-    client = FakeRoutingClient(RoutingResult(model=GLM_SERVABLE, rationale="delegate down"))
-    req = _request(harness="codex-native", prompt=None, requested_model=GLM_MODEL)
+    """Dotted and dashed versions of the same model compare equally."""
+    client = FakeRoutingClient(RoutingResult(model=GLM_MODEL, rationale="delegate down"))
+    req = _request(harness="codex-native", prompt=None, requested_model="glm-5.2")
     decision = await resolve_subagent_route(
         "conv_1",
         req,
         caps=FakeCaps(routing_client=client),
         catalog={"self": [GPT_MODEL, GLM_MODEL]},
     )
-    assert decision.model == GLM_SERVABLE
+    assert decision.model == GLM_MODEL
     assert "honored" in decision.rationale
     assert decision_record(req, decision).attempted_override is None
 
@@ -408,7 +401,9 @@ async def test_a_long_context_suffix_is_the_same_arm() -> None:
     """``[1m]`` names a context window, not another arm."""
     client = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="deep reasoning"))
     req = _request(requested_model=f"{CLAUDE_MODEL}[1m]")
-    decision = await resolve_subagent_route("conv_1", req, caps=FakeCaps(routing_client=client))
+    decision = await resolve_subagent_route(
+        "conv_1", req, catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
+    )
     assert "honored" in decision.rationale
     assert decision_record(req, decision).attempted_override is None
 
@@ -443,7 +438,11 @@ async def test_a_matching_ask_is_honored_on_every_action(
     )
     req = _request(requested_model=picked)
     decision = await resolve_subagent_route(
-        "conv_1", req, caps=FakeCaps(routing_client=client), cross_harness=cross_harness
+        "conv_1",
+        req,
+        catalog=_SPAWN_CATALOG,
+        caps=FakeCaps(routing_client=client),
+        cross_harness=cross_harness,
     )
     assert decision.action == expected_action
     assert decision.rationale == (
@@ -455,11 +454,12 @@ async def test_a_matching_ask_is_honored_on_every_action(
 async def test_a_deny_claims_nothing_about_the_ask() -> None:
     """Nothing spawned, so there is no ask to call honored or overridden."""
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-kimi-k2", rationale="unavailable", harness="claude-sdk")
+        RoutingResult(model="kimi-k2", rationale="unavailable", harness="claude-sdk")
     )
     decision = await resolve_subagent_route(
         "conv_1",
         _request(requested_model=CLAUDE_MODEL),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
     )
     assert decision.action == "deny"
@@ -485,13 +485,15 @@ async def test_fail_open_leaves_the_spawn_on_the_model_it_asked_for(
     """A router outage allows the spawn with no model, so the hook leaves
     ``tool_input`` alone and the spawn runs on exactly what it named — the
     audit record has to say so rather than name the inherited model."""
-    req = _request(requested_model=GLM_SERVABLE)
-    decision = await resolve_subagent_route("conv_1", req, caps=FakeCaps(routing_client=client))
+    req = _request(requested_model=GLM_MODEL)
+    decision = await resolve_subagent_route(
+        "conv_1", req, catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
+    )
     assert decision.action == "allow"
     assert decision.model is None
     assert "honored" not in decision.rationale
     record = decision_record(req, decision)
-    assert record.model == GLM_SERVABLE
+    assert record.model == GLM_MODEL
     assert record.applied is False
     assert record.attempted_override is None
 
@@ -506,6 +508,7 @@ async def test_a_cross_family_ask_on_an_auto_session_is_not_honored_in_place() -
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native", prompt=None, requested_model=CLAUDE_MODEL),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
         cross_harness=True,
     )
@@ -543,7 +546,7 @@ async def test_raw_model_is_omitted_when_it_matches_the_resolved_model() -> None
         RoutingResult(model=CLAUDE_MODEL, rationale="r", raw_model=CLAUDE_MODEL)
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.model == CLAUDE_MODEL
     assert decision.raw_model is None
@@ -557,7 +560,7 @@ async def test_raw_model_is_preserved_when_the_router_named_another_arm() -> Non
         RoutingResult(model=CLAUDE_MODEL, rationale="r", raw_model="claude-opus-4-8-thinking")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.model == CLAUDE_MODEL
     assert decision.raw_model == "claude-opus-4-8-thinking"
@@ -570,19 +573,17 @@ async def test_raw_model_is_preserved_when_the_router_named_another_arm() -> Non
 async def test_live_catalog_pick_is_applied_exactly() -> None:
     """A live-catalog model is offered and applied verbatim — no substitution."""
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-claude-sonnet-5", rationale="r", harness="claude-sdk")
+        RoutingResult(model="claude-sonnet-5", rationale="r", harness="claude-sdk")
     )
     decision = await resolve_subagent_route(
         "conv_1",
         _request(),
         caps=FakeCaps(routing_client=client),
-        catalog={"self": ["databricks-claude-sonnet-5", "databricks-claude-opus-4-8"]},
+        catalog={"self": ["claude-sonnet-5", "claude-opus-4-8"]},
     )
-    assert client.calls[0][1] == {
-        "claude-native": ["databricks-claude-sonnet-5", "databricks-claude-opus-4-8"]
-    }
+    assert client.calls[0][1] == {"claude-native": ["claude-sonnet-5", "claude-opus-4-8"]}
     assert decision.action == "rewrite"
-    assert decision.model == "databricks-claude-sonnet-5"
+    assert decision.model == "claude-sonnet-5"
 
 
 @pytest.mark.skipif(
@@ -593,7 +594,11 @@ async def test_cross_family_pick_redirects_to_counterpart_harness() -> None:
         RoutingResult(model=GPT_MODEL, rationale="narrow change", harness="codex")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client), cross_harness=True
+        "conv_1",
+        _request(),
+        catalog=_SPAWN_CATALOG,
+        caps=FakeCaps(routing_client=client),
+        cross_harness=True,
     )
     assert decision.action == "redirect"
     assert decision.model == GPT_MODEL
@@ -605,7 +610,7 @@ async def test_in_family_session_only_offers_its_own_harness() -> None:
         RoutingResult(model=GPT_MODEL, rationale="narrow change", harness="codex")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     # Only Claude arms were offered, so a Codex pick is unrunnable — a
     # constrained session can never redirect.
@@ -627,6 +632,7 @@ async def test_a_pinned_codex_spawn_can_never_land_a_claude_arm() -> None:
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native"),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
         cross_harness=False,
     )
@@ -647,6 +653,7 @@ async def test_an_auto_harness_codex_spawn_may_land_a_claude_arm() -> None:
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native"),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
         cross_harness=True,
     )
@@ -658,16 +665,16 @@ async def test_an_auto_harness_codex_spawn_may_land_a_claude_arm() -> None:
 
 async def test_pick_outside_candidate_set_denies() -> None:
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-kimi-k2", rationale="unavailable", harness="claude-sdk")
+        RoutingResult(model="kimi-k2", rationale="unavailable", harness="claude-sdk")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.action == "deny"
     assert decision.model is None
     assert "cannot run" in decision.rationale
     # The deny message still names the pick it rejected.
-    assert decision.raw_model == "databricks-kimi-k2"
+    assert decision.raw_model == "kimi-k2"
 
 
 @pytest.mark.skipif(
@@ -678,7 +685,7 @@ async def test_parent_model_pick_allows_unchanged() -> None:
         RoutingResult(model=PARENT_MODEL, rationale="parent model fits", harness="claude-sdk")
     )
     decision = await resolve_subagent_route(
-        "conv_1", _request(), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.action == "allow"
     assert decision.model == PARENT_MODEL
@@ -694,17 +701,16 @@ async def test_codex_spawn_routed_to_glm_rewrites_in_family() -> None:
     requesting harness — never a ``redirect`` that would send the model to
     ``sys_session_create`` for a spawn its own tool can launch.
     """
-    client = FakeRoutingClient(RoutingResult(model=GLM_SERVABLE, rationale="delegate down"))
+    client = FakeRoutingClient(RoutingResult(model=GLM_MODEL, rationale="delegate down"))
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native", prompt=None, task_name="lint-fixer"),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
     )
-    # The static table is the only source of a glm candidate, and it offers the
-    # servable spelling.
-    assert GLM_SERVABLE in client.calls[0][1]["codex-native"]
+    assert GLM_MODEL in client.calls[0][1]["codex-native"]
     assert decision.action == "rewrite"
-    assert decision.model == GLM_SERVABLE
+    assert decision.model == GLM_MODEL
     assert decision.harness is None
 
 
@@ -714,15 +720,16 @@ async def test_codex_spawn_routed_to_glm_rewrites_in_family() -> None:
 async def test_glm_arm_pick_stamps_no_substitution_arrow() -> None:
     """The arm id and the servable spelling are the same arm, not a swap."""
     client = FakeRoutingClient(
-        RoutingResult(model=GLM_SERVABLE, rationale="delegate down", raw_model="glm-5-2")
+        RoutingResult(model=GLM_MODEL, rationale="delegate down", raw_model="glm-5-2")
     )
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native", prompt=None, task_name="lint-fixer"),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
     )
     assert decision.action == "rewrite"
-    assert decision.model == GLM_SERVABLE
+    assert decision.model == GLM_MODEL
     assert decision.raw_model is None
     assert decision_record(_request(harness="codex-native"), decision).raw_model is None
 
@@ -731,17 +738,17 @@ async def test_glm_arm_pick_stamps_no_substitution_arrow() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-84c3bdda47004a"
 )
 async def test_glm_spawn_from_a_live_catalog_is_applied_exactly() -> None:
-    """A workspace catalog listing GLM routes to the alias, not a substitute."""
-    client = FakeRoutingClient(RoutingResult(model=GLM_SERVABLE, rationale="delegate down"))
+    """A live GLM catalog entry is used verbatim."""
+    client = FakeRoutingClient(RoutingResult(model=GLM_MODEL, rationale="delegate down"))
     decision = await resolve_subagent_route(
         "conv_1",
         _request(harness="codex-native", prompt=None, task_name="lint-fixer"),
         caps=FakeCaps(routing_client=client),
-        catalog={"self": [GLM_MODEL, "databricks-gpt-5-6-luna"]},
+        catalog={"self": [GLM_MODEL, "gpt-5-6-luna"]},
     )
-    assert client.calls[0][1] == {"codex-native": [GLM_SERVABLE, "databricks-gpt-5-6-luna"]}
+    assert client.calls[0][1] == {"codex-native": [GLM_MODEL, "gpt-5-6-luna"]}
     assert decision.action == "rewrite"
-    assert decision.model == GLM_SERVABLE
+    assert decision.model == GLM_MODEL
 
 
 @pytest.mark.skipif(
@@ -749,9 +756,9 @@ async def test_glm_spawn_from_a_live_catalog_is_applied_exactly() -> None:
 )
 async def test_claude_session_never_gets_a_glm_spawn() -> None:
     """GLM is out of family for claude, so a GLM pick cannot be offered."""
-    candidates = candidate_models("claude-native", cross_harness=True)
-    assert GLM_SERVABLE in candidates["codex-native"]
-    assert GLM_SERVABLE not in candidates["claude-native"]
+    candidates = candidate_models("claude-native", cross_harness=True, catalog=_SPAWN_CATALOG)
+    assert GLM_MODEL in candidates["codex-native"]
+    assert GLM_MODEL not in candidates["claude-native"]
 
 
 @pytest.mark.skipif(
@@ -760,7 +767,7 @@ async def test_claude_session_never_gets_a_glm_spawn() -> None:
 async def test_fork_is_exempt_and_never_calls_router() -> None:
     client = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="x"))
     decision = await resolve_subagent_route(
-        "conv_1", _request(fork=True), caps=FakeCaps(routing_client=client)
+        "conv_1", _request(fork=True), catalog=_SPAWN_CATALOG, caps=FakeCaps(routing_client=client)
     )
     assert decision.action == "allow"
     assert decision.model == PARENT_MODEL
@@ -772,7 +779,7 @@ async def test_fork_is_exempt_and_never_calls_router() -> None:
 )
 async def test_unnamed_codex_spawn_routes_on_the_placeholder_task() -> None:
     # A codex spawn with no prompt and no task/agent name still reaches the
-    # router: it scores ucode's placeholder label and lands on the floor arm,
+    # router: it scores the placeholder label and lands on the floor arm,
     # instead of skipping the router to inherit the parent's (pricier) model.
     client = FakeRoutingClient(RoutingResult(model=GPT_MODEL, rationale="floor arm"))
     decision = await resolve_subagent_route(
@@ -781,7 +788,7 @@ async def test_unnamed_codex_spawn_routes_on_the_placeholder_task() -> None:
             harness="codex-native",
             prompt=None,
             task_name="",
-            parent_model="databricks-gpt-5-6-luna",
+            parent_model="gpt-5-6-luna",
         ),
         caps=FakeCaps(routing_client=client),
         available_models={"codex-native": [GPT_MODEL]},
@@ -841,7 +848,9 @@ async def test_router_failure_allows_the_spawn_unchanged(
     reason_fragment: str,
 ) -> None:
     caps = FakeCaps(routing_client=client, routing_settings=RoutingSettings())
-    decision = await resolve_subagent_route("conv_1", _request(), caps=caps)
+    decision = await resolve_subagent_route(
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=caps
+    )
     assert decision.action == "allow"
     assert reason_fragment in decision.rationale
 
@@ -862,7 +871,9 @@ async def test_a_swallowed_router_exception_still_names_its_cause() -> None:
         routing_client=FakeRoutingClient(error=httpx.ReadTimeout("")),
         routing_settings=RoutingSettings(),
     )
-    decision = await resolve_subagent_route("conv_1", _request(), caps=caps)
+    decision = await resolve_subagent_route(
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=caps
+    )
     assert decision.action == "allow"
     assert "router call failed: ReadTimeout" in decision.rationale
 
@@ -873,8 +884,8 @@ async def test_identical_spawns_are_each_routed() -> None:
         RoutingResult(model=CLAUDE_MODEL, rationale="deep reasoning", harness="claude-sdk")
     )
     caps = FakeCaps(routing_client=client)
-    first = await resolve_subagent_route("conv_1", _request(), caps=caps)
-    second = await resolve_subagent_route("conv_1", _request(), caps=caps)
+    first = await resolve_subagent_route("conv_1", _request(), catalog=_SPAWN_CATALOG, caps=caps)
+    second = await resolve_subagent_route("conv_1", _request(), catalog=_SPAWN_CATALOG, caps=caps)
     assert len(client.calls) == 2
     assert second.decision_id != first.decision_id
 
@@ -931,6 +942,7 @@ async def test_every_decision_is_persisted_with_native_subagent_scope() -> None:
     decision = await resolve_subagent_route(
         "conv_1",
         _request(),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
         persist=_persist,
     )
@@ -953,7 +965,7 @@ async def test_every_decision_is_persisted_with_native_subagent_scope() -> None:
 async def test_deny_is_persisted_unapplied() -> None:
     """An unoffered pick is the only deny left, and it persists unapplied."""
     client = FakeRoutingClient(
-        RoutingResult(model="databricks-kimi-k2", rationale="unavailable", harness="claude-sdk")
+        RoutingResult(model="kimi-k2", rationale="unavailable", harness="claude-sdk")
     )
     records: list[RoutingDecisionData] = []
 
@@ -961,7 +973,9 @@ async def test_deny_is_persisted_unapplied() -> None:
         records.append(record)
 
     caps = FakeCaps(routing_client=client)
-    await resolve_subagent_route("conv_1", _request(), caps=caps, persist=_persist)
+    await resolve_subagent_route(
+        "conv_1", _request(), catalog=_SPAWN_CATALOG, caps=caps, persist=_persist
+    )
     assert records[0].applied is False
     assert records[0].model == PARENT_MODEL
 
@@ -1009,6 +1023,7 @@ async def test_persist_failure_does_not_break_the_decision() -> None:
     decision = await resolve_subagent_route(
         "conv_1",
         _request(),
+        catalog=_SPAWN_CATALOG,
         caps=FakeCaps(routing_client=client),
         persist=_persist,
     )
@@ -1125,13 +1140,13 @@ async def test_server_relay_resolver_forwards_and_parses() -> None:
     resolver = make_server_relay_resolver(_Client())
     decision = await resolver(
         "conv_1",
-        _request(requested_model=GLM_SERVABLE, task_description="Review auth.py"),
+        _request(requested_model=GLM_MODEL, task_description="Review auth.py"),
     )
     assert posted[0][0] == "/v1/sessions/conv_1/hooks/route-subagent"
     assert posted[0][1]["harness"] == "claude-native"
     # Every routing input survives the hop — dropping one here silently
     # changes the server's verdict (requested_model was once lost this way).
-    assert posted[0][1]["requested_model"] == GLM_SERVABLE
+    assert posted[0][1]["requested_model"] == GLM_MODEL
     assert posted[0][1]["prompt"] == "review the diff"
     assert posted[0][1]["task_description"] == "Review auth.py"
     assert decision.action == "redirect"
@@ -1465,31 +1480,18 @@ def test_relayed_decisions_start_empty() -> None:
 
 
 # ── Router source ───────────────────────────────────────────────────
-#
-# Gateway backing selects WHICH router answers a spawn, and the verdict records
-# it so the chip can say so. Off the gateway the static ``infer_models`` table is
-# unusable (all ``databricks-*`` ids), so only the live catalog may supply
-# candidates.
 
 
-async def test_an_off_gateway_spawn_is_routed_by_the_built_in_judge() -> None:
-    from triune.server.routing_backend import RoutingBackends
-
-    external = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="external"))
+async def test_local_only_spawn_is_routed_by_the_built_in_judge() -> None:
     local = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="local"))
-    caps = FakeCaps(
-        routing_client=external,
-        routing_backends=RoutingBackends(external=external, local=local),
-    )
     decision = await resolve_subagent_route(
-        "conv_oss", _request(), caps=caps, gateway_backed=False
+        "conv_oss", _request(), caps=FakeCaps(routing_client=local), catalog=_SPAWN_CATALOG
     )
     assert decision.router_source == "oss-llm"
     assert decision.rationale == "local"
-    assert external.calls == []
 
 
-async def test_a_gateway_backed_spawn_is_routed_by_the_external_router() -> None:
+async def test_a_spawn_is_routed_by_the_external_router() -> None:
     from triune.server.routing_backend import RoutingBackends
 
     external = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="external"))
@@ -1499,9 +1501,9 @@ async def test_a_gateway_backed_spawn_is_routed_by_the_external_router() -> None
         routing_backends=RoutingBackends(external=external, local=local),
     )
     decision = await resolve_subagent_route(
-        "conv_aigw", _request(), caps=caps, gateway_backed=True
+        "conv_external", _request(), caps=caps, catalog=_SPAWN_CATALOG
     )
-    assert decision.router_source == "databricks-aigw"
+    assert decision.router_source == "external"
     assert local.calls == []
 
 
@@ -1521,7 +1523,7 @@ async def test_a_spawn_falls_back_to_the_judge_when_the_router_fails() -> None:
         routing_backends=RoutingBackends(external=external, local=local),
     )
     decision = await resolve_subagent_route(
-        "conv_fallback", _request(), caps=caps, gateway_backed=True
+        "conv_fallback", _request(), caps=caps, catalog=_SPAWN_CATALOG
     )
     assert decision.router_source == "oss-llm"
     assert decision.model == CLAUDE_MODEL
@@ -1542,7 +1544,7 @@ async def test_a_spawn_keeps_the_routers_reason_when_nothing_can_answer() -> Non
         routing_backends=RoutingBackends(external=external, local=local),
     )
     decision = await resolve_subagent_route(
-        "conv_none", _request(), caps=caps, gateway_backed=True
+        "conv_none", _request(), caps=caps, catalog=_SPAWN_CATALOG
     )
     assert decision.action == "allow"
     assert decision.model is None
@@ -1553,14 +1555,12 @@ async def test_a_spawn_keeps_the_routers_reason_when_nothing_can_answer() -> Non
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61a30d9ed89950"
 )
-async def test_an_external_only_deployment_cannot_route_an_off_gateway_spawn() -> None:
+async def test_an_external_only_deployment_cannot_route_without_candidates() -> None:
     from triune.server.routing_backend import RoutingBackends
 
     external = FakeRoutingClient(RoutingResult(model=CLAUDE_MODEL, rationale="external"))
     caps = FakeCaps(routing_client=external, routing_backends=RoutingBackends(external=external))
-    decision = await resolve_subagent_route(
-        "conv_no_source", _request(), caps=caps, gateway_backed=False
-    )
+    decision = await resolve_subagent_route("conv_no_source", _request(), caps=caps, catalog={})
     assert decision.action == "allow"
     assert decision.model is None
     assert decision.router_source is None
@@ -1590,11 +1590,11 @@ async def test_router_source_survives_the_payload_round_trip() -> None:
         action="rewrite",
         rationale="deep reasoning",
         model=CLAUDE_MODEL,
-        router_source="databricks-aigw",
+        router_source="external",
     )
     payload = decision.to_payload()
-    assert payload["router_source"] == "databricks-aigw"
-    assert SubagentRouteDecision.from_payload(payload).router_source == "databricks-aigw"
+    assert payload["router_source"] == "external"
+    assert SubagentRouteDecision.from_payload(payload).router_source == "external"
 
 
 @pytest.mark.skipif(

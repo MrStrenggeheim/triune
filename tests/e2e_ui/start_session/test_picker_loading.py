@@ -124,7 +124,7 @@ async def _drive(
                             {"id": "sonnet", "displayName": "Sonnet 4.6", "isDefault": True},
                             {
                                 "id": "opus",
-                                "model": "system.ai.claude-opus-5",
+                                "model": "claude-opus-5",
                                 "displayName": live_label,
                             },
                         ]

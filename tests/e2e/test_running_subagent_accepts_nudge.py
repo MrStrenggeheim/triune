@@ -136,7 +136,6 @@ def test_parent_nudge_lands_on_child_with_stuck_running_turn(
         name=f"spiral-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Dispatch the coder sub-agent, then relay any user nudge to it.",
         mock_llm_base_url=mock_base,
         extra_config={

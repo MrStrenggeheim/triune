@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E: an explicit ``sys_session_rename`` must work after the first title lands.
 
 ``sys_session_rename`` used to dispatch to ``POST /v1/sessions/{id}/auto-title``,
@@ -174,7 +175,6 @@ def test_sys_session_rename_succeeds_after_first_title_landed(
         name=f"rename-fix-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse assistant.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

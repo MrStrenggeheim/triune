@@ -1,10 +1,10 @@
 # Triune on Hugging Face Spaces
 <!-- Modified for Triune. -->
 
-> **Demo-grade target.** On the free tier, Space storage is **ephemeral** —
-> data (and the SQLite DB) reset on restart. Good for kicking the tires, not for
-> keeping state. For persistence, add HF's paid persistent-storage, or point
-> `DATABASE_URL` at an external Postgres.
+> **Keep the demo private.**
+> [Default Space storage is ephemeral](https://huggingface.co/docs/hub/spaces-overview).
+> A restart can erase SQLite and reopen first-admin setup to anyone who can reach the app.
+> Use a persistent database before allowing public access.
 
 HF Spaces (Docker SDK) builds a Dockerfile at the Space repo root and runs it.
 The shim requires a Triune server image that the Space builder can pull.
@@ -13,8 +13,19 @@ The demo uses SQLite and needs no external database.
 
 ## Setup
 
-1. Create a **Docker** Space on Hugging Face.
-2. Add these two files at the Space repo root:
+1. Create a **private Docker Space** with access limited to the operator.
+2. Before first boot, open **Settings → Variables and secrets** and add these values.
+
+   | Name | Kind | Value |
+   |---|---|---|
+   | `PORT` | variable | `8000` |
+   | `HOST` | variable | `0.0.0.0` |
+   | `DATABASE_URL` | variable | `sqlite:////data/artifacts/chat.db` |
+   | `TRIUNE_ACCOUNTS_COOKIE_SECRET` | secret | Output of `openssl rand -hex 32` |
+   | `TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME` | variable | `admin` |
+   | `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` | secret | A strong, unique password |
+
+3. Add these two files at the Space repo root:
    - In the Space copy of `Dockerfile`, replace `ARG TRIUNE_IMAGE` with `ARG TRIUNE_IMAGE=registry.example.com/team/triune-server:your-version`, substituting your own versioned tag or digest.
    - a `README.md` starting with this front-matter (HF reads it):
      ```yaml
@@ -27,35 +38,17 @@ The demo uses SQLite and needs no external database.
      app_port: 8000
      ---
      ```
-3. In the Space **Settings -> Variables and secrets**, set:
-
-   | Name | Kind | Value |
-   |---|---|---|
-   | `PORT` | variable | `8000` (pin it so the app and `app_port` agree) |
-   | `HOST` | variable | `0.0.0.0` |
-   | `DATABASE_URL` | variable | `sqlite:////data/artifacts/chat.db` |
-   | `TRIUNE_ACCOUNTS_COOKIE_SECRET` | secret | `openssl rand -hex 32` (pin it: ephemeral disk would otherwise drop sessions on restart) |
-
-4. The Space builds + boots. No admin credential is auto-generated: first boot
-   prints a "No admin yet" line to the Space **Logs**, and the Space serves a
-   web Create-admin form where you pick your own username + password. The base
-   URL is auto-detected from `SPACE_HOST`, so it needs no manual set. To create
-   the admin directly instead, add `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` as a
-   Space secret before first boot.
-5. **Log in via the direct URL** `https://<user>-<space>.hf.space` in its own
-   tab — not HF's embedded preview. The session cookie is `SameSite=Lax`, which
-   browsers won't send inside HF's cross-origin iframe, so logging in from the
-   embedded view loops back to `/login`. The direct URL is top-level
-   (same-site), so login sticks. Make the Space **Public** so the direct URL
-   isn't gated — but note the Create-admin form is unauthenticated until the
-   first admin is claimed, so a public Space can be claimed by the first
-   visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` (step 4) or claim
-   the admin immediately after it goes public.
+4. Sign in as `admin` at `https://<user>-<space>.hf.space` in a separate tab.
+   The embedded preview can block the session cookie.
+   Triune detects the base URL from `SPACE_HOST`.
+5. With persistent storage, remove the initial password secret after sign-in and verify that the same account works after restart.
+   With ephemeral SQLite, keep the Space private and complete setup privately after any reset if you remove the secret.
 
 ## Want persistence / multi-user later?
 
-SQLite on a free Space is ephemeral (resets on restart). For data that survives,
-swap `DATABASE_URL` for an **owned** external Postgres — the fastest is Neon:
+Switching to an empty Postgres database starts a new installation.
+It does not copy SQLite users or data.
+Keep the Space private and set a fresh initial password secret before switching.
 
 1. Go to [pg.new](https://pg.new) and create a free Postgres. **Sign in to keep
    it** — an unclaimed instant database is throwaway and expires.
@@ -63,7 +56,6 @@ swap `DATABASE_URL` for an **owned** external Postgres — the fastest is Neon:
    (replacing the SQLite value). The entrypoint normalizes `postgres://`
    automatically; the pooled or direct connection string both work.
 
-That makes data survive restarts and supports more than one instance. Note the
-**first boot takes ~1 minute** while migrations run against the remote database
-(subsequent boots are fast), so don't be alarmed if the Space sits in "Building
-/ Starting" for a bit.
+3. Sign in, remove the initial password secret and confirm the account survives a restart before publishing.
+   Postgres persists the database only.
+   Files on the default Space disk remain ephemeral.

@@ -150,7 +150,7 @@ async def test_the_forwarders_model_mirror_is_not_treated_as_a_pin() -> None:
     rec = _Recorder()
     decision = await resolve_turn_route(
         "conv_1",
-        _request(model="databricks-gpt-5-5"),
+        _request(model="gpt-5-5"),
         conv=_FakeConv(model_override="gpt-5.6-sol"),
         route_turn=rec.route,
         pin=rec.pin,
@@ -1084,7 +1084,7 @@ async def test_replay_switches_the_claude_pane_before_delivering(
     )
     monkeypatch.setattr(
         "triune.harnesses.claude_native.bridge.read_model_env",
-        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5"},
+        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5"},
     )
 
     await schedule_replay(
@@ -1094,7 +1094,7 @@ async def test_replay_switches_the_claude_pane_before_delivering(
         blocked_turn_id=None,
         server_client=client,
         harness="claude-native",
-        model="databricks-claude-sonnet-5",
+        model="claude-sonnet-5",
         idle=lambda _turn: True,
     )
 
@@ -1129,7 +1129,7 @@ async def test_replay_still_delivers_when_the_claude_switch_fails(
     )
     monkeypatch.setattr(
         "triune.harnesses.claude_native.bridge.read_model_env",
-        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5"},
+        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5"},
     )
 
     await schedule_replay(
@@ -1139,7 +1139,7 @@ async def test_replay_still_delivers_when_the_claude_switch_fails(
         blocked_turn_id=None,
         server_client=client,
         harness="claude-native",
-        model="databricks-claude-sonnet-5",
+        model="claude-sonnet-5",
         idle=lambda _turn: True,
     )
 
@@ -1167,7 +1167,7 @@ async def test_replay_skips_the_switch_for_an_unspeakable_model(
     )
     monkeypatch.setattr(
         "triune.harnesses.claude_native.bridge.read_model_env",
-        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5"},
+        lambda _dir: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5"},
     )
 
     await schedule_replay(
@@ -1177,7 +1177,7 @@ async def test_replay_skips_the_switch_for_an_unspeakable_model(
         blocked_turn_id=None,
         server_client=client,
         harness="claude-native",
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
         idle=lambda _turn: True,
     )
 
@@ -1252,7 +1252,7 @@ async def test_replay_skips_the_switch_when_the_pane_is_already_there(
     client = _FakeServerClient()
     monkeypatch.setattr(
         "triune.harnesses.claude_native.bridge.read_claude_status_model",
-        lambda _dir: "databricks-claude-sonnet-5",
+        lambda _dir: "claude-sonnet-5",
     )
     monkeypatch.setattr(
         "triune.harnesses.claude_native.bridge.inject_slash_command",
@@ -1267,7 +1267,7 @@ async def test_replay_skips_the_switch_when_the_pane_is_already_there(
         blocked_turn_id=None,
         server_client=client,
         harness="claude-native",
-        model="databricks-claude-sonnet-5",
+        model="claude-sonnet-5",
         idle=lambda _turn: True,
     )
 
@@ -1557,7 +1557,7 @@ async def test_a_manually_pinned_session_with_routing_on_is_still_hook_routed_on
         "conv_1",
         _request(),
         # A real user pin: a model set, and NO routing-decision label.
-        conv=_FakeConv(model_override="databricks-gpt-5-6-sol"),
+        conv=_FakeConv(model_override="gpt-5-6-sol"),
         route_turn=rec.route,
         pin=rec.pin,
         persist=rec.persist,
@@ -1704,14 +1704,11 @@ async def test_recovery_matches_only_the_whole_prompt_on_a_user_message(
     ("case", "live_model", "routed_model"),
     [
         # Codex reports its live model as a dotted slug; the catalog uses
-        # dashes and a prefix. A raw ``==`` never matched.
-        ("codex-slug-vs-catalog-id", "gpt-5.6-luna", "databricks-gpt-5-6-luna"),
-        ("codex-catalog-id-vs-slug", "databricks-gpt-5-6-luna", "gpt-5.6-luna"),
-        # Claude's live model comes off the statusLine snapshot, which may or
-        # may not carry the catalog prefix (or a ``[1m]`` suffix).
-        ("claude-bare-vs-prefixed", "claude-sonnet-5", "databricks-claude-sonnet-5"),
-        ("claude-prefixed-vs-bare", "databricks-claude-sonnet-5", "claude-sonnet-5"),
-        ("claude-long-context-suffix", "databricks-claude-sonnet-5[1m]", "claude-sonnet-5"),
+        # dashes. A raw ``==`` never matched.
+        ("codex-slug-vs-catalog-id", "gpt-5.6-luna", "gpt-5-6-luna"),
+        ("codex-catalog-id-vs-slug", "gpt-5-6-luna", "gpt-5.6-luna"),
+        # Claude's statusLine snapshot can carry a ``[1m]`` suffix.
+        ("claude-long-context-suffix", "claude-sonnet-5[1m]", "claude-sonnet-5"),
         # And the identical-spelling case, which did already work.
         ("identical", "gpt-5.6-luna", "gpt-5.6-luna"),
     ],

@@ -123,8 +123,17 @@ internal class OidcSessionController(
                     )
                     return@execute
                 }
-                supportedServer = serverUrl
                 val cookieName = manifest.nativeSignInCookie(OidcRedirect.REDIRECT_URI)
+                val accounts = manifest.auth?.mode == ServerManifest.Mode.ACCOUNTS
+                val supported = manifest.manifestVersion >= 1 && (accounts || cookieName != null)
+                if (!requireCompanion && !isDevelopmentServer(serverUrl) && !supported) {
+                    host.returnToSetup(
+                        "This server does not advertise Triune accounts or Android sign-in. " +
+                            "Check the address or choose another server.",
+                    )
+                    return@execute
+                }
+                supportedServer = serverUrl
                 supportedOidcCookie = cookieName
                 if (resumeCallback && resumeHandedOffSignIn()) return@execute
                 if (cookieName == null) {
@@ -252,7 +261,7 @@ internal class OidcSessionController(
 
     /** Installs a sign-in the callback receiver completed; false when there is none. */
     fun resumeHandedOffSignIn(): Boolean {
-        if (requireCompanion && supportedServer == null) return false
+        if (supportedServer == null) return false
         val completed = credentials.takeHandedOff() ?: return false
         complete { completed }
         return true
@@ -413,11 +422,8 @@ internal class OidcSessionController(
                         return@execute
                     }
                 if (
-                    requireCompanion &&
-                    (
-                        supportedServer != completed.serverUrl ||
-                            supportedOidcCookie != completed.cookieName
-                    )
+                    supportedServer != completed.serverUrl ||
+                    supportedOidcCookie != completed.cookieName
                 ) {
                     stop()
                     host.returnToSetup("Sign in again on the selected Triune server.")

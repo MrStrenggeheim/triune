@@ -151,11 +151,11 @@ async def test_child_inherits_parent_model_override(
             "id": "conv_parent_inherit_override",
             "agent_id": "ag_parent",
             "harness": "claude-sdk",
-            "model_override": "databricks-claude-sonnet-4-6",
-            "llm_model": "databricks-claude-opus-4-8",
+            "model_override": "claude-sonnet-4-6",
+            "llm_model": "claude-opus-4-8",
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-sonnet-4-6"
+    assert bodies[0]["model_override"] == "claude-sonnet-4-6"
 
 
 @pytest.mark.asyncio
@@ -180,10 +180,10 @@ async def test_child_inherits_parent_llm_model_when_no_override(
             "agent_id": "ag_parent",
             "harness": "claude-sdk",
             "model_override": None,
-            "llm_model": "databricks-claude-sonnet-4-6",
+            "llm_model": "claude-sonnet-4-6",
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-sonnet-4-6"
+    assert bodies[0]["model_override"] == "claude-sonnet-4-6"
 
 
 @pytest.mark.asyncio
@@ -206,12 +206,12 @@ async def test_explicit_dispatch_model_wins_over_parent_selection(
         parent_snapshot={
             "id": "conv_parent_explicit_wins",
             "agent_id": "ag_parent",
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
             "llm_model": None,
         },
-        explicit_model="databricks-claude-haiku-4-5",
+        explicit_model="claude-haiku-4-5",
     )
-    assert bodies[0]["model_override"] == "databricks-claude-haiku-4-5"
+    assert bodies[0]["model_override"] == "claude-haiku-4-5"
 
 
 @pytest.mark.asyncio
@@ -230,12 +230,12 @@ async def test_worker_spec_model_pin_blocks_inheritance(
     """
     bodies = await _dispatch_without_model(
         monkeypatch,
-        agent_spec=_spec_with_worker("claude-sdk", worker_model="databricks-claude-haiku-4-5"),
+        agent_spec=_spec_with_worker("claude-sdk", worker_model="claude-haiku-4-5"),
         conv_id="conv_parent_spec_pin",
         parent_snapshot={
             "id": "conv_parent_spec_pin",
             "agent_id": "ag_parent",
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
             "llm_model": None,
         },
     )
@@ -262,7 +262,7 @@ async def test_family_mismatch_blocks_inheritance_quietly(
         parent_snapshot={
             "id": "conv_parent_family_mismatch",
             "agent_id": "ag_parent",
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
             "llm_model": None,
         },
     )
@@ -290,7 +290,7 @@ async def test_unplumbed_harness_blocks_inheritance_quietly(
         parent_snapshot={
             "id": "conv_parent_unplumbed_inherit",
             "agent_id": "ag_parent",
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
             "llm_model": None,
         },
     )
@@ -430,11 +430,11 @@ async def test_multi_model_child_same_harness_as_parent_inherits(
             "id": "conv_parent_pi_same",
             "agent_id": "ag_parent",
             "harness": "pi",
-            "model_override": "databricks-claude-opus-5",
+            "model_override": "claude-opus-5",
             "llm_model": None,
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-opus-5"
+    assert bodies[0]["model_override"] == "claude-opus-5"
 
 
 @pytest.mark.asyncio
@@ -460,11 +460,11 @@ async def test_multi_model_child_native_variant_of_parent_inherits(
             "id": "conv_parent_pi_native",
             "agent_id": "ag_parent",
             "harness": "pi-native",
-            "model_override": "databricks-claude-opus-5",
+            "model_override": "claude-opus-5",
             "llm_model": None,
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-opus-5"
+    assert bodies[0]["model_override"] == "claude-opus-5"
 
 
 @pytest.mark.asyncio
@@ -489,11 +489,11 @@ async def test_child_shares_parent_vendor_across_sdk_native_split_inherits(
             "id": "conv_parent_claude_variants",
             "agent_id": "ag_parent",
             "harness": "claude-native",
-            "model_override": "databricks-claude-opus-5",
+            "model_override": "claude-opus-5",
             "llm_model": None,
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-opus-5"
+    assert bodies[0]["model_override"] == "claude-opus-5"
 
 
 @pytest.mark.asyncio
@@ -608,10 +608,10 @@ async def test_binding_lets_foreign_multi_model_child_inherit(
             "harnesses": {
                 "pi": {
                     "provider": "gw",
-                    "default_model": "databricks-claude-sonnet-4-6",
+                    "default_model": "claude-sonnet-4-6",
                     "model_allowlist": [
-                        "databricks-claude-sonnet-4-6",
-                        "databricks-claude-opus-5",
+                        "claude-sonnet-4-6",
+                        "claude-opus-5",
                     ],
                 }
             }
@@ -629,8 +629,8 @@ async def test_binding_lets_foreign_multi_model_child_inherit(
             "id": "conv_parent_pi_binding",
             "agent_id": "ag_parent",
             "harness": "claude-native",
-            "model_override": "databricks-claude-opus-5",
+            "model_override": "claude-opus-5",
             "llm_model": None,
         },
     )
-    assert bodies[0]["model_override"] == "databricks-claude-opus-5"
+    assert bodies[0]["model_override"] == "claude-opus-5"

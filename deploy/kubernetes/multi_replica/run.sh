@@ -67,7 +67,7 @@ EOF
     fi
     DOCKER_BUILDKIT=1 docker build --target runtime \
       --network "${PROTOTYPE_BUILD_NETWORK:-default}" \
-      --build-arg VITE_TRIUNE_HOST_ROUTING=true \
+      --build-arg TRIUNE_HOST_SLICE_KEY_ENABLED=1 \
       --build-arg "PYPI_INDEX_URL=${PYPI_INDEX_URL:-https://pypi.org/simple}" \
       --build-arg "NPM_CONFIG_REGISTRY=${NPM_CONFIG_REGISTRY:-}" \
       -t triune-server:nginx-prototype -f "$repo/deploy/docker/Dockerfile" "$repo"

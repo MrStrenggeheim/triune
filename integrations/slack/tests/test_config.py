@@ -31,20 +31,11 @@ def _set_env(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> None:
         "TRIUNE_DATA_DIR",
         "TRIUNE_SLACK_DATABASE_PATH",
         "TRIUNE_SLACK_SERVER_AUTH",
-        "TRIUNE_SLACK_DATABRICKS_STATE_SECRET",
-        "TRIUNE_SLACK_DATABRICKS_CLIENT_ID",
-        "TRIUNE_SLACK_DATABRICKS_CLIENT_SECRET",
-        "TRIUNE_SLACK_DATABRICKS_SCOPES",
-        "TRIUNE_SLACK_DATABRICKS_APP_URL",
         "TRIUNE_SLACK_DEFAULT_AGENT_ID",
         "TRIUNE_SLACK_DEFAULT_HOST_TYPE",
-        "DATABRICKS_HOST",
     ):
         monkeypatch.delenv(key, raising=False)
-    # DATABRICKS_HOST is injected by the platform at runtime (a bare workspace
-    # host); simulate that so databricks-mode Settings construct. Not a user
-    # knob — the bot never lets it be overridden.
-    env = {"DATABRICKS_HOST": "ws.cloud.databricks.com", **_REQUIRED, **overrides}
+    env = {**_REQUIRED, **overrides}
     for key, value in env.items():
         monkeypatch.setenv(key, value)
 
@@ -62,7 +53,7 @@ def test_server_url_rejects_bad_scheme(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_server_url_rejects_plaintext_http_non_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
     # The delegated bearer is sent to server_url on every request; plaintext would
-    # leak it. Reject non-loopback http:// (mirrors the workspace-host rule).
+    # leak it. Reject non-loopback http://.
     _set_env(monkeypatch, TRIUNE_SERVER_URL="http://triune.example.com")
     with pytest.raises(ValidationError):
         _load()
@@ -177,136 +168,39 @@ def test_database_path_env_override_wins(monkeypatch: pytest.MonkeyPatch) -> Non
     assert _load().database_path == Path("/custom/bot.sqlite3")
 
 
-def test_server_auth_mode_defaults_auto(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_env(monkeypatch)
-    assert _load().server_auth_mode == "auto"
+def test_removed_auth_override_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_env(monkeypatch, TRIUNE_SLACK_SERVER_AUTH="unsupported")
+    with pytest.raises(ConfigError, match="TRIUNE_SLACK_SERVER_AUTH"):
+        load_settings()
 
 
-_DATABRICKS_KNOBS = {
-    "TRIUNE_SLACK_SERVER_AUTH": "databricks",
-    "TRIUNE_SLACK_DATABRICKS_CLIENT_ID": "client-id",
-    "TRIUNE_SLACK_DATABRICKS_CLIENT_SECRET": "client-secret",
-    "TRIUNE_SLACK_DATABRICKS_STATE_SECRET": "state-secret-0123456789abcdef0123456789",
-}
-
-
-def test_databricks_mode_requires_oauth_config(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set_env(monkeypatch, TRIUNE_SLACK_SERVER_AUTH="databricks")
-    with pytest.raises(ValidationError):
-        _load()
-
-
-@pytest.mark.parametrize("omit", sorted(set(_DATABRICKS_KNOBS) - {"TRIUNE_SLACK_SERVER_AUTH"}))
-def test_databricks_mode_requires_each_oauth_knob(
-    monkeypatch: pytest.MonkeyPatch, omit: str
-) -> None:
-    # Each of the OAuth knobs is mandatory in databricks mode — dropping any one
-    # must fail fast at startup rather than at first enrollment.
-    knobs = {k: v for k, v in _DATABRICKS_KNOBS.items() if k != omit}
-    _set_env(monkeypatch, **knobs)
-    with pytest.raises(ValidationError):
-        _load()
-
-
-def test_databricks_mode_valid_with_required_knobs(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_env(monkeypatch, **_DATABRICKS_KNOBS)
-    settings = _load()
-    assert settings.server_auth_mode == "databricks"
-    assert settings.databricks_oauth_client_id == "client-id"
-    # The state HMAC key is its own required knob, distinct from the client secret.
-    assert settings.databricks_state_secret == "state-secret-0123456789abcdef0123456789"
-    assert settings.databricks_oauth_client_secret == "client-secret"
-
-
-def test_databricks_mode_rejects_short_state_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A weak state secret is brute-forceable → forgeable `state`. Require entropy.
-    knobs = {**_DATABRICKS_KNOBS, "TRIUNE_SLACK_DATABRICKS_STATE_SECRET": "too-short"}
-    _set_env(monkeypatch, **knobs)
-    with pytest.raises(ValidationError):
-        _load()
-
-
-def test_databricks_workspace_host_rejects_plaintext_http(monkeypatch: pytest.MonkeyPatch) -> None:
-    # http:// defeats the TLS assumption behind skipping id_token verification.
-    _set_env(
-        monkeypatch,
-        **{
-            **_DATABRICKS_KNOBS,
-            "DATABRICKS_HOST": "http://ws.databricks.com",
-        },
-    )
-    with pytest.raises(ValidationError):
-        _load()
-
-
-def test_databricks_scopes_force_openid_and_offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_env(monkeypatch, **_DATABRICKS_KNOBS, TRIUNE_SLACK_DATABRICKS_SCOPES="supervisor-agents")
-    scopes = _load().databricks_oauth_scopes_normalized.split()
-    assert "supervisor-agents" in scopes
-    assert "openid" in scopes
-    assert "offline_access" in scopes
-
-
-def test_databricks_redirect_uri_reuses_callback(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_env(
-        monkeypatch,
-        **_DATABRICKS_KNOBS,
-        TRIUNE_SLACK_DATABRICKS_APP_URL="https://bot.example.com",
-    )
-    assert _load().databricks_redirect_uri == "https://bot.example.com/auth/callback"
-
-
-def test_databricks_rejects_plaintext_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The app URL is the OAuth redirect target (code + PII consent land there),
-    # so it must be https for any non-loopback host — same rule as the workspace
-    # host and server_url.
-    _set_env(
-        monkeypatch,
-        **_DATABRICKS_KNOBS,
-        TRIUNE_SLACK_DATABRICKS_APP_URL="http://bot.example.com",
-    )
-    with pytest.raises(ValidationError):
-        _load()
-
-
-def test_databricks_allows_loopback_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    _set_env(
-        monkeypatch,
-        **_DATABRICKS_KNOBS,
-        TRIUNE_SLACK_DATABRICKS_APP_URL="http://localhost:8000",
-    )
-    assert _load().databricks_redirect_uri == "http://localhost:8000/auth/callback"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6379d26d8dc278"
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://",
+        "https://host.test:99999",
+        "https://user:password@host.test",
+        "https://host.test/?tenant=abc",
+        "https://host.test/#fragment",
+        "https://host.test/a/../b",
+        "https://host.test/a/%2e%2e/b",
+        "http://localhost@elsewhere.test",
+        "https://host.test/abc|fake",
+    ],
 )
-def test_databricks_valid_without_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Legitimately absent on the first deploy (app URL doesn't exist yet); that's
-    # not a plaintext leak, just "no enrollment link yet".
-    _set_env(monkeypatch, **_DATABRICKS_KNOBS)
-    settings = _load()
-    assert settings.webauth_base_url is None
-    assert settings.databricks_redirect_uri is None
+def test_server_url_rejects_ambiguous_targets(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    _set_env(monkeypatch, TRIUNE_SERVER_URL=url)
+    with pytest.raises(ConfigError) as error:
+        load_settings()
+    assert "TRIUNE_SERVER_URL" in str(error.value)
+    assert "password" not in str(error.value)
+    assert "tenant=abc" not in str(error.value)
 
 
-def test_app_url_trailing_slash_trimmed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The operator supplies the app URL; the enrollment-link base trims a
-    # trailing slash so the redirect URI joins cleanly.
-    _set_env(
-        monkeypatch,
-        **_DATABRICKS_KNOBS,
-        TRIUNE_SLACK_DATABRICKS_APP_URL="https://bot.example.com/",
-    )
-    assert _load().webauth_base_url == "https://bot.example.com"
-
-
-def test_webauth_port_defaults_to_8000(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Laptop run without the platform var: fall back to the 8000 convention.
-    _set_env(monkeypatch)
-    assert _load().databricks_webauth_port == 8000
+def test_settings_repr_hides_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_env(monkeypatch, TRIUNE_DEVICE_CLIENT_SECRET="synthetic-secret")
+    shown = repr(load_settings())
+    assert "xoxb-x" not in shown and "xapp-x" not in shown and "synthetic-secret" not in shown
 
 
 # ── Operator-set setup defaults ──────────────────────────────────────

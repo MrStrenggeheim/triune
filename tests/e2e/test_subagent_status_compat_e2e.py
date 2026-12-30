@@ -49,7 +49,6 @@ async def test_subagent_idle_reporting_with_old_server(
         name=f"subagent-status-compat-{uuid.uuid4().hex[:8]}",
         harness="openai-agents",
         model="mock-model",
-        profile="",
         prompt="Acknowledge the message.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

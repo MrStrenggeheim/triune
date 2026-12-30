@@ -5,7 +5,7 @@
 //   - chooseDeepLinkStrategy: the window-selection decision table
 //
 // The behavior of the inferred http(s) scheme mirrors src/url.js (loopback →
-// http, remote → https); the workspace-mount discovery and the actual
+// http, remote → https); the actual
 // window/IPC wiring live in main.js and are covered by main.test.js guards.
 
 const { describe, it } = require("node:test");
@@ -26,8 +26,8 @@ describe("parseTriuneDeepLink", () => {
   });
 
   it("parses a remote host as https", () => {
-    assert.deepEqual(parseTriuneDeepLink("triune://my-workspace.cloud.databricks.com/c/x"), {
-      origin: "https://my-workspace.cloud.databricks.com",
+    assert.deepEqual(parseTriuneDeepLink("triune://team.example/c/x"), {
+      origin: "https://team.example",
       path: "/c/x",
     });
   });
@@ -61,6 +61,10 @@ describe("parseTriuneDeepLink", () => {
     assert.equal(parseTriuneDeepLink("vscode://localhost/c/x"), null);
   });
 
+  it("rejects credentials in a link", () => {
+    assert.equal(parseTriuneDeepLink("triune://user:pass@team.example/c/x"), null);
+  });
+
   it("rejects a link with no host", () => {
     assert.equal(parseTriuneDeepLink("triune://"), null);
     assert.equal(parseTriuneDeepLink("triune:///c/x"), null);
@@ -83,8 +87,8 @@ describe("parseTriuneDeepLink", () => {
 });
 
 describe("chooseDeepLinkStrategy", () => {
-  const ORIGIN = "https://my-workspace.cloud.databricks.com";
-  const FOREIGN = "https://company.okta.com"; // a mid-auth IdP origin
+  const ORIGIN = "https://team.example";
+  const FOREIGN = "https://id.example"; // a mid-auth IdP origin
 
   /** A window snapshot. */
   function win(origin, currentOrigin = origin) {

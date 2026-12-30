@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: steering interrupts a running agent.
 
 Verifies that a message delivered to a session whose latest
@@ -69,7 +70,6 @@ def _mock_agent(
         name=f"steer-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=prompt,
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )
@@ -162,7 +162,6 @@ def test_steering_with_tool_items(
         name=f"ws-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a test assistant.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

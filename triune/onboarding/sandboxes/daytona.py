@@ -12,11 +12,7 @@ Supports both server-managed hosts (``host_type="managed"`` sessions —
 ``prepare`` / ``provision`` / ``run`` / ``terminate``) and the CLI
 bootstrap flow (``triune sandbox create`` / ``connect`` — file
 shipping via the SDK's filesystem API, foreground attach via a PTY
-session). The one unimplemented primitive is ``stream_exec``: its only
-consumer is the in-sandbox App OAuth login, which requires
-local-to-sandbox port forwarding that Daytona doesn't have — the flow
-fails fast on :attr:`SandboxLauncher.supports_local_port_forward`
-before ``stream_exec`` would ever run.
+session). Streaming exec is unavailable.
 
 Platform notes that shape this launcher:
 
@@ -190,8 +186,7 @@ class DaytonaSandboxLauncher(SandboxLauncher):
     """
 
     provider: ClassVar[str] = "daytona"
-    # Daytona preview links are sandbox→public only; there is no
-    # local→sandbox path for the App OAuth callback port.
+    # Daytona preview links expose sandbox ports publicly only.
     supports_local_port_forward: ClassVar[bool] = False
 
     @property

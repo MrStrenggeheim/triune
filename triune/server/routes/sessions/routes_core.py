@@ -5164,17 +5164,11 @@ def register_core_routes(
                     "Start a new session to choose another harness and provider.",
                     code=ErrorCode.INVALID_INPUT,
                 )
-            bound_provider = resolve_bound_provider(
+            resolve_bound_provider(
                 source.inference_snapshot["runtime_config"],
                 source_harness,
                 target_spec.executor.auth,
             )
-            if bound_provider is not None and target_spec.executor.profile:
-                raise TriuneError(
-                    "The target agent's Databricks profile conflicts with the saved provider. "
-                    "Start a new session to use that agent.",
-                    code=ErrorCode.INVALID_INPUT,
-                )
 
         # Cross-user forks copy the agent (bundle under the copy's id) so its owner
         # can never change code in the caller's sessions; same-user forks share it.

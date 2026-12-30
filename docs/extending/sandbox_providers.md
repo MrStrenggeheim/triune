@@ -3,7 +3,7 @@
 
 Triune supports running agent hosts in remote sandboxes. Built-in providers
 (Modal, Daytona, Blaxel, CoreWeave Sandbox, E2B, Gensee, Islo, OpenShell,
-Boxlite, Kubernetes, microsandbox)
+Boxlite, Kubernetes, Agent Sandbox and microsandbox)
 ship with the core package. Third-party packages can add new providers through
 the `triune.sandbox_providers` entrypoint group.
 
@@ -13,6 +13,14 @@ Managed Kubernetes and Agent Sandbox deployments can bind individual harnesses
 to different inference gateways and curate the models shown in both composers.
 See [Model and provider selection](../../designs/MANAGED_SANDBOX_MODEL_SELECTION.md)
 for configuration, credential setup, session lifetime, and verification steps.
+
+## Host authentication
+
+The [sandbox bootstrap](../../triune/onboarding/sandboxes/bootstrap.py) installs the host software.
+For a server requiring sign-in, run `triune login <server-url>` inside the sandbox before connecting its host.
+Use the full HTTPS base path on both commands.
+A managed host launch token applies only to its registered host.
+See [login and host authentication](../../feature-map/login-and-host-auth.md) for renewal and server isolation.
 
 ## How it works
 
@@ -76,7 +84,7 @@ Clone settings do not contain credentials. Kubernetes and Agent Sandbox keep
 using the owner-bound GitHub broker for initial clones and the host's existing
 credential helper for later Git operations. Private-repo deepening and lazy
 blob fetches require continuing access to the remote and valid credentials.
-Vault and Databricks connector configuration is independent of this policy.
+Vault configuration is independent of this policy.
 
 ### Getting more history later
 

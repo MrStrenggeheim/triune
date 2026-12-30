@@ -232,7 +232,7 @@ function usageEvents() {
 }
 async function recordUsage(handlers, timestamp, input, output) {
   await handlers.message_end({ message: {
-    role: "assistant", model: "databricks-claude-sonnet-4-6", timestamp,
+    role: "assistant", model: "claude-sonnet-4-6", timestamp,
     usage: { input, output, cacheRead: 0, cacheWrite: 0, totalTokens: input + output },
   }}, ctx);
 }
@@ -268,7 +268,7 @@ def test_message_end_posts_external_session_usage(tmp_path: Path) -> None:
     {
       message: {
         role: "assistant",
-        model: "databricks-claude-sonnet-4-6",
+        model: "claude-sonnet-4-6",
         content: [{ type: "text", text: "hi" }],
         usage: {
           input: 100,
@@ -290,7 +290,7 @@ def test_message_end_posts_external_session_usage(tmp_path: Path) -> None:
   assert.equal(data.cumulative_input_tokens, 140);
   assert.equal(data.cumulative_output_tokens, 40);
   assert.equal(data.cumulative_cache_read_input_tokens, 30);
-  assert.equal(data.model, "databricks-claude-sonnet-4-6");
+  assert.equal(data.model, "claude-sonnet-4-6");
 })().catch((error) => {
   console.error(error && error.stack ? error.stack : error);
   process.exit(1);
@@ -323,13 +323,13 @@ def test_usage_accumulates_and_dedupes_across_messages(tmp_path: Path) -> None:
   const msgA = {
     id: "msg-a",
     role: "assistant",
-    model: "databricks-claude-sonnet-4-6",
+    model: "claude-sonnet-4-6",
     usage: { input: 100, output: 40, cacheRead: 0, cacheWrite: 0, totalTokens: 140 },
   };
   const msgB = {
     id: "msg-b",
     role: "assistant",
-    model: "databricks-claude-sonnet-4-6",
+    model: "claude-sonnet-4-6",
     usage: { input: 200, output: 60, cacheRead: 50, cacheWrite: 0, totalTokens: 310 },
   };
 
@@ -443,13 +443,13 @@ def test_distinct_messages_with_identical_usage_are_not_collapsed(
   const usage = { input: 100, output: 40, cacheRead: 0, cacheWrite: 0, totalTokens: 140 };
   const msg1 = {
     role: "assistant",
-    model: "databricks-claude-sonnet-4-6",
+    model: "claude-sonnet-4-6",
     timestamp: 1000,
     usage: { ...usage },
   };
   const msg2 = {
     role: "assistant",
-    model: "databricks-claude-sonnet-4-6",
+    model: "claude-sonnet-4-6",
     timestamp: 2000,
     usage: { ...usage },
   };
@@ -521,8 +521,8 @@ def test_usage_baseline_survives_native_restart(baseline_source: str) -> None:
   assert.deepEqual(usageEvents().map(({data}) => [
     data.cumulative_input_tokens, data.cumulative_output_tokens, data.model,
   ]), [
-    ...(reasserts ? [[150000, 30000, "databricks-claude-sonnet-4-6"]] : []),
-    [150900, 30250, "databricks-claude-sonnet-4-6"],
+    ...(reasserts ? [[150000, 30000, "claude-sonnet-4-6"]] : []),
+    [150900, 30250, "claude-sonnet-4-6"],
   ]);
 })().catch(error => { console.error(error); process.exit(1); });
 """
@@ -540,7 +540,7 @@ def test_session_start_readiness_not_blocked_by_hung_usage_post() -> None:
 
   fs.writeFileSync(statePath, JSON.stringify({
     cumulative_input_tokens: 150000, cumulative_output_tokens: 30000,
-    cumulative_cache_read_input_tokens: 0, model: "databricks-claude-sonnet-4-6",
+    cumulative_cache_read_input_tokens: 0, model: "claude-sonnet-4-6",
   }));
   let usagePostAttempted = false;
   let polling = false;
@@ -594,7 +594,7 @@ def test_agent_end_dedupes_real_shaped_messages_by_timestamp(
 (async () => {
   const msg = {
     role: "assistant",
-    model: "databricks-claude-sonnet-4-6",
+    model: "claude-sonnet-4-6",
     timestamp: 4242,
     usage: { input: 300, output: 50, cacheRead: 20, cacheWrite: 10, totalTokens: 380 },
   };
@@ -659,7 +659,7 @@ def test_restore_never_lowers_a_higher_live_total() -> None:
   await recordUsage(handlers, 1000, 150000, 30000);
   fs.writeFileSync(statePath, JSON.stringify({
     cumulative_input_tokens: 100000, cumulative_output_tokens: 20000,
-    cumulative_cache_read_input_tokens: 0, model: "databricks-claude-sonnet-4-6",
+    cumulative_cache_read_input_tokens: 0, model: "claude-sonnet-4-6",
   }));
   await handlers.session_start({}, ctx);
   await recordUsage(handlers, 2000, 500, 100);
@@ -3690,7 +3690,7 @@ def test_outbound_requests_reread_refreshed_bearer(tmp_path: Path) -> None:
     """Each outbound POST re-reads ``authHeaders``, picking up the runner's re-mint.
 
     The bearer baked into ``config.json`` at launch dies with the ~1h
-    Databricks OAuth lifetime. The runner re-mints it into the config each
+    server token lifetime. The runner re-mints it into the config each
     turn; the extension must read the bearer fresh per request (not the
     launch snapshot it closed over at startup) so its POSTs stay
     authenticated mid-session instead of failing closed. Drives two
@@ -3738,7 +3738,7 @@ function usage(id) {
     message: {
       id,
       role: "assistant",
-      model: "databricks-claude-sonnet-4-6",
+      model: "claude-sonnet-4-6",
       usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 11 },
     },
   };
@@ -3790,8 +3790,8 @@ const setModelCalls = [];
 // The catalog Pi's modelRegistry exposes; setModel returns false for a model
 // with no configured API key (mirrors Pi's real contract).
 const catalog = [
-  { provider: "triune", id: "databricks-claude-sonnet-4-6", name: "Sonnet", hasKey: true },
-  { provider: "triune", id: "databricks-claude-opus-4-1", name: "Opus", hasKey: true },
+  { provider: "triune", id: "claude-sonnet-4-6", name: "Sonnet", hasKey: true },
+  { provider: "triune", id: "claude-opus-4-1", name: "Opus", hasKey: true },
   { provider: "triune", id: "no-key-model", name: "NoKey", hasKey: false },
 ];
 const pi = {
@@ -3814,7 +3814,7 @@ const ctx = {
   // external_model_change). ``getAvailable`` returns only auth-configured
   // models (what the picker should show); ``getAll`` is Pi's full built-in
   // catalog (the fallback for older Pi).
-  model: { provider: "triune", id: "databricks-claude-sonnet-4-6", name: "Sonnet" },
+  model: { provider: "triune", id: "claude-sonnet-4-6", name: "Sonnet" },
   modelRegistry: {
     getAll: () => catalog,
     getAvailable: () => catalog.filter((m) => m.hasKey),
@@ -3874,10 +3874,10 @@ def test_inbox_model_change_applies_via_set_model(tmp_path: Path) -> None:
 (async () => {
   await handlers.session_start({}, ctx); // starts the inbox poller
   delete ctx.modelRegistry.find;
-  await deliverModelChange("triune/databricks-claude-opus-4-1");
+  await deliverModelChange("triune/claude-opus-4-1");
 
   assert.equal(setModelCalls.length, 1, JSON.stringify(setModelCalls));
-  assert.equal(setModelCalls[0].id, "databricks-claude-opus-4-1");
+  assert.equal(setModelCalls[0].id, "claude-opus-4-1");
   // Success posts no error item (the model_select mirror handles the web pill).
   assert.equal(errorItems().length, 0, JSON.stringify(posted));
   finish();
@@ -3949,12 +3949,12 @@ def test_input_waits_for_inbox_model_change_to_settle(tmp_path: Path) -> None:
   const file = path.join(inboxDir, "000-model.json");
   fs.writeFileSync(
     file,
-    JSON.stringify({ id: "m1", type: "model_change", model: "databricks-claude-opus-4-1" }),
+    JSON.stringify({ id: "m1", type: "model_change", model: "claude-opus-4-1" }),
   );
   while (fs.existsSync(file)) await sleep(10);
   assert.equal(committed, null); // still in flight
   await handlers.input({ text: "routed turn", source: "extension" }, ctx);
-  assert.equal(committed, "databricks-claude-opus-4-1");
+  assert.equal(committed, "claude-opus-4-1");
   finish();
 })().catch((error) => {
   finish();
@@ -3990,7 +3990,7 @@ def test_tui_prompt_routes_once_via_route_turn(tmp_path: Path) -> None:
         ok: true,
         json: async () => ({
           action: "route",
-          model: "triune/databricks-claude-opus-4-1",
+          model: "triune/claude-opus-4-1",
           terminal: false,
         }),
       };
@@ -4012,9 +4012,9 @@ def test_tui_prompt_routes_once_via_route_turn(tmp_path: Path) -> None:
   assert.deepEqual(routeCalls[0].body, {
     harness: "pi-native",
     prompt: "fix the bug",
-    model: "triune/databricks-claude-sonnet-4-6",
+    model: "triune/claude-sonnet-4-6",
   });
-  assert.deepEqual(setModelCalls.map((m) => m.id), ["databricks-claude-opus-4-1"]);
+  assert.deepEqual(setModelCalls.map((m) => m.id), ["claude-opus-4-1"]);
 
   await handlers.input({ text: "next prompt", source: "interactive" }, ctx);
   assert.equal(routeCalls.length, 1);
@@ -4083,25 +4083,25 @@ def test_bound_models_use_literal_ids_and_only_managed_providers() -> None:
         + r"""
 (async () => {
   process.env.TRIUNE_PI_INFERENCE_BOUND = "1";
-  catalog.unshift({ provider: "anthropic", id: "databricks-claude-opus-4-1", hasKey: true });
+  catalog.unshift({ provider: "anthropic", id: "claude-opus-4-1", hasKey: true });
   catalog.push({ provider: "triune", id: "foo", hasKey: true });
   catalog.push({ provider: "triune-completions", id: "triune/foo", hasKey: true });
   await handlers.session_start({}, ctx);
-  await deliverModelChange("databricks-claude-opus-4-1");
+  await deliverModelChange("claude-opus-4-1");
   await deliverModelChange("triune/foo");
   assert.deepEqual(setModelCalls.map((model) => [model.provider, model.id]), [
-    ["triune", "databricks-claude-opus-4-1"],
+    ["triune", "claude-opus-4-1"],
     ["triune-completions", "triune/foo"],
   ]);
   const options = posted.find((event) => event.type === "external_model_options").data.models;
   assert.deepEqual(options.map((model) => model.id), [
-    "databricks-claude-sonnet-4-6", "databricks-claude-opus-4-1", "foo", "triune/foo",
+    "claude-sonnet-4-6", "claude-opus-4-1", "foo", "triune/foo",
   ]);
   await handlers.model_select({ source: "set", model: setModelCalls[1] }, ctx);
   const changes = posted.filter((event) => event.type === "external_model_change");
-  assert.equal(changes[0].data.model, "databricks-claude-sonnet-4-6");
+  assert.equal(changes[0].data.model, "claude-sonnet-4-6");
   assert.equal(changes[1].data.model, "triune/foo");
-  await deliverModelChange("anthropic/databricks-claude-opus-4-1");
+  await deliverModelChange("anthropic/claude-opus-4-1");
   assert.equal(setModelCalls.length, 2);
   assert.equal(errorItems().length, 1);
   finish();
@@ -4140,23 +4140,23 @@ def test_model_select_mirrors_to_external_model_change(tmp_path: Path) -> None:
   // resolves from the start; ignore that when checking the user switch.
   const startupChanges = posted.filter((e) => e.type === "external_model_change");
   assert.equal(startupChanges.length, 1, JSON.stringify(posted));
-  assert.equal(startupChanges[0].data.model, "triune/databricks-claude-sonnet-4-6");
+  assert.equal(startupChanges[0].data.model, "triune/claude-sonnet-4-6");
 
   // A genuine user switch mirrors back.
   await handlers.model_select(
-    { source: "set", model: { provider: "triune", id: "databricks-claude-opus-4-1" } },
+    { source: "set", model: { provider: "triune", id: "claude-opus-4-1" } },
     ctx,
   );
   // A startup restore must be ignored (could clobber a pending web override).
   await handlers.model_select(
-    { source: "restore", model: { provider: "triune", id: "databricks-claude-sonnet-4-6" } },
+    { source: "restore", model: { provider: "triune", id: "claude-sonnet-4-6" } },
     ctx,
   );
 
   const changes = posted.filter((e) => e.type === "external_model_change");
   // Two total: the startup mirror + the one user switch (restore ignored).
   assert.equal(changes.length, 2, JSON.stringify(posted));
-  assert.equal(changes[1].data.model, "triune/databricks-claude-opus-4-1");
+  assert.equal(changes[1].data.model, "triune/claude-opus-4-1");
   finish();
 })().catch((error) => {
   finish();
@@ -4200,8 +4200,8 @@ def test_session_start_posts_model_options_from_registry(tmp_path: Path) -> None
   assert.deepEqual(
     models.map((m) => m.id),
     [
-      "triune/databricks-claude-sonnet-4-6",
-      "triune/databricks-claude-opus-4-1",
+      "triune/claude-sonnet-4-6",
+      "triune/claude-opus-4-1",
     ],
     JSON.stringify(models),
   );
@@ -4211,7 +4211,7 @@ def test_session_start_posts_model_options_from_registry(tmp_path: Path) -> None
   // The launch model is mirrored so the pill/active-row resolve immediately.
   const changes = posted.filter((e) => e.type === "external_model_change");
   assert.equal(changes.length, 1, JSON.stringify(posted));
-  assert.equal(changes[0].data.model, "triune/databricks-claude-sonnet-4-6");
+  assert.equal(changes[0].data.model, "triune/claude-sonnet-4-6");
   finish();
 })().catch((error) => {
   finish();
@@ -4254,7 +4254,7 @@ def test_session_start_scoped_models_curate_model_options(tmp_path: Path) -> Non
   const scopedCtx = {
     ...ctx,
     scopedModels: [
-      { model: { provider: "triune", id: "databricks-claude-opus-4-1", name: "Opus" } },
+      { model: { provider: "triune", id: "claude-opus-4-1", name: "Opus" } },
     ],
     modelRegistry: throwingRegistry,
   };
@@ -4264,8 +4264,8 @@ def test_session_start_scoped_models_curate_model_options(tmp_path: Path) -> Non
   assert.deepEqual(
     opts[0].data.models.map((m) => m.id),
     [
-      "triune/databricks-claude-sonnet-4-6",
-      "triune/databricks-claude-opus-4-1",
+      "triune/claude-sonnet-4-6",
+      "triune/claude-opus-4-1",
     ],
     JSON.stringify(opts[0].data.models),
   );
@@ -4275,14 +4275,14 @@ def test_session_start_scoped_models_curate_model_options(tmp_path: Path) -> Non
   const inScopeCtx = {
     ...scopedCtx,
     scopedModels: [
-      { model: { provider: "triune", id: "databricks-claude-sonnet-4-6", name: "Sonnet" } },
+      { model: { provider: "triune", id: "claude-sonnet-4-6", name: "Sonnet" } },
     ],
   };
   await handlers.session_start({}, inScopeCtx);
   opts = posted.filter((e) => e.type === "external_model_options");
   assert.equal(opts.length, 2, JSON.stringify(posted));
   assert.deepEqual(opts[1].data.models.map((m) => m.id), [
-    "triune/databricks-claude-sonnet-4-6",
+    "triune/claude-sonnet-4-6",
   ]);
 
   // An empty scope means "no curation": fall back to getAvailable().
@@ -4292,8 +4292,8 @@ def test_session_start_scoped_models_curate_model_options(tmp_path: Path) -> Non
   assert.deepEqual(
     opts[2].data.models.map((m) => m.id),
     [
-      "triune/databricks-claude-sonnet-4-6",
-      "triune/databricks-claude-opus-4-1",
+      "triune/claude-sonnet-4-6",
+      "triune/claude-opus-4-1",
     ],
   );
   finish();
@@ -4323,7 +4323,7 @@ def test_models_without_provider_keep_bare_id_behavior(tmp_path: Path) -> None:
   const legacyCatalog = catalog.map(({ provider: _provider, ...model }) => model);
   const legacyCtx = {
     ...ctx,
-    model: { id: "databricks-claude-sonnet-4-6", name: "Sonnet" },
+    model: { id: "claude-sonnet-4-6", name: "Sonnet" },
     modelRegistry: {
       getAll: () => legacyCatalog,
       getAvailable: () => legacyCatalog.filter((model) => model.hasKey),
@@ -4334,18 +4334,18 @@ def test_models_without_provider_keep_bare_id_behavior(tmp_path: Path) -> None:
   const opts = posted.filter((event) => event.type === "external_model_options");
   assert.deepEqual(
     opts[0].data.models.map((model) => model.id),
-    ["databricks-claude-sonnet-4-6", "databricks-claude-opus-4-1"],
+    ["claude-sonnet-4-6", "claude-opus-4-1"],
   );
   assert.equal(opts[0].data.models[0].displayName, "Sonnet");
 
   await handlers.model_select(
-    { source: "set", model: { id: "databricks-claude-opus-4-1" } },
+    { source: "set", model: { id: "claude-opus-4-1" } },
     legacyCtx,
   );
   const changes = posted.filter((event) => event.type === "external_model_change");
   assert.deepEqual(
     changes.map((event) => event.data.model),
-    ["databricks-claude-sonnet-4-6", "databricks-claude-opus-4-1"],
+    ["claude-sonnet-4-6", "claude-opus-4-1"],
   );
   finish();
 })().catch((error) => {

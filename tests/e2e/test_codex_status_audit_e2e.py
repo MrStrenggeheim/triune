@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
@@ -17,7 +16,7 @@ import yaml
 from tests._helpers.server_runner import server_runner
 from tests._helpers.session import bind_session_runner, bundle_files, post_session_bundle
 from tests.e2e.conftest import configure_mock_llm
-from tests.e2e.test_native_terminal_start_error_log_correlation_e2e import _ZeroBusCapture
+from tests.e2e.test_native_terminal_start_error_log_correlation_e2e import _DebugCapture
 
 
 @pytest.mark.skipif(
@@ -34,22 +33,15 @@ def test_native_cli_turn_status_reaches_the_debug_sink_with_its_session(
     source = tmp_path / "source-home"
     source.mkdir()
     runtime = {"TRIUNE_HARNESS_TMP_PARENT": os.environ.get("TRIUNE_HARNESS_TMP_PARENT")}
-    with (
-        contextlib.closing(_ZeroBusCapture()) as capture,
-        server_runner(
-            tmp_path / "stack",
-            server_env=runtime,
-        ) as stack,
-    ):
+    capture = _DebugCapture(tmp_path / "diagnostics")
+    capture.directory.mkdir()
+    with server_runner(tmp_path / "stack", server_env=runtime) as stack:
         stack.start_runner(
+            bootstrap=capture.bootstrap,
             env={
                 **runtime,
                 "CODEX_HOME": str(source),
-                "TRIUNE_DEBUG_LOG_CLIENT_ID": "e2e-client",
-                "TRIUNE_DEBUG_LOG_CLIENT_SECRET": "e2e-secret",
-                "TRIUNE_DEBUG_LOG_WORKSPACE_URL": capture.base_url,
-                "TRIUNE_DEBUG_LOG_ENDPOINT": capture.insert_url,
-            }
+            },
         )
         with httpx.Client(base_url=stack.base_url, trust_env=False, timeout=30) as client:
             created = post_session_bundle(

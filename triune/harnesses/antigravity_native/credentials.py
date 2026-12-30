@@ -1,9 +1,7 @@
 # Modified for Triune.
 """Resolve setup credentials for the native agy process."""
 
-import configparser
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from triune.errors import ErrorCode, TriuneError
 from triune.onboarding.antigravity_auth import antigravity_api_key_ref
@@ -13,7 +11,6 @@ from triune.onboarding.gemini_gateway import (
     validate_gemini_base_url,
 )
 from triune.onboarding.provider_config import (
-    DATABRICKS_KIND,
     GEMINI_FAMILY,
     KEY_KIND,
     default_provider_for_harness,
@@ -21,46 +18,6 @@ from triune.onboarding.provider_config import (
     resolve_secret,
 )
 from triune.util.env_credentials import getenv_nonempty_with_triune_prefix
-
-if TYPE_CHECKING:
-    from triune.inner.credential_proxy import DatabricksProfileTokenProvider
-
-
-def databricks_token_source(profile: str) -> "DatabricksProfileTokenProvider":
-    """Bind the workspace and refreshed identity to the selected profile."""
-    from triune.harnesses.antigravity_native.databricks_auth import (
-        ProfileAuthConfig,
-        validate_workspace_host,
-    )
-    from triune.inner.credential_proxy import DatabricksProfileTokenProvider
-    from triune.inner.databricks_executor import _read_databrickscfg_host
-
-    if not profile.strip():
-        raise TriuneError("Enter a Databricks profile name.", code=ErrorCode.INVALID_INPUT)
-    try:
-        host = _read_databrickscfg_host(profile)
-    except (configparser.Error, OSError, UnicodeError):
-        # Parser errors can include entire lines containing credentials.
-        raise TriuneError(
-            "Cannot read the Databricks profile file. Repair ~/.databrickscfg "
-            "(or the file selected by DATABRICKS_CONFIG_FILE), then run triune setup again.",
-            code=ErrorCode.INVALID_INPUT,
-        ) from None
-    if not host:
-        raise TriuneError(
-            f"Databricks profile {profile!r} has no workspace host.", code=ErrorCode.INVALID_INPUT
-        )
-    host = validate_workspace_host(host)
-    try:
-        import databricks.sdk.config  # noqa: F401 - check the optional dependency at setup.
-    except ImportError:
-        raise TriuneError(
-            "Native agy Databricks routing requires `pip install 'triune[databricks]'`.",
-            code=ErrorCode.INVALID_INPUT,
-        ) from None
-    return DatabricksProfileTokenProvider(
-        profile, config_factory=lambda name: ProfileAuthConfig(name, host)
-    )
 
 
 @dataclass(frozen=True)
@@ -70,14 +27,10 @@ class AntigravityCredentials:
     api_key: str = field(repr=False)
     base_url: str
     model: str | None = None
-    profile: str | None = None
 
     def environment(self) -> dict[str, str]:
         """Return the environment consumed by agy's Gemini API route."""
-        environment = {"GEMINI_API_KEY": self.api_key, GEMINI_BASE_URL_ENV: self.base_url}
-        if self.profile is not None:
-            environment["TRIUNE_AGY_DATABRICKS_PROFILE"] = self.profile
-        return environment
+        return {"GEMINI_API_KEY": self.api_key, GEMINI_BASE_URL_ENV: self.base_url}
 
 
 def resolve_antigravity_credentials() -> AntigravityCredentials | None:
@@ -89,11 +42,6 @@ def resolve_antigravity_credentials() -> AntigravityCredentials | None:
     config = load_config()
     provider = default_provider_for_harness(config, "antigravity-native")
     if provider is not None:
-        if provider.kind == DATABRICKS_KIND and provider.native_gemini:
-            source = databricks_token_source(provider.profile or "")
-            return AntigravityCredentials(
-                "triune-adapter-pending", source.workspace_url, profile=provider.profile
-            )
         family = provider.family(GEMINI_FAMILY)
         key = (family.api_key or "").strip() if family is not None else ""
         if family is None or not key:

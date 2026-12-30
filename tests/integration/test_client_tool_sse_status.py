@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Mock-LLM integration coverage for the client-side tool SSE-status
 and dispatch-routing invariants.
 
@@ -41,9 +42,12 @@ from collections.abc import Iterator
 from typing import Any
 
 import httpx
+import pytest
 
 from tests.e2e.conftest import configure_mock_llm, send_user_message_to_session
 from tests.integration.conftest import JourneySession
+
+pytestmark = pytest.mark.mock_only
 
 _LOOKUP_SECRET_TOOL: dict[str, Any] = {
     "type": "function",
@@ -208,7 +212,7 @@ def test_client_side_tool_inline_sse_carries_action_required(
     server-side terminal status), the posted result round-trips into
     the text deltas, and the turn completes cleanly.
     """
-    sentinel = f"DBX-SSE-STATUS-{uuid.uuid4().hex[:8]}-CANARY"
+    sentinel = f"SSE-STATUS-{uuid.uuid4().hex[:8]}-CANARY"
     call_id = f"call_{uuid.uuid4().hex[:8]}"
     sid = journey_session.session_id
 
@@ -269,7 +273,7 @@ def test_request_supplied_client_tool_result_reaches_model(
     final answer proves the posted result threaded back into the
     model's context.
     """
-    sentinel = f"DBX-CLIENT-TOOL-{uuid.uuid4().hex[:12]}-CANARY"
+    sentinel = f"CLIENT-TOOL-{uuid.uuid4().hex[:12]}-CANARY"
     call_id = f"call_{uuid.uuid4().hex[:8]}"
     sid = journey_session.session_id
 

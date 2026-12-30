@@ -278,7 +278,9 @@ final class OidcCredentials {
 
   /// Whether a readable refresh grant is stored for the server's origin.
   func hasStoredGrant(serverURL: URL) -> Bool {
-    guard let origin = serverURL.triuneOrigin else { return false }
+    guard ServerURL.permitsServer(serverURL), let origin = serverURL.triuneOrigin else {
+      return false
+    }
     return (try? store.load(origin: origin)) != nil
   }
 
@@ -440,7 +442,7 @@ final class OidcCredentials {
     let host: String
 
     init(_ url: URL) throws {
-      guard ServerURL.permitsTransport(url),
+      guard ServerURL.permitsServer(url),
         let origin = url.triuneOrigin
       else { throw OidcSignInError.invalidServerURL }
       self.url = url

@@ -200,9 +200,7 @@
         border: 1px solid var(--border);
         background: transparent;
         color: var(--foreground);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
       }
       .recent-copy {
         width: 36px;
@@ -454,9 +452,7 @@
         <img class="logo" src="../../platform-assets/logos/triune-logo.svg" alt="Triune" />
       </picture>
       <p class="sub">Run a Triune server on this machine, or connect to an existing one.</p>
-      <div id="local-section">
-        <!-- Always enabled: when the CLI is missing this opens the settings
-             modal (install / set path) instead of failing to start. -->
+      <div id="local-section" hidden>
         <button id="start-local">Start locally</button>
         <div class="divider">or connect to a server</div>
       </div>
@@ -464,13 +460,14 @@
       <label for="url">Server URL</label>
       <input
         id="url"
+        aria-describedby="err"
         type="text"
         placeholder="http://localhost:6767"
         autocomplete="off"
         spellcheck="false"
       />
       <div id="connect-group" role="group" aria-label="Server connection">
-        <button id="connect" type="button" aria-busy="false">
+        <button id="connect" type="button" aria-busy="false" aria-labelledby="connect-label">
           <span id="connect-spinner" aria-hidden="true" hidden></span>
           <span id="connect-label" role="status" aria-live="polite">Connect</span>
         </button>
@@ -484,7 +481,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
         </button>
       </div>
-      <div class="err" id="err"></div>
+      <div class="err" id="err" role="alert"></div>
 
       <div class="recents" id="managed" hidden>
         <p class="recents-title">Provided by your organization</p>
@@ -502,9 +499,6 @@
       <div class="modal" role="dialog" aria-modal="true" aria-label="Triune CLI settings">
         <p class="modal-title">Triune CLI</p>
         <p class="cli-note" id="cli-status"></p>
-        <p class="cli-note" id="cli-managed" hidden>
-          Managed by your organization. Host enrollment uses <code>isaac triune</code>.
-        </p>
         <div id="cli-install" hidden>
           <p>
             <a
@@ -529,7 +523,7 @@
           <button type="button" id="cli-browse">Browse…</button>
         </div>
         <p class="cli-note" id="cli-path-note"></p>
-        <button type="button" id="cli-modal-new-ux" class="modal-switch-to-new-experience">
+        <button type="button" id="cli-modal-new-ux" class="modal-switch-to-new-experience" hidden>
           Switch to new experience (experimental)
         </button>
         <button type="button" id="cli-modal-close" class="modal-close">Done</button>
@@ -539,7 +533,8 @@
     <script>
       // Shared URL helpers (electron/src/url.js), exposed as window.triuneUrl
       // — the same module the main process uses, so the two never drift.
-      const { isPlainHttpRemote, serverDisplayLabel } = window.triuneUrl;
+      const { isPlainHttpRemote, normalizeServerTarget, normalizeUrl, serverDisplayLabel } =
+        window.triuneUrl;
       // Uses the Electron preload bridge (electron/src/preload.js).
       const setup = window.triuneSetup;
       const input = document.getElementById("url");
@@ -550,6 +545,47 @@
       const cancelConnectButton = document.getElementById("cancel-connect");
       let activeConnect = null;
       const err = document.getElementById("err");
+      let selectedTarget = null;
+      let warnedFor = null;
+      const invalidAddress =
+        "Enter a valid HTTP(S) server URL without credentials, chat links, queries or fragments.";
+
+      function validTarget(value, managed = false) {
+        try {
+          const target = new URL(normalizeServerTarget(value));
+          return !managed || target.protocol === "https:";
+        } catch {
+          return false;
+        }
+      }
+
+      function rejectAddress() {
+        selectedTarget = null;
+        warnedFor = null;
+        input.value = "";
+        input.setAttribute("aria-invalid", "true");
+        err.textContent = invalidAddress;
+        input.focus();
+      }
+
+      function selectTarget(url) {
+        if (!validTarget(url)) {
+          rejectAddress();
+          return false;
+        }
+        if (selectedTarget !== url) warnedFor = null;
+        selectedTarget = url;
+        input.value = url;
+        input.removeAttribute("aria-invalid");
+        return true;
+      }
+
+      input.addEventListener("input", () => {
+        selectedTarget = null;
+        warnedFor = null;
+        input.removeAttribute("aria-invalid");
+        err.textContent = "";
+      });
 
       // The main process loads this page with ?error=…&url=… when a server
       // navigation fails (server down, DNS, TLS), so the user sees what went
@@ -574,15 +610,17 @@
       // step), else any previously-saved URL — except in ephemeral mode,
       // where the whole point is a *different* server than the saved one.
       if (failedUrl) {
-        input.value = failedUrl;
+        selectTarget(failedUrl);
       } else if (!isEphemeral) {
         setup
           .getServerUrl()
           .then((saved) => {
-            if (!activeConnect && !input.value) input.value = saved || "http://localhost:6767";
+            if (!activeConnect && !input.value && !input.hasAttribute("aria-invalid"))
+              selectTarget(saved || "http://localhost:6767");
           })
           .catch(() => {
-            if (!activeConnect && !input.value) input.value = "http://localhost:6767";
+            if (!activeConnect && !input.value && !input.hasAttribute("aria-invalid"))
+              err.textContent = "Could not read the saved server. Enter its address to connect.";
           });
       }
 
@@ -594,14 +632,14 @@
         const section = document.getElementById(sectionId);
         const list = document.getElementById(listId);
         for (const url of urls) {
-          // A server's own name is display only, so its host always shows too.
-          let name = null;
-          try {
-            name = names[new URL(url).origin] ?? null;
-          } catch {
-            // Unparseable entries keep their plain label.
+          if (!validTarget(url, sectionId === "managed")) {
+            err.textContent = invalidAddress;
+            continue;
           }
-          const host = serverDisplayLabel(url);
+          const target = new URL(url);
+          const name = names[target.origin] ?? null;
+          const host =
+            target.pathname !== "/" || isPlainHttpRemote(url) ? url : serverDisplayLabel(url);
           const label = typeof name === "string" && name ? `${name} (${host})` : host;
           const row = document.createElement("div");
           row.className = "recent-row";
@@ -615,8 +653,7 @@
           serverButton.disabled = activeConnect !== null;
           serverButton.addEventListener("click", () => {
             if (activeConnect) return;
-            input.value = url;
-            void connect();
+            if (selectTarget(url)) void connect();
           });
 
           const copyButton = document.createElement("button");
@@ -653,7 +690,7 @@
           row.append(serverButton, copyButton);
           list.appendChild(row);
         }
-        section.hidden = false;
+        section.hidden = list.childElementCount === 0;
       }
 
       setup
@@ -673,11 +710,6 @@
           renderServerList(servers, "recents", "recents-list", "recent", (await serverNames) ?? {}),
         )
         .catch(() => {});
-
-      // The exact URL value the user has already been warned about — a
-      // second Connect click on the same value proceeds; editing the input
-      // re-arms the warning.
-      let warnedFor = null;
 
       function renderConnectState() {
         const busy = activeConnect !== null;
@@ -748,7 +780,14 @@
       async function connect() {
         if (activeConnect || document.getElementById("start-local").disabled) return;
         err.textContent = "";
-        const value = input.value;
+        let value;
+        try {
+          value = selectedTarget === input.value ? selectedTarget : normalizeUrl(input.value);
+        } catch {
+          rejectAddress();
+          return;
+        }
+        if (!selectTarget(value)) return;
         if (isPlainHttpRemote(value) && warnedFor !== value) {
           warnedFor = value;
           err.textContent =
@@ -785,61 +824,58 @@
       // binary. Remote Connect never depends on the CLI.
       const startLocalBtn = document.getElementById("start-local");
       const localSection = document.getElementById("local-section");
+      const description = document.querySelector("p.sub");
+      const defaultDescription = description.textContent;
       const cliGear = document.getElementById("cli-gear");
       const cliModal = document.getElementById("cli-modal");
       const cliModalClose = document.getElementById("cli-modal-close");
       const cliModalNewUX = document.getElementById("cli-modal-new-ux");
       const cliStatus = document.getElementById("cli-status");
-      const cliManaged = document.getElementById("cli-managed");
       const cliInstall = document.getElementById("cli-install");
       const cliRedetect = document.getElementById("cli-redetect");
       const cliPathInput = document.getElementById("cli-path");
       const cliBrowse = document.getElementById("cli-browse");
       const cliPathNote = document.getElementById("cli-path-note");
-      // Tracks the last resolved install/policy state so Start locally can
-      // either open customization (public) or explain why it is unavailable
-      // (MDM-managed internal mode).
       let cliInstalled = false;
-      let cliCustomizationDisabled = false;
+
+      if (setup.setServerSelectorV2 && setup.getSetupCapabilities) {
+        setup
+          .getSetupCapabilities()
+          .then((caps) => {
+            cliModalNewUX.hidden = !caps.v2Available || caps.v2Forced;
+          })
+          .catch((error) => console.warn("Could not check setup options", error));
+      }
 
       async function refreshCliStatus() {
         let status;
         try {
           status = await setup.getCliStatus();
-        } catch {
+        } catch (error) {
+          console.warn("Could not check the local CLI", error);
+          cliStatus.textContent = "Could not check the Triune CLI. Try again.";
+          cliGear.hidden = false;
           return;
         }
         const installed = Boolean(status.installed);
         cliInstalled = installed;
-        cliCustomizationDisabled = status.customizationDisabled === true;
-        // The gear always opens the status dialog. MDM internal mode explains
-        // that customization is organization-managed and hides its controls;
-        // main-process IPC enforces the same policy.
+        const canLaunch = status.localLaunchSupported !== false;
+        localSection.hidden = !canLaunch;
+        if (!isEphemeral) {
+          description.textContent = canLaunch
+            ? defaultDescription
+            : "Enter the URL of a Triune server running in WSL2 or on another machine.";
+        }
+        startLocalBtn.textContent = installed ? "Start locally" : "Set up local CLI";
         cliGear.hidden = false;
-        cliManaged.hidden = !cliCustomizationDisabled;
-        // Keep the resolved path visible for context, but make customization
-        // controls explicitly inert in managed mode. `disabled` is preferable
-        // to `hidden`: it communicates policy without implying the CLI/path
-        // vanished, and the main-process IPC independently enforces it.
-        cliPathInput.disabled = cliCustomizationDisabled;
-        cliBrowse.disabled = cliCustomizationDisabled;
-        cliRedetect.disabled = cliCustomizationDisabled;
-        cliPathNote.hidden = cliCustomizationDisabled;
-        // Modal contents: install one-liner only when missing AND customization
-        // is allowed. The resolved /
-        // auto-detected path is shown as the field's PLACEHOLDER (the value
-        // stays empty until the user types an override), so the field reads as
-        // "auto" by default.
-        cliInstall.hidden = installed || cliCustomizationDisabled;
+        cliInstall.hidden = installed;
         cliStatus.textContent = installed
           ? status.version
             ? `Found: ${status.version}`
             : "Triune CLI found."
           : "Triune CLI not found.";
         cliPathInput.placeholder = status.path || "/path/to/triune";
-        // Draw the eye to the (otherwise quiet) gear when the CLI is missing,
-        // unless policy disabled the gear entirely.
-        cliGear.classList.toggle("attention", !cliCustomizationDisabled && !installed);
+        cliGear.classList.toggle("attention", canLaunch && !installed);
       }
 
       // Validate + persist the typed path. Returns true when there's nothing to
@@ -881,9 +917,6 @@
       }
 
       if (setup.getCliStatus) {
-        // The gear opens CLI status/customization. It starts hidden and is
-        // revealed by refreshCliStatus; managed mode keeps it visible but
-        // replaces customization controls with a policy explanation.
         cliGear.addEventListener("click", openCliModal);
         // "Done" commits the typed path (it isn't applied on every keystroke).
         // On an invalid path, keep the modal open so the error stays visible.
@@ -919,15 +952,8 @@
         });
         startLocalBtn.addEventListener("click", async () => {
           if (activeConnect) return;
-          // No CLI yet → open settings (install / set path) when policy allows
-          // it; MDM internal mode deliberately disables custom paths.
           if (!cliInstalled) {
-            if (cliCustomizationDisabled) {
-              err.textContent =
-                "The Triune CLI was not found. CLI customization is disabled by your organization.";
-            } else {
-              openCliModal();
-            }
+            openCliModal();
             return;
           }
           err.textContent = "";
@@ -940,11 +966,13 @@
               // Hand off to the normal connect/navigate flow; on success the
               // window loads the server and this page goes away. Connecting this
               // machine as a runner is done later from the host menu.
-              input.value = result.url;
-              await setup.setServerUrl(result.url);
-              return;
+              if (selectTarget(result.url)) {
+                await setup.setServerUrl(result.url);
+                return;
+              }
             }
-            err.textContent = (result && result.error) || "Could not start the local server.";
+            if (!input.hasAttribute("aria-invalid"))
+              err.textContent = (result && result.error) || "Could not start the local server.";
           } catch (e) {
             err.textContent = String(e && e.message ? e.message : e);
           }

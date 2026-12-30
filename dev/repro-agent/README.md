@@ -11,7 +11,7 @@ reproduction test into **this** checkout.
 ## Prerequisites
 
 - A configured Claude provider (`triune setup` — an Anthropic API key, a
-  Claude subscription, an OpenAI-compatible gateway, or a Databricks workspace).
+  Claude subscription or an OpenAI-compatible gateway).
   The agent's brain runs on the Claude Agent SDK.
 - `gh` authenticated (`gh auth login`) if your `bug_url` is a GitHub issue, so
   the agent can read the report.

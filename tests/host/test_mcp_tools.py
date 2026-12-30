@@ -376,7 +376,7 @@ async def test_http_worker_inherits_only_network_settings(monkeypatch):
     }
     for key, value in settings.items():
         monkeypatch.setenv(key, value)
-    for key in ("TRIUNE_RUNNER_TOKEN", "DATABRICKS_TOKEN", "OPENAI_API_KEY"):
+    for key in ("TRIUNE_RUNNER_TOKEN", "PRIVATE_SERVICE_TOKEN", "OPENAI_API_KEY"):
         monkeypatch.setenv(key, "synthetic-private-token")
     monkeypatch.setattr(
         mcp_tools, "configured_mcp_servers", lambda: [_entry({"url": "https://example.test/mcp"})]

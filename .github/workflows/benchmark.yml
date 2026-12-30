@@ -66,8 +66,7 @@ jobs:
     services:
       # The Postgres and MySQL services are defined unconditionally (GitHub
       # Actions has no per-matrix-value service gating); each leg connects only
-      # to its own backend and ignores the others. postgres:16 mirrors
-      # Lakebase's major version; mysql:8.0 matches the stores-mysql CI lane.
+      # to its own backend and ignores the others. Match the database CI lanes.
       postgres:
         image: postgres:16
         env:
@@ -113,8 +112,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        # `databricks` extra carries psycopg[binary] for the Postgres backend.
-        run: uv sync --extra databricks
+        run: uv sync --locked --extra postgres
 
       - name: Install MySQL driver
         # mysqlclient (mysql+mysqldb://) needs the system client library and is

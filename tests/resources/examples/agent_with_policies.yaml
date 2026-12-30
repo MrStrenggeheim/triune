@@ -2,26 +2,26 @@
 # Minimal demo for tool-call and output policies.
 #
 # Usage:
-#   export DATABRICKS_CONFIG_PROFILE=<your-profile>
+#   Configure the model provider with triune setup.
 #
 #   # MCP tool — allowed
-#   python -m triune tests/resources/examples/agent_with_policies.yaml \
+#   triune run tests/resources/examples/agent_with_policies.yaml \
 #       --prompt "Use the sleep tool to sleep for 2 seconds."
 #
 #   # MCP tool — blocked tool call
-#   python -m triune tests/resources/examples/agent_with_policies.yaml \
+#   triune run tests/resources/examples/agent_with_policies.yaml \
 #       --prompt "Use the sleep tool to sleep for 8 seconds."
 #
 #   # type:function tool — allowed
-#   python -m triune tests/resources/examples/agent_with_policies.yaml \
+#   triune run tests/resources/examples/agent_with_policies.yaml \
 #       --prompt "Calculate 6 * 7."
 #
 #   # type:function tool — blocked tool call
-#   python -m triune tests/resources/examples/agent_with_policies.yaml \
+#   triune run tests/resources/examples/agent_with_policies.yaml \
 #       --prompt "Calculate 10 / 2."
 #
 #   # Blocked output
-#   python -m triune tests/resources/examples/agent_with_policies.yaml \
+#   triune run tests/resources/examples/agent_with_policies.yaml \
 #       --prompt "What are the biggest countries in North America?"
 
 name: agent_with_policies
@@ -33,10 +33,7 @@ prompt: |
 
 executor:
   harness: openai-agents
-  model: databricks-gpt-5-4-mini
-  auth:
-    type: databricks
-    profile: oss
+  model: gpt-5.4-mini
 
 tools:
   sleep-server:

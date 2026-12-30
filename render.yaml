@@ -33,6 +33,11 @@ services:
         value: ""
       - key: TRIUNE_AUTH_PROVIDER
         value: accounts
+      # Claim the first account before Render exposes the new server.
+      - key: TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME
+        value: admin
+      - key: TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD
+        sync: false
       - key: TRIUNE_ACCOUNTS_AUTO_OPEN
         value: "0"
       # No COOKIE_SECRET or BASE_URL here: the entrypoint mints a hex cookie

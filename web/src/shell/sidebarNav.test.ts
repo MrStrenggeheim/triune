@@ -401,11 +401,11 @@ describe("getConversationAgentType", () => {
   it.skip("returns agent_name for YAML-based sessions", () => {
     const conv: Conversation = {
       ...conversation("conv_yaml", "My session", new Date(2026, 4, 14, 9)),
-      agent_name: "databricks_coding_agent",
+      agent_name: "sample_coding_agent",
     };
     // agent_name comes from the agent spec's `name:` field; it's the canonical
     // identity for YAML-based agents and is preferred over the id.
-    expect(getConversationAgentType(conv)).toBe("databricks_coding_agent");
+    expect(getConversationAgentType(conv)).toBe("sample_coding_agent");
   });
 
   // TRIUNE-FULL-AUDIT-e1b4e251521f8c

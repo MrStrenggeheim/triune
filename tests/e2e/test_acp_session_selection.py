@@ -123,13 +123,14 @@ def acp_server(
         "PYTHONPATH": os.pathsep.join(
             [str(_REPO), str(_REPO / "sdks/python-client"), str(_REPO / "sdks/ui")]
         ),
-        "TRIUNE_AUTH_PROVIDER": "header",
         "TRIUNE_AUTH_ENABLED": "0",
+        "TRIUNE_LOCAL_SINGLE_USER": "1",
         "TRIUNE_DISABLE_KEYRING": "1",
         "OPENAI_API_KEY": "unused-test-key",
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
     }
+    env.pop("TRIUNE_AUTH_PROVIDER", None)
     processes: list[subprocess.Popen[bytes]] = []
     with contextlib.ExitStack() as stack:
         server_log = stack.enter_context((root / "server.log").open("wb"))

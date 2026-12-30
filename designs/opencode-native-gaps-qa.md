@@ -63,7 +63,7 @@ builtins (`sys_session_*`, `sys_agent_*`, `load_skill`, `web_fetch`,
 ## 2b. MCP — agent's own servers  [live-verified: opencode loads the config]
 
 - Preconditions: an agent spec with `mcp_servers` (one stdio, one http if
-  available; an http server against Databricks to exercise the bearer token).
+  available, with a synthetic bearer token for the HTTP fixture).
 - Steps: launch an opencode-native session for that agent; ask the model to use
   a tool from the MCP server.
 - Expected:

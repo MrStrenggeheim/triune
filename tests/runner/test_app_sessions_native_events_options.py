@@ -2360,20 +2360,20 @@ async def test_events_model_change_confirms_against_the_status_file(
 @pytest.mark.parametrize(
     ("selected_model", "pin_model", "status_model", "status_code"),
     [
-        ("opus", "system.ai.claude-opus-4-7[1m]", "system.ai.claude-opus-4-7[1m]", 204),
+        ("opus", "claude-opus-4-7[1m]", "claude-opus-4-7[1m]", 204),
         (
-            "system.ai.claude-opus-4-7[1m]",
-            "system.ai.claude-opus-4-7[1m]",
+            "claude-opus-4-7[1m]",
+            "claude-opus-4-7[1m]",
             "claude-opus-4-7[1m]",
             204,
         ),
-        ("opus[1m]", "system.ai.claude-opus-4-7", "claude-opus-4-7[1m]", 204),
-        ("OPUS[1M]", "system.ai.claude-opus-4-7", "claude-opus-4-7[1m]", 204),
-        ("opus[1m]", "system.ai.claude-opus-4-7[1M]", "claude-opus-4-7[1m]", 204),
-        ("opus", "system.ai.claude-opus-4-7[1m]", "system.ai.claude-opus-4-6[1m]", 503),
-        ("opus", "system.ai.claude-opus-4-7[1m]", "system.ai.claude-opus-4-7", 503),
-        ("opus[1m]", "system.ai.claude-opus-4-7", "claude-opus-4-7", 503),
-        ("OPUS[1M]", "system.ai.claude-opus-4-7", "claude-opus-4-7", 503),
+        ("opus[1m]", "claude-opus-4-7", "claude-opus-4-7[1m]", 204),
+        ("OPUS[1M]", "claude-opus-4-7", "claude-opus-4-7[1m]", 204),
+        ("opus[1m]", "claude-opus-4-7[1M]", "claude-opus-4-7[1m]", 204),
+        ("opus", "claude-opus-4-7[1m]", "claude-opus-4-6[1m]", 503),
+        ("opus", "claude-opus-4-7[1m]", "claude-opus-4-7", 503),
+        ("opus[1m]", "claude-opus-4-7", "claude-opus-4-7", 503),
+        ("OPUS[1M]", "claude-opus-4-7", "claude-opus-4-7", 503),
         ("opus", None, "claude-opus-4-7", 503),
     ],
     ids=[
@@ -2422,7 +2422,7 @@ async def test_events_model_change_does_not_confirm_plain_pin_for_marked_selecti
     marker: str,
 ) -> None:
     """A translation must not confirm the plain sibling of a 1M pick."""
-    plain = "system.ai.claude-opus-4-7"
+    plain = "claude-opus-4-7"
     model_env = {
         "alias": {"ANTHROPIC_DEFAULT_OPUS_MODEL": plain},
         "custom-slot": {"ANTHROPIC_CUSTOM_MODEL_OPTION": plain},
@@ -2449,9 +2449,9 @@ async def test_events_managed_glm_switch_confirms_the_terminal_model(
 ) -> None:
     response = await _post_model_change_with_status_sequence(
         monkeypatch,
-        ["claude-opus-4-7", "claude-opus-4-7", "system.ai.glm-5-3"],
-        model="system.ai.glm-5-3",
-        picker_values=("system.ai.glm-5-3",),
+        ["claude-opus-4-7", "claude-opus-4-7", "glm-5-3"],
+        model="glm-5-3",
+        picker_values=("glm-5-3",),
         picker_source=picker_source,
     )
     assert response.status_code == 204, response.text
@@ -2527,8 +2527,8 @@ async def test_events_managed_glm_switch_rejects_an_unchanged_terminal(
     response = await _post_model_change_with_status_sequence(
         monkeypatch,
         ["claude-opus-4-7"],
-        model="system.ai.glm-5-3",
-        picker_values=("system.ai.glm-5-3",),
+        model="glm-5-3",
+        picker_values=("glm-5-3",),
     )
     assert response.status_code == 503, response.text
     assert response.json()["error"] == "claude_native_model_unconfirmed"
@@ -2544,8 +2544,8 @@ async def test_events_empty_catalog_does_not_restore_stale_picker_values(
     response = await _post_model_change_with_status_sequence(
         monkeypatch,
         ["claude-opus-4-7"],
-        model="system.ai.glm-5-3",
-        picker_values=("system.ai.glm-5-3",),
+        model="glm-5-3",
+        picker_values=("glm-5-3",),
         picker_source=picker_source,
         empty_session_catalog=True,
     )
@@ -2569,8 +2569,8 @@ async def test_events_empty_stored_catalog_overrides_stale_bridge_values(
     response = await _post_model_change_with_status_sequence(
         monkeypatch,
         ["claude-opus-4-7"],
-        model="system.ai.glm-5-3",
-        picker_values=("system.ai.glm-5-3",),
+        model="glm-5-3",
+        picker_values=("glm-5-3",),
         picker_source="bridge",
         stored_catalog_rows=[],
     )
@@ -2937,10 +2937,7 @@ async def test_events_model_change_reports_a_tmux_failure_as_503(
 
 
 _PASSWORD_PANE_TAIL = (
-    " Last terminal output:\n"
-    "✔ Unity Gateway connected\n"
-    "• Enter password to configure settings for Claude Code.\n"
-    "Password:"
+    " Last terminal output:\n• Enter password to configure settings for Claude Code.\nPassword:"
 )
 
 
@@ -2963,10 +2960,10 @@ _PASSWORD_PANE_TAIL = (
             "wait",
             claude_native_bridge.ClaudeSignInPending(
                 "Claude Code is waiting for a sign-in in this session's terminal.",
-                title="Claude Code can't start until you sign in to Databricks",
+                title="Claude Code can't start until you sign in",
                 remediation="Open the sign-in link and sign in.",
             ),
-            "Claude Code can't start until you sign in to Databricks. "
+            "Claude Code can't start until you sign in. "
             "Finish the sign-in in the terminal, then switch models again.",
             id="sign-in",
         ),
@@ -3385,10 +3382,10 @@ async def test_events_model_change_stays_queued_when_the_turn_settles_mid_wait(
         # vocabulary re-spelled that as its pinned alias.
         pytest.param(
             {
-                "ANTHROPIC_BASE_URL": "https://example.databricks.com/ai-gateway/anthropic",
-                "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5",
-                "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5",
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "databricks-claude-haiku-4-5",
+                "ANTHROPIC_BASE_URL": "https://gateway.example/anthropic",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
             },
             [],
             "fable",
@@ -3399,8 +3396,8 @@ async def test_events_model_change_stays_queued_when_the_turn_settles_mid_wait(
         # pinned env the old vocabulary had no spelling for them (503);
         pytest.param(
             {
-                "ANTHROPIC_BASE_URL": "https://example.databricks.com/ai-gateway/anthropic",
-                "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5",
+                "ANTHROPIC_BASE_URL": "https://gateway.example/anthropic",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5",
             },
             [],
             "sonnet[1m]",
@@ -3419,14 +3416,14 @@ async def test_events_model_change_stays_queued_when_the_turn_settles_mid_wait(
         # Managed picker ids can name models outside Claude's family aliases.
         pytest.param(
             {
-                "ANTHROPIC_BASE_URL": "https://example.databricks.com/ai-gateway/anthropic",
-                "ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-8[1m]",
-                "ANTHROPIC_DEFAULT_SONNET_MODEL": "system.ai.claude-sonnet-4-6[1m]",
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "system.ai.claude-haiku-4-5",
+                "ANTHROPIC_BASE_URL": "https://gateway.example/anthropic",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8[1m]",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-4-6[1m]",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
             },
-            ["system.ai.claude-opus-4-8[1m]", "system.ai.glm-5-3"],
-            "system.ai.glm-5-3",
-            "/model system.ai.glm-5-3",
+            ["claude-opus-4-8[1m]", "glm-5-3"],
+            "glm-5-3",
+            "/model glm-5-3",
             id="managed-picker-row-of-no-claude-family-is-typed-as-itself",
         ),
     ],
@@ -3449,7 +3446,7 @@ async def test_events_model_change_applies_the_picked_alias_verbatim(
     leave resolution to Claude — anything else switches the pane to a
     model the user did not choose.
     """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     captured: list[str] = []
 
@@ -3477,7 +3474,7 @@ async def test_events_model_change_applies_the_picked_alias_verbatim(
         "triune.harnesses.claude_native.main._CLAUDE_CODE_MANAGED_SETTINGS_PATHS", ()
     )
     config = (
-        ClaudeNativeUcodeConfig(env=dict(pins), model=pins.get("ANTHROPIC_DEFAULT_OPUS_MODEL"))
+        ClaudeNativeConfig(env=dict(pins), model=pins.get("ANTHROPIC_DEFAULT_OPUS_MODEL"))
         if pins
         else None
     )
@@ -3538,7 +3535,7 @@ async def test_events_model_change_rejects_a_model_the_picker_cannot_spell(
     monkeypatch.setattr(
         claude_native_bridge,
         "read_model_env",
-        lambda _bridge_dir: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5"},
+        lambda _bridge_dir: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5"},
     )
 
     native_spec = _harness_spec("claude-native")
@@ -3556,7 +3553,7 @@ async def test_events_model_change_rejects_a_model_the_picker_cannot_spell(
         assert create_resp.status_code == 201, create_resp.text
         resp = await client.post(
             "/v1/sessions/57c7c1acc5eeec3978c5e62043da51a5/events",
-            json={"type": "model_change", "model": "databricks-claude-opus-4-8"},
+            json={"type": "model_change", "model": "claude-opus-4-8"},
         )
 
     assert resp.status_code == 503, resp.text

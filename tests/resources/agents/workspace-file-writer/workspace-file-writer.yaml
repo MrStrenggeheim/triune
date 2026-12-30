@@ -1,12 +1,11 @@
+# Modified for Triune.
 # workspace-file-writer — minimal os_env agent used by
 # tests/e2e/test_workspace_and_file_comments_e2e.py to exercise the
 # workspace changed-files feature end-to-end.
 #
 # The agent writes a single file via sys_os_write so the
 # ConversationWorkspaceRegistry can attribute the write to the
-# conversation.  No harness-specific auth is required — the
-# executor.model is rewritten to a Databricks equivalent when
-# --profile is passed to pytest.
+# conversation. The test runner supplies model credentials.
 
 name: workspace-file-writer
 prompt: |

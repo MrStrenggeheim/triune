@@ -638,7 +638,7 @@ class SqlAlchemyPermissionStore(PermissionStore):
             # committed mid-read can't be undone by a stale positive.
             generation = self._resolve_cache_generation_now()
         # One session = one connection checkout + transaction. Against a
-        # remote DB (Lakebase) this is the round-trip that matters; the three
+        # remote database this is the round-trip that matters; the three
         # primary-key reads below pipeline on the same connection rather than
         # paying three separate checkout/BEGIN/COMMIT cycles (which is what
         # calling is_admin + check_access + get_permission_level separately

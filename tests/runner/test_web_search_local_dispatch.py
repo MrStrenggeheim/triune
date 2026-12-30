@@ -76,9 +76,9 @@ def test_dispatch_preserves_openai_passthrough_fence() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-06c669a4682749"
 )
-def test_dispatch_databricks_model_uses_function_mode() -> None:
-    """A ``databricks-*`` model skips passthrough and runs the configured backend."""
-    spec = _spec_with_model("databricks-claude-sonnet-4-6")
+def test_dispatch_claude_model_uses_function_mode() -> None:
+    """A Claude harness uses the configured backend."""
+    spec = _spec_with_model("claude-sonnet-4-6")
     fake_response = MagicMock()
     fake_response.json.return_value = {"choices": [{"message": {"content": "answer"}}]}
     with patch("triune.tools.builtins.web_search_perplexity.httpx.post") as mock_post:
@@ -86,5 +86,5 @@ def test_dispatch_databricks_model_uses_function_mode() -> None:
         result = asyncio.run(
             _execute_web_search_tool({"query": "x"}, agent_spec=spec, conversation_id="c")
         )
-    assert mock_post.call_count == 1, "databricks-* must run the backend (function mode)."
+    assert mock_post.call_count == 1
     assert "answer" in result

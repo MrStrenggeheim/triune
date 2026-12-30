@@ -403,10 +403,6 @@ def create_host_tunnel_router(
                 # sandbox, not a user machine reconnecting on a managed host id.
                 registered_with_managed_token=managed_token is not None,
             )
-            # Delivered on the handshake, never persisted: a replica that just
-            # started learns the host's gateway backing here, so a server
-            # restart converges as soon as each host reconnects.
-            host_registry.record_gateway_inference(host_id, frame.gateway_inference)
             stage = "connected"
             conn.diagnostics.settings.update(
                 tunnel_side="server",
@@ -748,9 +744,7 @@ async def _receive_loop(
     :param host_id: Host id for logging.
     :param host_store: Persistent store receiving live readiness updates.
     :param host_registry: Live host registry, so a frame only refreshes
-        liveness while ``conn`` is still the registered generation; it also
-        receives the reported gateway-inference map (held in memory, never
-        persisted).
+        liveness while ``conn`` is still the registered generation.
     :param runner_exit_reports: Store for ``host.runner_exited``
         reports; ``None`` drops them.
     :param on_runner_exited: Callback fired with ``(host_id, runner_id,
@@ -820,13 +814,11 @@ async def _receive_loop(
             if pending is None or pending.done():
                 continue
             if frame.status == "ok" and frame.configured_harnesses is not None:
-                readiness = HostHarnessReadinessFrame(
-                    frame.configured_harnesses, frame.gateway_inference
-                )
+                readiness = HostHarnessReadinessFrame(frame.configured_harnesses)
         # A forced check can also arrive on the next periodic publication.
-        if readiness is not None and (
-            readiness.configured_harnesses != conn.hello.configured_harnesses
-            or readiness.gateway_inference != conn.hello.gateway_inference
+        if (
+            readiness is not None
+            and readiness.configured_harnesses != conn.hello.configured_harnesses
         ):
             await asyncio.to_thread(
                 host_store.update_harness_readiness,
@@ -834,12 +826,6 @@ async def _receive_loop(
                 readiness.configured_harnesses,
             )
             conn.hello.configured_harnesses = dict(readiness.configured_harnesses)
-            conn.hello.gateway_inference = (
-                dict(readiness.gateway_inference)
-                if readiness.gateway_inference is not None
-                else None
-            )
-            host_registry.record_gateway_inference(host_id, readiness.gateway_inference)
             if on_host_update is not None:
                 try:
                     await on_host_update(host_id, conn.owner)
@@ -988,7 +974,6 @@ async def _receive_loop(
                         "status": frame.status,
                         "configured_harnesses": frame.configured_harnesses,
                         "version": frame.version,
-                        "gateway_inference": frame.gateway_inference,
                         "error": frame.error,
                     }
                 )
@@ -1001,7 +986,6 @@ async def _receive_loop(
                     {
                         "status": frame.status,
                         "configured_harnesses": frame.configured_harnesses,
-                        "gateway_inference": frame.gateway_inference,
                         "error": frame.error,
                     }
                 )
@@ -1014,7 +998,6 @@ async def _receive_loop(
                     {
                         "status": frame.status,
                         "configured_harnesses": frame.configured_harnesses,
-                        "gateway_inference": frame.gateway_inference,
                         "error": frame.error,
                     }
                 )

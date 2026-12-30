@@ -57,6 +57,7 @@ from triune.inner.os_env import OSEnvironment, create_os_environment
 from triune.inner.prompt_history import acp_history_prefix
 from triune.inner.resume import needs_replay
 from triune.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
+from triune.llms.routing import validate_model_route
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +225,7 @@ class QwenExecutor(Executor):
             Defaults to ``"qwen"`` (PATH lookup).
         :param gateway_base_url: OpenAI-compatible base URL of a Triune
             provider/gateway (from ``HARNESS_QWEN_GATEWAY_BASE_URL``). When set
-            with *gateway_auth_command*, the executor exports ``OPENAI_BASE_URL``
+            with a static key or auth command, the executor exports ``OPENAI_BASE_URL``
             / ``OPENAI_API_KEY`` / ``OPENAI_MODEL`` into the ``qwen`` subprocess
             so the spec's ``auth:`` / ``providers:`` routing takes effect instead
             of qwen's ambient CLI auth.
@@ -247,10 +248,14 @@ class QwenExecutor(Executor):
         # Live OSEnvironment backing fs delegation, created lazily on the first
         # delegated op and torn down in :meth:`close`. ``None`` until then.
         self._os_environment: OSEnvironment | None = None
+        if model:
+            validate_model_route(model)
         self._model = model
         self._qwen_path = qwen_path or "qwen"
         self._gateway_base_url = gateway_base_url
         self._gateway_auth_command = gateway_auth_command
+        self._gateway_api_key = os.environ.get("HARNESS_QWEN_API_KEY")
+        self._active_key: str | None = None
 
         # Asyncio subprocess (created on first run_turn call).
         self._proc: asyncio.subprocess.Process | None = None
@@ -294,7 +299,6 @@ class QwenExecutor(Executor):
 
         self._config_option_ids: set[str] = set()
         self._active_model: str | None = None
-        self._model_switch_supported: bool = True
         self._tool_names: dict[str, str] = {}
 
         # Bridges the ExecutorAdapter installs (best-effort, via
@@ -337,6 +341,10 @@ class QwenExecutor(Executor):
         # derived from the initialize response, so it's stale too.
         self._initialized = False
         self._image_supported = False
+        self._session_id = None
+        self._system_prompt_sent = False
+        self._config_option_ids.clear()
+        self._active_model = None
         env = await self._build_spawn_env()
         # Resolve the path to spawn: the bare qwen binary, or a sandbox launcher
         # that confines the whole process tree when os_env requests it.
@@ -427,42 +435,54 @@ class QwenExecutor(Executor):
             extra_allowed=declared_passthrough(self._os_env),
         )
         env.update(await self._resolve_gateway_env())
+        self._active_key = env.get("OPENAI_API_KEY")
         return env
 
     async def _resolve_gateway_env(self) -> dict[str, str]:
         """Build the OpenAI-compatible env qwen reads from the gateway config.
 
-        When a provider/gateway is wired (base URL + a bearer-token command),
-        run the command **once** to snapshot a token and return
+        Use the selected provider's static key or run its command once to return
         ``OPENAI_BASE_URL`` / ``OPENAI_API_KEY`` / ``OPENAI_MODEL``. Returns an
         empty dict when no gateway is configured (the CLI's ambient auth path).
 
         The token is captured at process start; qwen has no token-refresh hook,
-        so a short-lived rotating token (e.g. the Databricks gateway) can expire
+        so a short-lived rotating token can expire
         over a long session — restart the subprocess to refresh. See
         docs/QWEN_FOLLOWUPS.md.
 
         :returns: The OPENAI_* overrides, or ``{}`` when no gateway is wired.
         :raises RuntimeError: If the auth command fails or yields no token.
         """
-        if not self._gateway_base_url or not self._gateway_auth_command:
+        token = self._gateway_api_key
+        if not self._gateway_base_url and not self._gateway_auth_command and token is None:
             return {}
-        proc = await asyncio.create_subprocess_exec(
-            "sh",
-            "-c",
-            self._gateway_auth_command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out, err = await proc.communicate()
-        if proc.returncode != 0:
-            detail = err.decode("utf-8", errors="replace").strip()[:200]
-            raise RuntimeError(
-                f"qwen gateway auth command failed (exit {proc.returncode}): {detail}"
-            )
-        token = out.decode("utf-8", errors="replace").strip()
-        if not token:
-            raise RuntimeError("qwen gateway auth command produced an empty token")
+        if not self._gateway_base_url or not self._gateway_base_url.strip():
+            raise ValueError("Qwen gateway requires a base URL and a credential")
+        if token is not None:
+            if self._gateway_auth_command is not None or not token.strip():
+                raise ValueError("Qwen requires exactly one nonempty API key or auth command")
+        else:
+            if not self._gateway_auth_command or not self._gateway_auth_command.strip():
+                raise ValueError("Qwen gateway requires a base URL and a credential")
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "sh",
+                    "-c",
+                    self._gateway_auth_command,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await proc.communicate()
+            except (OSError, ValueError):
+                raise RuntimeError("qwen gateway auth command failed") from None
+            if proc.returncode != 0:
+                raise RuntimeError(f"qwen gateway auth command failed (exit {proc.returncode})")
+            try:
+                token = out.decode().strip()
+            except UnicodeDecodeError:
+                raise RuntimeError("qwen gateway auth command returned invalid text") from None
+            if not token:
+                raise RuntimeError("qwen gateway auth command produced an empty token")
         env: dict[str, str] = {
             "OPENAI_BASE_URL": self._gateway_base_url,
             "OPENAI_API_KEY": token,
@@ -470,6 +490,9 @@ class QwenExecutor(Executor):
         if self._model:
             env["OPENAI_MODEL"] = self._model
         return env
+
+    def _redact_key(self, message: str) -> str:
+        return message.replace(self._active_key, "[redacted]") if self._active_key else message
 
     async def _read_stderr(self) -> None:
         """Continuously drain qwen stderr, logging each line at debug.
@@ -487,7 +510,7 @@ class QwenExecutor(Executor):
                     break  # EOF — process exited
                 line = raw_line.decode("utf-8", errors="replace").rstrip()
                 if line:
-                    logger.debug("qwen stderr: %s", line)
+                    logger.debug("qwen stderr: %s", self._redact_key(line))
         except asyncio.CancelledError:
             # Expected on shutdown (close() cancels this task); exit quietly.
             pass
@@ -528,7 +551,7 @@ class QwenExecutor(Executor):
                 try:
                     msg: _AcpJsonObject = json.loads(line)
                 except json.JSONDecodeError:
-                    logger.debug("qwen: non-JSON stdout line: %r", line[:200])
+                    logger.debug("qwen: non-JSON stdout line: %r", self._redact_key(line)[:200])
                     continue
 
                 msg_id = msg.get("id")
@@ -539,6 +562,9 @@ class QwenExecutor(Executor):
                 # and hang the turn.
                 if msg_id is not None and "method" not in msg and msg_id in self._pending:
                     # Response to one of our requests.
+                    error = msg.get("error")
+                    if isinstance(error, dict) and isinstance(error.get("message"), str):
+                        error["message"] = self._redact_key(error["message"])
                     fut = self._pending.pop(msg_id)
                     if not fut.done():
                         fut.set_result(msg)
@@ -678,6 +704,8 @@ class QwenExecutor(Executor):
         # Qwen assigns (possibly remaps) the session id — always use what
         # the server returns, not what we sent.
         result = resp.get("result", {})
+        self._active_model = None
+        self._config_option_ids.clear()
         self._note_config_options(result.get("configOptions"))
         server_session_id = result.get("sessionId")
         if not server_session_id:
@@ -708,31 +736,25 @@ class QwenExecutor(Executor):
 
     async def _apply_model_override(self, session_id: str, model: str | None) -> None:
         """Apply a model through ACP's standard session config option."""
-        if not model or model == self._active_model or not self._model_switch_supported:
+        if not model or model == self._active_model:
             return
         if self._config_option_ids and _CONFIG_OPTION_MODEL not in self._config_option_ids:
-            self._model_switch_supported = False
-            return
+            raise ValueError("This Qwen session does not support model selection")
         response = await self._rpc(
             _AGENT_METHOD_SET_CONFIG_OPTION,
             {"sessionId": session_id, "configId": _CONFIG_OPTION_MODEL, "value": model},
         )
         if "error" in response:
-            self._model_switch_supported = False
-            logger.warning(
-                "qwen model switch to %s rejected (%s); continuing on the current model",
-                model,
-                response["error"].get("message", response["error"]),
-            )
-            return
+            raise ValueError(f"Qwen rejected model {model!r}")
         result = response.get("result")
         echoed = (
             self._note_config_options(result.get("configOptions"))
             if isinstance(result, dict)
             else None
         )
-        if echoed is None:
-            self._active_model = model
+        if echoed is not None and echoed != model:
+            raise ValueError(f"Qwen selected {echoed!r} instead of the requested model {model!r}")
+        self._active_model = model
 
     # ------------------------------------------------------------------
     # Server-initiated requests (agent → client)
@@ -1323,8 +1345,14 @@ class QwenExecutor(Executor):
         try:
             await self._apply_model_override(session_id, requested_model)
         except Exception as exc:  # noqa: BLE001
-            self._model_switch_supported = False
-            logger.warning("qwen model switch failed: %s", exc)
+            self._active_model = None
+            yield ExecutorError(
+                message=f"Qwen model selection failed: {describe_exception(exc)}",
+                retryable=True,
+                preserve_session=self._proc is not None and self._proc.returncode is None,
+                undelivered=True,
+            )
+            return
 
         # A fresh ACP session (first turn of a new/respawned process, or after
         # a reset) holds no prior context. Captured before we flip the latch

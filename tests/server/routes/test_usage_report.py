@@ -45,13 +45,13 @@ def test_session_models_faithful_no_collapse() -> None:
     usage = {
         "total_cost_usd": 14.03,
         "by_model": {
-            "system.ai.claude-opus-4-8[1m]": {"total_cost_usd": 14.03},
-            "system.ai.claude-sonnet-4-6[1m]": {"total_cost_usd": 12.36},
+            "claude-opus-4-8[1m]": {"total_cost_usd": 14.03},
+            "claude-sonnet-4-6[1m]": {"total_cost_usd": 12.36},
         },
     }
     assert _session_models(usage) == {
-        "system.ai.claude-opus-4-8[1m]": 14.03,
-        "system.ai.claude-sonnet-4-6[1m]": 12.36,
+        "claude-opus-4-8[1m]": 14.03,
+        "claude-sonnet-4-6[1m]": 12.36,
     }
 
 
@@ -201,7 +201,7 @@ def test_build_usage_report_sessions_detail(
         # the session total (native cumulative attribution) — shown faithfully.
         by_model={
             "claude-opus-4-8": {"total_cost_usd": 6.02},
-            "system.ai.claude-opus-4-8[1m]": {"total_cost_usd": 13.58},
+            "claude-opus-4-8[1m]": {"total_cost_usd": 13.58},
         },
         title="older",
     )
@@ -215,7 +215,7 @@ def test_build_usage_report_sessions_detail(
     assert report.sessions[0].models == {"claude-opus-4-8": 1.0}
     assert report.sessions[1].models == {
         "claude-opus-4-8": 6.02,
-        "system.ai.claude-opus-4-8[1m]": 13.58,
+        "claude-opus-4-8[1m]": 13.58,
     }
 
 

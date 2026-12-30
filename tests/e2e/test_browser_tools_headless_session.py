@@ -47,7 +47,6 @@ def test_browser_action_request_fails_fast_without_renderer(
         name=f"browser-headless-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a browser-capable agent.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )
@@ -86,7 +85,6 @@ def test_browser_tools_not_advertised_to_request_harness_without_renderer(
         name=f"browser-advert-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a general-purpose agent.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

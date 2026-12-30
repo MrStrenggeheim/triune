@@ -35,8 +35,8 @@ stores into ``create_app``):
    ``<data_dir>/config.yaml``)::
 
        sandbox:
-         # databricks|modal|daytona|blaxel|boxlite|cwsandbox|islo|
-         # e2b|openshell|kubernetes|microsandbox|gensee
+         # modal|daytona|blaxel|boxlite|cwsandbox|islo|
+         # e2b|openshell|kubernetes|agent_sandbox|microsandbox|gensee
          provider: modal
          server_url: https://triune.example.com
          # For SEVERAL providers, replace `provider:` with a `providers:`
@@ -143,13 +143,7 @@ stores into ``create_app``):
    or ``sandbox.openshell.cluster``), so the server process needs
    OpenShell gateway access. The microsandbox launcher needs no
    credentials at all: VMs run embedded on the server host itself
-   (Apple Silicon macOS / KVM Linux). The ``databricks`` launcher runs
-   each sandbox as the user who owns it, through that user's Databricks
-   account connection (``TRIUNE_DATABRICKS_CLIENT_ID`` /
-   ``_CLIENT_SECRET``), in the workspace ``sandbox.databricks.workspace_host`` names.
-   Behind the Databricks Apps OAuth proxy set
-   ``sandbox.databricks.proxy_bearer: true`` (see
-   :mod:`triune.util.proxy_bearer`).
+   (Apple Silicon macOS / KVM Linux).
 
 2. **Direct construction** (embedding deployments): build
    :class:`ManagedSandboxConfig` with a custom
@@ -173,6 +167,7 @@ import asyncio
 import itertools
 import logging
 import math
+import os
 import posixpath
 import re
 import secrets
@@ -192,7 +187,6 @@ from triune.db.utils import builtin_agent_id, now_epoch
 from triune.onboarding.sandboxes.base import (
     OwnerCredentialMissingError,
     SandboxGoneError,
-    resolve_managed_keepalive_interval_s,
 )
 
 # RepoWorkspace lives in the launcher's own package so a launcher can accept it
@@ -200,6 +194,7 @@ from triune.onboarding.sandboxes.base import (
 # existing `from triune.server.managed_hosts import RepoWorkspace` keeps working.
 from triune.onboarding.sandboxes.types import GitCloneOptions, RepoWorkspace
 from triune.stores.host_store import Host, HostStore
+from triune.util.server_url import ServerUrl
 
 if TYPE_CHECKING:
     from triune.onboarding.sandboxes import SandboxHostLauncher
@@ -210,7 +205,6 @@ _logger = logging.getLogger(__name__)
 # Built-in providers accepted by the YAML sandbox section.
 SUPPORTED_SANDBOX_PROVIDERS: frozenset[str] = frozenset(
     {
-        "databricks",
         "modal",
         "daytona",
         "blaxel",
@@ -268,9 +262,6 @@ BOXLITE_MANAGED_TOKEN_TTL_S = 7 * 24 * 3600
 # The seven-day policy keeps live VMs reconnecting while stale tokens expire.
 # A relaunch mints a fresh token.
 MICROSANDBOX_MANAGED_TOKEN_TTL_S = 7 * 24 * 3600
-
-# Launch-token lifetime for the YAML databricks path (resumable sandboxes).
-DATABRICKS_MANAGED_TOKEN_TTL_S = 7 * 24 * 3600
 
 # Launch-token lifetime for the YAML islo path. Islo sandboxes are
 # deleted by managed-session teardown; use the same 7-day policy bound
@@ -352,10 +343,9 @@ def managed_host_name(host_id: str) -> str:
 
 def host_slice_key_enabled(labels: Mapping[str, str], host_id: str) -> bool:
     """
-    Whether a session's managed host routes by its own id.
+    Whether the session requested routing by this managed host ID.
 
-    Only when the create or fork chose this host id, so the caller routes by it from
-    the start; otherwise the host stays on the caller's default replica.
+    The launch also checks the deployment's slice routing opt-in.
 
     :param labels: The session's labels.
     :param host_id: The session's managed host.
@@ -365,33 +355,13 @@ def host_slice_key_enabled(labels: Mapping[str, str], host_id: str) -> bool:
 
 
 def _with_host_slice_key(
-    host_config: dict[str, object] | None, enabled: bool, server_url: str
+    host_config: dict[str, object] | None, enabled: bool
 ) -> dict[str, object] | None:
-    """
-    Apply the launch's ``host.slice_key_enabled`` decision to *host_config*.
-
-    The setting rides ``host_config`` because every launcher already installs
-    it before the host starts; a host env var would need each launcher's own
-    plumbing. The env var ``TRIUNE_HOST_SLICE_KEY_ENABLED`` still overrides it.
-    *host_config* is returned as is when the host would already key as
-    *enabled* says, whether by the deployment's explicit
-    ``host.slice_key_enabled`` or, absent one, by its default for
-    *server_url*; so when no override or deployment config is needed,
-    ``host_config`` stays unset for legacy launchers. An explicit deployment
-    value that contradicts the launch is overwritten: the launch decides the
-    host's routing, since the caller already routes by its decision.
-
-    :param host_config: The deployment's ``sandbox.host_config``, or ``None``.
-    :param enabled: Whether the host keys its traffic by its own id.
-    :param server_url: URL the host dials, which sets its default.
-    :returns: *host_config*, or a copy with the setting in its ``host`` section.
-    """
-    from triune.util.server_url import is_workspace_hosted_url
-
+    """Key a managed host only when both the deployment and its caller opt in."""
+    enabled = enabled and os.environ.get("TRIUNE_HOST_SLICE_KEY_ENABLED") == "1"
     existing = host_config.get("host") if host_config else None
     configured = existing.get("slice_key_enabled") if isinstance(existing, dict) else None
-    current = configured if isinstance(configured, bool) else is_workspace_hosted_url(server_url)
-    if enabled == current:
+    if enabled == (configured is True):
         return host_config
     merged = dict(host_config or {})
     host = dict(existing) if isinstance(existing, dict) else {}
@@ -652,8 +622,7 @@ class ManagedSandboxConfig:
         ``GET /v1/info``, which gates the web UI's sandbox option.
     :param provider: Short provider name surfaced to the web UI so the
         new-session sandbox option can be labeled per provider (e.g.
-        ``"modal"`` → "Modal Sandbox", ``"databricks"`` → "Databricks
-        Sandbox"). The YAML path sets it from the parsed
+        ``"modal"`` → "Modal Sandbox"). The YAML path sets it from the parsed
         ``sandbox.provider``. ``None`` for directly-constructed
         embedding configs that don't name a provider — the UI then
         falls back to the generic "New Sandbox" label. Exposed (when
@@ -693,6 +662,9 @@ class ManagedSandboxConfig:
     default_model_options: Callable[[str, str | None], Awaitable[list[dict[str, Any]]]] | None = (
         None
     )
+
+    def __post_init__(self) -> None:
+        self.server_url = ServerUrl(api_base=self.server_url).api_base
 
 
 class NoReachableModels(Exception):
@@ -751,13 +723,10 @@ class ManagedSandboxDeployment:
     :param reaper: One deployment-wide reaper policy shared by every
         configured provider.
     :param owner_credentials: Per-user credential resolvers keyed by
-        connection provider name, e.g. ``{"databricks": resolve}`` where
+        connection provider name, where
         ``resolve(user_id)`` returns that user's current connected credential
-        payload (``{"token": ..., "workspace_host": ...}``) or ``None``. Filled
-        in by ``create_app`` from the configured connection providers; a
-        launcher whose :attr:`~triune.onboarding.sandboxes.base.
-        SandboxHostLauncher.owner_credential_provider` names one of them is
-        bound to the host owner's resolver (:func:`build_owner_launcher`).
+        payload or ``None``. The app collects these resolvers from configured providers.
+        :func:`build_owner_launcher` binds a launcher's requested provider to the host owner.
         Resolvers block and are only called from worker threads.
     :param shutdown_drain_s: Seconds a shutting-down server waits for
         in-flight launches to bind their session to a host before
@@ -1644,48 +1613,6 @@ def _parse_single_provider_sandbox_config(raw: dict[str, object]) -> ManagedSand
         # Derived from TRIUNE_CWSANDBOX_MAX_LIFETIME_S so the token always
         # outlives the (operator-overridable) sandbox lifetime.
         token_ttl_s = managed_token_ttl_s()
-    elif provider == "databricks":
-        section = _parse_provider_section(raw, "databricks")
-        if section is not None:
-            _reject_unknown_keys(
-                section,
-                {
-                    "sandbox_id_prefix",
-                    "inactivity_timeout_s",
-                    "bootstrap_command",
-                    "proxy_bearer",
-                    "workspace_host",
-                },
-                "sandbox.databricks",
-            )
-        workspace_host = _parse_provider_string(raw, "databricks", "workspace_host")
-        if workspace_host is None:
-            # Sandboxes are only reachable in the workspace that created them, so
-            # pin it: an owner reconnected elsewhere is then refused, not orphaned.
-            raise ValueError(
-                "server config 'sandbox.databricks.workspace_host' is required — the "
-                "workspace URL Sandboxes run in, e.g. https://<workspace>.cloud.databricks.com"
-            )
-        inactivity_timeout_s = _parse_provider_positive_int(
-            raw, "databricks", "inactivity_timeout_s"
-        )
-        # The keepalive must land before the idle stop, or a Sandbox stops mid-run.
-        min_timeout_s = 2 * resolve_managed_keepalive_interval_s("databricks")
-        if inactivity_timeout_s is not None and inactivity_timeout_s < min_timeout_s:
-            raise ValueError(
-                "server config 'sandbox.databricks.inactivity_timeout_s' must be at least "
-                f"{min_timeout_s:.0f} (twice the keepalive interval), got {inactivity_timeout_s}"
-            )
-        launcher_factory = _databricks_launcher_factory(
-            sandbox_id_prefix=_parse_provider_string(raw, "databricks", "sandbox_id_prefix"),
-            inactivity_timeout_s=inactivity_timeout_s,
-            bootstrap_command=_parse_provider_string(raw, "databricks", "bootstrap_command"),
-            proxy_bearer=bool(_parse_provider_bool(raw, "databricks", "proxy_bearer")),
-            workspace_host=workspace_host,
-        )
-        # Sandboxes stop on idle and resume under the same id; the token must
-        # outlive an idle weekend. A wake re-arms a fresh token anyway.
-        token_ttl_s = DATABRICKS_MANAGED_TOKEN_TTL_S
     elif provider == "islo":
         launcher_factory = _islo_launcher_factory(
             image=_parse_provider_image(raw, "islo"),
@@ -1850,7 +1777,7 @@ def _parse_single_provider_sandbox_config(raw: dict[str, object]) -> ManagedSand
     else:
         raise ValueError(f"No managed launcher configured for sandbox provider {provider!r}")
     return ManagedSandboxConfig(
-        server_url=server_url.strip().rstrip("/"),
+        server_url=server_url,
         launcher_factory=launcher_factory,
         token_ttl_s=token_ttl_s,
         provider=provider,
@@ -2495,30 +2422,6 @@ def _parse_islo_idle_pause_after_s(raw: dict[str, object]) -> int | None:
             "server config 'sandbox.islo.idle_pause_after_s' must be a positive integer or null"
         )
     return value
-
-
-def _databricks_launcher_factory(
-    *,
-    sandbox_id_prefix: str | None,
-    inactivity_timeout_s: int | None,
-    bootstrap_command: str | None,
-    proxy_bearer: bool = False,
-    workspace_host: str | None = None,
-) -> Callable[[], SandboxHostLauncher]:
-    """Build the launcher factory for the YAML ``provider: databricks`` path."""
-
-    def _build() -> SandboxHostLauncher:
-        from triune.onboarding.sandboxes.databricks_sandbox import DatabricksSandboxLauncher
-
-        return DatabricksSandboxLauncher(
-            sandbox_id_prefix=sandbox_id_prefix,
-            inactivity_timeout_s=inactivity_timeout_s,
-            bootstrap_command=bootstrap_command,
-            proxy_bearer=proxy_bearer,
-            workspace_host=workspace_host,
-        )
-
-    return _build
 
 
 def _islo_launcher_factory(
@@ -3645,8 +3548,8 @@ def build_owner_launcher(
 
     The single place a managed-host path turns a provider config into a
     launcher. A launcher that acts as the host's owner (its
-    ``owner_credential_provider`` names a connection provider, e.g.
-    ``"databricks"``) is bound to the deployment's resolver for that provider,
+    ``owner_credential_provider`` names a connection provider) is
+    bound to the deployment's resolver for that provider,
     curried with *owner*. With no resolver (the server has no connect flow for
     that provider) the launcher stays unbound and refuses at first use with
     :class:`~triune.onboarding.sandboxes.base.OwnerCredentialMissingError` —
@@ -4086,9 +3989,7 @@ async def _register_and_start_host(
             host_name=host_name,
             server_url=config.server_url,
             repos=repos,
-            host_config=_with_host_slice_key(
-                config.host_config, slice_key_enabled, config.server_url
-            ),
+            host_config=_with_host_slice_key(config.host_config, slice_key_enabled),
             agent_name=agent_name,
             on_stage=on_stage,
         )
@@ -4397,9 +4298,7 @@ async def resume_managed_host(
                 host_name=host.name,
                 server_url=entry.server_url,
                 repos=workspace_repos,
-                host_config=_with_host_slice_key(
-                    entry.host_config, slice_key_enabled, entry.server_url
-                ),
+                host_config=_with_host_slice_key(entry.host_config, slice_key_enabled),
                 on_stage=on_stage,
                 agent_name=agent_name,
             )

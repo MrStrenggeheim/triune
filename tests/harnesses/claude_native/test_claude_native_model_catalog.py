@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +14,112 @@ from typing import Any
 import pytest
 
 from triune.harnesses.claude_native import main as claude_native
+
+
+@pytest.mark.parametrize("outcome", ["success", "echo", "launch_error", "timeout"])
+async def test_probe_uses_private_static_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, outcome: str
+) -> None:
+    secret = "synthetic-'probe'-$VALUE"
+    endpoint = "https://gateway.invalid/mounted/anthropic"
+    monkeypatch.setenv("CUSTOM_CLAUDE_KEY", secret)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "ambient")
+    monkeypatch.setattr(
+        "triune.claude_launcher.resolve_claude_launch", lambda command, args: (command, args)
+    )
+    config = claude_native.ClaudeNativeConfig(
+        env={"ANTHROPIC_BASE_URL": endpoint},
+        api_key_helper=claude_native.ClaudeStaticKey(secret),
+    )
+    directories = []
+
+    class Process:
+        returncode: int | None = None
+
+        async def communicate(self, data: bytes | None) -> tuple[bytes, bytes]:
+            if outcome == "timeout":
+                raise TimeoutError
+            self.returncode = 0
+            return (secret.encode() if outcome == "echo" else b"ok"), secret.encode()
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+        async def wait(self) -> int:
+            assert directories[0].is_dir()
+            return -9
+
+    async def spawn(*args: str, **kwargs: Any) -> Process:
+        assert secret not in " ".join(args)
+        assert secret not in kwargs["env"].values()
+        assert "ANTHROPIC_AUTH_TOKEN" not in kwargs["env"]
+        assert kwargs["env"]["ANTHROPIC_BASE_URL"] == endpoint
+        path = Path(args[args.index("--settings") + 1])
+        directories.append(path.parent)
+        assert secret not in path.read_text()
+        command, key_path = shlex.split(json.loads(path.read_text())["apiKeyHelper"])
+        assert command == "/bin/cat"
+        assert Path(key_path).parent == path.parent
+        assert Path(key_path).read_text() == secret
+        assert Path(key_path).stat().st_mode & 0o077 == 0
+        if outcome == "launch_error":
+            raise OSError(secret)
+        return Process()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    result = await claude_native._execute_claude_probe(config)
+    assert result == ((0, "ok") if outcome == "success" else None)
+    assert len(directories) == 1 and not directories[0].exists()
+    assert secret not in caplog.text
+
+
+def test_probe_static_credential_write_failure_prevents_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "synthetic-unavailable"
+
+    def fail(**kwargs: Any) -> None:
+        raise OSError(secret)
+
+    monkeypatch.setattr("tempfile.NamedTemporaryFile", fail)
+    config = claude_native.ClaudeNativeConfig(
+        env={}, api_key_helper=claude_native.ClaudeStaticKey(secret)
+    )
+    with pytest.raises(RuntimeError, match="private Claude credential") as error:
+        with claude_native._claude_model_probe_invocation(config):
+            pytest.fail("launched without the selected credential")
+    assert secret not in str(error.value)
+
+
+@pytest.mark.parametrize("source", ["api_key", "api_key_ref"])
+def test_static_key_source_removed_even_after_rotation(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    from triune.onboarding.provider_config import FamilyConfig, ProviderEntry
+
+    monkeypatch.setenv("DO_NOT_TRACK", "1")
+    monkeypatch.setenv("CUSTOM_CREDENTIAL", "1")
+    family = FamilyConfig(
+        base_url="https://gateway.invalid",
+        api_key="$CUSTOM_CREDENTIAL" if source == "api_key" else None,
+        api_key_ref="env:CUSTOM_CREDENTIAL" if source == "api_key_ref" else None,
+    )
+    entry = ProviderEntry(name="test", kind="key", families={"anthropic": family})
+    config = claude_native._provider_config_for_native_claude(entry)
+    monkeypatch.setenv("CUSTOM_CREDENTIAL", "new-key")
+    monkeypatch.setenv("TRIUNE_CUSTOM_CREDENTIAL", "other-key")
+    with claude_native._claude_model_probe_invocation(config) as (_, _, env):
+        assert "CUSTOM_CREDENTIAL" not in env
+        assert "TRIUNE_CUSTOM_CREDENTIAL" not in env
+        assert env["DO_NOT_TRACK"] == "1"
+        assert env["DISABLE_TELEMETRY"] == "1"
+
+
+@pytest.mark.parametrize("secret", [" ", "synthetic\nother", "synthetic\0other"])
+def test_invalid_static_key_fails_before_invocation(secret: str) -> None:
+    with pytest.raises(ValueError, match="single-line API key") as error:
+        claude_native.ClaudeStaticKey(secret)
+    assert "synthetic" not in str(error.value)
 
 
 @pytest.mark.parametrize("helper", [None, "", "printf test-token"])
@@ -25,23 +132,27 @@ def test_model_probe_uses_configured_auth_helper(
         "triune.claude_launcher.resolve_claude_launch", lambda command, args: (command, args)
     )
     config = (
-        claude_native.ClaudeNativeUcodeConfig(
+        claude_native.ClaudeNativeConfig(
             env={"CLAUDE_CODE_USE_GATEWAY": "1"}, api_key_helper=helper
         )
         if helper is not None
         else None
     )
 
-    _, args, env = claude_native._claude_model_probe_invocation(config)
-
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+    with claude_native._claude_model_probe_invocation(config) as (_, args, env):
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+            if helper:
+                assert name not in env
+            else:
+                assert env[name] == "ambient-credential"
         if helper:
-            assert name not in env
+            path = Path(args[args.index("--settings") + 1])
+            assert helper not in " ".join(args)
+            assert json.loads(path.read_text())["apiKeyHelper"] == helper
+            if os.name == "posix":
+                assert path.stat().st_mode & 0o077 == 0
         else:
-            assert env[name] == "ambient-credential"
-    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "ambient-credential"
-    if helper:
-        assert json.loads(args[args.index("--settings") + 1])["apiKeyHelper"] == helper
+            assert "--settings" not in args
 
 
 def _stub_picker(
@@ -199,9 +310,7 @@ async def test_catalog_uses_cli_managed_picker_for_every_launch_config(
         "triune.onboarding.ambient.claude_managed_model_picker",
         lambda: (("fable", "Fable"), ("gateway-opus", "Opus")),
     )
-    config = (
-        claude_native.ClaudeNativeUcodeConfig(env={}, model="gateway-opus") if configured else None
-    )
+    config = claude_native.ClaudeNativeConfig(env={}, model="gateway-opus") if configured else None
     assert await claude_native.claude_model_catalog(config) == [
         {"id": "gateway-opus", "model": "gateway-opus", "displayName": "Opus", "isDefault": True}
     ]
@@ -248,9 +357,7 @@ async def test_empty_structured_catalog_never_falls_back(
 ) -> None:
     launches = _stub_picker(monkeypatch, models)
     config = (
-        claude_native.ClaudeNativeUcodeConfig(env={}, model="gateway-default")
-        if configured
-        else None
+        claude_native.ClaudeNativeConfig(env={}, model="gateway-default") if configured else None
     )
     assert await claude_native.claude_model_catalog(config) == []
     assert len(launches) == 1

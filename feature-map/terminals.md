@@ -67,7 +67,7 @@ with their own terminal retain the switcher.
 
 **After the session moves:** open the host badge, choose "Switch host…", pick
 another host, then look at both the terminal strip and the agent terminal.
-Sandbox-backed sessions, including Databricks Sandbox and Arclet, cannot switch
+Sandbox-backed sessions cannot switch
 hosts. Their "Switch host…" item is disabled; hover or focus it for the
 unsupported explanation.
 

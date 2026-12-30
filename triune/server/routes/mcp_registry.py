@@ -84,7 +84,7 @@ def create_mcp_registry_router(
             if isinstance(entry, PersonalMcpService) and registry.store and not entry.account_id:
                 account["bearer_preset"] = entry.preset_name
             connected = entry.auth == "none"
-            if entry.auth in {"github", "databricks"}:
+            if entry.auth == "github":
                 store = getattr(request.app.state, f"{entry.auth}_store", None)
                 connected = (
                     store is not None and await asyncio.to_thread(store.get, user_id) is not None

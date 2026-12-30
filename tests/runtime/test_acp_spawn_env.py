@@ -5,7 +5,7 @@ The builder resolves the picked ``acp:<slug>`` (carried in
 ``spec.executor.config["harness"]``) to a user-configured agent in the ``acp:``
 config block and maps it to the ``HARNESS_ACP_*`` env vars the generic ACP
 harness wrap reads. Like Goose, the agent owns its own auth, so no credential is
-wired; a ``databricks-*`` model is dropped in favour of the agent's own model.
+wired.
 
 Unit test — no subprocess spawn. End-to-end verification of the wrap → executor
 path lives in ``tests/inner/test_acp_executor.py``.
@@ -20,7 +20,7 @@ import pytest
 import yaml
 
 from triune.errors import ErrorCode, TriuneError
-from triune.runtime.workflow import _build_acp_spawn_env
+from triune.runtime.workflow import _build_acp_cli_spawn_env, _build_acp_spawn_env
 from triune.spec.types import AgentSpec, ExecutorSpec, LLMConfig, ProviderAuth
 
 _AGENTS = [
@@ -75,6 +75,41 @@ def _make_spec(
         ),
         llm=LLMConfig(model=model) if model is not None else None,
     )
+
+
+def test_unbound_jcode_keeps_its_own_login() -> None:
+    env = _build_acp_cli_spawn_env(_make_spec(harness="jcode"), harness="jcode")
+    assert "JCODE_HOME" not in env
+    assert "TRIUNE_JCODE_GATEWAY_KEY" not in env
+    assert "HARNESS_ACP_MODEL" not in env
+
+
+def test_bound_jcode_requires_a_token_from_the_selected_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from triune.inference_config import inference_config_scope
+
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path))
+    family = {
+        "base_url": "https://gateway.example/v1",
+        "wire_api": "chat",
+        "auth_command": "echo synthetic",
+        "models": {"default": "private/model"},
+    }
+    config = {
+        "providers": {"custom": {"kind": "gateway", "openai": family}},
+        "inference": {"harnesses": {"jcode": {"provider": "custom"}}},
+    }
+    spec = _make_spec(harness="jcode")
+    with inference_config_scope(config):
+        env = _build_acp_cli_spawn_env(spec, harness="jcode", session_id="selected")
+    assert env["TRIUNE_JCODE_GATEWAY_KEY"] == "synthetic"
+    assert env["HARNESS_ACP_MODEL"] == "private/model"
+    assert "synthetic" not in (Path(env["JCODE_HOME"]) / "config.toml").read_text()
+
+    family["auth_command"] = "exit 0"
+    with inference_config_scope(config), pytest.raises(ValueError, match="no token"):
+        _build_acp_cli_spawn_env(spec, harness="jcode", session_id="empty")
 
 
 @pytest.mark.skipif(
@@ -145,12 +180,10 @@ def test_spec_model_overrides_agent_model(_isolate_config: Path) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1075a973539d03"
 )
-def test_databricks_model_dropped_agent_model_used(_isolate_config: Path) -> None:
-    """A ``databricks-*`` gateway id isn't a valid third-party model — drop it,
-    fall back to the agent's own configured model."""
+def test_retired_model_cannot_fall_back_to_agent_default(_isolate_config: Path) -> None:
     _write_acp_config(_isolate_config)
-    env = _build_acp_spawn_env(_make_spec(harness="acp:goose", model="databricks-claude-sonnet-4"))
-    assert env["HARNESS_ACP_MODEL"] == "gpt-5.3"
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        _build_acp_spawn_env(_make_spec(harness="acp:goose", model="databricks-old"))
 
 
 @pytest.mark.skipif(
@@ -474,14 +507,14 @@ def test_curated_spawn_rejects_unlisted_model(_isolate_config: Path) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-888139978592a6"
 )
-def test_explicit_acp_databricks_model_is_preserved(
+def test_explicit_acp_custom_model_is_preserved(
     _isolate_config: Path,
     embedded: bool,
 ) -> None:
-    agent = {"name": "Helper", "command": "helper --acp", "model": "databricks-model-a"}
+    agent = {"name": "Helper", "command": "helper --acp", "model": "custom/model-a"}
     _write_acp_config(_isolate_config, agents=[agent])
     spec = _make_spec(harness="acp:helper", acp_agent=agent if embedded else _MISSING)
-    assert _build_acp_spawn_env(spec)["HARNESS_ACP_MODEL"] == "databricks-model-a"
+    assert _build_acp_spawn_env(spec)["HARNESS_ACP_MODEL"] == "custom/model-a"
 
 
 @pytest.mark.skipif(

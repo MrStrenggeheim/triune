@@ -14,7 +14,7 @@ Why this shape:
   stdout. (The gh CLI has no per-op credential hook, so
   :func:`configure_host_gh` does materialize the token into gh's ``hosts.yml``
   at launch — a within-sandbox persistence the threat model below already
-  admits, matching how ``~/.databrickscfg`` is written — and
+  admits — and
   :func:`start_host_gh_refresh` re-writes it on an interval so gh stays fresh
   across the ~8h token expiry the git broker otherwise handles per-op.)
 - It is **executor-agnostic**: every executor already starts the host with a
@@ -229,9 +229,7 @@ def _write_gh_hosts(login: str, token: str) -> bool:
     a GitHub Enterprise entry, a second account). This matters because the host's
     ``GH_CONFIG_DIR`` is not always a throwaway sandbox one: a local ``triune
     host`` resolves it to the real ``~/.config/gh``, where truncating would
-    destroy the developer's config on every refresh. Mirrors the Databricks
-    config writer in :mod:`triune.onboarding.setup`, which mutates one section
-    of ``~/.databrickscfg`` and writes the rest back rather than truncating.
+    destroy the developer's config on every refresh.
 
     Written via a fresh ``0600`` temp file + :func:`os.replace`, so the token is
     never briefly world-readable and a concurrent ``gh`` read never sees a
@@ -280,13 +278,9 @@ def _write_gh_hosts(login: str, token: str) -> bool:
 def configure_host_gh(server_url: str, host_id: str) -> bool:
     """Authenticate the sandbox's gh CLI as the session owner.
 
-    Companion to :func:`configure_host_git` (which wires git's per-op broker):
-    the gh CLI has no per-op credential hook, so — like the Databricks config
-    writer in :mod:`triune.onboarding.setup` materializes ``~/.databrickscfg``
-    — the owner's brokered GitHub token is materialized into ``hosts.yml`` at
-    host startup. The token is a short-lived, server-refreshed user token; it is
-    re-fetched on each host launch, so a long-lived session should relaunch to
-    refresh it.
+    Unlike git, the gh CLI has no per-operation credential hook. Write the
+    owner’s short-lived GitHub token into ``hosts.yml`` at host startup and
+    use :func:`start_host_gh_refresh` to keep it current.
 
     Best-effort: a no-op when the host token is absent, the broker is
     unreachable, or the owner hasn't linked GitHub (any ambient gh auth is left

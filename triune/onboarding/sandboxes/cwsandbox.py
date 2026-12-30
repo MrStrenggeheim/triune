@@ -10,9 +10,7 @@ and the module probed without it.
 
 Supports both server-managed hosts (``host_type="managed"`` sessions)
 and the CLI bootstrap flow. The one unsupported primitive is
-``forward_local_port``: CW Sandbox has no local→sandbox path, so the
-Databricks App OAuth flow doesn't apply — managed hosts authenticate
-with a server-minted launch token instead.
+``forward_local_port``. Managed hosts authenticate with a server-minted launch token.
 
 Notes that shape this launcher:
 
@@ -122,9 +120,7 @@ class _CWRemoteProcess(RemoteProcess):
     def close(self) -> None:
         # DEVIATION from the base contract: the SDK's process.cancel() only
         # cancels the local future, not the remote exec, so a still-running
-        # process is left to die with the sandbox. Unreachable in practice —
-        # the only stream_exec consumer is the App OAuth flow, which the
-        # bootstrap gates off for cwsandbox (supports_local_port_forward=False).
+        # process is left to die with the sandbox.
         self._process.cancel()
 
 

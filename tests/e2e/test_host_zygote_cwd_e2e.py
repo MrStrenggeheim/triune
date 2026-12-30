@@ -392,7 +392,6 @@ def _register_pwd_agent(
         name=f"zygote-cwd-{slug}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a minimal shell-execution assistant for e2e tests. "
             "Call sys_os_shell with exactly the command requested."

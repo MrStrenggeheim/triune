@@ -9,7 +9,9 @@ from CLI parse → spec materialize → spawn the ``cursor`` harness subprocess
 over a local bridge (``agent.send`` → streamed ``run.messages()``) →
 ``TurnComplete`` → the ``-p`` one-shot printer.
 
-**Prerequisites (skipped when absent):**
+**Live prerequisites**
+
+- Set ``TRIUNE_E2E_CURSOR_SDK=1`` to run the Cursor SDK case.
 - The ``cursor-sdk`` package installed (a baseline dependency).
 - ``CURSOR_API_KEY`` set — the SDK requires an API key and does NOT reuse a
   ``cursor-agent login``. The subprocess receives this key with surrounding
@@ -17,8 +19,7 @@ over a local bridge (``agent.send`` → streamed ``run.messages()``) →
   forwarding them to the cursor SDK (F103).
 
 Unlike the other per-harness e2e tests, the Cursor SDK talks only to Cursor's
-own backend — there is no Databricks-gateway path, so this test does NOT use
-``patched_databrickscfg`` / ``triune_credentials_env``. Because a Cursor API
+own backend. Because a Cursor API
 key is not provisioned on CI, the test **skips** (rather than fails) when
 ``CURSOR_API_KEY`` is absent so the e2e shards stay green; it runs for real
 wherever a key is present.
@@ -72,6 +73,8 @@ def test_per_harness_cursor_one_shot(
     :param triune_repo_root: Cwd for the subprocess so the YAML spec and
         example tool modules resolve on sys.path.
     """
+    if os.environ.get("TRIUNE_E2E_CURSOR_SDK") != "1":
+        pytest.skip("Set TRIUNE_E2E_CURSOR_SDK=1 for the live Cursor SDK journey.")
     if importlib.util.find_spec("cursor_sdk") is None:
         pytest.skip("cursor prerequisite missing: the 'cursor-sdk' package is not installed.")
     cursor_api_key = os.environ.get("CURSOR_API_KEY", "").strip()

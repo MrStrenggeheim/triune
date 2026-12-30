@@ -226,7 +226,7 @@ export function HarnessCredentialForm({
             <Input
               type="text"
               aria-label="Gateway base URL"
-              placeholder="Gateway base URL (e.g. https://openrouter.ai/api/v1)"
+              placeholder="Gateway base URL"
               value={gatewayUrl}
               onChange={(e) => setGatewayUrl(e.target.value)}
               className="h-8 text-sm"

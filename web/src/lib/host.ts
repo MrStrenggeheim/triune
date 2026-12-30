@@ -119,8 +119,7 @@ export interface TriuneHostConfig {
   /**
    * Maps an web API path (always starting with `/v1`, `/health`, or
    * `/api/...`) to a `Response`. The host implementation is responsible for
-   * prefixing the real API base and attaching auth (e.g. the monolith's
-   * `workspaceFetch` against `/ajax-api/2.0/triune`). When omitted, the
+   * prefixing the real API base and attaching auth. When omitted, the
    * native `fetch` is used with the path unchanged.
    */
   fetcher?: (path: string, init?: RequestInit) => Promise<Response>;
@@ -157,9 +156,9 @@ export interface TriuneHostConfig {
   transformShareLink?: (relativePath: string) => string;
   /**
    * Path suffix appended to the origin in CLI `--server` instructions shown
-   * in the UI (e.g. `"/api/2.0/triune"`). When the host proxies the
+   * in the UI (e.g. `"/team/triune"`). When the host proxies the
    * Triune API behind a path prefix, CLI users need the full URL
-   * (`https://host/api/2.0/triune`) — this suffix supplies the
+   * (`https://host/team/triune`) — this suffix supplies the
    * non-origin part.
    */
   cliServerUrlSuffix?: string;
@@ -180,11 +179,6 @@ export interface TriuneHostConfig {
      * Full tooltip content shown for the disabled New Sandbox help icon.
      */
     newSandbox?: ReactNode;
-    /**
-     * Full tooltip content shown for the Databricks git-credentials help icon
-     * in the sandbox repository popover.
-     */
-    databricksGitCredentials?: ReactNode;
   };
 }
 
@@ -244,21 +238,9 @@ export function getTriuneHostGeneration(): number {
   return hostConfigGeneration;
 }
 
-/**
- * True when host-scoped traffic must carry the host_id slice key: either the
- * embed host fetcher is installed (managed UI) or the standalone dev bundle
- * was pointed at a Databricks workspace via `npm run dev` (vite.config.ts sets
- * `VITE_DATABRICKS_WORKSPACE=true`). No fetcher is installed in the dev case,
- * so the flag is the signal. False for a bare local / self-hosted server
- * (single replica, no sharding), where emitting the key would just dirty the log.
- */
-export function isDatabricksWorkspace(): boolean {
-  return hostConfig.fetcher != null || import.meta.env.VITE_DATABRICKS_WORKSPACE === "true";
-}
-
 /** Whether the deployment routes host and runner traffic by host ID. */
 export function isHostRoutingEnabled(): boolean {
-  return isDatabricksWorkspace() || import.meta.env.VITE_TRIUNE_HOST_ROUTING === "true";
+  return import.meta.env.TRIUNE_HOST_SLICE_KEY_ENABLED === "1";
 }
 
 /**

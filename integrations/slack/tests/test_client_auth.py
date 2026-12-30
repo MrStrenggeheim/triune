@@ -58,17 +58,13 @@ async def test_refresh_on_401_then_retry() -> None:
 
 @respx.mock
 async def test_refresh_on_proxy_redirect_then_retry() -> None:
-    # A Databricks-App proxy returns a 3xx→login (not 401) for an expired token.
-    # Refresh must still fire on that auth wall, else tokens never rotate and the
-    # session dies at the ~1h access-token expiry.
+    # Reverse proxies may signal expiry by redirecting to a login page.
     calls: list[str | None] = []
 
     def _record(request: httpx.Request) -> httpx.Response:
         calls.append(request.headers.get("Authorization"))
         if len(calls) == 1:
-            return httpx.Response(
-                302, headers={"location": "https://ws.example.com/oidc/v1/authorize"}
-            )
+            return httpx.Response(302, headers={"location": "https://id.example.com/login"})
         return httpx.Response(200, json={"status": "ok"})
 
     respx.get(_BASE + "/health").mock(side_effect=_record)

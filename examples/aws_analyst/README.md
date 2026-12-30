@@ -32,5 +32,3 @@ AWS_PROFILE=my-profile AWS_REGION=us-east-1 triune run examples/aws_analyst
   pass `--allow-write`.
 - The `tools:` allow-list on the Redshift connector limits what the model can call —
   a good default for a governed analytics agent.
-- Pairs naturally with a Databricks Genie connector for a Databricks-on-AWS
-  "better together" analyst that reasons across both platforms.

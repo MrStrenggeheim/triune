@@ -102,7 +102,6 @@ def _register_parent_with_researcher(
         name=f"wl-ui-parent-{parent_model[-6:]}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are an orchestrator. Dispatch the researcher sub-agent via "
             "sys_session_send when asked, and read your inbox when woken."

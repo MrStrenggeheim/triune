@@ -37,32 +37,34 @@ describe("LandingStep", () => {
 
   // TRIUNE-FULL-AUDIT-173928cf8165f3
   it.skip("makes the first preset's split button the only CTA", () => {
-    const props = renderLanding({ managedServers: ["https://team.example.com/triune?o=1"] });
+    const props = renderLanding({ managedServers: ["https://team.example.com/triune"] });
 
     // Primary button names the first preset's host label.
-    fireEvent.click(screen.getByRole("button", { name: "Join your team (team)" }));
-    expect(props.onJoinManaged).toHaveBeenCalledWith("https://team.example.com/triune?o=1");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Join your team (https://team.example.com/triune)" }),
+    );
+    expect(props.onJoinManaged).toHaveBeenCalledWith("https://team.example.com/triune");
     expect(screen.queryByRole("button", { name: /get started locally/i })).not.toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-da619a132189b4
   it.skip("names presets from the organization's server names, else by host", () => {
     renderLanding({
-      managedServers: ["https://dbc-1.cloud.example.com/?o=1", "https://two.example.com/"],
-      managedServerNames: { "https://dbc-1.cloud.example.com/?o=1": "Engineering" },
-      serverNames: { "https://dbc-1.cloud.example.com": "Server's own name" },
-      recentServers: ["https://dbc-1.cloud.example.com/?o=1"],
+      managedServers: ["https://team.example.com/", "https://two.example.com/"],
+      managedServerNames: { "https://team.example.com/": "Engineering" },
+      serverNames: { "https://team.example.com": "Server's own name" },
+      recentServers: ["https://team.example.com/"],
     });
     expect(
-      screen.getByRole("button", { name: /join your team \(engineering\)/i }),
+      screen.getByRole("button", { name: /join your team \(engineering · team.example.com\)/i }),
     ).toBeInTheDocument();
     openDropdown();
     expect(
       screen.getByRole("menuitemradio", {
-        name: "Engineering (dbc-1.cloud.example.com)",
+        name: "Engineering (team.example.com)",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText("(dbc-1.cloud.example.com)")).toHaveClass("text-muted-foreground");
+    expect(screen.getByText("(team.example.com)")).toHaveClass("text-muted-foreground");
     expect(
       screen.getByRole("menuitemradio", { name: "two (two.example.com)" }),
     ).toBeInTheDocument();
@@ -86,7 +88,9 @@ describe("LandingStep", () => {
       },
     });
     // The organization's preset keeps its own label.
-    expect(screen.getByRole("button", { name: "Join your team (team)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Join your team (team.example.com)" }),
+    ).toBeInTheDocument();
     openDropdown();
     expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
       "Not shown (team.example.com)",
@@ -118,7 +122,9 @@ describe("LandingStep", () => {
     expect(props.onJoinManaged).not.toHaveBeenCalled();
     expect(props.onJoinUrl).not.toHaveBeenCalled();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    const join = screen.getByRole("button", { name: "Join your team (Engineering)" });
+    const join = screen.getByRole("button", {
+      name: "Join your team (Engineering · other.example.com)",
+    });
 
     openDropdown();
     const selected = screen.getByRole("menuitemradio", {
@@ -147,7 +153,7 @@ describe("LandingStep", () => {
 
     openDropdown();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "team (team.example.com)" }));
-    fireEvent.click(screen.getByRole("button", { name: "Join your team (team)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Join your team (team.example.com)" }));
     expect(props.onJoinManaged).toHaveBeenLastCalledWith("https://team.example.com");
   });
 
@@ -166,11 +172,13 @@ describe("LandingStep", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select server" }));
     expect(props.onJoinUrl).not.toHaveBeenCalled();
     openDropdown();
-    const selected = screen.getByRole("menuitemradio", { name: "https://typed.example.com/" });
+    const selected = screen.getByRole("menuitemradio", { name: "https://typed.example.com/x" });
     expect(selected).toBeChecked();
     fireEvent.click(selected);
-    fireEvent.click(screen.getByRole("button", { name: "Join your team (typed.example.com)" }));
-    expect(props.onJoinUrl).toHaveBeenCalledExactlyOnceWith("https://typed.example.com/");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Join your team (https://typed.example.com/x)" }),
+    );
+    expect(props.onJoinUrl).toHaveBeenCalledExactlyOnceWith("https://typed.example.com/x");
   });
 
   // TRIUNE-FULL-AUDIT-ec6de4b5519a05

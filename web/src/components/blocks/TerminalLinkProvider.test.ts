@@ -11,7 +11,7 @@ const COLS = 40;
 // Longer than the pane, so it needs a second row.
 const URL = "https://wrapped.example.com/explore/connections/pagerduty-mcp";
 // Needs three rows.
-const LONG_URL = `${URL}?o=${"1234567890".repeat(3)}#end`;
+const LONG_URL = `${URL}?view=${"1234567890".repeat(3)}#end`;
 
 /** Split ``text`` into rows of ``COLS`` characters joined by hard line breaks. */
 function brokenAtPaneWidth(text: string): string {

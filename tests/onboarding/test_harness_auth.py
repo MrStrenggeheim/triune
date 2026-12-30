@@ -11,12 +11,14 @@ rejected, and readiness flips to configured after a write.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 import pytest
 
 import triune.onboarding.harness_auth as ha
+from triune.onboarding import secrets
 from triune.onboarding.provider_config import (
     default_provider_for_harness,
     load_config,
@@ -38,6 +40,196 @@ def _isolate_config_and_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 def _config_text(tmp_path: Path) -> str:
     cfg = Path(tmp_path) / "config.yaml"
     return cfg.read_text() if cfg.exists() else ""
+
+
+@pytest.mark.parametrize(
+    "original",
+    [
+        b"api_key: [synthetic-private\n",
+        b"\xff\xfe\xff",
+        b"false\n",
+        b"null\n",
+        b"[]\n",
+        b"providers: []\n",
+        b"providers: {}\nproviders: {}\n",
+        b"providers: {a: {kind: subscription, cli: claude, cli: codex}}\n",
+        b"providers:\n  openai: {kind: synthetic-private}\n",
+        b"providers:\n  a: {kind: subscription, cli: claude, default: true}\n"
+        b"  b: {kind: subscription, cli: claude, default: true}\n",
+    ],
+)
+def test_setup_rejects_bad_config_before_store_or_adoption(
+    original: bytes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    path = tmp_path / "config.yaml"
+    path.write_bytes(original)
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-private")
+    monkeypatch.setattr(secrets, "store_secret", lambda *_: pytest.fail("unexpected store"))
+    for result in (
+        ha.store_harness_credential(family="openai", kind="key", secret="synthetic-private"),
+        ha.adopt_env_credential(family="openai", env_var="OPENAI_API_KEY"),
+    ):
+        assert not result.stored
+        assert "synthetic-private" not in str(result)
+    assert "synthetic-private" not in caplog.text
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("failure", ["read", "store", "fsync", "replace"])
+def test_rotation_failure_preserves_previous_gateway_and_key(
+    failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "auto_open_conversation: false\nproviders:\n"
+        "  openai-gateway:\n    kind: gateway\n    default: [openai, pi]\n"
+        "    openai: {base_url: https://old.invalid, api_key_ref: 'keychain:openai-gateway'}\n"
+    )
+    before = path.read_bytes()
+    slots = {"openai-gateway": "previous"}
+    calls = []
+
+    def fail(*args: object) -> None:
+        raise OSError("synthetic-private")
+
+    def store(name: str, value: str) -> None:
+        calls.append(name)
+        slots[name] = value
+        if failure == "store":
+            fail()
+
+    monkeypatch.setattr(secrets, "active_backend", lambda: secrets.KEYRING_BACKEND)
+    monkeypatch.setattr(secrets, "store_secret", store)
+    monkeypatch.setattr(secrets, "delete_secret", slots.pop)
+    with monkeypatch.context() as fault:
+        if failure == "read":
+            fault.setattr(Path, "read_bytes", fail)
+        if failure in ("fsync", "replace"):
+            fault.setattr(os, failure, fail)
+        result = ha.store_harness_credential(
+            family="openai",
+            kind="gateway",
+            secret="synthetic-private",
+            base_url="https://new.invalid",
+        )
+    assert not result.stored
+    assert "synthetic-private" not in str(result) + caplog.text
+    assert len(calls) == (0 if failure == "read" else 1)
+    assert "openai-gateway" not in calls
+    assert slots == {"openai-gateway": "previous"}
+    assert path.read_bytes() == before
+    assert not list(tmp_path.glob(".config.yaml.*"))
+
+
+def test_rotation_keeps_shared_key_and_ignores_session_overlay(tmp_path: Path) -> None:
+    from triune.inference_config import inference_config_scope
+
+    path = tmp_path / "config.yaml"
+    target = tmp_path / "settings.yaml"
+    path.symlink_to(target)
+    target.write_text(
+        "auto_open_conversation: false\nproviders:\n"
+        "  openai-gateway:\n    kind: gateway\n    default: [openai, pi]\n"
+        "    openai: {base_url: https://old.invalid, api_key_ref: 'keychain:openai-gateway'}\n"
+        "  other:\n    kind: gateway\n    default: true\n"
+        "    anthropic: {base_url: https://old.invalid, api_key_ref: 'keychain:openai-gateway'}\n"
+    )
+    secrets.store_secret("openai-gateway", "previous")
+    with inference_config_scope({"providers": {}, "inference": {"session": "transient"}}):
+        result = ha.store_harness_credential(
+            family="openai", kind="gateway", secret="replacement", base_url="https://new.invalid"
+        )
+    assert result.stored
+    assert path.is_symlink() and "replacement" not in target.read_text()
+    config = load_config()
+    assert config["auto_open_conversation"] is False
+    assert "inference" not in config
+    for harness in ("codex", "pi"):
+        provider = default_provider_for_harness(config, harness)
+        assert provider is not None
+        family = provider.family("openai")
+        assert family is not None and family.base_url == "https://new.invalid"
+        assert family.api_key == "replacement"
+    other = default_provider_for_harness(config, "claude-native")
+    assert other is not None
+    family = other.family("anthropic")
+    assert family is not None and family.api_key == "previous"
+
+
+def test_custom_destination_requires_gateway(tmp_path: Path) -> None:
+    result = ha.store_harness_credential(
+        family="openai", kind="key", secret="synthetic-private", base_url="https://proxy.invalid"
+    )
+    assert not result.stored
+    assert not _config_text(tmp_path)
+    assert not (tmp_path / "secrets.json").exists()
+
+
+def test_concurrent_edit_during_rotation_survives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.yaml"
+    assert ha.store_harness_credential(family="openai", kind="key", secret="old").stored
+    before = path.read_bytes()
+    updated = before + b"auto_open_conversation: false\n"
+    store = secrets.store_secret
+
+    def store_and_edit(name: str, secret: str) -> None:
+        store(name, secret)
+        path.write_bytes(updated)
+
+    monkeypatch.setattr(secrets, "store_secret", store_and_edit)
+    assert not ha.store_harness_credential(family="openai", kind="key", secret="new").stored
+    assert path.read_bytes() == updated
+    assert json.loads((tmp_path / "secrets.json").read_text()) == {"openai": "old"}
+
+
+def test_retired_inputs_leave_stored_credentials_untouched(tmp_path: Path) -> None:
+    from triune.onboarding.secrets import load_secret
+
+    assert ha.store_harness_credential(family="openai", kind="key", secret="initial").stored
+    before = _config_text(tmp_path)
+    result = ha.store_harness_credential(
+        family="openai", kind="key", secret="new", default_model="system.ai.model"
+    )
+    assert not result.stored and result.reason and "setup" in result.reason
+    assert load_secret("openai") == "initial"
+    assert _config_text(tmp_path) == before
+
+    retired = "providers:\n  openai: {kind: databricks, profile: old}\n"
+    (tmp_path / "config.yaml").write_text(retired)
+    result = ha.store_harness_credential(family="openai", kind="key", secret="new")
+    assert not result.stored
+    assert load_secret("openai") == "initial"
+    assert _config_text(tmp_path) == retired
+
+
+@pytest.mark.parametrize(
+    "env_var,provider,url",
+    [
+        ("OPENAI_API_KEY", "openai", "https://proxy.example/team/v1"),
+        ("TRIUNE_OPENROUTER_API_KEY", "openrouter", "https://openrouter.ai/api/v1"),
+    ],
+)
+def test_adopt_keeps_the_detected_endpoint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env_var: str, provider: str, url: str
+) -> None:
+    monkeypatch.setenv(env_var, "sample-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://proxy.example/team/v1")
+    assert not ha.adopt_env_credential(family="anthropic", env_var=env_var).stored
+    assert not _config_text(tmp_path)
+    result = ha.adopt_env_credential(family="openai", env_var=env_var)
+    assert result.stored and result.provider_name == provider
+    entry = default_provider_for_harness(load_config(), "codex")
+    assert entry is not None
+    assert entry.families["openai"].base_url == url
+    assert entry.families["openai"].api_key_ref == f"env:{env_var}"
+    assert "sample-key" not in _config_text(tmp_path)
 
 
 def test_store_key_writes_reference_never_raw_secret(
@@ -260,6 +452,8 @@ def test_detect_adoptable_credentials_only_env_key_families(
         "triune.onboarding.ambient.detect_providers",
         lambda: [
             _P("anthropic", "key", "$ANTHROPIC_API_KEY"),  # kept
+            _P("anthropic", "key", "$CLAUDE_CODE_USE_VERTEX"),  # flag, not an API key
+            _P("openai", "key", "$DATABRICKS_TOKEN"),  # unsupported credential
             _P("openai", "key", "claude CLI login"),  # dropped (not an env var)
             _P("gemini", "key", "$GEMINI_API_KEY"),  # dropped (unsupported family)
             _P("anthropic", "subscription", "$X"),  # dropped (not key kind)

@@ -26,7 +26,6 @@ from triune.runner.transports.ws_tunnel.frames import (
 from triune.runner.transports.ws_tunnel.serve import (
     _refresh_auth_token,
     _tunnel_url,
-    _websocket_auth_redirect_url,
     _websocket_http_status,
     dispatch_via_asgi,
     serve_tunnel,
@@ -76,10 +75,10 @@ def test_tunnel_url_percent_encodes_runner_id() -> None:
 
 def test_tunnel_url_rejects_non_http_scheme() -> None:
     """Only http/https schemes are valid."""
-    with pytest.raises(ValueError, match="http or https"):
+    with pytest.raises(ValueError, match="HTTP or HTTPS"):
         _tunnel_url("ftp://example.com", "runner_abc")
 
-    with pytest.raises(ValueError, match="http or https"):
+    with pytest.raises(ValueError, match="HTTP or HTTPS"):
         _tunnel_url("ws://example.com", "runner_abc")
 
 
@@ -701,20 +700,6 @@ def test_websocket_http_status_none_for_non_int_status() -> None:
             status_code = "not_an_int"
 
     assert _websocket_http_status(_FakeExc()) is None
-
-
-# ── websocket_auth_redirect_url edge cases ──────────────
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-de060f79832e43"
-)
-def test_websocket_auth_redirect_url_none_for_ws_scheme() -> None:
-    """A ws:// InvalidURI is not an auth redirect."""
-    from websockets.exceptions import InvalidURI
-
-    exc = InvalidURI("ws://valid-but-down.example.com/tunnel", "connection refused")
-    assert _websocket_auth_redirect_url(exc) is None
 
 
 # ── Helper ──────────────────────────────────────────────

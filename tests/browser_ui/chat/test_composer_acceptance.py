@@ -370,7 +370,7 @@ def test_claude_permission_failure_uses_safe_transient_notification(
     page: Page, chat_session_contract: ChatSessionContract, status: int, output_path: str
 ) -> None:
     chat = chat_session_contract
-    model = "system.ai.claude-sonnet-5"
+    model = "claude-sonnet-5"
     mode_label = "triune.claude_native.permission_mode"
     labels = {"triune.wrapper": "claude-code-native-ui", mode_label: "default"}
     chat.set_catalog(
@@ -451,7 +451,7 @@ def test_long_model_and_permission_remain_single_row(
 ) -> None:
     chat = chat_session_contract
     page.add_init_script("localStorage.setItem('triune:default-workspace-panel', 'open')")
-    model = "system.ai.claude-opus-4-8[1m]"
+    model = "claude-opus-4-8[1m]"
     display_name = "Opus 4.8 (1M context)"
     chat.set_catalog(
         harness="claude",

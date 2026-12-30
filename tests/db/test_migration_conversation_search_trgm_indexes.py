@@ -9,9 +9,7 @@ adds ``pg_trgm`` GIN indexes on those two lowercased expressions so the existing
 ``LIKE`` becomes index-backed (Postgres only; a no-op on SQLite, which keeps its
 FTS5 table and small dev tables).
 
-These tests assert the post-migration shape per dialect and that the chain stays
-reversible. The Postgres leg (marked ``databricks``) additionally proves the
-planner uses the content index for the real search predicate.
+The tests verify migration reversibility and the PostgreSQL index definitions.
 """
 
 from __future__ import annotations
@@ -93,7 +91,6 @@ def test_roundtrip_reversible_on_sqlite(tmp_path: Path) -> None:
         clear_engine_cache()
 
 
-@pytest.mark.databricks
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5f905bc8334422"
 )
@@ -109,9 +106,7 @@ def test_trgm_indexes_present_on_postgres(db_uri: str) -> None:
     empty per-worker test DB. (Whether the planner *chooses* the index at scale
     is a property of Postgres + ``pg_trgm``, not of this DDL.)
 
-    Runs only in the Postgres-backed ``databricks`` lane (the ``db_uri`` fixture
-    yields the migrated per-worker Postgres DB there; on SQLite this test is
-    deselected). Read-only — it never downgrades the shared worker DB.
+    Inspect the migrated PostgreSQL worker database without changing the schema.
     """
     engine = get_or_create_engine(db_uri)
     if engine.dialect.name != "postgresql":

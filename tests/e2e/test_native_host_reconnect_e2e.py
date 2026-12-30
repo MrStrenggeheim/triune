@@ -7,8 +7,8 @@ The first turn proves actual tool execution before the host is SIGKILLed. A
 second send stays in flight while the host is absent beyond the old-runner
 connect grace. Restarting the same host must execute that input without resend.
 
-Run with TRIUNE_E2E_CODEX_NATIVE=1 and the E2E suite's --llm-api-key and
-optional --profile arguments. TRIUNE_E2E_CODEX_MODEL overrides the live model.
+Run with TRIUNE_E2E_CODEX_NATIVE=1 and an explicit --llm-api-key.
+TRIUNE_E2E_CODEX_MODEL overrides the live model.
 """
 
 from __future__ import annotations
@@ -112,7 +112,6 @@ def test_native_message_survives_host_restart(
     tmp_path: Path,
     llm_api_key: str,
     using_mock_llm: bool,
-    databricks_workspace_host: str | None,
 ) -> None:
     """One HTTP send must resume real tool work after a parent-death outage."""
     if using_mock_llm:
@@ -124,14 +123,8 @@ def test_native_message_survives_host_restart(
     (workspace / "challenge.txt").write_text(nonce)
     config_root = tmp_path / "config"
     config_root.mkdir()
-    model = os.environ.get("TRIUNE_E2E_CODEX_MODEL") or (
-        "databricks-gpt-5-4-mini" if databricks_workspace_host else "gpt-5.4-mini"
-    )
-    base_url = (
-        f"{databricks_workspace_host}/serving-endpoints"
-        if databricks_workspace_host
-        else "https://api.openai.com/v1"
-    )
+    model = os.environ.get("TRIUNE_E2E_CODEX_MODEL") or "gpt-5.4-mini"
+    base_url = "https://api.openai.com/v1"
     (config_root / "config.yaml").write_text(
         json.dumps(
             {

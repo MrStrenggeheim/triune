@@ -1,7 +1,7 @@
 # Modified for Triune; inherited notices remain applicable.
 # Triune server + Postgres (external-runner mode).
 #
-# Quickstart (single-user dev):
+# Quickstart (local accounts):
 #
 #   cd deploy/docker
 #   cp .env.example .env       # edit POSTGRES_PASSWORD at minimum
@@ -19,7 +19,7 @@
 #   - oidc — bring your own IdP. Set TRIUNE_OIDC_* vars — see
 #     .env.example for full walkthroughs.
 #   - header — for deploys behind a proxy that injects
-#     X-Forwarded-Email (Databricks Apps, oauth2-proxy, etc).
+#     X-Forwarded-Email (for example, oauth2-proxy).
 
 name: triune
 
@@ -71,6 +71,8 @@ services:
       # empty/unset would fall back to /root/.triune/ inside the
       # ephemeral container.
       TRIUNE_ADMIN_CREDENTIALS_PATH: /data/admin-credentials
+      # Only set an explicit path when supplied. An absent /data/config.yaml is optional.
+      TRIUNE_CONFIG:
 
       # ── Auth ─────────────────────────────────────────
       # TRIUNE_AUTH_ENABLED is the single auth switch. "1" (the
@@ -82,7 +84,7 @@ services:
       # request as the single "local" user with no login — handy for local
       # dev (many web clients + servers on one machine), NEVER for shared
       # deploys: everyone who can reach the port is the same user.
-      TRIUNE_AUTH_ENABLED: "${TRIUNE_AUTH_ENABLED:-1}"
+      TRIUNE_AUTH_ENABLED: "${TRIUNE_AUTH_ENABLED-1}"
       # Escape hatch: pin the identity source explicitly. Overrides the
       # AUTH_ENABLED-based resolution above. Leave unset unless you need
       # to force a specific mode:
@@ -91,6 +93,8 @@ services:
       #   "header"   — read X-Forwarded-Email from a trusted proxy;
       #                requests missing the header are rejected (401)
       TRIUNE_AUTH_PROVIDER: "${TRIUNE_AUTH_PROVIDER:-}"
+      TRIUNE_AUTH_HEADER: "${TRIUNE_AUTH_HEADER:-X-Forwarded-Email}"
+      TRIUNE_AUTH_HEADER_STRIP_PREFIX: "${TRIUNE_AUTH_HEADER_STRIP_PREFIX:-}"
 
       # OIDC config — consumed when OIDC mode is active (AUTH_ENABLED=1
       # with TRIUNE_OIDC_ISSUER set, or AUTH_PROVIDER=oidc). Required
@@ -152,7 +156,8 @@ services:
     volumes:
       - artifact-data:/data
     ports:
-      - "${TRIUNE_PORT:-8000}:8000"
+      # Keep the application behind the proxy. Use !reset [] for an in-network proxy.
+      - "${TRIUNE_PUBLISH_HOST:-127.0.0.1}:${TRIUNE_PORT:-8000}:8000"
 
 volumes:
   postgres-data:

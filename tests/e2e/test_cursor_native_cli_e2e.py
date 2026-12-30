@@ -44,14 +44,9 @@ Environment requirements (why this is opt-in, not pure-CI)
 
     TRIUNE_E2E_CURSOR_NATIVE=1 \
     .venv/bin/python -m pytest tests/e2e/test_cursor_native_cli_e2e.py \
-        --profile oss \
-        --llm-api-key "$(databricks auth token -p oss \
-            | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')" \
         -v
 
-  The ``--profile`` / ``--llm-api-key`` only satisfy the test server's startup
-  (``resume_test_server``); the ``cursor-agent`` turn itself authenticates via
-  the ambient Cursor login, not the Databricks gateway.
+  The native turn uses Cursor's own login.
 """
 
 from __future__ import annotations
@@ -168,7 +163,6 @@ def _wait_for_output_contains(handle: PtyHandle, needle: str, *, timeout: float)
 def test_cursor_native_cli_smoke(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """A cursor-native turn driven through the server returns the model's reply.
 
@@ -184,10 +178,7 @@ def test_cursor_native_cli_smoke(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the launch cwd.
-    :param request: Pytest request — reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    assert profile, "this test requires --profile (e.g. --profile oss) for the test server"
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -196,7 +187,7 @@ def test_cursor_native_cli_smoke(
     triune = str(triune_console_script())
     handle = spawn_cli_background(
         [triune, "cursor", "--server", resume_test_server, _FORCE_FLAG],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:
@@ -234,7 +225,6 @@ def test_cursor_native_cli_smoke(
 def test_cursor_native_cli_runs_in_launch_cwd(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """``triune cursor`` launches ``cursor-agent`` in the directory it was run from.
 
@@ -248,10 +238,7 @@ def test_cursor_native_cli_runs_in_launch_cwd(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the launch cwd.
-    :param request: Pytest request — reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    assert profile, "this test requires --profile (e.g. --profile oss) for the test server"
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -261,7 +248,7 @@ def test_cursor_native_cli_runs_in_launch_cwd(
     triune = str(triune_console_script())
     handle = spawn_cli_background(
         [triune, "cursor", "--server", resume_test_server, _FORCE_FLAG],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:
@@ -302,7 +289,6 @@ def test_cursor_native_cli_runs_in_launch_cwd(
 def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """Live reattach stays quiet, but cold resume tells the truth.
 
@@ -316,10 +302,7 @@ def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the launch cwd.
-    :param request: Pytest request - reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    assert profile, "this test requires --profile (e.g. --profile oss) for the test server"
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -328,7 +311,7 @@ def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
     base = [triune, "cursor", "--server", resume_test_server]
     primary = spawn_cli_background(
         [*base, _FORCE_FLAG],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:
@@ -343,7 +326,7 @@ def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
 
         live_resume = spawn_cli_background(
             [*base, "--resume", conversation_id, _FORCE_FLAG],
-            env=cli_env(profile=profile),
+            env=cli_env(config_home=tmp_path / "config"),
             cwd=str(pwd_dir),
         )
         try:
@@ -370,7 +353,7 @@ def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
 
         cold_resume = spawn_cli_background(
             [*base, "--resume", conversation_id, _FORCE_FLAG],
-            env=cli_env(profile=profile),
+            env=cli_env(config_home=tmp_path / "config"),
             cwd=str(pwd_dir),
         )
         try:
@@ -395,7 +378,6 @@ def test_cursor_native_cli_resume_warns_when_terminal_was_killed(
 def test_cursor_native_cli_exposes_triune_mcp_tools(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """``triune cursor`` wires Triune tools into Cursor's native MCP client.
 
@@ -408,17 +390,13 @@ def test_cursor_native_cli_exposes_triune_mcp_tools(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the launch cwd.
-    :param request: Pytest request — reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    if not profile:
-        pytest.skip("requires --profile (e.g. --profile oss) for the test server")
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
 
     triune = str(triune_console_script())
-    env = cli_env(profile=profile)
+    env = cli_env(config_home=tmp_path / "config")
     handle = spawn_cli_background(
         [triune, "cursor", "--server", resume_test_server, _FORCE_FLAG],
         env=env,
@@ -490,7 +468,6 @@ def test_cursor_native_cli_exposes_triune_mcp_tools(
 def test_cursor_native_cli_mcp_can_call_sys_tool(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """Cursor-native's generated Triune MCP server can call ``sys_*`` tools.
 
@@ -499,15 +476,12 @@ def test_cursor_native_cli_mcp_can_call_sys_tool(
     generated stdio server rather than model-steered prose, so it deterministically
     proves the Cursor-native MCP wiring can execute relayed ``sys_*`` tools.
     """
-    profile = request.config.getoption("--profile")
-    if not profile:
-        pytest.skip("requires --profile (e.g. --profile oss) for the test server")
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
 
     triune = str(triune_console_script())
-    env = cli_env(profile=profile)
+    env = cli_env(config_home=tmp_path / "config")
     handle = spawn_cli_background(
         [triune, "cursor", "--server", resume_test_server, _FORCE_FLAG],
         env=env,
@@ -601,7 +575,6 @@ def _poll_for_file_marker(path: Path, *, marker: str, timeout: float) -> None:
 def test_cursor_native_cli_tool_approval_surfaced_as_elicitation(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """A cursor-native tool-approval prompt surfaces as a web elicitation card.
 
@@ -625,10 +598,7 @@ def test_cursor_native_cli_tool_approval_surfaced_as_elicitation(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the launch cwd.
-    :param request: Pytest request — reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    assert profile, "this test requires --profile (e.g. --profile oss) for the test server"
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -640,7 +610,7 @@ def test_cursor_native_cli_tool_approval_surfaced_as_elicitation(
     # runner-side TUI-mirror can surface it as a web elicitation.
     handle = spawn_cli_background(
         [triune, "cursor", "--server", resume_test_server],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:
@@ -709,7 +679,6 @@ def _items_text(client: httpx.Client, conversation_id: str) -> str:
 def test_cursor_native_cli_same_cwd_launch_does_not_duplicate(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """A second cursor-native launch in the same cwd does not duplicate the chat.
 
@@ -723,10 +692,7 @@ def test_cursor_native_cli_same_cwd_launch_does_not_duplicate(
 
     :param resume_test_server: Base URL of the allow-list-free test server.
     :param tmp_path: Per-test temp dir; its ``pwd`` subdir is the shared cwd.
-    :param request: Pytest request — reads ``--profile`` for the test server.
     """
-    profile = request.config.getoption("--profile")
-    assert profile, "this test requires --profile (e.g. --profile oss) for the test server"
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -734,7 +700,9 @@ def test_cursor_native_cli_same_cwd_launch_does_not_duplicate(
 
     triune = str(triune_console_script())
     base = [triune, "cursor", "--server", resume_test_server, _FORCE_FLAG]
-    first = spawn_cli_background(base, env=cli_env(profile=profile), cwd=str(pwd_dir))
+    first = spawn_cli_background(
+        base, env=cli_env(config_home=tmp_path / "config"), cwd=str(pwd_dir)
+    )
     second: PtyHandle | None = None
     try:
         conv1 = wait_for_conversation_id(first, timeout=_CONV_ID_TIMEOUT)
@@ -743,7 +711,9 @@ def test_cursor_native_cli_same_cwd_launch_does_not_duplicate(
                 client, conversation_id=conv1, harness="cursor", timeout=_TERMINAL_READY_TIMEOUT
             )
             # Second launch in the SAME cwd → a distinct conversation, same chat.
-            second = spawn_cli_background(base, env=cli_env(profile=profile), cwd=str(pwd_dir))
+            second = spawn_cli_background(
+                base, env=cli_env(config_home=tmp_path / "config"), cwd=str(pwd_dir)
+            )
             conv2 = wait_for_conversation_id(second, timeout=_CONV_ID_TIMEOUT)
             assert conv2 != conv1, "second launch reused the first conversation id"
             wait_for_terminal_ready(

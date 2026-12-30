@@ -231,7 +231,7 @@ def mint_delegated_token(
     :param user_id: The Triune identity the token acts as (``sub``).
     :param cookie_secret: HMAC key for HS256 signing.
     :param ttl_seconds: Token lifetime in seconds (kept short — ≤ 1 h).
-    :param provider: Identity provider name (informational claim).
+    :param provider: Active auth source for the grant.
     :param grant_id: The grant id, or ``None`` for a client-credentials
         token (no ``grant_id`` claim is emitted). Required keyword with no
         default: omitting it must be a deliberate statement, since a token

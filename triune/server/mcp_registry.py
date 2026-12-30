@@ -103,7 +103,7 @@ class McpService(BaseModel):
     title: str
     description: str = ""
     url: str
-    auth: Literal["none", "bearer", "oauth", "github", "databricks"] = "bearer"
+    auth: Literal["none", "bearer", "oauth", "github"] = "bearer"
     oauth: OAuthConfig | None = None
     allowed_users: list[str] | None = None
     tools: list[str] = Field(min_length=1)
@@ -300,7 +300,7 @@ class McpRegistry:
     async def token(self, service: McpService, user_id: str, app_state: Any) -> str | None:
         if service.auth == "none":
             return None
-        if service.auth in {"github", "databricks"}:
+        if service.auth == "github":
             from triune.server.connections_registry import connection_providers
 
             provider = next(p for p in connection_providers() if p.name == service.auth)

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Tests for the window-open policy (src/popupPolicy.js), run with
 // `node --test`. Pure function — no Electron needed. Security property:
 // page content must NEVER get an arbitrary URL opened in a chromeless
@@ -9,7 +10,7 @@ const assert = require("node:assert/strict");
 
 const { decideWindowOpen, OAUTH_POPUP_ORIGINS, WEB_SCHEMES } = require("../src/popupPolicy");
 
-const PINNED = "https://my-workspace.cloud.databricks.com";
+const PINNED = "https://team.example";
 
 /** The exact shape web-shared's useForeignOauth window.open produces. */
 const OAUTH_FEATURES = "width=680,height=540,left=200,top=100";
@@ -39,7 +40,7 @@ describe("popupPolicy — OAuth popup allow", () => {
     }
   });
 
-  it("allows a popup back to the pinned origin itself (workspace-hosted popup pages)", () => {
+  it("allows a popup back to the pinned origin itself (server-hosted popup pages)", () => {
     const decision = decideWindowOpen(
       popupDetails({ url: `${PINNED}/oauth/callback` }),
       pinnedContext(),

@@ -23,7 +23,6 @@ import psutil
 import pytest
 import yaml
 
-from tests._helpers.https_server import enable_https
 from tests._helpers.native_session import create_native_session
 from triune.harnesses.antigravity_native.bridge import bridge_dir_for_bridge_id, read_tmux_info
 
@@ -47,9 +46,8 @@ def _wait(check, message: str, timeout: float = 90):
     raise AssertionError(message)
 
 
-@pytest.mark.parametrize("databricks", [False, True], ids=["direct", "databricks"])
 def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
-    tmp_path: Path, databricks: bool, page, built_spa
+    tmp_path: Path, page, built_spa
 ) -> None:
     """Read a file, reload/recall, then stop and resume the owned terminal.
 
@@ -63,12 +61,6 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
     tool_completed = threading.Event()
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    if databricks:
-        shadow_package = workspace / "triune"
-        shadow_package.mkdir()
-        (shadow_package / "__init__.py").write_text(
-            "raise RuntimeError('The gateway supervisor imported workspace code')\n"
-        )
     tool_file = workspace / "gateway-tool-check.txt"
     tool_file.write_text("GATEWAY_TOOL_RESULT\n")
 
@@ -76,39 +68,9 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def do_GET(self) -> None:
-            if (
-                not self.path.startswith("/api/2.1/unity-catalog/model-services?")
-                or self.headers.get("Authorization") != "Bearer gateway-test-key"
-            ):
-                self.send_error(403)
-                return
-            payload = json.dumps(
-                {
-                    "model_services": [
-                        {"name": "model-services/system.ai.gemini-3-1-pro"},
-                        {"name": "model-services/system.ai.gemini-3-1-flash-lite"},
-                    ]
-                }
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
         def do_POST(self) -> None:
-            prefix = (
-                "/ai-gateway/gemini/v1beta/models/system.ai."
-                if databricks
-                else "/gemini/v1beta/models/"
-            )
-            authenticated = (
-                self.headers.get("Authorization") == "Bearer gateway-test-key"
-                and "x-goog-api-key" not in self.headers
-                if databricks
-                else self.headers.get("x-goog-api-key") == "gateway-test-key"
-            )
+            prefix = "/gemini/v1beta/models/"
+            authenticated = self.headers.get("x-goog-api-key") == "gateway-test-key"
             if (
                 not self.path.startswith(prefix)
                 or ":streamGenerateContent" not in self.path
@@ -186,18 +148,21 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
             self.end_headers()
             self.wfile.write(body)
 
+    home = tmp_path / "home"
+    home.mkdir()
     env = {
         key: value
         for key, value in os.environ.items()
-        if key in {"PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG"}
+        if key in {"PATH", "USER", "SHELL", "TMPDIR", "LANG"}
     }
     env.update(
         {
             "PYTHONPATH": str(_ROOT),
+            "HOME": str(home),
             "TRIUNE_CONFIG_HOME": str(tmp_path / "config"),
             "TRIUNE_DATA_DIR": str(tmp_path / "data"),
             "TRIUNE_DISABLE_KEYRING": "1",
-            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_AUTH_ENABLED": "0",
             "TRIUNE_LOCAL_SINGLE_USER": "1",
             "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
@@ -221,37 +186,14 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
         )
 
     with ThreadingHTTPServer(("127.0.0.1", 0), GeminiHandler) as gateway:
-        if databricks:
-            env.update(enable_https(gateway, tmp_path / "tls"))
         thread = threading.Thread(target=gateway.serve_forever, daemon=True)
         thread.start()
         try:
             endpoint = f"http://127.0.0.1:{gateway.server_port}/gemini"
-            if databricks:
-                profile_file = tmp_path / "databrickscfg"
-                profile_file.write_text(
-                    "[gateway-test]\n"
-                    f"host = https://localhost:{gateway.server_port}\n"
-                    "token = gateway-test-key\nauth_type = pat\n"
-                )
-                profile_file.chmod(0o600)
-                env.update(
-                    {
-                        "DATABRICKS_CONFIG_FILE": str(profile_file),
-                        "DATABRICKS_HOST": f"https://localhost:{gateway.server_port}/ambient",
-                        "DATABRICKS_TOKEN": "ambient-wrong-token",
-                        "DATABRICKS_CLIENT_ID": "ambient-client",
-                        "DATABRICKS_CLIENT_SECRET": "ambient-secret",
-                        "DATABRICKS_AUTH_TYPE": "oauth-m2m",
-                        "DATABRICKS_CONFIG_PROFILE": "wrong-profile",
-                    }
-                )
             result = cli(
                 "setup",
                 stdin="\n".join(
-                    ["7", "3", "1", "3", "gateway-test", "q", "q", "q"]
-                    if databricks
-                    else [
+                    [
                         "7",
                         "3",
                         "1",
@@ -272,16 +214,7 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
             config_text = (tmp_path / "config/config.yaml").read_text()
             assert "gateway-test-key" not in config_text
             config = yaml.safe_load(config_text)
-            if databricks:
-                from triune.onboarding.provider_config import load_providers
-
-                provider = config["providers"]["databricks-gemini-gateway-test"]
-                assert provider["profile"] == "gateway-test"
-                assert load_providers(config)[
-                    "databricks-gemini-gateway-test"
-                ].default_families == {"gemini"}
-            else:
-                assert config["providers"]["test-gemini"]["gemini"]["base_url"] == endpoint
+            assert config["providers"]["test-gemini"]["gemini"]["base_url"] == endpoint
             # The new daemon must read the Gemini credentials saved by setup.
             assert "GEMINI_API_KEY" not in env and "GOOGLE_GEMINI_BASE_URL" not in env
             result = cli("host", "--background", "--non-interactive")
@@ -423,22 +356,21 @@ def test_setup_gateway_reaches_real_agy_through_fresh_local_daemon(
             thread.join(timeout=5)
 
 
-@pytest.mark.parametrize("failure", ["missing-secret", "incompatible-url", "malformed-profile"])
+@pytest.mark.parametrize("failure", ["missing-secret", "incompatible-url"])
 def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, built_spa, failure):
     """A fresh host reports credentials invalidated after its readiness handshake."""
     from playwright.sync_api import expect
 
     config_dir = tmp_path / "config"
     config_dir.mkdir()
-    profile_file = tmp_path / "databrickscfg"
-    profile_file.write_text("")
+    home = tmp_path / "home"
+    home.mkdir()
     env = {
         key: value
         for key, value in os.environ.items()
         if key
         in {
             "PATH",
-            "HOME",
             "USER",
             "SHELL",
             "TMPDIR",
@@ -448,36 +380,31 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
     env.update(
         {
             "PYTHONPATH": str(_ROOT),
+            "HOME": str(home),
             "TRIUNE_CONFIG_HOME": str(config_dir),
             "TRIUNE_DATA_DIR": str(tmp_path / "data"),
             "TRIUNE_DISABLE_KEYRING": "1",
-            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_AUTH_ENABLED": "0",
             "TRIUNE_LOCAL_SINGLE_USER": "1",
             "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
-            "DATABRICKS_CONFIG_FILE": str(profile_file),
         }
     )
     entry = {
         "kind": "gateway",
         "default": ["gemini"],
         "gemini": {
-            "base_url": "https://gateway.example/gemini",
+            "base_url": "http://127.0.0.1:9/gemini",
             "api_key_ref": "keychain:missing",
         },
     }
     expected = "no stored secret"
     if failure == "incompatible-url":
-        entry["gemini"] = {"base_url": "https://api.openai.com/v1", "api_key": "fake"}
-        expected = "OpenAI Responses"
-    if failure == "malformed-profile":
-        entry = {
-            "kind": "databricks",
-            "profile": "broken",
-            "native_gemini": True,
-            "default": ["gemini"],
+        entry["gemini"] = {
+            "base_url": "https://models.example.test/v1/responses",
+            "api_key": "private-fixture-key",
         }
-        expected = "Repair ~/.databrickscfg"
+        expected = "OpenAI Responses"
     config_path = config_dir / "config.yaml"
     config_path.write_text(
         yaml.safe_dump(
@@ -487,8 +414,8 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
                         "kind": "key",
                         "default": ["gemini"],
                         "gemini": {
-                            "base_url": "https://generativelanguage.googleapis.com",
-                            "api_key": "fake",
+                            "base_url": "http://127.0.0.1:9/gemini",
+                            "api_key": "private-fixture-key",
                         },
                     }
                 }
@@ -528,8 +455,6 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
             host = _wait(online_host, "fresh host did not connect")
             # Readiness is cached; launch must revalidate changed saved credentials.
             config_path.write_text(yaml.safe_dump({"providers": {"selected": entry}}))
-            if failure == "malformed-profile":
-                profile_file.write_text("token = private-malformed-secret\n")
             created = create_native_session(
                 client,
                 str(client.base_url).rstrip("/"),
@@ -549,10 +474,10 @@ def test_saved_credential_error_visible_through_fresh_daemon(tmp_path, page, bui
             ).to_be_visible()
             body = page.locator("body").inner_text()
             assert "see the runner log" not in body
-            assert "private-malformed-secret" not in body
+            assert "private-fixture-key" not in body
             assert not list((tmp_path / "data/crashes").glob("crash-*.md"))
             for log in (tmp_path / "data/logs").rglob("*.log"):
-                assert "private-malformed-secret" not in log.read_text()
+                assert "private-fixture-key" not in log.read_text()
     finally:
         # Capture children even if background-host registration failed.
         pidfile = tmp_path / "data/local_server.pid"

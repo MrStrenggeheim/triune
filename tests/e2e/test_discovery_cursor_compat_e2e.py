@@ -42,7 +42,6 @@ def test_session_list_cursor_round_trips_through_runner_and_old_server(
         name=f"discovery-cursor-{suffix}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="Follow the scripted tool calls exactly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

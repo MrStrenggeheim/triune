@@ -17,7 +17,7 @@ implements them separately, so a fix for one harness does not reach the others.
   authors can keep or replace Pi's base prompt and disable automatic context files.
 - `launch-cli`: `triune <name>` starts the harness in the user's terminal with
   a Triune session behind it.
-- `gemini-gateways`: configure native Gemini URL/key or Databricks profile routing,
+- `gemini-gateways`: configure native Gemini URL/key routing,
   repair conflicting defaults, and keep the connection across tool turns.
 - `needs-auth`: The picker can hide unconfigured harnesses.
   When setup is available, **Set up** opens the guided dialog for a harness that needs credentials.
@@ -447,7 +447,7 @@ the extra fields. Resolver and raw-tunnel checks:
 
 **Native agy gateways (own environment):** `triune setup` → Antigravity →
 Configure native agy API key / gateway → Add a credential offers a native Gemini
-URL/key or a local Databricks profile. The gateway must speak native Gemini;
+URL/key pair or a Google API key. The gateway must speak native Gemini.
 OpenAI Responses and Chat Completions endpoints are not supported.
 `tests/e2e_ui/shells/test_antigravity_gateway_setup.py` owns fresh daemon/host
 processes and a fake Gemini upstream. With agy and tmux installed, run
@@ -663,8 +663,7 @@ Cross-harness journeys:
   listing (the provider is certain no model can serve the harness) grays out
   the harness row and blocks launch; agent rows are never grayed out. The
   connected-host picker catalog and bound (`inference_models`) targets are
-  unchanged. Databricks codex launch discovery skips models whose
-  `supported_api_types` list omits `codex/v1/responses`.
+  unchanged.
 - **`model-and-effort`, Codex runtime settings:**
   `tests/e2e/test_codex_native_supported_efforts_e2e.py::test_codex_clamps_unsupported_effort`,
   `tests/e2e/test_codex_native_supported_efforts_e2e.py::test_codex_preserves_supported_effort`,

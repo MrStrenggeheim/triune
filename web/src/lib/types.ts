@@ -634,11 +634,11 @@ export interface NativeReasoningEffortOption {
 
 /** Non-secret provenance for the configuration serving a model. */
 export interface ModelConfigurationSource {
-  /** Stable provider category, e.g. `subscription`, `databricks`, or `gateway`. */
+  /** Stable provider category, e.g. `subscription`, `key`, or `gateway`. */
   kind: string;
   /** Compact composer label, e.g. `Subscription` or `Workspace`. */
   label: string;
-  /** Specific configured source, e.g. a provider name or Databricks profile. */
+  /** Specific configured source, e.g. a provider name. */
   name?: string;
   /** Non-secret endpoint host, when the provider has one. */
   host?: string;

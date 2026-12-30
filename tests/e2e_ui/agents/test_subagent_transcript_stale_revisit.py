@@ -17,7 +17,7 @@ child conversation renders empty — no output, no thoughts — and only a full
 page refresh makes the transcript appear.
 
 The trigger is the child's live SSE tail silently delivering nothing. That is
-a real state of the reported deployment (sharded Databricks Apps): per
+possible when a deployment runs several replicas. Per
 ``bindStream``'s own comment in ``web/src/store/chatStore.ts``, a session
 stream that opens unkeyed routes to the wrong replica and "silently delivers
 nothing", and the host-resolve mitigation is explicitly best-effort (a failed

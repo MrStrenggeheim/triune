@@ -114,8 +114,7 @@ async def test_post_session_usage_records_gen_ai_token_attributes(
     A native turn runs to completion in the terminal, so the harness
     executor's ``TurnComplete`` reports no usage and the agent span closes
     without token attributes. This post is where the real counts are known,
-    so it must record them or the session's tokens stay invisible to
-    MLflow / any OTel backend.
+    so it must record them for the configured OpenTelemetry backend.
     """
     async with _ok_usage_client() as client:
         await forwarder._post_external_session_usage(

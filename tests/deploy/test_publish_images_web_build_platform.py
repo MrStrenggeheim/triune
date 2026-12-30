@@ -153,6 +153,10 @@ def test_operator_builds_use_the_checkout_or_an_explicit_image() -> None:
     assert railway["dockerfilePath"] == fly["dockerfile"] == "deploy/docker/Dockerfile"
     assert "image" not in fly
     assert render["dockerContext"] == "." and _ROOT / render["dockerfilePath"] == _DOCKERFILE
+    settings = {entry["key"]: entry for entry in render["envVars"]}
+    assert settings["TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME"]["value"] == "admin"
+    password = "TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD"
+    assert settings[password] == {"key": password, "sync": False}
     deployment = yaml.safe_load((_ROOT / "deploy/kubernetes/base/deployment.yaml").read_text())
     server = deployment["spec"]["template"]["spec"]["containers"][0]
     assert server["image"] == "registry.invalid/triune-server:replace-me"

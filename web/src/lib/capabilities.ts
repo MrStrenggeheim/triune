@@ -3,24 +3,16 @@
 /**
  * Runtime capabilities probe.
  *
- * Hits ``GET /v1/info`` once at app boot to learn what the server
- * supports — currently just whether the accounts auth provider is
- * active. The SPA uses the result to decide whether to register
- * ``/login`` / ``/register`` / ``/members`` routes and whether to
- * render the ``AccountMenu``.
- *
- * This is the single gate for accounts UI in the SPA. When the
- * internal hosted product (header / OIDC) syncs from this repo
- * and serves this bundle, ``/v1/info`` returns
- * ``accounts_enabled: false`` and none of the accounts routes
- * are reachable — the bundle behaves identically to a pre-PR-2008
- * build for those deploys.
+ * The shared boot probe discovers server features including account
+ * routes and durable message delivery before the SPA starts.
  *
  * Mirrors the ``identity.ts`` resolve-once-then-cache pattern.
  * Unauthed by design — must work before any cookie is present.
  */
 
+import { BOOT_PROBE_TIMEOUT_MS } from "./bootCapabilities";
 import { hostFetch } from "./host";
+import { isMobileStoreRelease } from "./nativeBridge";
 
 /**
  * Server session-sharing policy (mirrors the backend ``SharingMode``):
@@ -37,10 +29,7 @@ const SHARING_MODES: readonly SharingMode[] = ["on", "read_only", "restricted_re
 /**
  * Which router can back a Smart Routing pick on this server.
  *
- * ``external`` is the Databricks AI-Gateway ``task_v1`` router (only usable for
- * a harness family the host runs through the gateway); ``oss`` is the built-in
- * judge, which needs no gateway backing. A server that predates the field
- * reports neither, so the parser degrades from ``smart_routing_enabled``.
+ * The server reports the configured external router and built-in judge.
  */
 export interface SmartRoutingSources {
   external: boolean;
@@ -202,13 +191,7 @@ export interface ServerInfo {
   /** Queued follow-ups are accepted and dispatched without an open client. */
   durable_message_queue?: boolean;
   /**
-   * Short name of the backing sandbox provider (e.g. ``"modal"``,
-   * ``"databricks"``) used to label the new-session sandbox option per
-   * provider ("Modal Sandbox" / "Databricks Sandbox"). ``null`` when
-   * the server names no provider (e.g. an embedding deployment that
-   * left it unset), in which case the UI shows the generic
-   * "New Sandbox" label. Only meaningful when
-   * ``managed_sandboxes_enabled`` is true.
+   * Provider ID for managed sandboxes. A missing ID uses the generic label.
    */
   sandbox_provider: string | null;
   /**
@@ -229,7 +212,7 @@ export interface ServerInfo {
   >;
   /**
    * Connection providers this deploy has wired (config + store present),
-   * e.g. ``["github"]`` or ``["github", "databricks"]``. Non-empty shows the
+   * e.g. ``["github"]`` or ``["github", "mcp"]``. Non-empty shows the
    * Sandbox Integrations nav; the SPA renders one panel per provider via
    * CONNECTION_PANELS. Adding a provider adds a string here, not a new flag.
    */
@@ -262,12 +245,7 @@ export interface ServerInfo {
    */
   smart_routing_enabled: boolean;
   /**
-   * Which router backs Smart Routing on this server — the external Databricks
-   * AI-Gateway ``task_v1`` router, the built-in judge, or both. Only the
-   * external router needs the host's harness family on the gateway, so this is
-   * what decides whether an off-gateway family can still be routed. A server
-   * that predates the field reports neither, and the parser degrades from
-   * ``smart_routing_enabled``.
+   * Available routing sources, in order of preference.
    */
   smart_routing_sources: SmartRoutingSources;
   /**
@@ -461,8 +439,28 @@ export function customAgentsSettingsEnabled(info: ServerInfo | "loading"): boole
 let cachedServerInfo: ServerInfo | null = null;
 let pendingServerInfo: Promise<ServerInfo> | null = null;
 
+async function fetchServerInfo(): Promise<Response> {
+  // Manual redirects keep sign-in redirects distinguishable from network failures.
+  const init = { redirect: "manual" } as const;
+  try {
+    const response = await hostFetch("/v1/info", init);
+    if (response.redirected || ![500, 502, 503, 504].includes(response.status)) return response;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return response;
+  } catch (error) {
+    // Store builds force redirect: error, which also rejects with TypeError.
+    if (
+      !(error instanceof TypeError) ||
+      "status" in error ||
+      isMobileStoreRelease() ||
+      (typeof navigator !== "undefined" && navigator.onLine === false)
+    )
+      throw error;
+  }
+  return hostFetch("/v1/info", { ...init, signal: AbortSignal.timeout(BOOT_PROBE_TIMEOUT_MS) });
+}
+
 /**
- * Fetch ``/v1/info`` once and cache the result.
+ * Share a single probe, including at most one transient retry, and cache the result.
  *
  * Resolves to ``FALLBACK_SERVER_INFO`` on any failure (network error, non-JSON,
  * 5xx). The frontend treats "no probe result" as "accounts is
@@ -474,10 +472,7 @@ export async function resolveServerInfo(): Promise<ServerInfo> {
   if (pendingServerInfo !== null) return pendingServerInfo;
   pendingServerInfo = (async () => {
     try {
-      // Route through the host transport (`hostFetch`) so the embed hits the
-      // proxied triune API; standalone `hostFetch` falls back to plain
-      // `fetch("/v1/info")`, preserving the original behavior.
-      const res = await hostFetch("/v1/info");
+      const res = await fetchServerInfo();
       if (res.ok) {
         const data = (await res.json()) as Partial<ServerInfo>;
         const smartRoutingEnabled = data.smart_routing_enabled === true;
@@ -588,7 +583,6 @@ export function isSingleUserMode(info: ServerInfo | "loading"): boolean {
  */
 const SANDBOX_PROVIDER_NAMES: Record<string, string> = {
   modal: "Modal",
-  databricks: "Databricks",
   daytona: "Daytona",
   e2b: "E2B",
 };
@@ -596,7 +590,7 @@ const SANDBOX_PROVIDER_NAMES: Record<string, string> = {
 /**
  * Label for the new-session sandbox option, named per provider.
  *
- * Returns e.g. "Modal Sandbox" or "Databricks Sandbox" when the
+ * Returns e.g. "Modal Sandbox" when the
  * server reports a provider, and the generic "New Sandbox" when it
  * names none (``null``) — the same wording the UI used before
  * providers were surfaced.

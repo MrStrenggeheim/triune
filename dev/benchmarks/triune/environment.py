@@ -2,7 +2,7 @@
 """Benchmark environment lifecycle.
 
 :class:`BenchEnvironment` is an async context manager that stands up a real
-Triune ``server`` with no Databricks credentials. Two modes:
+Triune ``server`` without external credentials. Two modes:
 
 - ``with_runner=False`` (default): server + SQLite DB only. Enough for the
   HTTP/API journeys, which never drive an agent turn.
@@ -50,8 +50,7 @@ from tests._helpers.compat import (
     runner_executable,
     server_executable,
 )
-from triune.cli_auth import DATABRICKS_EXTRA_HEADERS_ENV_VAR
-from triune.debug_logging import PRIMARY_SESSION_ID_ENV_VAR, SERVER_URL_ENV_VAR, USER_ID_ENV_VAR
+from triune.debug_logging import PRIMARY_SESSION_ID_ENV_VAR, USER_ID_ENV_VAR
 from triune.host.daemon_lifecycle import DAEMON_CONFIG_SIG_ENV_VAR
 from triune.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR
 from triune.process_logging import PROCESS_LOG_FILE_ENV_VAR
@@ -95,11 +94,11 @@ _STOP_GRACE_S = 8.0
 # caller's session, server, or log file. Tuning knobs are kept.
 _CALLER_SESSION_ENV_VARS = frozenset(
     {
-        SERVER_URL_ENV_VAR,
+        "RUNNER_SERVER_URL",
         PROCESS_LOG_FILE_ENV_VAR,
         USER_ID_ENV_VAR,
         PRIMARY_SESSION_ID_ENV_VAR,
-        DATABRICKS_EXTRA_HEADERS_ENV_VAR,
+        "TRIUNE_REMOTE_AUTH_TOKEN",
         HOST_ID_ENV_VAR,
         HOST_NAME_ENV_VAR,
         HOST_TOKEN_ENV_VAR,
@@ -119,7 +118,6 @@ _CALLER_SESSION_ENV_VARS = frozenset(
         ZYGOTE_HARNESS_FD_ENV_VAR,
         # No public constant, or defined in a module too heavy to import here.
         "TRIUNE_RUNNER_TUNNEL_TOKEN",
-        "TRIUNE_REMOTE_AUTH_TOKEN",
         "TRIUNE_HARNESS_TMP_PARENT",
         "TRIUNE_HARNESS_AUTH_TOKEN",
         # Stamped for native harnesses' policy hooks.
@@ -762,8 +760,7 @@ class BenchEnvironment:
         returns that identity WITHOUT reading or writing any ``config.yaml``, so
         the daemon never touches the developer's real ``~/.triune`` (nor
         collides with a sibling bench leg). ``--non-interactive`` keeps it from
-        ever launching a browser login (moot for the loopback server, which is
-        not Databricks-fronted, but explicit for CI). The daemon self-registers
+        ever launching a browser login in CI. The daemon self-registers
         over loopback (single-user ``RESERVED_USER_LOCAL`` owner, no token) and
         launches runners on demand when the server sends ``host.launch_runner``.
         """

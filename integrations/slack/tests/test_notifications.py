@@ -66,26 +66,12 @@ def test_session_web_link_plain_server() -> None:
     assert notifier._session_web_link("conv_abc") == "http://localhost:6767/c/conv_abc"
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5b129b4511c174"
-)
-def test_session_web_link_maps_workspace_api_mount_to_ui() -> None:
-    """A workspace-hosted API mount links to the /triune web UI, keeping ?o=.
-
-    The bot is configured with the API proxy mount
-    (``https://<ws>/api/2.0/triune``), but that mount answers JSON — the
-    conversation page lives on the workspace SPA mount. The ``?o=<org>``
-    selector must survive so multi-workspace hosts open the right workspace.
-    """
+def test_session_link_preserves_mount_and_escapes_session_id() -> None:
     import logging
 
     from triune_slack.notifications import SlackNotifier
 
     notifier = SlackNotifier(
-        server_url="https://ws.databricks.com/api/2.0/triune?o=123",
-        logger=logging.getLogger("test"),
+        server_url="https://triune.example.org/team/", logger=logging.getLogger("test")
     )
-    assert (
-        notifier._session_web_link("conv_abc")
-        == "https://ws.databricks.com/triune/c/conv_abc?o=123"
-    )
+    assert notifier._session_web_link("a/b?c") == "https://triune.example.org/team/c/a%2Fb%3Fc"

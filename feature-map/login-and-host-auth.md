@@ -1,58 +1,43 @@
 # Login and host authentication
 <!-- Modified for Triune. -->
 
-Users sign the CLI in to a Triune server with `triune login`, and register
-their machine as a host with `triune host` so sessions can run on it. The
-sign-in flow depends on the server: an accounts server asks for a username and
-password, an OIDC server uses a browser ticket, a header-mode server needs no
-login, and a Databricks-fronted server uses the user's Databricks workspace
-credentials. Databricks credentials come in several kinds, and which one a host
-actually uses decides how it behaves when a token expires. Applications can
-also embed Triune with their own authentication provider; their users should
-be able to write resources without a separate Triune account.
+Use `triune login <server-url>` to sign in, then `triune host <server-url>` to register the execution machine.
+Keep the reverse proxy path in both commands, for example `https://chat.example.org/team`.
+The [server URL parser](../triune/util/server_url.py) uses the API base, without a query selector.
+
+| [Server mode](../triune/server/auth.py) | How the user signs in |
+| --- | --- |
+| `accounts` | Enter a Triune username and password. |
+| `oidc` | Sign in through the browser and approve the CLI ticket. |
+| `header` | The trusted upstream proxy supplies the authenticated identity. |
+
+See [OIDC configuration](../deploy/README.md#single-sign-on-oidc) for issuer, client, callback and cookie settings.
+The proxy must strip client-supplied identity headers and prevent direct access to the header-authenticated backend.
+Keep unauthenticated single-user servers confined to a trusted local machine.
 
 ## Sub-features
 
 - `login-auto-detect`: `triune login <url>` detects the server's sign-in mode.
-  States: accounts, OIDC, header mode, Databricks-fronted, and a workspace URL
-  with an org selector.
-- `workspace-selector-validation`: a URL's `?o=` routes the current command
-  without replacing saved login details. Login and launch auth probes compare
-  it with the server's workspace header, even on HTTP 200; a mismatch names both
-  workspaces and asks for the full URL. Only successful verification saves the
-  selector. Servers without the header retain their existing login behavior.
+- `server-url-validation` rejects unsupported selectors before changing the saved login.
 - `cli-browser-ticket-consent`: an OIDC sign-in opens a ticket-specific browser
   login and then an **Authorize sign-in** page. Compare its code with the CLI,
   choose **Approve** to complete sign-in, or **Deny** to stop it. Signing in
   without approving leaves the CLI waiting. Older clients open an upgrade page
   and cannot start a new session until updated.
-- `databricks-credential-kind`: the host authenticates with a user OAuth login
-  made by the Databricks CLI, a personal access token, or a machine-to-machine
-  service principal. Each is its own state to reproduce.
-- `profile-selection`: when several Databricks profiles match the workspace, the
-  person's own profile wins over a service principal.
-- `expired-credential`: an expired or revoked Databricks credential leads to a
-  re-authentication prompt. When a newly launched runner explicitly reports a
+- `expired-credential` requires a new login when renewal is unavailable or refused.
+  When a newly launched runner explicitly reports a
   pending host sign-in, its first message waits on that same runner until the
   sign-in finishes or its bounded wait expires.
 - `proxy-env`: login detects the right mode even with HTTP proxy variables set.
 - `host-lifecycle`: register in the foreground or background, run as a per-user
   system service, and check status, stop, stop a session, or reset the host ID.
-  A machine runs one host per host ID and Databricks workspace, even through
-  two URLs for it, once the workspace ID is known from the server or a login
-  record; otherwise (a non-Databricks server, or an unreachable server with no
-  login record) daemons stay per URL. A second background daemon yields and
-  `host --background` or `start` reports the running one, a foreground `host`
-  refuses after retrying for about 6 s, and a service host waits until the
-  other daemon stops. If the server reports the running daemon's host offline,
-  a launch doesn't reuse it; it refuses and names the login and `host stop`
-  commands that fix it. Without file locks (Windows), daemons check only each
-  other's records, so two that start at the same moment can both connect.
-- `host-inline-login`: `triune host` against a Databricks-fronted server that
-  the user is not signed in to runs the login flow first; `--non-interactive`
-  fails with the login command instead. States: missing Databricks SDK extra,
-  missing Databricks CLI, first browser login followed by host registration,
-  and a saved login reused on the next invocation.
+- `daemon-isolation` keeps host records and locks specific to the normalized server URL.
+  A different base path is a separate target.
+- `bearer-renewal` uses [load_token and refresh_stored_token](../triune/cli_auth.py) for the selected server.
+  Clients that can renew use the login-issued grant at `/oauth/token` and persist the replacement token.
+- `host-routing` sends `X-Triune-Slice-Key` only with `TRIUNE_HOST_SLICE_KEY_ENABLED=1` and an available host ID.
+  The key selects a replica and conveys no identity or permission.
+  The [machine telemetry header](../triune/telemetry/request_headers.py) respects `TRIUNE_DISABLE_TELEMETRY=true` and `DO_NOT_TRACK=1` independently of host routing.
 - `embedded-resource-write`: an identity from a custom `AuthProvider` can
   create, rename, and reorder its own projects; unauthenticated and other users
   remain restricted.
@@ -63,16 +48,14 @@ be able to write resources without a separate Triune account.
   States: Connect with no session, Connect with a still-valid session (no
   browser), cancel mid sign-in, a refused sign-in (disallowed domain), relaunch
   (silent), session expiry while open (silent), an expired or revoked sign-in
-  (back to the connect screen with the reason), and sign-out. Accounts, header,
-  older servers, and Databricks hosts keep their previous sign-in.
+  (back to the connect screen with the reason), and sign-out.
 - `ios-oidc-browser-sign-in`: the iOS app signs in to an OIDC server in Apple's
   sign-in sheet and never shows the identity provider inside its web view.
   States: Connect with no session (sheet), Connect with a still-valid session
   (no sheet), cancel mid sign-in, a refused sign-in (disallowed domain; relaunch
   then shows the connect screen, prefilled), relaunch or a deep link (silent, or the sheet directly when nothing can renew), session
   expiry while open (silent), an expired or revoked sign-in ("Sign in again?"
-  with the reason), and sign-out. Accounts, header, older OIDC servers (ticket
-  sign-in), and Databricks hosts keep their previous sign-in.
+  with the reason), and sign-out.
 - `android-oidc-browser-sign-in`: the Android app signs in to an OIDC server in
   Auth Tab and never shows the identity provider inside its WebView. States:
   Connect with no session (Auth Tab), Connect with a still-valid session (no
@@ -80,8 +63,7 @@ be able to write resources without a separate Triune account.
   (silent, or "Sign in to <host> to continue." when nothing can renew), Android
   stopping the app while the browser is open, session expiry while open
   (silent), an expired or revoked sign-in ("Sign in again" with the reason), and
-  sign-out. Accounts, header, older OIDC servers (ticket sign-in), and
-  Databricks hosts keep their previous sign-in.
+  sign-out.
 
 ## How to get to it (user POV)
 
@@ -98,8 +80,8 @@ session whose host went offline offers reconnect (see [sessions](./sessions.md))
 **Desktop:** Connect on the setup screen (or the server selector) to an OIDC
 server; relaunching the app, New Window, deep links, and switching servers on a
 signed-in server; the app's sign-out in Settings, **Server → Sign Out of Server**
-in the native menu, and **Sign out of <server>** in the sidebar server picker (Databricks and OIDC servers; the next Connect opens
-the browser, which is how a user switches accounts).
+in the native menu, and **Sign out of <server>** in the sidebar server picker.
+For OIDC, the next Connect opens the system browser.
 
 **iOS:** Connect on the connect screen to an OIDC server; a server picked in the
 native server menu or the sidebar server picker; relaunching the app, deep links,
@@ -122,7 +104,7 @@ This entry point has no CLI login step.
 
 Preconditions: the verification instance runs a header-mode server with no
 sign-in and no host daemon, so most of this feature cannot be driven there.
-Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
+Use only temporary homes, synthetic users and isolated servers.
 
 - **Isolated CLI loop:** use [cli-setup-verify](../.claude/skills/cli-setup-verify/SKILL.md),
   which drives the real `triune` binary in a PTY with a throwaway config and
@@ -137,18 +119,8 @@ Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
 - **`proxy-env`:**
   `tests/e2e/test_login_accounts_proxy_env.py::test_login_detects_accounts_auth_despite_proxy_env`
   (starts its own accounts server; run with plain `uv run pytest`).
-- **`profile-selection`:**
-  `tests/e2e/test_host_auth_prefers_user_over_m2m_sp_e2e.py::test_resolve_auth_for_host_must_not_select_m2m_sp_over_user_profile`
-- **`workspace-selector-validation`:**
-  `tests/e2e/test_host_inline_login.py::test_login_rejects_truncated_workspace_selector`
-  runs the real CLI and local server behind the existing mock HTTPS workspace,
-  using a test-owned PAT and CA. The proxy accepts the bearer but reports a
-  different workspace. Login must fail without changing auth/config files; a
-  corrected URL must succeed. This tests CLI, HTTP and file boundaries, not a
-  live Databricks deployment. The login and backend unit suites cover cached,
-  refreshed and header-auth responses, omitted headers, and process-local routing.
-- **`expired-credential`:**
-  `tests/e2e/test_expired_databricks_credential_launch.py::test_expired_databricks_credential_offers_reauth_not_edge_403`
+- **Login and renewal** — run [login tests](../tests/cli/test_login.py) and [token tests](../tests/cli/test_cli_auth.py).
+  Check successful login, refused renewal and preservation of the old session after a malformed response.
 - **Pending host sign-in:**
   `tests/server/integration/test_session_host_launch.py::test_host_session_message_waits_for_bound_runner_before_relaunch`
   checks that the original message is forwarded once after the sign-in wait,
@@ -158,65 +130,9 @@ Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
   covers cancellation, stop, replacement, process exit and expiry. The isolated
   header-mode environment has no interactive credential source, so it cannot
   drive an actual browser reauthorization.
-- **`databricks-credential-kind`:** needs a real workspace and one test
-  profile of each kind. No e2e covers the host daemon against a real workspace.
-- **`host-lifecycle`:** run `triune host --help` and the management commands
-  inside cli-setup-verify's sandbox; the system service commands change the
-  user's login items, so only run them on a disposable machine. One host per
-  workspace: `tests/host/test_daemon_lifecycle.py` (the `test_daemon_yields_*`
-  cases, `test_daemon_without_flock_yields_to_current_workspace_record`, and
-  `test_background_daemon_loser_exits_before_connecting`),
-  `tests/host/test_cli_host.py`
-  (`test_background_commands_report_reuse_when_the_spawned_daemon_yields` and
-  the `test_foreground_host_*_workspace*` cases; offline daemons:
-  `test_same_workspace_daemon_offline_reason*` and
-  `test_host_background_reuses_same_workspace_daemon_only_when_online`), and
-  `tests/host/test_service.py::test_service_entry_waits_while_another_daemon_serves_the_workspace`.
-  A real check needs two URLs that reach one workspace, so run it only in a
-  private-network sandbox against a disposable server.
-- **Background harness credentials (own environment, installed Codex/Claude SDK):**
-  `tests/e2e/test_background_host_harness_credentials.py` compares real foreground
-  and background hosts. Saved provider env references and named passthrough keep
-  the configured harness ready; unreferenced keys remain filtered. Uses isolated
-  homes and synthetic credentials without model requests. The Claude SDK case
-  needs bubblewrap when machine-managed settings exist. This covers fresh hosts;
-  existing-daemon refresh and installed OS services need separate verification.
-  `tests/host/test_service.py::test_service_persists_explicit_host_credentials_privately`
-  checks launchd/systemd file contents and permissions with service commands mocked.
-- **`host-inline-login` (own environment, Linux):** run
-  `uv run --no-sync pytest tests/e2e/test_host_inline_login.py --reruns 0 -q`.
-  It starts an isolated real server and a local HTTPS mock workspace, then
-  drives the real Triune and Databricks CLIs through a PTY. First, with the
-  Databricks CLI absent from PATH, the command must exit with a two-line error
-  naming the missing CLI and giving an install link and retry guidance, without
-  the unrelated `triune stop` hint, opening a browser, or registering a host.
-  Restore the CLI and retry the same command and home: Chromium completes the
-  OAuth callback, the command continues to `Connected as`, and `GET /v1/hosts`
-  confirms this user's host is
-  online. Restart with the same home to confirm its host ID and login are reused
-  without a second browser authorization. Transcripts and host API snapshots
-  remain in pytest's temporary directory; use `--basetemp=/tmp/host-onboarding`
-  to keep them at a known location.
-  Prerequisites: Databricks CLI, OpenSSL, and this checkout's Playwright Chromium
-  (`uv run --no-sync playwright install chromium`). Missing prerequisites skip
-  the journey; a passing feature-map check does not run it. The regular E2E CI
-  setup does not provision the Databricks CLI or Chromium for this test.
-  This proves a mock workspace's OAuth and the real local host tunnel, not a
-  live Databricks workspace, event network, or remote-browser callback.
-- **Inline-login component variants:**
-  `tests/cli/test_login_databricks.py::test_login_apps_fails_loud_without_databricks_extra`
-  checks the SDK install hint, and
-  `tests/cli/test_login_databricks.py::test_login_apps_fails_loud_without_databricks_cli`
-  checks the missing executable in the regular unit suite without installing
-  the real Databricks CLI or browser.
-  `tests/cli/test_backend.py::test_host_remote_preflight_hints_headless`,
-  `tests/cli/test_backend.py::test_host_non_interactive_flag_forwarded_to_preflight`, and
-  `tests/cli/test_backend.py::test_host_remote_preflight_skips_when_authenticated`
-  cover headless failure, explicit suppression, and an authenticated connection.
-  These stub login/connection collaborators. The process journey above covers
-  foreground positional `host <url> --no-open`; `host --server`, background
-  host/start, system services, and desktop/mobile onboarding are separate entry
-  points and are not proved by that recording.
+- **Host lifecycle** — run [daemon tests](../tests/host/test_daemon_lifecycle.py).
+  For a manual check, start a host against an isolated server and verify it appears for the signed-in user.
+  Restart with the same home and server URL and check that its host ID is stable.
 - **`embedded-resource-write` (in-process app and real stores):**
   `tests/server/test_external_account_authority.py::test_custom_auth_project_routes_without_users`.
   Run with plain `uv run pytest`; it constructs `create_app` with a custom
@@ -254,13 +170,12 @@ Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
   `ServerManifestTest.kt` in `web/android/app/src/test/java/io/github/mrstrenggeheim/triune/android/`;
   server flow: `tests/server/integration/test_oidc_native_login.py`.
 - **Desktop sign-out (Server menu and sidebar picker):** connect the desktop to an
-  OIDC server or a Databricks workspace, choose **Server → Sign Out of Server**,
+  OIDC server, choose **Server → Sign Out of Server**,
   and confirm every window on it returns to the server selector without a message
   and the next Connect opens the browser. An incomplete sign-out still shows an error.
   The sidebar picker's **Sign out of <server>** needs a
   server serving this checkout's web build. Component tests: the
-  "signs a workspace out…", "Server → Sign Out of Server…", and "holds a
-  connection that starts during sign-out…" cases in `web/electron/test/main.test.js`,
+  sign-out and connection cases in `web/electron/test/main.test.js`,
   and `web/src/shell/SidebarServerPicker.test.tsx`.
 
 ## Gotchas
@@ -269,14 +184,7 @@ Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
   changing forwarded credentials. `host enable` saves explicitly forwarded values
   in plaintext in the per-user service definition, readable only by its owner
   (0600), so the service can retain them across logins.
-- **Find out which credential kind the reporter's host uses before trusting a
-  root cause.** A user OAuth login refreshes itself and a personal access
-  token does not, so a story about a "stale pinned token" can be true for one
-  kind and impossible for the other. Check the reporter's host sign-in record
-  and profile, and reproduce with that same kind.
-- A machine-to-machine service principal always authenticates, so a check that
-  "the host signed in" passes even when the wrong identity was chosen. Confirm
-  the host appears for the person in the web UI.
+- Check which server URL and account own the daemon before diagnosing a failed token renewal.
 - Proxy variables in the environment can change which sign-in mode is detected.
   Reproduce with the reporter's proxy settings, including `NO_PROXY`.
 - Header-mode servers, including the verification instance, never show a
@@ -287,15 +195,8 @@ Never run these commands against the real `~/.triune` or `~/.databrickscfg`.
 - External authentication does not grant access to another user's resources.
   Keep the ownership checks in the journey. Project coverage alone does not
   establish every resource endpoint or a real host-registration flow.
-- Sign-in can open a browser even with `--no-open`; use `--non-interactive` in
-  scripted runs.
-- For a fresh-machine event, check `databricks --version` before running
-  `triune host <server-url>`. Installing Triune's Databricks Python extra
-  does not install the Databricks CLI executable. If the CLI is missing, follow
-  the printed install link, verify it is on PATH in the same terminal, and retry
-  the same host command. A successful browser sign-in must also return to the
-  Databricks CLI's localhost callback on the machine running the command;
-  signing in on another machine does not complete that callback.
+- `--non-interactive` prevents browser launch for `host` and `start`.
+  Sign in separately before running unattended.
 - The iOS app also needs the server to list `io.github.mrstrenggeheim.triune.ios:/oauth/callback`
   in its manifest; an OIDC server without it keeps the ticket sign-in in Safari.
 - The Android app also needs the server to list

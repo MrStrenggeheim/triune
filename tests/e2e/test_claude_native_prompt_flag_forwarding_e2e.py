@@ -113,7 +113,7 @@ def _forwarded_launch_kwargs(
         captured.update(kwargs)
 
     # Stub only infrastructure: never spawn a daemon/server, never launch a
-    # terminal, never resolve provider/Databricks auth. The command's
+    # terminal, never resolve provider auth. The command's
     # arg-forwarding (the code under test) runs unmodified.
     monkey = pytest.MonkeyPatch()
     try:

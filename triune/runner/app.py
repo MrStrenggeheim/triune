@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     # Type-only import: the runner keeps codex deps out of its runtime import
     # graph (they are imported lazily inside the codex-native helpers).
     from triune.harnesses.claude_native.bridge import ClaudeNativeToolRelay
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
     from triune.harnesses.codex_native.bridge import CodexNativeBridgeState
     from triune.runner.mcp_manager import RunnerMcpManager
     from triune.terminals.registry import TerminalRegistry
@@ -68,7 +68,6 @@ from triune.harness_aliases import (
     is_native_harness,
     native_terminal_name,
 )
-from triune.harness_availability import CODEX_CANONICAL_HARNESSES
 from triune.harness_capabilities import InstructionDelivery
 from triune.harness_plugins import (
     harness_capabilities,
@@ -423,8 +422,7 @@ _STRANDED_WAKE_RETRY_DELAYS_S = (2.0, 5.0, 10.0, 30.0)
 
 # Cadence for ``session.heartbeat`` keepalive events on the runner's
 # ``GET /v1/sessions/{id}/stream`` endpoint. Between turns the event
-# queue is idle — without periodic bytes, an intermediate proxy (e.g.
-# the Databricks Apps ingress) can drop the long-lived HTTP connection.
+# queue is idle and a proxy may close the connection without periodic bytes.
 # Matches the AP-side ``_SESSION_STREAM_HEARTBEAT_INTERVAL_S``.
 _SESSION_STREAM_HEARTBEAT_S = 15.0
 
@@ -1002,7 +1000,7 @@ def _should_dispatch_tool_locally(
     ``action_required`` events must relay upstream to tunnel — dispatching
     them locally would error ``"<tool> not in local dispatch table"``. Every
     other tool keeps the prior behavior, including the ``dispatch is not
-    None`` catch-all that covers spec-local / UC / spec-callable tools in
+    None`` catch-all that covers spec-local / spec-callable tools in
     session-native mode.
 
     :param tool_name: The tool the LLM called, e.g. ``"Read"`` or
@@ -1363,10 +1361,8 @@ def create_runner_app(
     _session_skills_cache: dict[str, tuple[float, list[SkillSpec]]] = {}
     _session_workspace_cache: dict[str, str | None] = {}  # session_id → workspace path
     _session_cursor_model_names: dict[str, dict[str, str]] = {}
-    _session_claude_launch_configs: dict[str, ClaudeNativeUcodeConfig | None] = {}
-    _session_claude_launch_config_tasks: dict[
-        str, asyncio.Task[ClaudeNativeUcodeConfig | None]
-    ] = {}
+    _session_claude_launch_configs: dict[str, ClaudeNativeConfig | None] = {}
+    _session_claude_launch_config_tasks: dict[str, asyncio.Task[ClaudeNativeConfig | None]] = {}
     # Claude's session listing IS the shared launch catalog: the same
     # fingerprint-keyed store file the launch resolved against and the
     # host's pre-launch picker serves — identical by construction, no
@@ -1383,14 +1379,14 @@ def create_runner_app(
 
     async def _resolve_session_claude_launch_config(
         session_id: str,
-    ) -> ClaudeNativeUcodeConfig | None:
+    ) -> ClaudeNativeConfig | None:
         if session_id in _session_claude_launch_configs:
             return _session_claude_launch_configs[session_id]
         task = _session_claude_launch_config_tasks.get(session_id)
         if task is None:
             from triune.harnesses.claude_native.main import resolve_native_claude_config
 
-            async def _load() -> ClaudeNativeUcodeConfig | None:
+            async def _load() -> ClaudeNativeConfig | None:
                 spec = await _resolve_session_agent_spec(session_id)
                 config = await asyncio.to_thread(resolve_native_claude_config, spec=spec)
                 _session_claude_launch_configs[session_id] = config
@@ -1400,7 +1396,7 @@ def create_runner_app(
             _session_claude_launch_config_tasks[session_id] = task
 
             def _forget_completed(
-                completed: asyncio.Task[ClaudeNativeUcodeConfig | None],
+                completed: asyncio.Task[ClaudeNativeConfig | None],
                 sid: str = session_id,
             ) -> None:
                 if _session_claude_launch_config_tasks.get(sid) is completed:
@@ -1417,7 +1413,7 @@ def create_runner_app(
             task.cancel()
 
     def _record_session_claude_launch_config(
-        session_id: str, config: ClaudeNativeUcodeConfig | None
+        session_id: str, config: ClaudeNativeConfig | None
     ) -> None:
         """
         Memoize the config a launch resolved; rows listed under the old one retire.
@@ -1550,7 +1546,7 @@ def create_runner_app(
     _desync_terminalized: dict[str, int] = {}
     app.state.desync_terminalized = _desync_terminalized
     _background_tasks: set[asyncio.Task[Any]] = set()
-    # One watcher per session for a pending Databricks sign-in (see _start_sign_in_watch).
+    # One watcher per session for a pending sign-in (see _start_sign_in_watch).
     _sign_in_watchers: dict[str, asyncio.Task[None]] = {}
     _subagent_recovery_tasks: dict[str, asyncio.Task[None]] = {}
     _subagent_wake_pending: set[str] = set()
@@ -3866,7 +3862,7 @@ def create_runner_app(
     )
 
     async def _native_cost_popup_config_file(conv_id: str, harness: str) -> Path:
-        from triune.cli_auth import databricks_request_headers
+        from triune.cli_auth import server_request_headers
         from triune.harnesses.opencode_native.bridge import write_cost_popup_config
         from triune.runner._entry import _make_auth_token_factory
 
@@ -3895,7 +3891,7 @@ def create_runner_app(
             write_cost_popup_config,
             bridge_dir,
             ap_server_url=_server_url,
-            ap_auth_headers=databricks_request_headers(_server_url, bearer_token=_token),
+            ap_auth_headers=server_request_headers(bearer_token=_token),
         )
 
     async def _repop_pending_cost_popup_on_attach(
@@ -3906,7 +3902,6 @@ def create_runner_app(
         harness = _session_harness_name(conv_id)
         if harness not in ("claude-native", "codex-native", "opencode-native"):
             return
-        from triune.inner.databricks_executor import DatabricksAuthError
         from triune.native.native_cost_popup import launch_cost_popup, wait_for_tmux_client
 
         attached = await asyncio.to_thread(
@@ -3918,11 +3913,8 @@ def create_runner_app(
             resp = await server_client.get(
                 f"/v1/sessions/{conv_id}", params=_SESSION_METADATA_PARAMS, timeout=10.0
             )
-        except httpx.HTTPError:
-            return
-        except DatabricksAuthError as exc:
-            # Best-effort: the host credential service may be unable to sign the request.
-            _logger.warning("Skipping cost popup repopulation for %s: %s", conv_id, exc)
+        except httpx.HTTPError as exc:
+            _logger.warning("Skipping cost popup for %s: %s", conv_id, type(exc).__name__)
             return
         if resp.status_code != 200:
             return
@@ -4076,7 +4068,7 @@ def create_runner_app(
                     source_error=error,
                     response_id=owner_response_id,
                 )
-            if normalized_error.get("code") == "databricks_sign_in_pending":
+            if normalized_error.get("code") == "sign_in_pending":
                 _start_sign_in_watch(conv_id)
         else:
             if not has_buffered and not _suppress_status:
@@ -8663,6 +8655,9 @@ def create_runner_app_from_env() -> FastAPI:
         raise RuntimeError("RUNNER_SERVER_URL is required for the runner subprocess factory")
     from triune_client._http import is_loopback_url
 
+    from triune.util.server_url import ServerUrl
+
+    server_url = ServerUrl(api_base=server_url).api_base
     server_client = httpx.AsyncClient(
         base_url=server_url,
         timeout=httpx.Timeout(5.0, read=None),
@@ -8927,7 +8922,7 @@ def _build_spawn_env_from_spec(
     if model_override is not None:
         executor = getattr(spec, "executor", None)
         if (
-            harness == "acp"
+            harness in {"acp", "pi"}
             and not has_inference_bindings
             and dataclasses.is_dataclass(spec)
             and dataclasses.is_dataclass(executor)
@@ -9059,16 +9054,6 @@ def _build_spawn_env_from_spec(
         from triune.runner.subagent_routing import session_router_env
 
         env.update(session_router_env(session_id, harness))
-        if harness in CODEX_CANONICAL_HARNESSES:
-            # A Smart Routing turn or spawn can land on a gateway arm codex's
-            # bundled catalog has no entry for, so the session replaces that
-            # catalog. Plain sessions get nothing here and never pay the
-            # ``codex debug models`` probe.
-            from triune.inner.codex_executor import codex_extended_catalog_env
-
-            env.update(
-                codex_extended_catalog_env(session_routing_class(session_id).routing_enabled)
-            )
 
     # Per-session ``/model`` override wins over everything the builder baked
     # into HARNESS_<H>_MODEL. Without this, `/model` is recorded in the
@@ -9078,23 +9063,15 @@ def _build_spawn_env_from_spec(
         if model_key is not None:
             env[model_key] = model_override
 
-    # Routing visibility: log the resolved gateway target so operators can
-    # confirm which provider a turn actually hits (api.anthropic.com /
-    # api.openai.com for a key, vs a Databricks profile). Logged here in the
-    # runner process (INFO is emitted) rather than the harness subprocess
-    # (which suppresses inner.* INFO). ``base_url`` is empty for the legacy
-    # ``profile:`` path (resolved downstream by ucode); the profile still
-    # identifies the Databricks target.
     if env is not None:
         prefix = f"HARNESS_{harness.upper().replace('-', '_')}"
         _logger.info(
-            "%s gateway routing: gateway=%s base_url=%s profile=%s model=%s",
+            "%s gateway routing: gateway=%s base_url=%s model=%s",
             harness,
             env.get(f"{prefix}_GATEWAY"),
             # A harness that carries per-family URLs (pi) sets only the plural
             # ``_BASE_URLS`` JSON; without the fallback it logs base_url=None.
             env.get(f"{prefix}_GATEWAY_BASE_URL") or env.get(f"{prefix}_GATEWAY_BASE_URLS"),
-            env.get(f"{prefix}_DATABRICKS_PROFILE"),
             env.get(_HARNESS_MODEL_ENV_KEY.get(harness, f"{prefix}_MODEL")),
             extra={"session_id": session_id},
         )

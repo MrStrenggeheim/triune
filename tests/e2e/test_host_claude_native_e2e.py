@@ -51,15 +51,10 @@ Environment requirements (why this is opt-in, not pure-CI):
   server is a fresh random-port instance, so the daemon's real host
   identity registers there with no collision.
 
-claude-native authenticates through the Claude CLI's own session, so
-``--llm-api-key`` only satisfies the server fixture. Derive it from the
-oss profile::
+Use the Claude CLI's own login::
 
     TRIUNE_E2E_CLAUDE_NATIVE=1 \
     .venv/bin/python -m pytest tests/e2e/test_host_claude_native_e2e.py \
-        --profile oss \
-        --llm-api-key "$(databricks auth token -p oss \
-            | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')" \
         -v
 """
 

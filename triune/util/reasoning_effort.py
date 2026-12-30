@@ -253,11 +253,7 @@ def model_effort_caps(caps: ModelEffortCaps | None = None) -> ModelEffortCaps:
 
 def _bare_model(model: str) -> str:
     """Strip a catalog/gateway prefix and fold to the comparison spelling."""
-    bare = model.rsplit("/", 1)[-1]
-    for prefix in ("databricks-", "system.ai."):
-        if bare.startswith(prefix):
-            bare = bare[len(prefix) :]
-    return bare.replace(".", "-").lower()
+    return model.rsplit("/", 1)[-1].replace(".", "-").lower()
 
 
 def clamp_effort_for_model(

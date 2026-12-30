@@ -108,12 +108,6 @@ _KNOWN_POLICY_TYPES: frozenset[str] = frozenset(
 )
 
 
-# Harnesses that route through locally installed CLIs backed by the user's
-# subscription plan (Claude Code, Codex). These must NOT inherit a parent
-# agent's Databricks profile; doing so would trigger Databricks routing
-# and bypass subscription auth.
-_SUBSCRIPTION_AUTH_HARNESSES: frozenset[str] = frozenset({"claude-native", "claude-sdk", "codex"})
-
 # ── Forward direction: AgentSpec → AgentDef ────────────────────
 
 
@@ -124,7 +118,7 @@ def agent_spec_to_agent_def(spec: AgentSpec) -> AgentDef:
     :func:`triune.executor_factory.create_executor`.
 
     Handles: name, instructions / prompt, ``llm.model``,
-    ``executor.config`` (``harness``, ``profile``), and
+    ``executor.config.harness``, and
     function-type local tools encoded as dotted module paths.
 
     :param spec: The triune spec to translate. ``spec.llm``
@@ -151,7 +145,7 @@ def agent_spec_to_agent_def(spec: AgentSpec) -> AgentDef:
 
     # For native Triune v1 specs ``executor.config`` is empty; infer the
     # harness from the model prefix so Claude/GPT models get the right
-    # executor instead of falling back to DatabricksExecutor.
+    # executor.
     _raw_harness: str | None = spec.executor.config.get("harness")
     if not _raw_harness:
         _raw_harness = _infer_harness_from_model(spec.executor.model) or None
@@ -159,7 +153,7 @@ def agent_spec_to_agent_def(spec: AgentSpec) -> AgentDef:
     executor_spec = TriuneExecutorSpec(
         model=spec.executor.model,
         harness=_raw_harness,
-        profile=spec.executor.config.get("profile"),
+        auth=spec.executor.auth,
         context_files=spec.executor.config.get("context_files"),
         system_prompt_mode=spec.executor.config.get("system_prompt_mode"),
     )
@@ -304,18 +298,6 @@ def _translate_tools_to_triune(spec: AgentSpec) -> dict[str, Tool]:
                 runtime="client",
             )
             continue
-        # UC function tools have a catalog_path and no server-side
-        # callable. Round-trip them as a ``FunctionTool`` with the
-        # catalog_path preserved so the inner stack can delegate to
-        # the runner's UC executor at call time.
-        if tool_info.runtime == ToolRuntime.UC_FUNCTION:
-            tools[tool_info.name] = FunctionTool(
-                name=tool_info.name,
-                catalog_path=tool_info.catalog_path,
-                input_schema=tool_info.parameters,
-                warehouse_id=tool_info.warehouse_id,
-            )
-            continue
         # Step (c): every ``LocalToolInfo`` resolves to a plain
         # callable. The runner-protocol fallback (instances with
         # ``.start(args, on_complete)``) was removed once
@@ -429,7 +411,7 @@ def _sub_spec_to_agent_tool(sub: AgentSpec) -> AgentTool:
     triune :class:`AgentSpec`.
 
     Inverse of :func:`_agent_tool_to_sub_spec`. Reads the sub-spec's
-    ``llm.model`` and ``executor.config`` (harness / profile) to
+    ``llm.model`` and ``executor.config.harness`` to
     reconstruct the triune :class:`ExecutorSpec`.
 
     :param sub: The nested :class:`AgentSpec` representing a
@@ -439,12 +421,11 @@ def _sub_spec_to_agent_tool(sub: AgentSpec) -> AgentTool:
     # Infer harness from model prefix when executor.config is empty
     # (native Triune v1 specs). Also forward os_env so sub-sessions get
     # the filesystem tools the spec declared.
-    model = sub.llm.model if sub.llm is not None else None
+    model = sub.executor.model or (sub.llm.model if sub.llm is not None else None)
     harness: str | None = sub.executor.config.get("harness")
     if not harness and model:
         harness = _infer_harness_from_model(model) or None
     harness = canonicalize_harness(harness)
-    profile = sub.executor.config.get("profile")
     return AgentTool(
         name=sub.name,
         description=sub.description,
@@ -456,7 +437,7 @@ def _sub_spec_to_agent_tool(sub: AgentSpec) -> AgentTool:
         executor=TriuneExecutorSpec(
             model=model,
             harness=harness,
-            profile=profile,
+            auth=sub.executor.auth,
             context_files=sub.executor.config.get("context_files"),
             system_prompt_mode=sub.executor.config.get("system_prompt_mode"),
         ),
@@ -577,8 +558,6 @@ def _translate_guardrails_yaml(
     raw_labels: dict[str, Any] | None,
     raw_label_schema: dict[str, Any] | None,
     raw_ask_timeout: Any,
-    *,
-    parent_profile: str | None = None,
 ) -> GuardrailsSpec | None:
     """
     Translate the guardrails-related top-level fields of an
@@ -618,13 +597,6 @@ def _translate_guardrails_yaml(
         to ``guardrails.ask_timeout``. ``None`` means use the
         triune default (see
         :data:`triune.spec.types.DEFAULT_ASK_TIMEOUT`).
-    :param parent_profile: Databricks profile from the parent
-        agent's executor (``agent_def.executor.profile``). Used
-        to resolve ``type: prompt`` policy LLM credentials at
-        translation time — see
-        :func:`_translate_prompt_policy_yaml`. ``None`` skips
-        injection (policies must then carry their own
-        ``connection:`` or fail at classifier call time).
     :returns: A validated :class:`GuardrailsSpec`, or ``None``
         when no guardrails-related fields were declared in the
         source YAML.
@@ -646,7 +618,7 @@ def _translate_guardrails_yaml(
     labels_yaml = _translate_labels_yaml(raw_labels, raw_label_schema)
     if labels_yaml:
         translated["labels"] = labels_yaml
-    policies_yaml = _translate_policies_yaml(raw_policies, parent_profile=parent_profile)
+    policies_yaml = _translate_policies_yaml(raw_policies)
     if policies_yaml:
         translated["policies"] = policies_yaml
     if raw_ask_timeout is not None:
@@ -697,8 +669,6 @@ def _translate_labels_yaml(
 
 def _translate_policies_yaml(
     raw_policies: dict[str, Any] | None,
-    *,
-    parent_profile: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """
     Translate the triune ``policies:`` mapping entry-by-entry
@@ -706,11 +676,6 @@ def _translate_policies_yaml(
 
     :param raw_policies: Raw ``policies:`` map from the triune
         YAML, keyed by policy name.
-    :param parent_profile: Databricks profile from the parent
-        agent's executor — threaded down so ``type: prompt``
-        policies without their own ``connection:`` can resolve
-        credentials at translation time. See
-        :func:`_translate_prompt_policy_yaml`.
     :returns: Agent-plane-shaped ``policies:`` map — same keys,
         transformed values. Empty dict when *raw_policies* is
         ``None`` or empty.
@@ -725,19 +690,13 @@ def _translate_policies_yaml(
             # error naming the field.
             out[policy_name] = raw_entry
             continue
-        out[policy_name] = _translate_policy_entry_yaml(
-            policy_name,
-            raw_entry,
-            parent_profile=parent_profile,
-        )
+        out[policy_name] = _translate_policy_entry_yaml(policy_name, raw_entry)
     return out
 
 
 def _translate_policy_entry_yaml(
     policy_name: str,
     raw_entry: dict[str, Any],
-    *,
-    parent_profile: str | None = None,
 ) -> dict[str, Any]:
     """
     Dispatch a single policy entry to its type-specific
@@ -746,10 +705,6 @@ def _translate_policy_entry_yaml(
     :param policy_name: YAML key under ``policies:``, e.g.
         ``"block_long_sleep"`` — included in error messages.
     :param raw_entry: Raw YAML mapping for this policy.
-    :param parent_profile: Databricks profile from the parent
-        agent's executor. Only consumed by the ``type: prompt``
-        branch — function policies don't carry LLM configs so
-        the profile is irrelevant there.
     :returns: Agent-plane-shaped dict.
     :raises TriuneError: When the entry declares a policy
         ``type`` the translator doesn't recognize.
@@ -765,7 +720,7 @@ def _translate_policy_entry_yaml(
         return _translate_function_policy_yaml(raw_entry)
     # policy_type == _POLICY_TYPE_PROMPT (exhaustive after the
     # _KNOWN_POLICY_TYPES guard above).
-    return _translate_prompt_policy_yaml(raw_entry, parent_profile=parent_profile)
+    return _translate_prompt_policy_yaml(raw_entry)
 
 
 def _translate_function_policy_yaml(
@@ -839,86 +794,13 @@ def _translate_function_policy_yaml(
     return out
 
 
-def _resolve_profile_to_connection(profile: str) -> dict[str, str] | None:
-    """
-    Resolve a Databricks profile name to a
-    ``{base_url, api_key}`` dict by reading ``~/.databrickscfg``.
+def _translate_prompt_policy_yaml(raw_entry: dict[str, Any]) -> dict[str, Any]:
+    """Translate a prompt policy to the builtin that uses the event's LLM client."""
+    executor = raw_entry.get("executor")
+    if isinstance(executor, dict):
+        from triune.spec.parser import _parse_executor
 
-    Used at spec-translation time to make triune LLMConfig
-    self-contained — Triune' LLM adapters take credentials
-    via explicit ``connection:`` fields (per the "spec
-    self-containment" design principle) and do not read env vars.
-    Meanwhile triune declares Databricks creds via the
-    ``profile:`` convenience shortcut. The translator closes the
-    gap by resolving profile → connection once at load time.
-
-    :param profile: Profile name in ``~/.databrickscfg``, e.g.
-        ``"<your-profile>"``.
-    :returns: ``{"base_url": "<host>/serving-endpoints", "api_key":
-        "<token>"}`` when the profile is readable and has both
-        host + token; ``None`` when the profile is missing or
-        malformed (callers treat ``None`` as "skip injection" —
-        the policy then falls back to whatever connection the
-        YAML declared explicitly, or errors loud at call time).
-    """
-    # Import locally to avoid a top-level dependency on triune
-    # runtime details from the spec module — only this single
-    # translator path needs it.
-    from triune.inner.databricks_executor import _read_databrickscfg
-
-    creds = _read_databrickscfg(profile)
-    if creds is None:
-        return None
-    return {
-        "base_url": creds.host.rstrip("/") + "/serving-endpoints",
-        "api_key": creds.token,
-    }
-
-
-def _translate_prompt_policy_yaml(
-    raw_entry: dict[str, Any],
-    *,
-    parent_profile: str | None = None,
-) -> dict[str, Any]:
-    """
-    Translate a triune ``type: prompt`` policy to the
-    triune shape.
-
-    Field mapping:
-
-    - ``executor: {model: X}`` → ``llm: {model: X}``. The
-      triune prompt policy uses ``executor`` to override
-      the classifier LLM; triune uses ``llm``.
-    - When *parent_profile* is set AND the policy has no
-      explicit ``connection:``, resolve the profile to a
-      ``connection: {base_url, api_key}`` dict so the
-      triune classifier actually reaches the Databricks
-      gateway. Without this, a policy declaring
-      ``model: databricks-claude-sonnet-4`` parses as provider
-      ``"openai"`` and the request hits ``api.openai.com``.
-    - Other fields (``on``, ``condition``, ``prompt``,
-      ``set_labels``, ``ask_timeout``) pass through unchanged.
-
-    :param raw_entry: Raw YAML mapping for one ``type: prompt``
-        policy, e.g. ``{"type": "prompt", "on": ["request"],
-        "executor": {"model": "databricks-claude-sonnet-4"},
-        "prompt": "Deny Canada-related requests."}``.
-    :param parent_profile: Databricks profile from the parent
-        agent's ``executor.profile`` — usually set by the
-        ``--profile`` CLI flag or the YAML's top-level
-        ``executor.profile:`` field. When present and the
-        policy has no explicit connection, the translator bakes
-        the resolved ``{base_url, api_key}`` into the
-        triune LLMConfig so the classifier call at runtime
-        routes correctly. ``None`` means no profile — policies
-        must carry their own credentials.
-    :returns: Agent-plane-shaped dict with ``executor:`` renamed
-        to ``llm:``.
-    """
-    del parent_profile  # No longer needed — prompt_policy uses event["llm_client"]
-    # Translate type:prompt → type:function backed by the
-    # prompt_policy builtin factory. The prompt and action fields
-    # become factory_params; other fields pass through.
+        _parse_executor(executor, expand_env=False)
     factory_params: dict[str, Any] = {}
     prompt_text = raw_entry.get("prompt")
     if isinstance(prompt_text, str):
@@ -952,8 +834,7 @@ def agent_def_to_agent_spec(
     ``TriuneExecutor`` at runtime.
 
     The produced spec sets ``executor.type = "triune"`` so the
-    runtime picks ``TriuneExecutor``, with ``harness`` and
-    ``profile`` carried in ``executor.config``.
+    runtime picks ``TriuneExecutor``, with ``harness`` carried in ``executor.config``.
 
     :param agent_def: Parsed triune agent definition,
         typically from :func:`triune.loader.load_agent_def`.
@@ -979,9 +860,7 @@ def agent_def_to_agent_spec(
     :raises TriuneError: When *agent_def* uses a triune
         concept Triune' :class:`AgentSpec` cannot currently
         represent. Each such case names the specific field.
-        Current unsupported concepts: MCP-type tools.
     """
-    _fail_on_unsupported_concepts_def(agent_def)
     name = _translate_name_from_def(agent_def.name)
     # ``instructions:`` (resolved from a sibling file or inline text by
     # ``triune.inner.loader.load_agent_def``) wins over ``prompt:``
@@ -1009,34 +888,7 @@ def agent_def_to_agent_spec(
         if executor_spec.connection is None:
             executor_spec.connection = llm_config.connection
 
-    # Parent's Databricks profile (from ``--profile`` CLI arg or
-    # YAML ``executor.profile``) propagates down to inline
-    # sub-agents that don't declare one of their own. Without
-    # this, a ``claude_worker`` inline AgentTool whose YAML
-    # omits ``profile:`` inherits empty string — the inner
-    # ClaudeSDKExecutor then resolves credentials with no
-    # profile and 403s against the Databricks workspace. Pure
-    # triune gets this "for free" via Session → factory; the
-    # triune spawn path runs each sub-agent as an
-    # independent task, so we have to bake the inheritance into
-    # the spec.
-    parent_profile = agent_def.executor.profile if agent_def.executor is not None else None
-    # Same deal for the harness. Inline AgentTools in YAMLs like
-    # ``coding_supervisor_with_forks.yaml`` declare ``prompt:`` +
-    # ``os_env:`` + ``tools:`` but omit the ``executor:`` block,
-    # relying on the parent's harness to flow down. Without this
-    # propagation the sub-spec's harness is empty and the
-    # validator rejects with ``sub_agents[...].executor.config.
-    # harness: required``.
-    #
-    # We propagate the *effective* parent harness — i.e. the
-    # harness after model-prefix auto-pick has run — not the raw
-    # YAML value. A parent YAML like ``agent_with_subagent_session.yaml``
-    # declares only ``executor.model: databricks-gpt-5-4-mini`` and
-    # relies on auto-pick to resolve it to ``openai-agents``; if we
-    # passed the raw ``""`` down, the child (which has no model of
-    # its own) would end up with an empty harness and fail
-    # validation.
+    # Inline workers with no executor inherit the parent's resolved harness.
     parent_harness: str | None = None
     if executor_spec.type == "triune":
         # executor_spec.config is ``dict[str, Any]`` by design
@@ -1093,7 +945,6 @@ def agent_def_to_agent_spec(
                 _agent_tool_to_sub_spec(
                     tool_name,
                     tool,
-                    parent_profile=parent_profile,
                     parent_harness=parent_harness,
                     parent_os_env=parent_os_env,
                     # Inherit parent's terminals so inline
@@ -1128,11 +979,6 @@ def agent_def_to_agent_spec(
             raw_labels=raw_yaml.get("labels"),
             raw_label_schema=raw_yaml.get("label_schema"),
             raw_ask_timeout=raw_yaml.get("ask_timeout"),
-            # Baked-in at translation time so Triune'
-            # classifier LLM calls honor Databricks routing
-            # (triune adapters don't read env vars per the
-            # spec-self-containment design principle).
-            parent_profile=parent_profile,
         )
 
     # Per designs/TRIUNE_TERMINAL_BRIDGE.md §6.1 step 2 + §3 non-goal
@@ -1314,7 +1160,6 @@ def _agent_tool_to_sub_spec(
     tool_name: str,
     tool: AgentTool,
     *,
-    parent_profile: str | None = None,
     parent_harness: str | None = None,
     parent_os_env: OSEnvSpec | None = None,
     parent_terminals: dict[str, TerminalEnvSpec] | None = None,
@@ -1333,27 +1178,10 @@ def _agent_tool_to_sub_spec(
     :param tool_name: The YAML key under which this AgentTool is
         declared on the parent, e.g. ``"claude_worker"``.
     :param tool: The parsed triune :class:`AgentTool`.
-    :param parent_profile: Databricks profile carried on the
-        parent agent's executor. Used as the sub-spec's profile
-        when the inline AgentTool omits one — inline agents in
-        YAMLs like ``coding_supervisor.yaml`` typically declare
-        ``harness: claude-sdk`` + ``model: ...`` but leave
-        ``profile:`` out, relying on the CLI's ``--profile`` flag
-        to flow down. Agent-plane spawns each sub-agent as an
-        independent task, so we bake the inheritance into the
-        spec here. Empty string means "no parent profile known";
-        the sub-spec then falls through the same way its own
-        empty field does.
     :param parent_harness: Triune harness carried on the
         parent agent's executor. Used as the sub-spec's harness
         when the inline AgentTool's ``executor:`` block is
-        absent. Same pattern as *parent_profile* — YAMLs like
-        ``coding_supervisor_with_forks.yaml`` declare just
-        ``prompt:`` + ``os_env:`` + ``tools:`` on their workers,
-        expecting the parent's harness to flow down. Pure
-        triune resolves this at ``create_executor`` time;
-        triune has to do it at spec-translation time because
-        each child runs as an independent task.
+        absent.
     :param parent_os_env: OS environment on the parent agent.
         Used to resolve the ``os_env: inherit`` sentinel on the
         inline AgentTool — legacy triune resolves it from the
@@ -1364,17 +1192,7 @@ def _agent_tool_to_sub_spec(
         resolved os_env is also ``None`` and the sub-agent boots
         without filesystem access (matching legacy behavior when
         the parent itself has no os_env).
-    :param raw_executor: The raw ``executor:`` dict for this inline
-        AgentTool taken directly from the parent's YAML (before
-        triune' dataclass parsing dropped unknown keys). When set,
-        fields the triune :class:`~triune.inner.datamodel.ExecutorSpec`
-        datamodel does not expose — ``auth`` and ``use_responses`` —
-        are read from this dict and forwarded into the child's
-        :class:`ExecutorSpec` via :func:`_translate_executor_from_def`.
-        Without this, an ``executor.auth`` block declared on an inline
-        AgentTool is silently ignored, causing child sub-agents to fall
-        back to the ambient ``OPENAI_BASE_URL`` rather than the explicitly
-        declared mock/gateway URL.
+    The inner loader carries explicit child authentication on the child's executor.
     :returns: A nested :class:`AgentSpec` representing the
         sub-agent.
     """
@@ -1401,7 +1219,6 @@ def _agent_tool_to_sub_spec(
     child_sub_agents: list[AgentSpec] = []
     child_local_tools: list[LocalToolInfo] = []
     child_agent_names: list[str] = []
-    effective_profile = (oa_executor.profile if oa_executor else None) or parent_profile
     effective_harness = (oa_executor.harness if oa_executor else None) or parent_harness
     for nested_name, nested_tool in (tool.tools or {}).items():
         if isinstance(nested_tool, AgentTool):
@@ -1409,7 +1226,6 @@ def _agent_tool_to_sub_spec(
                 _agent_tool_to_sub_spec(
                     nested_name,
                     nested_tool,
-                    parent_profile=effective_profile,
                     parent_harness=effective_harness,
                     parent_os_env=sub_os_env,
                     parent_terminals=sub_terminals,
@@ -1431,7 +1247,6 @@ def _agent_tool_to_sub_spec(
         llm=_translate_llm_from_def(oa_executor),
         executor=_translate_executor_from_def(
             oa_executor,
-            parent_profile=parent_profile,
             parent_harness=parent_harness,
         ),
         os_env=sub_os_env,
@@ -1480,73 +1295,6 @@ def _resolve_inline_agent_tool_os_env(
             return parent_os_env
         return None
     return tool_os_env
-
-
-def _fail_on_unsupported_concepts_def(agent_def: AgentDef) -> None:
-    """
-    Raise :class:`TriuneError` for every triune concept
-    Triune' :class:`AgentSpec` cannot currently represent.
-
-    Each unsupported concept gets its own clear error message
-    naming the specific field.
-
-    :param agent_def: Parsed triune agent definition.
-    :raises TriuneError: On the first unsupported concept
-        encountered. Currently the only rejection is MCP-type
-        tools; ``policies`` are lifted into
-        ``AgentSpec.guardrails.policies`` and enforced by the
-        triune workflow (see
-        :func:`_translate_guardrails_yaml`), and ``os_env`` is
-        translated and placed on ``AgentSpec.os_env``.
-    """
-    for tool_name, tool in agent_def.tools.items():
-        _fail_on_unsupported_tool(agent_def.name, tool_name, tool)
-
-
-def _fail_on_unsupported_tool(
-    agent_name: str | None,
-    tool_name: str,
-    tool: Tool,
-) -> None:
-    """
-    Raise :class:`TriuneError` when *tool* uses a triune
-    tool concept triune cannot currently represent.
-
-    :param agent_name: Enclosing agent name, for error messages,
-        e.g. ``"coder"``. ``None`` when the agent was not given a
-        name — the error message then renders ``None`` verbatim.
-    :param tool_name: The YAML key for this tool, e.g.
-        ``"glean_search"``.
-    :param tool: The parsed triune tool instance.
-    :raises TriuneError: On MCP tools or cancellable_function
-        tools.
-    """
-    # FunctionTool, CancellableFunctionTool, and AgentTool are all
-    # supported — the caller dispatches them appropriately.
-    # Agent-plane treats every tool as cancellable at the runtime
-    # layer so FunctionTool vs CancellableFunctionTool isn't a
-    # meaningful distinction at the spec level.
-    if isinstance(tool, FunctionTool | CancellableFunctionTool | AgentTool):
-        return
-    if isinstance(tool, MCPTool):
-        # MCPTool is translated into ``AgentSpec.mcp_servers`` by
-        # :func:`_translate_mcp_tool_from_def` — except for the
-        # ``databricks_server=<name>`` shape, which references a
-        # Databricks-managed MCP endpoint that Triune'
-        # runtime has no resolver for yet. Reject that shape loud;
-        # HTTP + stdio MCPTools fall through and translate below.
-        if tool.databricks_server is not None:
-            raise TriuneError(
-                f"triune agent {agent_name!r} declares tool "
-                f"{tool_name!r} of type `mcp` with "
-                f"``databricks_server={tool.databricks_server!r}`` — "
-                f"Triune's MCPServerConfig doesn't understand the "
-                f"named-Databricks-server shape. Translate to an "
-                f"explicit HTTP ``url`` or stdio ``command``+``args`` "
-                f"MCP first.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        return
 
 
 def _translate_name_from_def(raw_name: str | None) -> str | None:
@@ -1598,13 +1346,12 @@ def _translate_llm_from_def(
     model selection (``llm.model``) from executor selection
     (``executor.type``). We surface the model in
     :attr:`AgentSpec.llm.model`; the executor block keeps
-    ``type = "triune"`` plus the ``harness`` / ``profile``
-    config.
+    ``type = "triune"`` plus the harness configuration.
 
     :param oa_executor: The triune
         :class:`~triune.datamodel.ExecutorSpec`, or ``None``
         when the YAML omitted the ``executor:`` block. Example:
-        ``TriuneExecutorSpec(model="databricks-claude-sonnet-4")``.
+        ``TriuneExecutorSpec(model="anthropic/claude-sonnet-4")``.
     :param raw_executor: Optional raw triune YAML ``executor:``
         mapping. When present and it carries an ``extra:`` dict,
         those kwargs flow into :attr:`LLMConfig.extra` so harness-
@@ -1630,7 +1377,6 @@ def _translate_llm_from_def(
 def _translate_executor_from_def(
     oa_executor: TriuneExecutorSpec | None,
     *,
-    parent_profile: str | None = None,
     parent_harness: str | None = None,
     raw_executor: dict[str, Any] | None = None,
 ) -> ExecutorSpec:
@@ -1643,50 +1389,20 @@ def _translate_executor_from_def(
     :class:`TriuneError` when a model is declared but no
     harness can be inferred — the spec must explicitly declare a
     harness or use a model whose prefix maps to a known harness
-    (e.g. ``databricks-claude-*`` maps to ``claude-sdk``).
+    (e.g. ``anthropic/claude-*`` maps to ``claude-sdk``).
 
-    The ``harness`` and ``profile`` fields from triune land in
-    ``executor.config`` so :meth:`TriuneExecutor.from_spec` can
-    read them back via the typed dict (no setattr-on-dataclass
-    trickery). ``os_env`` is NOT carried here — callers populate
-    :attr:`AgentSpec.os_env` directly.
+    The harness is stored in ``executor.config``.
 
     Harness-resolution precedence (first non-empty wins):
 
     1. ``oa_executor.harness`` — explicit declaration in the YAML's
        ``executor:`` block.
-    2. *parent_harness* — the parent agent's harness, threaded
-       through by :func:`_agent_tool_to_sub_spec` for inline
-       AgentTools that omit their own ``executor:`` block.
-    3. :func:`_infer_harness_from_model` on the resolved model
-       string — mirrors pure triune' CLI auto-pick
-       (``databricks-claude-*`` → ``claude-sdk``, etc.) so YAMLs
-       that declare only a model continue to work under Triune mode.
-    4. Error — when all of the above yield an empty string and a
-       model is declared, the spec is invalid (no harness can be
-       inferred for the model).
-
-    Empty-string coercion mirrors triune' own dataclass
-    defaults (``ExecutorSpec.harness: str = ""``,
-    ``ExecutorSpec.profile: str = ""``) so the round-trip is
-    bit-exact against the triune side.
+    2. A harness inferred from the child's model.
+    3. The parent harness for an inline worker with no other choice.
 
     :param oa_executor: The triune ``ExecutorSpec`` or
         ``None``.
-    :param parent_profile: Profile to fall back to when
-        *oa_executor* has no profile of its own. Used by
-        inline-AgentTool sub-specs so the parent's CLI
-        ``--profile`` flows into the child task's executor —
-        otherwise Databricks-backed harnesses 403 on the empty
-        profile. Ignored when the inline spec already carries a
-        profile (explicit always wins).
-    :param parent_harness: Harness to fall back to when
-        *oa_executor* has no harness of its own. Matches the
-        profile fallback's semantics — inline-AgentTool sub-
-        specs that omit ``executor:`` rely on the parent's
-        harness, and the validator requires harness to be one
-        of the supported set so an empty string fails
-        hard there.
+    :param parent_harness: Enclosing agent's harness.
     :param raw_executor: Optional raw YAML ``executor:`` mapping.
         When present, OpenAI Agents SDK wire settings are forwarded
         into ``executor.config`` so the harness subprocess reads the
@@ -1699,7 +1415,7 @@ def _translate_executor_from_def(
     :raises TriuneError: When a model is declared but no
         harness can be inferred from it.
     """
-    # Triune' :class:`ExecutorSpec.{harness,profile,model}`
+    # Triune's harness and model
     # fields are ``str | None`` on the dataclass (post-graduation
     # from the old empty-string-as-absent convention). The rest of
     # this function and its downstream callers treat ``""`` as
@@ -1724,9 +1440,6 @@ def _translate_executor_from_def(
     # Mirrors ``_materialize_harness_launcher_file`` in ``triune/cli.py``.
     _canonical_harness = canonicalize_harness(harness) or ""
     harness = harness if _canonical_harness == "acp" and ":" in harness else _canonical_harness
-    profile = oa_executor.profile if oa_executor is not None else None
-    if profile is None:
-        profile = ""
     # Harness resolution precedence:
     #   (1) explicit child ``executor.harness``  — already in
     #       ``harness`` above.
@@ -1737,9 +1450,6 @@ def _translate_executor_from_def(
     #       claude-sdk, not inherit the parent's openai-agents).
     #   (3) parent harness — inline AgentTools that omit their
     #       own ``executor:`` block entirely inherit from parent.
-    #   (4) auto-pick on whatever model happens to be present as
-    #       a last-ditch effort (empty model → empty harness,
-    #       validator rejects with a clear error).
     model = oa_executor.model if oa_executor is not None else None
     if model is None:
         model = ""
@@ -1747,25 +1457,7 @@ def _translate_executor_from_def(
         harness = _infer_harness_from_model(model)
     if not harness and parent_harness:
         harness = parent_harness
-    if not harness and model:
-        # Belt-and-suspenders fallback after the parent_harness
-        # branch. ``and model`` matches the first branch's guard
-        # so mypy narrows ``model`` to ``str`` for the call.
-        harness = _infer_harness_from_model(model)
-    # Inherit the parent's Databricks profile when the child doesn't
-    # specify its own, EXCEPT for subscription-auth harnesses
-    # (claude-sdk, codex). Those route through the locally installed
-    # CLI's subscription auth; inheriting a parent profile would
-    # trigger Databricks routing and bypass subscription auth.
-    # This check runs AFTER harness resolution so that children that
-    # omit ``executor.harness`` but resolve to codex/claude-sdk via
-    # model inference or parent inheritance are still excluded.
-    if not profile and parent_profile and harness not in _SUBSCRIPTION_AUTH_HARNESSES:
-        profile = parent_profile
-    config: dict[str, Any] = {
-        "harness": harness,
-        "profile": profile,
-    }
+    config: dict[str, Any] = {"harness": harness}
     if oa_executor is not None and oa_executor.context_files is not None:
         config["context_files"] = oa_executor.context_files
     if oa_executor is not None and oa_executor.system_prompt_mode is not None:
@@ -1812,7 +1504,6 @@ def _translate_executor_from_def(
         type=TRIUNE_EXECUTOR_TYPE,
         config=config,
         model=model or None,
-        profile=profile or None,
         auth=auth,
     )
 
@@ -1828,8 +1519,7 @@ def _translate_mcp_tool_from_def(
     Transport dispatch:
 
     - ``tool.url`` populated → ``transport="http"`` with optional
-      ``headers`` (used by Databricks-profile MCPs that hit an
-      SSE endpoint with a Bearer token).
+      ``headers``.
     - ``tool.command`` populated → ``transport="stdio"`` with
       ``args`` + ``env`` carried through verbatim. The
       subprocess spawns unsandboxed (matching legacy triune,
@@ -1843,9 +1533,7 @@ def _translate_mcp_tool_from_def(
     :param tool: The parsed triune :class:`MCPTool` instance.
     :returns: A fully populated :class:`MCPServerConfig`.
     :raises TriuneError: If *tool* has neither ``url`` nor
-        ``command`` (shouldn't happen for normal MCPTools, but the
-        ``databricks_server`` shape is caught upstream by
-        :func:`_fail_on_unsupported_tool`).
+        ``command`` or overrides a registry connection.
     """
     if tool.registry:
         if any(
@@ -1855,8 +1543,6 @@ def _translate_mcp_tool_from_def(
                 tool.args,
                 tool.env,
                 tool.headers,
-                tool.profile,
-                tool.databricks_server,
                 tool.tool_name,
             )
         ):
@@ -1871,7 +1557,6 @@ def _translate_mcp_tool_from_def(
             transport="http",
             url=tool.url,
             headers=dict(tool.headers) if tool.headers else {},
-            databricks_profile=tool.profile,
             tools=list(tool.tools) if tool.tools else None,
         )
     if tool.command is not None:
@@ -1907,9 +1592,7 @@ def _translate_function_tool_from_def(
     :param tool_name: The YAML key for this tool, e.g.
         ``"get_current_time"``.
     :param tool: The parsed triune tool. Must be a
-        :class:`FunctionTool` at this point (fail-loud in
-        :func:`_fail_on_unsupported_tool` rejects the other
-        concrete subtypes).
+        :class:`FunctionTool` at this point.
     :returns: A :class:`LocalToolInfo` with ``name``, ``path``
         (dotted callable), and ``language`` =
         :data:`TRIUNE_TOOL_LANGUAGE`.
@@ -1948,25 +1631,6 @@ def _translate_function_tool_from_def(
             language=TRIUNE_TOOL_LANGUAGE,
             parameters=dict(tool.input_schema) if tool.input_schema else None,
             runtime=ToolRuntime.CLIENT,
-        )
-    # Unity Catalog tools declare ``catalog_path:`` instead of
-    # ``callable:``. They are executed at tool-call time via
-    # ``WorkspaceClient.statement_execution.execute_statement()``.
-    # No server-side callable to resolve or introspect — the
-    # parameter schema must come from the YAML ``parameters:``
-    # block or be fetched from UC metadata at registration time
-    # (future enhancement).
-    catalog_path = getattr(tool, "catalog_path", None)
-    if catalog_path:
-        return LocalToolInfo(
-            name=tool_name,
-            path=None,
-            language=TRIUNE_TOOL_LANGUAGE,
-            parameters=dict(tool.input_schema) if tool.input_schema else None,
-            runtime=ToolRuntime.UC_FUNCTION,
-            catalog_path=catalog_path,
-            warehouse_id=getattr(tool, "warehouse_id", None),
-            description=tool.description,
         )
     callable_path = _recover_callable_path(tool_name, tool)
     # Mirror the legacy ``Tool.tool_schema()`` precedence: an

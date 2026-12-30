@@ -1,17 +1,7 @@
 // Modified for Triune.
-// Detect when a shell window's main frame has navigated AWAY from its pinned
-// server (e.g. an SSO redirect to an identity provider) and stayed away. Kept
-// free of Electron imports so the behavior can be tested with a fake
-// webContents — the same pattern as workspace-root-bounce.js.
-//
-// "Away" is origin-based, so it covers every subpage of the server (a
-// Databricks ``…/triune`` mount with query args included): any committed
-// main-frame URL on the pinned origin counts as "back", and the last such
-// URL is remembered so the banner can offer to return to the exact page the
-// user was on. Same-origin AUTH-GATE pages (the platform login page, the
-// front-door OIDC namespace) count as away and are never recorded as return
-// targets — otherwise the banner would offer to "return" to the login page
-// the user is stuck behind.
+// Watch committed main-frame navigations and remember the last app page on
+// the pinned origin, including its route and query. Exclude sign-in pages
+// so the return banner never sends someone back to an expired login.
 
 "use strict";
 
@@ -28,12 +18,7 @@ function originOf(rawUrl) {
 }
 
 /**
- * Whether a URL on the pinned origin is an auth-gate page rather than app
- * content. Covers the Databricks workspace login page (which redirects an
- * expired session to ``/login.html?next_url=…`` on the SAME origin — see
- * session-expiry.js) and the Apps front-door OIDC namespace (``/oidc/``,
- * ``/.auth/`` — see runner/_entry.py). The app's own ``/auth/*`` flow is
- * deliberately NOT listed: those pages belong to the app and bounce quickly.
+ * Exclude common proxy sign-in paths. The app handles its own /auth/ routes.
  *
  * @param {string} rawUrl
  * @returns {boolean}

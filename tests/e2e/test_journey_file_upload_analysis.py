@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 End-to-end journey test: file upload and agent analysis.
 
@@ -50,7 +51,6 @@ def test_file_upload_and_analysis_journey(
         name=f"file-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a document analyst.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

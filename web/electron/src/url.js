@@ -18,19 +18,11 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  /**
-   * Hostnames that resolve to the local machine. A schemeless URL defaults to
-   * https:// (the workspace / remote case the internal user guide documents),
-   * but these default to http:// — local dev servers are virtually always plain
-   * http, and the setup placeholder shows http://localhost.
-   */
+  /** Only loopback hosts default to plain HTTP. */
   const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
   /**
-   * The scheme a schemeless input should default to: http:// for loopback
-   * hosts (local dev is plain http), https:// for everything else (the pasted
-   * workspace-URL case). Unparseable input falls back to https:// so the
-   * caller's own URL parse raises the real error.
+   * Default to HTTPS for remote or invalid input.
    *
    * @param {string} trimmed A trimmed, scheme-less `host[:port][/path]`.
    * @returns {"http" | "https"}
@@ -45,49 +37,65 @@
     return LOCAL_HOSTS.has(host) ? "http" : "https";
   }
 
-  /**
-   * Normalize a user-entered server URL to its origin. Accepts a bare
-   * `host[:port][/path]`, defaults the scheme (https://, or http:// for loopback
-   * hosts), trims whitespace, and discards paths, fragments, and query
-   * parameters. Databricks workspace hosts use HTTPS unless a custom port is
-   * specified, and preserve `o` (the workspace organization selector).
-   * A server connection always starts at the
-   * canonical root; workspace mounts
-   * are discovered separately by expandDatabricksWorkspaceUrl.
-   *
-   * @param {string} raw
-   * @returns {string} A normalized absolute http(s) URL.
-   */
+  /** Supply a scheme only for explicit setup input. */
   function normalizeUrl(raw) {
-    const trimmed = (raw ?? "").trim();
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
     if (trimmed === "") throw new Error("server URL is empty");
     const withScheme = trimmed.includes("://")
       ? trimmed
       : `${defaultSchemeFor(trimmed)}://${trimmed}`;
+    return normalizeServerTarget(withScheme);
+  }
+
+  /** Validate absolute targets before URL parsing can silently resolve a path. */
+  function normalizeServerTarget(withScheme) {
+    if (typeof withScheme !== "string" || !/^https?:\/\//i.test(withScheme)) {
+      throw new Error("unsupported scheme (use http/https)");
+    }
+    const address = withScheme.slice(withScheme.indexOf("://") + 3);
+    const authority = address.split("/", 1)[0];
+    if (authority.includes("@")) throw new Error("Remove credentials from the server URL");
+    if (
+      !authority ||
+      authority.endsWith(":") ||
+      authority.includes("%") ||
+      /[\s\\?#\p{Cc}\p{Cf}]/u.test(withScheme)
+    ) {
+      throw new Error("Enter a server URL without credentials, query or fragment.");
+    }
     let url;
+    let path;
     try {
       url = new URL(withScheme);
-    } catch (error) {
-      throw new Error(`invalid URL: ${error.message}`, { cause: error });
+      path = decodeURIComponent(address.slice(authority.length));
+    } catch {
+      throw new Error("invalid URL");
     }
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error(`unsupported scheme '${url.protocol}' (use http/https)`);
+    // URL expands shorthand and octal IPv4 addresses, including loopback aliases.
+    if (
+      url.port === "0" ||
+      (/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) && authority.split(":")[0] !== url.hostname) ||
+      /%2f/i.test(address) ||
+      /[\\%?#;\p{Cc}\p{Cf}]/u.test(path) ||
+      /\/\/|\/\.{1,2}(?:\/|$)/.test(path)
+    ) {
+      throw new Error("Enter an unambiguous server address.");
     }
-    const normalized = new URL(`${url.origin}/`);
-    upgradeWorkspaceProtocol(normalized);
-    if (isDatabricksWorkspaceHost(url.hostname)) {
-      for (const organization of url.searchParams.getAll("o")) {
-        normalized.searchParams.append("o", organization);
-      }
+    // CLI login and host strip conversation routes. Reject UI links before any request.
+    if (
+      /\/(?:c|conversation|auth|oidc|\.auth|approve|extensions|settings)\//i.test(path) ||
+      /\/(?:login(?:\.html)?|register|inbox|canvas|tasks|usage|members|policies|settings)\/?$/i.test(
+        path,
+      ) ||
+      /\/w\/[^/]+\/f(?:\/|$)/i.test(path)
+    ) {
+      throw new Error("Enter the server address without a sign-in or application link.");
     }
-    return normalized.toString();
+    return url.href;
   }
 
   /**
-   * Normalize persisted recent-server targets for the setup-page picker. The
-   * stored target may include an internal mount such as `/triune`; the picker
-   * shows and reconnects through the user-facing root URL instead. Invalid and
-   * duplicate entries are omitted.
+   * Preserve persisted mounts for the setup-page picker and forget operations.
    *
    * @param {unknown} rawRecents
    * @returns {string[]}
@@ -97,10 +105,9 @@
     const normalized = [];
     const seen = new Set();
     for (const candidate of rawRecents) {
-      if (typeof candidate !== "string") continue;
       let url;
       try {
-        url = normalizeUrl(candidate);
+        url = normalizeServerTarget(candidate);
       } catch {
         continue;
       }
@@ -112,8 +119,7 @@
   }
 
   /**
-   * Compact label for a server in the setup-page recent list: host (including
-   * a non-default port), plus `/?o=…` for a Databricks organization selector.
+   * Distinguish sibling mounts in the recent list.
    *
    * @param {string} rawUrl
    * @returns {string}
@@ -121,25 +127,16 @@
   function serverDisplayLabel(rawUrl) {
     let url;
     try {
-      url = new URL(rawUrl);
+      url = new URL(normalizeServerTarget(rawUrl));
     } catch {
-      return String(rawUrl ?? "");
+      return "Invalid server";
     }
-    const query = new URLSearchParams();
-    if (isDatabricksWorkspaceHost(url.hostname)) {
-      for (const organization of url.searchParams.getAll("o")) {
-        query.append("o", organization);
-      }
-    }
-    const serialized = query.toString();
-    return `${url.host}${serialized ? `/?${serialized}` : ""}`;
+    return url.host + (url.pathname === "/" ? "" : url.pathname);
   }
 
   /**
    * True when the entered URL is unencrypted http:// to a non-local host — the
-   * setup page warns before connecting. Use the actual connection scheme,
-   * including HTTPS upgrades for Databricks workspaces. Invalid URLs return
-   * false so the real error comes from normalizeUrl on Connect.
+   * setup page warns before connecting. Connect reports invalid URLs.
    *
    * @param {string} raw
    * @returns {boolean}
@@ -154,196 +151,8 @@
     return url.protocol === "http:" && !LOCAL_HOSTS.has(url.hostname);
   }
 
-  /** Path where the Triune SPA is mounted in a Databricks workspace. */
-  const WORKSPACE_UI_PATH = "/triune";
-
   /**
-   * Domains that serve Databricks workspaces. Databricks Apps are deliberately
-   * absent: ``*.databricksapps.com`` serves the app itself at the root and must
-   * not be redirected to a workspace mount.
-   */
-  const WORKSPACE_DOMAINS = ["databricks.com", "azuredatabricks.net"];
-  const DATABRICKS_APPS_HOST_SUFFIX = "databricksapps.com";
-
-  /** True when a host is, or sits under, a Databricks workspace domain. */
-  function isDatabricksWorkspaceHost(host) {
-    const normalized = (host ?? "").toLowerCase();
-    return WORKSPACE_DOMAINS.some(
-      (domain) => normalized === domain || normalized.endsWith(`.${domain}`),
-    );
-  }
-
-  /** Upgrade in place before origin pinning; custom ports may serve HTTP-only proxies. */
-  function upgradeWorkspaceProtocol(url) {
-    if (url.protocol !== "http:" || url.port || !isDatabricksWorkspaceHost(url.hostname)) {
-      return false;
-    }
-    url.protocol = "https:";
-    return true;
-  }
-
-  /**
-   * Return the workspace UI URL for a bare Databricks workspace root.
-   * Deliberate deep links are left untouched, while query and fragment survive
-   * because e.g. ``?o=<org>`` can select the workspace.
-   *
-   * @param {string | null | undefined} rawUrl
-   * @returns {string | null}
-   */
-  function databricksWorkspaceUiUrl(rawUrl) {
-    let url;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      return null;
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (!isDatabricksWorkspaceHost(url.hostname)) return null;
-    if (url.pathname !== "/" && url.pathname !== "") return null;
-    url.pathname = WORKSPACE_UI_PATH;
-    return url.toString();
-  }
-
-  const WORKSPACE_API_PATH = "/api/2.0/triune";
-
-  /**
-   * Upgrade saved Databricks HTTP URLs and map API mounts to the browser UI.
-   *
-   * The CLI records the API mount, but Electron must load the SPA mount.
-   * Query and fragment state survive so workspace selectors and deep-link
-   * state are not lost. Non-workspace hosts and existing UI paths stay exact.
-   *
-   * @param {string} rawUrl A saved server URL (may be undefined/empty/garbage).
-   * @returns {string} The browser-facing URL, or the input unchanged.
-   */
-  function normalizeSavedServerUrl(rawUrl) {
-    if (typeof rawUrl !== "string" || rawUrl === "") return rawUrl;
-    let url;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      return rawUrl;
-    }
-    if (url.protocol !== "http:" && url.protocol !== "https:") return rawUrl;
-    if (!isDatabricksWorkspaceHost(url.hostname)) return rawUrl;
-    const upgraded = upgradeWorkspaceProtocol(url);
-    const pathWithoutTrailingSlash = url.pathname.replace(/\/+$/, "");
-    if (pathWithoutTrailingSlash !== WORKSPACE_API_PATH) {
-      return upgraded ? url.toString() : rawUrl;
-    }
-    url.pathname = WORKSPACE_UI_PATH;
-    return url.toString();
-  }
-
-  /**
-   * True when a server URL is hosted by Databricks — a workspace domain
-   * (workspace-mounted Triune) or a Databricks App. Https-only: a local or
-   * self-hosted server is never "Databricks-managed", whatever its hostname
-   * claims. This scopes internal desktop features to managed servers.
-   *
-   * @param {string | null | undefined} rawUrl
-   * @returns {boolean}
-   */
-  function isDatabricksManagedServerUrl(rawUrl) {
-    let url;
-    try {
-      url = new URL(rawUrl);
-    } catch {
-      return false;
-    }
-    if (url.protocol !== "https:") return false;
-    const host = url.hostname.toLowerCase();
-    if (host === DATABRICKS_APPS_HOST_SUFFIX || host.endsWith(`.${DATABRICKS_APPS_HOST_SUFFIX}`)) {
-      return true;
-    }
-    return isDatabricksWorkspaceHost(host);
-  }
-
-  /** Browser OAuth/session bridging is workspace/account-only, not Databricks Apps. */
-  function isDatabricksOAuthServerUrl(rawUrl) {
-    try {
-      const url = new URL(rawUrl);
-      return (
-        url.protocol === "https:" &&
-        !url.username &&
-        !url.password &&
-        !url.port &&
-        WORKSPACE_DOMAINS.some((domain) => url.hostname.endsWith(`.${domain}`))
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Probe timeout for Databricks workspace detection. Deliberately short: a
-   * slow or unreachable host must not stall the connect flow — on timeout we
-   * fall back to loading the URL exactly as entered.
-   */
-  const WORKSPACE_PROBE_TIMEOUT_MS = 8000;
-
-  /**
-   * Expand a bare Databricks workspace URL to its Triune web-UI mount.
-   *
-   * Mirrors the triune CLI's behavioral detection
-   * (``triune/cli.py:_workspace_api_server_url``): rather than match
-   * hostnames, probe the URL and adopt the mount only when the host answers
-   * like a Databricks workspace — a response carrying the ``server: databricks``
-   * header. URLs that already carry a path, or aren't https, are returned
-   * untouched WITHOUT a probe, so a user who pastes the full ``…/triune``
-   * URL (or connects to any non-workspace server) is never second-guessed.
-   *
-   * The CLI appends the API mount because it's an API client; the desktop shell
-   * loads the web UI, so it appends the SPA mount instead.
-   *
-   * @param {string} normalized A normalized http(s) URL from normalizeUrl().
-   * @param {{ signal?: AbortSignal }} [options] Optional connection cancellation.
-   * @returns {Promise<string>} The workspace UI URL when expansion applies,
-   *   else the input unchanged.
-   */
-  async function expandDatabricksWorkspaceUrl(normalized, { signal } = {}) {
-    signal?.throwIfAborted();
-    let url;
-    try {
-      url = new URL(normalized);
-    } catch {
-      return normalized;
-    }
-    // Only bare https roots are candidates: a non-root path means the user
-    // already pointed at a specific mount, and Databricks workspaces are
-    // https-only.
-    if (url.protocol !== "https:" || (url.pathname !== "/" && url.pathname !== "")) {
-      return normalized;
-    }
-    // Databricks Apps share the workspace ``server: databricks`` header but have
-    // no workspace UI mount, so never expand them.
-    const host = url.hostname.toLowerCase();
-    if (host === DATABRICKS_APPS_HOST_SUFFIX || host.endsWith(`.${DATABRICKS_APPS_HOST_SUFFIX}`)) {
-      return normalized;
-    }
-    let probe;
-    try {
-      probe = await fetch(`${url.origin}/`, {
-        method: "HEAD",
-        redirect: "manual",
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(WORKSPACE_PROBE_TIMEOUT_MS)])
-          : AbortSignal.timeout(WORKSPACE_PROBE_TIMEOUT_MS),
-      });
-    } catch {
-      // Explicit cancellation must not become an ordinary failed probe.
-      signal?.throwIfAborted();
-      return normalized;
-    }
-    if ((probe.headers.get("server") ?? "").toLowerCase() !== "databricks") {
-      return normalized;
-    }
-    url.pathname = WORKSPACE_UI_PATH;
-    return url.toString();
-  }
-
-  /**
-   * Path of the server's version manifest (RFC 8615 well-known URI). Served
+   * Path of the version manifest relative to the selected server base. Served
    * unauthed so the shell can read it before the SPA loads / any login.
    */
   const WELL_KNOWN_MANIFEST_PATH = "/.well-known/triune.json";
@@ -427,11 +236,7 @@
     return name || null;
   }
 
-  /**
-   * Timeout for the manifest fetch. Short and non-fatal for the same reason as
-   * the workspace probe: connecting must never stall behind it. On timeout we
-   * fall back to the pre-manifest baseline and connect anyway.
-   */
+  /** An unreachable manifest must not stall older servers. */
   const MANIFEST_FETCH_TIMEOUT_MS = 5000;
 
   /**
@@ -458,15 +263,15 @@
    */
   async function fetchServerManifest(serverUrl, { signal } = {}) {
     signal?.throwIfAborted();
-    let origin;
+    let base;
     try {
-      origin = new URL(serverUrl).origin;
+      base = normalizeServerTarget(serverUrl).replace(/\/$/, "");
     } catch {
       return PRE_MANIFEST_BASELINE;
     }
     let response;
     try {
-      response = await fetch(`${origin}${WELL_KNOWN_MANIFEST_PATH}`, {
+      response = await fetch(`${base}${WELL_KNOWN_MANIFEST_PATH}`, {
         // A redirect to a login page is not a manifest; don't follow it.
         redirect: "manual",
         signal: signal
@@ -515,16 +320,10 @@
     LOCAL_HOSTS,
     defaultSchemeFor,
     normalizeUrl,
+    normalizeServerTarget,
     normalizeRecentServers,
     serverDisplayLabel,
     isPlainHttpRemote,
-    normalizeSavedServerUrl,
-    WORKSPACE_UI_PATH,
-    WORKSPACE_PROBE_TIMEOUT_MS,
-    databricksWorkspaceUiUrl,
-    expandDatabricksWorkspaceUrl,
-    isDatabricksManagedServerUrl,
-    isDatabricksOAuthServerUrl,
     WELL_KNOWN_MANIFEST_PATH,
     MANIFEST_FETCH_TIMEOUT_MS,
     PRE_MANIFEST_BASELINE,

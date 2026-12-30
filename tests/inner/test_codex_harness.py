@@ -22,7 +22,6 @@ from unittest.mock import patch
 import pytest
 
 from triune.inner import codex_harness
-from triune.inner.model_signer import SignerLaunchConfig
 from triune.runtime.harnesses import _HARNESS_MODULES
 
 
@@ -72,16 +71,14 @@ def test_executor_factory_reads_env_vars(
     Locks in the v1 config-flow contract: env vars set in AP's
     process before spawning the subprocess (which inherits
     them) are how the wrap learns its config. Verifies model,
-    databricks, profile, cwd, codex_path, web_search,
+    gateway, cwd, codex_path, web_search,
     disable_native_tools all thread through.
     """
     monkeypatch.setenv("HARNESS_CODEX_MODEL", "test-model-id")
     monkeypatch.setenv("HARNESS_CODEX_GATEWAY", "true")
-    monkeypatch.setenv("HARNESS_CODEX_DATABRICKS_PROFILE", "test-profile")
-    monkeypatch.setenv("HARNESS_CODEX_GATEWAY_HOST", "https://example.databricks.com")
     monkeypatch.setenv(
         "HARNESS_CODEX_GATEWAY_BASE_URL",
-        "https://example.databricks.com/ai-gateway/codex/v1",
+        "https://gateway.example/v1",
     )
     monkeypatch.setenv("HARNESS_CODEX_GATEWAY_AUTH_COMMAND", "printf token")
     monkeypatch.setenv("HARNESS_CODEX_GATEWAY_AUTH_REFRESH_INTERVAL_MS", "900000")
@@ -101,8 +98,6 @@ def test_executor_factory_reads_env_vars(
         model: str | None,
         codex_path: str | None,
         gateway: bool,
-        databricks_profile: str | None,
-        gateway_host: str | None,
         base_url_override: str | None,
         gateway_auth_command: str | None,
         gateway_auth_refresh_interval_ms: str | None,
@@ -115,8 +110,6 @@ def test_executor_factory_reads_env_vars(
         captured["model"] = model
         captured["codex_path"] = codex_path
         captured["gateway"] = gateway
-        captured["databricks_profile"] = databricks_profile
-        captured["gateway_host"] = gateway_host
         captured["base_url_override"] = base_url_override
         captured["gateway_auth_command"] = gateway_auth_command
         captured["gateway_auth_refresh_interval_ms"] = gateway_auth_refresh_interval_ms
@@ -133,9 +126,7 @@ def test_executor_factory_reads_env_vars(
     # constructor kwarg.
     assert captured["model"] == "test-model-id"
     assert captured["gateway"] is True
-    assert captured["databricks_profile"] == "test-profile"
-    assert captured["gateway_host"] == "https://example.databricks.com"
-    assert captured["base_url_override"] == "https://example.databricks.com/ai-gateway/codex/v1"
+    assert captured["base_url_override"] == "https://gateway.example/v1"
     assert captured["gateway_auth_command"] == "printf token"
     assert captured["gateway_auth_refresh_interval_ms"] == "900000"
     assert captured["cwd"] == "/tmp/test-cwd"
@@ -179,105 +170,19 @@ def test_executor_factory_passes_runner_selected_skills_directory(
     assert captured["skills_dir"] == (skills_dir if configured else None)
 
 
-def test_executor_factory_builds_registered_ucode_signer_authority(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The production harness converts trusted workflow inputs into typed authority."""
-    endpoint = "https://example.databricks.com/ai-gateway/codex/v1"
-    monkeypatch.setenv("HARNESS_CODEX_MODEL", "databricks-gpt-5")
-    monkeypatch.setenv("HARNESS_CODEX_SIGNER_PROVIDER", "databricks-ucode-v1")
-    monkeypatch.setenv("HARNESS_CODEX_SIGNER_ENDPOINT", endpoint)
-    monkeypatch.setenv("HARNESS_CODEX_GATEWAY_HOST", "https://example.databricks.com")
-    monkeypatch.setenv("HARNESS_CODEX_DATABRICKS_PROFILE", "test-profile")
-    monkeypatch.setenv(
-        "HARNESS_CODEX_MODEL_EGRESS",
-        '["POST example.databricks.com/ai-gateway/codex/v1/responses"]',
-    )
-    monkeypatch.setenv(
-        "HARNESS_CODEX_OS_ENV",
-        '{"type":"caller_process","sandbox":{"type":"linux_bwrap"}}',
-    )
-    captured: dict[str, Any] = {}
-
-    def _fake_init(self: Any, **kwargs: Any) -> None:
-        captured.update(kwargs)
-
-    with patch("triune.inner.codex_harness.CodexExecutor.__init__", _fake_init):
-        codex_harness._build_codex_executor()
-
-    signer = captured["signer_launch_config"]
-    assert isinstance(signer, SignerLaunchConfig)
-    assert signer.binding_id == "databricks-ucode-v1"
-    assert signer.endpoint == endpoint
-    assert signer.auth_profile == "test-profile"
-    assert signer.routes[0].path == "/ai-gateway/codex/v1/responses"
-    assert captured["gateway"] is False
-    assert captured["gateway_auth_command"] is None
-    assert captured["base_url_override"] is None
-
-
 @pytest.mark.parametrize(
-    ("name", "value", "match"),
+    "setting",
     [
-        ("HARNESS_CODEX_MODEL_EGRESS", "", "model egress"),
-        ("HARNESS_CODEX_SIGNER_PROVIDER", "bedrock", "unsupported"),
-        (
-            "HARNESS_CODEX_GATEWAY_AUTH_COMMAND",
-            "sh -c 'steal-token'",
-            "legacy gateway auth command",
-        ),
+        "HARNESS_CODEX_SIGNER_PROVIDER",
+        "HARNESS_CODEX_SIGNER_ENDPOINT",
+        "HARNESS_CODEX_MODEL_EGRESS",
     ],
 )
 def test_executor_factory_fails_closed_for_invalid_signer_inputs(
-    name: str,
-    value: str,
-    match: str,
-    monkeypatch: pytest.MonkeyPatch,
+    setting: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    endpoint = "https://example.databricks.com/ai-gateway/codex/v1"
-    monkeypatch.setenv("HARNESS_CODEX_MODEL", "databricks-gpt-5")
-    monkeypatch.setenv("HARNESS_CODEX_SIGNER_PROVIDER", "databricks-ucode-v1")
-    monkeypatch.setenv("HARNESS_CODEX_SIGNER_ENDPOINT", endpoint)
-    monkeypatch.setenv("HARNESS_CODEX_GATEWAY_HOST", "https://example.databricks.com")
-    monkeypatch.setenv("HARNESS_CODEX_DATABRICKS_PROFILE", "test-profile")
-    monkeypatch.setenv(
-        "HARNESS_CODEX_MODEL_EGRESS",
-        '["POST example.databricks.com/ai-gateway/codex/v1/responses"]',
-    )
-    monkeypatch.setenv(
-        "HARNESS_CODEX_OS_ENV",
-        '{"type":"caller_process","sandbox":{"type":"linux_bwrap"}}',
-    )
-    if value:
-        monkeypatch.setenv(name, value)
-    else:
-        monkeypatch.delenv(name, raising=False)
-
-    with pytest.raises((OSError, ValueError), match=match):
-        codex_harness._build_codex_executor()
-
-
-def test_executor_factory_rejects_arbitrary_ucode_endpoint(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("HARNESS_CODEX_MODEL", "databricks-gpt-5")
-    monkeypatch.setenv("HARNESS_CODEX_SIGNER_PROVIDER", "databricks-ucode-v1")
-    monkeypatch.setenv(
-        "HARNESS_CODEX_SIGNER_ENDPOINT",
-        "https://evil.example/ai-gateway/codex/v1",
-    )
-    monkeypatch.setenv("HARNESS_CODEX_GATEWAY_HOST", "https://example.databricks.com")
-    monkeypatch.setenv("HARNESS_CODEX_DATABRICKS_PROFILE", "test-profile")
-    monkeypatch.setenv(
-        "HARNESS_CODEX_MODEL_EGRESS",
-        '["POST evil.example/ai-gateway/codex/v1/responses"]',
-    )
-    monkeypatch.setenv(
-        "HARNESS_CODEX_OS_ENV",
-        '{"type":"caller_process","sandbox":{"type":"linux_bwrap"}}',
-    )
-
-    with pytest.raises(ValueError, match="registered Databricks ucode endpoint"):
+    monkeypatch.setenv(setting, "unsupported")
+    with pytest.raises(ValueError, match="Unsupported Codex model signer"):
         codex_harness._build_codex_executor()
 
 
@@ -464,7 +369,7 @@ def test_executor_factory_falls_back_on_malformed_os_env_json(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a8651b02a67857"
 )
-def test_databricks_env_var_truthy_parsing(
+def test_gateway_env_var_truthy_parsing(
     raw_value: str,
     expected: bool,
     monkeypatch: pytest.MonkeyPatch,

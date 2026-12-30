@@ -1,8 +1,6 @@
 # Modified for Triune.
 """End-to-end Smart Routing CUJ suite.
 
-Opt-in (marker ``smart_routing`` + ``TRIUNE_E2E_SMART_ROUTING=1``). The
-routing service is a deterministic in-test mock speaking the real
-``routes:select`` contract, so no AI-Gateway ``task_v1`` deployment is needed;
-everything else — server, host, ``claude`` / ``codex`` CLIs, panes — is real.
+The router speaks the real ``routes:select`` contract over loopback HTTP.
+Set ``TRIUNE_E2E_SMART_ROUTING=1`` for the real server, host and terminal journeys.
 """

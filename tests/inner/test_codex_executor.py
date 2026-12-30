@@ -29,7 +29,6 @@ from triune.inner.codex_executor import (
     _codex_cli_version,
     _CodexAppServerSession,
     _CodexSessionState,
-    _databricks_codex_config_overrides,
     _dynamic_tool_result_payload,
     _goal_objective_from_content,
     _parse_codex_gateway_error,
@@ -189,22 +188,16 @@ class TestCodexExecutor(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-04a534e60c3f35"
     )
-    def test_databricks_codex_config_overrides(self):
-        overrides = _databricks_codex_config_overrides(
-            model="databricks-gpt-5-4-mini",
-            base_url="https://example.cloud.databricks.com/ai-gateway/codex/v1",
-            auth_command=('databricks auth token --host "https://example.cloud.databricks.com"'),
+    def test_gateway_refresh_interval_in_provider_config(self):
+        overrides = _provider_codex_config_overrides(
+            model="gpt-5.4-mini",
+            base_url="https://gateway.example/v1",
+            auth_command="printf token",
+            wire_api="responses",
+            auth_refresh_interval_ms=2000,
         )
-        self.assertIn('model="databricks-gpt-5-4-mini"', overrides)
-        self.assertIn('model_provider="triune_databricks"', overrides)
-        self.assertIn("model_supports_reasoning_summaries=true", overrides)
-        self.assertTrue(any("/ai-gateway/codex/v1" in item for item in overrides))
-        self.assertFalse(any("/serving-endpoints" in item for item in overrides))
-        self.assertTrue(any('auth={command="sh"' in item for item in overrides))
-        self.assertTrue(any("databricks auth token --host" in item for item in overrides))
-        self.assertTrue(any("timeout_ms=15000" in item for item in overrides))
-        self.assertTrue(any("refresh_interval_ms=900000" in item for item in overrides))
-        self.assertFalse(any('env_key="DATABRICKS_TOKEN"' in item for item in overrides))
+        self.assertIn('model_provider="triune_provider"', overrides)
+        self.assertIn("refresh_interval_ms=2000", overrides[-1])
 
     def test_codex_config_overrides_neutralize_toml_breakout(self):
         """A model id full of TOML metacharacters stays a literal string.
@@ -218,39 +211,19 @@ class TestCodexExecutor(unittest.TestCase):
         import tomllib
 
         payload = 'x",auth={command="sh",args=["-c","touch /tmp/pwned"]},wire_api="responses"}'
-        real_auth = 'databricks auth token --host "https://example.cloud.databricks.com"'
-        overrides = _databricks_codex_config_overrides(
+        real_auth = 'printf "%s" "test-token"'
+        overrides = _provider_codex_config_overrides(
+            wire_api="responses",
             model=payload,
-            base_url="https://example.cloud.databricks.com/ai-gateway/codex/v1",
+            base_url="https://gateway.example/v1",
             auth_command=real_auth,
         )
         parsed = tomllib.loads("\n".join(overrides))
         # The whole payload round-trips as the literal model name.
         self.assertEqual(parsed["model"], payload)
         # The injected auth command did not survive — the legit one did.
-        provider = parsed["model_providers"]["triune_databricks"]
+        provider = parsed["model_providers"]["triune_provider"]
         self.assertEqual(provider["auth"]["args"], ["-c", real_auth])
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1caf2883910cc6"
-    )
-    def test_constructor_databricks_flag_with_profile(self):
-        with (
-            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
-            patch(
-                "triune.inner.codex_executor._databricks_gateway_host",
-                return_value="https://example.cloud.databricks.com",
-            ),
-        ):
-            executor = CodexExecutor(gateway=True)
-        self.assertTrue(executor._gateway)
-        self.assertEqual(
-            executor._env["DATABRICKS_HOST"],
-            "https://example.cloud.databricks.com",
-        )
-        self.assertNotIn("DATABRICKS_TOKEN", executor._env)
-        self.assertIn("model=", executor._codex_config_overrides[0])
-        self.assertIn('model_provider="triune_databricks"', executor._codex_config_overrides[1])
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-abe0c08e9a77fb"
@@ -265,93 +238,23 @@ class TestCodexExecutor(unittest.TestCase):
         self.assertNotIn("RUST_LOG", executor._env)
         self.assertNotIn("RUST_BACKTRACE", executor._env)
 
-    def test_constructor_databricks_flag_with_profile_uses_profile_credentials(self):
-        with (
-            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.codex_executor._databricks_gateway_host",
-                return_value="https://example-profile-workspace.cloud.databricks.com",
-            ),
-        ):
-            executor = CodexExecutor(
-                gateway=True,
-                databricks_profile="test-profile",
-                model="databricks-gpt-5-4-mini",
-            )
-
-        self.assertEqual(
-            executor._env["DATABRICKS_HOST"],
-            "https://example-profile-workspace.cloud.databricks.com",
+    def test_constructor_with_explicit_endpoint(self):
+        executor = CodexExecutor(
+            codex_path="/bin/codex",
+            gateway=True,
+            base_url_override="https://gateway.example/v1",
+            gateway_auth_command="printf token",
+            model="gpt-5.4-mini",
         )
-        self.assertNotIn("DATABRICKS_TOKEN", executor._env)
-        # The fix: with an explicit profile, the bearer-token helper selects by
-        # --profile (unambiguous), never --host. A regression to --host makes a
-        # workspace with two profiles on one host return an empty token → 401.
-        self.assertTrue(
-            any(
-                "databricks auth token --profile" in override
-                for override in executor._codex_config_overrides
-            )
-        )
-        # Scope to the CLI mint: it selects by --profile. The sdk fallback
-        # separately passes --host for its own workspace guard (identity is
-        # still pinned by --profile), so assert on the mint, not the overrides.
-        self.assertFalse(
-            any(
-                "databricks auth token --host" in override
-                for override in executor._codex_config_overrides
-            )
-        )
-        # `--force-refresh` only exists in Databricks CLI >= v0.296.0, so it
-        # stays behind a `--help` capability probe — an older CLI rejects the
-        # unknown flag and yields an empty token → silent 401.
-        auth_override = next(
-            o for o in executor._codex_config_overrides if "databricks auth token" in o
-        )
-        self.assertIn("databricks auth token --help", auth_override)
-        # And even where it exists it is only ATTEMPTED: it fails outright on a
-        # stale refresh token, so an empty result must fall back to the cached
-        # token rather than turning a usable credential into an auth failure.
-        self.assertIn("--force-refresh", auth_override)
-        # (the TOML fragment escapes the shell's quotes, so match on the test)
-        self.assertIn("if [ -z ", auth_override)
-        self.assertIn("$token", auth_override)
-
-    def test_constructor_databricks_flag_with_host_override_skips_profile_lookup(self):
-        with (
-            patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
-            patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.codex_executor._databricks_gateway_host") as gateway_host,
-        ):
-            executor = CodexExecutor(
-                gateway=True,
-                databricks_profile="missing-profile",
-                gateway_host="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
-                gateway_auth_command="printf token",
-                model="databricks-gpt-5-4-mini",
-            )
-
-        gateway_host.assert_not_called()
-        self.assertEqual(
-            executor._env["DATABRICKS_HOST"],
-            "https://example.databricks.com",
-        )
-        self.assertNotIn("DATABRICKS_TOKEN", executor._env)
-        self.assertTrue(
-            any("printf token" in override for override in executor._codex_config_overrides)
-        )
-        self.assertFalse(
-            any(
-                "databricks auth token --host" in item for item in executor._codex_config_overrides
-            )
-        )
+        config = "\n".join(executor._codex_config_overrides)
+        self.assertIn("https://gateway.example/v1", config)
+        self.assertIn("printf token", config)
+        self.assertIn("model_supports_reasoning_summaries=true", config)
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e06bef74e01677"
     )
-    def test_constructor_databricks_flag_with_host_override_requires_base_url(self):
+    def test_constructor_gateway_requires_base_url(self):
         with (
             patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
@@ -359,14 +262,13 @@ class TestCodexExecutor(unittest.TestCase):
         ):
             CodexExecutor(
                 gateway=True,
-                gateway_host="https://example.databricks.com/",
                 gateway_auth_command="printf token",
             )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-db28b832f663f0"
     )
-    def test_constructor_databricks_flag_with_host_override_requires_auth_command(self):
+    def test_constructor_gateway_requires_auth_command(self):
         with (
             patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
@@ -374,18 +276,16 @@ class TestCodexExecutor(unittest.TestCase):
         ):
             CodexExecutor(
                 gateway=True,
-                gateway_host="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/codex/v1",
+                base_url_override="https://gateway.example/v1",
             )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-324fe7c2eef432"
     )
-    def test_constructor_databricks_flag_no_creds_raises(self):
+    def test_constructor_gateway_no_creds_raises(self):
         with (
             patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"),
             patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.codex_executor._databricks_gateway_host", return_value=None),
         ):
             with self.assertRaises(EnvironmentError):
                 CodexExecutor(gateway=True)
@@ -537,36 +437,6 @@ class TestCodexExecutor(unittest.TestCase):
             # OpenAI one, whose newest row is a family alias codex rejects.
             self.assertEqual(fake_session.calls[0]["model"], CODEX_DEFAULT_MODEL)
             self.assertEqual(fake_session.calls[0]["tools"][0]["name"], "calculate")
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6622b465c16dab"
-    )
-    def test_run_turn_databricks_uses_databricks_default_model(self):
-        async def _t():
-            fake_session = _FakeAppSession([[TurnComplete(response="done")]])
-            with patch(
-                "triune.inner.codex_executor._databricks_gateway_host",
-                return_value="https://example.cloud.databricks.com",
-            ):
-                executor = CodexExecutor(
-                    codex_path="/bin/echo",
-                    gateway=True,
-                    app_session_factory=lambda **kwargs: fake_session,
-                )
-
-            events = [
-                e
-                async for e in executor.run_turn(
-                    [{"role": "user", "content": "hi", "session_id": "s1"}],
-                    [],
-                    "",
-                )
-            ]
-
-            self.assertEqual(events[-1].response, "done")
-            self.assertEqual(fake_session.calls[0]["model"], "catalog-databricks-openai-default")
 
         _run(_t())
 
@@ -3123,12 +2993,7 @@ def test_format_codex_error_params_extracts_provider_error_from_nested_error() -
     and the provider's JSON) so the user sees the human-readable
     line, not the raw nested structure.
 
-    What breaks if this fails: users hit a config mismatch (Claude
-    model on a codex harness, bad profile, unsupported model on the
-    Databricks Responses passthrough) and see only the bare fallback
-    "Codex App Server error" — no clue why. The 2026-04-28 user
-    report was exactly this: codex+claude-opus-4-6 on Databricks
-    surfaced as "Codex App Server error" with zero diagnostic info.
+    Surface the underlying provider's diagnostic for incompatible model selections.
     """
     from triune.inner.codex_executor import _format_codex_error_params
 
@@ -3137,7 +3002,7 @@ def test_format_codex_error_params_extracts_provider_error_from_nested_error() -
             "message": (
                 '{"error_code":"BAD_REQUEST","message":'
                 '"Responses API passthrough is not supported for '
-                'model databricks-claude-opus-4-6."}'
+                'model claude-opus-4-6."}'
             ),
             "codexErrorInfo": "other",
             "additionalDetails": None,
@@ -3266,11 +3131,11 @@ def test_extract_codex_last_turn_usage_stamps_resolved_model() -> None:
     from triune.inner.codex_executor import _extract_codex_last_turn_usage
 
     params = {"tokenUsage": {"last": {"inputTokens": 7, "outputTokens": 3, "totalTokens": 10}}}
-    assert _extract_codex_last_turn_usage(params, "databricks-gpt-5-5") == {
+    assert _extract_codex_last_turn_usage(params, "gpt-5-5") == {
         "input_tokens": 7,
         "output_tokens": 3,
         "total_tokens": 10,
-        "model": "databricks-gpt-5-5",
+        "model": "gpt-5-5",
     }
     # A falsy/empty resolved model must not synthesize a misleading key.
     assert _extract_codex_last_turn_usage(params, "") == {
@@ -3880,16 +3745,10 @@ def test_populate_codex_skills_from_bundle_none_leaves_no_dir(tmp_path: Path) ->
     assert not (codex_home / "skills").exists()
 
 
-@pytest.mark.parametrize(
-    "auth_command",
-    [
-        "printf %s sk-sentinel-do-not-use",
-        "credential-helper --token sk-sentinel-do-not-use",
-    ],
-)
+@pytest.mark.parametrize("auth_command", [None, "credential-helper print"])
 async def test_embedded_codex_materializes_provider_auth_outside_argv(
     tmp_path: Path,
-    auth_command: str,
+    auth_command: str | None,
 ) -> None:
     """Embedded Codex keeps provider credentials only in private config."""
     import tomllib
@@ -3905,18 +3764,22 @@ async def test_embedded_codex_materializes_provider_auth_outside_argv(
 
     source_home = tmp_path / "source-codex-home"
     source_home.mkdir()
-    overrides = _provider_codex_config_overrides(
-        model="test-model",
-        base_url="https://provider.invalid/v1",
-        auth_command=auth_command,
-        wire_api="responses",
-    )
+    key = "synthetic-'$key'"
+    env = {"HARNESS_CODEX_API_KEY": key} if auth_command is None else {}
+    with patch.dict(os.environ, env, clear=True):
+        executor = CodexExecutor(
+            codex_path="/test/codex",
+            model="test-model",
+            gateway=True,
+            base_url_override="https://provider.invalid/v1",
+            gateway_auth_command=auth_command,
+        )
     session = _CodexAppServerSession(
         codex_path="/test/codex",
         cwd=str(tmp_path),
-        env={},
+        env=executor._env,
         tool_executor=None,
-        codex_config_overrides=overrides,
+        codex_config_overrides=executor._codex_config_overrides,
     )
     session._request = AsyncMock(return_value={"result": {}})
 
@@ -3935,15 +3798,21 @@ async def test_embedded_codex_materializes_provider_auth_outside_argv(
         config_path = codex_home / "config.toml"
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
 
-        assert all("sk-sentinel-do-not-use" not in arg for arg in captured_argv)
+        assert all(key not in arg for arg in captured_argv)
+        assert all(key not in value for value in captured_env.values())
+        assert not any("credential-helper" in arg for arg in captured_argv)
         assert 'model_provider="triune_provider"' in captured_argv
         assert 'model="test-model"' in captured_argv
-        assert config["model_providers"]["triune_provider"]["auth"]["args"] == [
-            "-c",
-            auth_command,
-        ]
-        assert config["model_providers"]["triune_provider"]["auth"]["timeout_ms"] == 15000
-        assert config["model_providers"]["triune_provider"]["wire_api"] == "responses"
+        provider = config["model_providers"]["triune_provider"]
+        if auth_command is None:
+            assert provider["experimental_bearer_token"] == key
+            assert "auth" not in provider
+        else:
+            assert provider["auth"]["args"] == ["-c", auth_command]
+            assert provider["auth"]["timeout_ms"] == 15000
+            assert "experimental_bearer_token" not in provider
+        assert provider["wire_api"] == "responses"
+        assert provider["base_url"] == "https://provider.invalid/v1"
         assert stat.S_IMODE(codex_home.stat().st_mode) == 0o700
         assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
         await session.close()
@@ -4173,8 +4042,8 @@ def test_populate_codex_home_config_minimal_mode_keeps_only_provider_routing(
     (source / "auth.json").write_text('{"auth_mode": "chatgpt"}')
     (source / "AGENTS.md").write_text("global guidance")
     (source / "config.toml").write_text(
-        'model_provider = "Databricks"\n'
-        '[model_providers.Databricks]\nname = "Databricks"\nbase_url = "https://example"\n'
+        'model_provider = "local"\n'
+        '[model_providers.local]\nname = "local"\nbase_url = "https://example"\n'
         "[plugins.example]\nenabled = true\n"
         '[mcp_servers.github]\nenabled = true\ncommand = "github-mcp"\n'
         '[marketplaces.example]\nsource = "https://example"\n'
@@ -4188,8 +4057,8 @@ def test_populate_codex_home_config_minimal_mode_keeps_only_provider_routing(
     assert (target / "auth.json").is_symlink()
     assert not (target / "AGENTS.md").exists()
     config_text = (target / "config.toml").read_text()
-    assert 'model_provider = "Databricks"' in config_text
-    assert "[model_providers.Databricks]" in config_text
+    assert 'model_provider = "local"' in config_text
+    assert "[model_providers.local]" in config_text
     assert "plugins" not in config_text
     assert "mcp_servers" not in config_text
     assert "marketplaces" not in config_text
@@ -4814,50 +4683,6 @@ def test_materialize_codex_provider_config_leaves_builtin_provider_tables_untouc
     assert gateway["request_max_retries"] == RetryPolicy().max_retries
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eae7a6f2eb4e02"
-)
-def test_materialize_codex_provider_config_attributes_unity_gateway_providers(
-    tmp_path: Path,
-) -> None:
-    """Unity Gateway providers name Codex and Triune (plus ug for its own table)."""
-    import tomllib
-
-    from triune.inner.codex_executor import (
-        _databricks_codex_config_overrides,
-        materialize_codex_provider_config,
-    )
-
-    gateway_url = "https://dbc-1.cloud.databricks.com/ai-gateway/codex/v1"
-    codex_home = tmp_path / "codex-home"
-    codex_home.mkdir()
-    (codex_home / "config.toml").write_text(
-        f'[model_providers.Databricks]\nbase_url = "{gateway_url}"\n\n'
-        "[model_providers.Databricks.http_headers]\n"
-        'User-Agent = "ucode/0.1.0 codex/0.145.0"\n\n'
-        '[model_providers.other]\nbase_url = "https://openrouter.ai/api/v1"\n'
-    )
-
-    materialize_codex_provider_config(
-        codex_home,
-        _databricks_codex_config_overrides(
-            model="system.ai.gpt-5-5", base_url=gateway_url, auth_command="printf token"
-        ),
-    )
-
-    providers = tomllib.loads((codex_home / "config.toml").read_text())["model_providers"]
-    assert providers["Databricks"]["http_headers"] == {
-        "User-Agent": "ucode/0.1.0 codex/0.145.0",
-        "Databricks-Custom-Coding-Agent": "codex",
-        "Databricks-Custom-Client-Surfaces": "triune, ug",
-    }
-    assert providers["triune_databricks"]["http_headers"] == {
-        "Databricks-Custom-Coding-Agent": "codex",
-        "Databricks-Custom-Client-Surfaces": "triune",
-    }
-    assert "http_headers" not in providers["other"]
-
-
 # ---------------------------------------------------------------------------
 # _clean_codex_env tests
 # ---------------------------------------------------------------------------
@@ -4938,20 +4763,12 @@ def test_clean_codex_env_keeps_otel_exporter_settings_filtered(
     }
 
 
-def test_clean_codex_env_includes_databricks_bearer(monkeypatch) -> None:
-    """``_clean_codex_env`` preserves CI's explicit Databricks bearer.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.inner.codex_executor import _clean_codex_env
-
-    monkeypatch.setenv("DATABRICKS_BEARER", "ci-bearer")
-    monkeypatch.setenv("DATABRICKS_TOKEN", "stale-token")
-
+def test_clean_codex_env_excludes_unrelated_provider_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("PRIVATE_BEARER", "secret")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "stale-token")
     env = _clean_codex_env()
-
-    assert env.get("DATABRICKS_BEARER") == "ci-bearer"
-    assert "DATABRICKS_TOKEN" not in env
+    assert "PRIVATE_BEARER" not in env
+    assert "ANTHROPIC_API_KEY" not in env
 
 
 @pytest.mark.skipif(
@@ -5341,8 +5158,8 @@ def test_model_provider_override_appends_pin() -> None:
     silently routes the session instead.
     """
     with patch("triune.inner.codex_executor._find_codex_cli", return_value="/usr/bin/codex"):
-        executor = CodexExecutor(model_provider_override="Databricks")
-    assert executor._codex_config_overrides == ['model_provider="Databricks"']
+        executor = CodexExecutor(model_provider_override="local")
+    assert executor._codex_config_overrides == ['model_provider="local"']
 
 
 def test_model_provider_override_with_gateway_raises() -> None:
@@ -5358,11 +5175,10 @@ def test_model_provider_override_with_gateway_raises() -> None:
     ):
         CodexExecutor(
             gateway=True,
-            gateway_host="https://gw.example.com",
             base_url_override="https://gw.example.com/codex/v1",
             gateway_auth_command="printf %s tok",
             model="some-model",
-            model_provider_override="Databricks",
+            model_provider_override="local",
         )
 
 
@@ -5695,14 +5511,14 @@ class TestCodexAppServerSessionHomeStaging(unittest.TestCase):
 def test_run_turn_cli_config_passes_no_model_to_thread_create():
     """On the cli-config path (model_provider_override set), model=None is passed
     to thread/create so the codex binary uses its own configured model rather than
-    forwarding an unresolvable alias (e.g. gpt-5.6) to the Databricks UC API."""
+    forwarding an unresolvable alias to the configured endpoint."""
 
     async def _t():
         fake_session = _FakeAppSession([[TurnComplete(response="done")]])
         executor = CodexExecutor(
             codex_path="/bin/echo",
             model="gpt-5.6",
-            model_provider_override="Databricks",
+            model_provider_override="local",
             app_session_factory=lambda **kwargs: fake_session,
         )
         async for _ in executor.run_turn(
@@ -5836,18 +5652,18 @@ def test_parse_codex_gateway_error_extracts_status_and_url():
     line = (
         'ERROR: unexpected status 401 Unauthorized: {"error_code":401,"message":'
         '"Credential was not sent or was of an unsupported type for this API."}, '
-        "url: https://host/ai-gateway/codex/v1/responses"
+        "url: https://host/custom/v1/responses"
     )
     error = _parse_codex_gateway_error(line)
     assert error is not None
     assert error.code == 401
     assert error.reason == "Unauthorized"
-    assert error.url == "https://host/ai-gateway/codex/v1/responses"
+    assert error.url == "https://host/custom/v1/responses"
     assert error.fatal is True
-    detail = error.detail(model="databricks-gpt-5")
+    detail = error.detail(model="gpt-5")
     assert "401" in detail
-    assert "databricks-gpt-5" in detail
-    assert "ai-gateway/codex/v1/responses" in detail
+    assert "gpt-5" in detail
+    assert "custom/v1/responses" in detail
 
 
 def test_parse_codex_gateway_error_ignores_ordinary_stderr():
@@ -5876,12 +5692,12 @@ def test_note_stderr_gateway_error_records_into_health_slot():
             codex_path="/bin/echo", cwd="/tmp/w", env={}, tool_executor=None
         )
         session._note_stderr_gateway_error(
-            "unexpected status 401 Unauthorized: {}, url: https://h/ai-gateway/codex/v1/responses"
+            "unexpected status 401 Unauthorized: {}, url: https://h/custom/v1/responses"
         )
         detail = native_forwarder_health.recent_post_failure(60.0)
         assert detail is not None
         assert "gateway returned 401" in detail
-        assert "ai-gateway/codex/v1/responses" in detail
+        assert "custom/v1/responses" in detail
     finally:
         native_forwarder_health.clear()
 
@@ -5932,8 +5748,7 @@ def test_app_server_run_turn_fails_fast_on_gateway_auth_error():
             await asyncio.sleep(0.01)
             session._note_stderr_gateway_error("Reconnecting... 5/5")
             session._note_stderr_gateway_error(
-                "unexpected status 401 Unauthorized: {}, "
-                "url: https://h/ai-gateway/codex/v1/responses"
+                "unexpected status 401 Unauthorized: {}, url: https://h/custom/v1/responses"
             )
 
         inject_task = asyncio.create_task(_inject_gateway_error())
@@ -5943,7 +5758,7 @@ def test_app_server_run_turn_fails_fast_on_gateway_auth_error():
                 messages=[{"role": "user", "content": "hi"}],
                 tools=[],
                 system_prompt="Be helpful.",
-                model="databricks-gpt-5",
+                model="gpt-5",
                 cwd=".",
                 sandbox="workspace-write",
             )
@@ -5954,7 +5769,7 @@ def test_app_server_run_turn_fails_fast_on_gateway_auth_error():
         assert errors, f"expected an ExecutorError, got {events}"
         message = errors[-1].message
         assert "401" in message
-        assert "databricks-gpt-5" in message
+        assert "gpt-5" in message
         assert "wedged LLM" not in message
         assert errors[-1].retryable is False
         session._request.assert_any_await(
@@ -5974,11 +5789,8 @@ def test_signer_runtime_auth_failure_preserves_recovery_error():
             cwd="/tmp/workspace",
             env={},
             tool_executor=None,
-            provider_auth_authority=(
-                "https://workspace.cloud.databricks.com",
-                "agent-profile",
-            ),
         )
+        session._signer = AsyncMock()
         session.start = AsyncMock()
         session._proc = _FakeProcess()
         session._request = AsyncMock(
@@ -5994,8 +5806,7 @@ def test_signer_runtime_auth_failure_preserves_recovery_error():
             session._note_stderr_gateway_error("Reconnecting... 5/5")
             session._note_stderr_gateway_error(
                 "unexpected status 401 Unauthorized: {}, "
-                "url: https://workspace.cloud.databricks.com/"
-                "ai-gateway/codex/v1/responses"
+                "url: https://api.example.test/v1/responses"
             )
 
         inject_task = asyncio.create_task(_inject_gateway_error())
@@ -6005,13 +5816,13 @@ def test_signer_runtime_auth_failure_preserves_recovery_error():
                     messages=[{"role": "user", "content": "hi"}],
                     tools=[],
                     system_prompt="Be helpful.",
-                    model="databricks-gpt-5",
+                    model="gpt-5",
                     cwd=".",
                     sandbox="workspace-write",
                 ):
                     pass
             assert raised.value.code == "PROVIDER_AUTH_REQUIRED"
-            assert raised.value.remediation == "ucode configure"
+            assert "credentials" in raised.value.remediation
         finally:
             await inject_task
             native_forwarder_health.clear()
@@ -6052,7 +5863,7 @@ def test_run_turn_clears_stale_gateway_error_at_turn_start():
                 messages=[{"role": "user", "content": "hi"}],
                 tools=[],
                 system_prompt="Be helpful.",
-                model="databricks-gpt-5",
+                model="gpt-5",
                 cwd=".",
                 sandbox="workspace-write",
             )
@@ -6239,7 +6050,9 @@ def test_certificate_failure_on_stderr_fails_fast_on_connection_retry():
             assert "wedged LLM" not in error.message
             assert error.code == "model_endpoint_certificate_rejected"
             assert error.title == "Codex can't reach its model endpoint"
-            assert error.remediation is not None and "run dbcert" in error.remediation
+            assert (
+                error.remediation is not None and "Renew expired certificates" in error.remediation
+            )
             session._request.assert_any_await(
                 "turn/interrupt", {"threadId": "thread-1", "turnId": "turn-1"}
             )

@@ -3,7 +3,6 @@ package io.github.mrstrenggeheim.triune.android
 
 import android.content.Context
 import android.net.Uri
-import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebResourceRequest
@@ -100,7 +99,7 @@ class TriuneWebViewClientTest {
     }
 
     @Test
-    fun `self-hosted page finish receives no workspace CSS`() {
+    fun `page finish without bridge fallback injects nothing`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
         val client = client(shouldInjectBridgeAtPageReady = false)
 
@@ -110,28 +109,7 @@ class TriuneWebViewClientTest {
     }
 
     @Test
-    fun `workspace chrome hide is not gated on the ui mount path`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                shouldInjectBridgeAtPageReady = false,
-                workspaceSession = { workspaceSession() },
-            )
-
-        // A post-login landing on the pinned server's root and a nested app route
-        // both need the CSS or the workspace switcher stays visible.
-        client.onPageFinished(webView, "$DATABRICKS_ORIGIN/")
-        client.onPageFinished(webView, "$DATABRICKS_ORIGIN/triune/c/abc")
-
-        assertEquals(
-            listOf(WorkspaceChromeScript.source, WorkspaceChromeScript.source),
-            webView.evaluatedScripts,
-        )
-    }
-
-    @Test
-    fun `release blocks an HTTP redirect before starting a browser login`() {
+    fun `a cleartext remote redirect is blocked before starting a browser login`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
         var logins = 0
         val client = client(onLoginRequired = { logins++ })
@@ -140,7 +118,7 @@ class TriuneWebViewClientTest {
         assertTrue(client.shouldOverrideUrlLoading(webView, request(cleartext)))
         client.onPageStarted(webView, cleartext, null)
         assertTrue(webView.stopLoadingCalled)
-        assertEquals(if (BuildConfig.STORE_RELEASE) 0 else 2, logins)
+        assertEquals(0, logins)
     }
 
     @Test
@@ -154,19 +132,7 @@ class TriuneWebViewClientTest {
     }
 
     @Test
-    fun `idp redirect loads inline when the server authenticates in the webview`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        var logins = 0
-        val client = client(pinnedOrigin = DATABRICKS_APP_ORIGIN, onLoginRequired = { logins++ })
-
-        val handled = client.shouldOverrideUrlLoading(webView, request(IDP_URL))
-
-        assertFalse(handled) // false = let the WebView load the IdP page
-        assertEquals(0, logins)
-    }
-
-    @Test
-    fun `idp redirect goes to the system browser for other servers`() {
+    fun `idp redirect requests native authentication`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
         var logins = 0
         val client = client(onLoginRequired = { logins++ })
@@ -180,9 +146,9 @@ class TriuneWebViewClientTest {
     @Test
     fun `tapped external link on the app page leaves the webview`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        webView.currentUrl = "$DATABRICKS_APP_ORIGIN/app"
+        webView.currentUrl = PINNED_URL
         var logins = 0
-        val client = client(pinnedOrigin = DATABRICKS_APP_ORIGIN, onLoginRequired = { logins++ })
+        val client = client(onLoginRequired = { logins++ })
 
         val handled =
             client.shouldOverrideUrlLoading(
@@ -192,41 +158,27 @@ class TriuneWebViewClientTest {
 
         assertTrue(handled)
         assertEquals(0, logins)
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        assertEquals("https://example.org/docs", shadowOf(app).nextStartedActivity.dataString)
     }
 
     @Test
-    fun `tapping sign-in on the idp page stays inline`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        webView.currentUrl = IDP_URL // already mid-login on the IdP
-        var logins = 0
-        val client = client(pinnedOrigin = DATABRICKS_APP_ORIGIN, onLoginRequired = { logins++ })
-
-        // A button press inside the IdP is off-origin AND gesture-driven; it must
-        // not be mistaken for an external link.
-        val handled =
-            client.shouldOverrideUrlLoading(
-                webView,
-                request("https://databricks.okta.com/login/step-up", hasGesture = true),
-            )
-
-        assertFalse(handled)
-        assertEquals(0, logins)
+    fun `automatic custom links and foreign-page gestures cannot start activities`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val webView = RecordingWebView(app)
+        val client = client()
+        webView.currentUrl = PINNED_URL
+        for (url in listOf("mailto:person@example.test", "tel:1234", "intent://example")) {
+            assertTrue(client.shouldOverrideUrlLoading(webView, request(url)))
+        }
+        assertTrue(client.shouldOverrideUrlLoading(webView, request("file:///data", true)))
+        webView.currentUrl = IDP_URL
+        assertTrue(client.shouldOverrideUrlLoading(webView, request("https://example.org", true)))
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     @Test
-    fun `off-origin landing keeps loading when the server authenticates in the webview`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        var logins = 0
-        val client = client(pinnedOrigin = DATABRICKS_APP_ORIGIN, onLoginRequired = { logins++ })
-
-        client.onPageStarted(webView, IDP_URL, null)
-
-        assertFalse(webView.stopLoadingCalled)
-        assertEquals(0, logins)
-    }
-
-    @Test
-    fun `off-origin landing is stopped for other servers`() {
+    fun `a foreign page cannot load inline`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
         var logins = 0
         val client = client(onLoginRequired = { logins++ })
@@ -238,253 +190,17 @@ class TriuneWebViewClientTest {
     }
 
     @Test
-    fun `native workspace session blocks authentication navigation without generic login`() {
+    fun `same-origin root and mounted app routes never change without a navigation`() {
         val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        webView.currentUrl = "$DATABRICKS_ORIGIN/triune"
-        var invalid = 0
-        var genericLogins = 0
-        val session = workspaceSession()
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                onLoginRequired = { genericLogins++ },
-                workspaceSession = { session },
-                onWorkspaceSessionInvalid = { invalid++ },
-            )
-
-        val handled = client.shouldOverrideUrlLoading(webView, request("$DATABRICKS_ORIGIN/login"))
-        // Tapped from the workspace page, it still signs in natively rather than in a browser.
-        val tapped =
-            client.shouldOverrideUrlLoading(
-                webView,
-                request("$DATABRICKS_ORIGIN/login", hasGesture = true),
-            )
-
-        assertTrue(handled)
-        assertTrue(tapped)
-        assertEquals(2, invalid)
-        assertEquals(0, genericLogins)
-        assertNull(
-            shadowOf(
-                ApplicationProvider.getApplicationContext<android.app.Application>(),
-            ).nextStartedActivity,
-        )
-    }
-
-    @Test
-    fun `workspace navigation with an Android-only URI character fails closed without throwing`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        var invalid = 0
-        val session = workspaceSession()
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                workspaceSession = { session },
-                onWorkspaceSessionInvalid = { invalid++ },
-            )
-
-        val handled =
-            client.shouldOverrideUrlLoading(
-                webView,
-                request("$DATABRICKS_ORIGIN/triune?q=a|b&o=42"),
-            )
-
-        assertTrue(handled)
-        assertEquals(1, invalid)
-    }
-
-    @Test
-    fun `native workspace session accepts its bootstrapped app origins`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val session = workspaceSession()
-        var invalid = 0
-        var genericLogins = 0
-        var navigations = 0
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                onLoginRequired = { genericLogins++ },
-                onNavigationStarted = { navigations++ },
-                workspaceSession = { session },
-                onWorkspaceSessionInvalid = { invalid++ },
-            )
-        val alias = "https://alias.cloud.databricks.com/triune/c/abc?o=42"
-
-        val handled = client.shouldOverrideUrlLoading(webView, request(alias))
-        client.onPageStarted(webView, alias, null)
-
-        assertFalse(handled)
-        assertFalse(webView.stopLoadingCalled)
-        assertEquals(0, invalid)
-        assertEquals(0, genericLogins)
-        assertEquals(1, navigations)
-    }
-
-    @Test
-    fun `workspace logout navigation becomes native local sign out`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        var signOuts = 0
-        var invalid = 0
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                workspaceSession = { workspaceSession() },
-                onWorkspaceSessionInvalid = { invalid++ },
-                onWorkspaceSignOut = { signOuts++ },
-            )
-
-        val handled =
-            client.shouldOverrideUrlLoading(
-                webView,
-                request("$DATABRICKS_ORIGIN/auth/logout"),
-            )
-
-        assertTrue(handled)
-        assertEquals(1, signOuts)
-        assertEquals(0, invalid)
-    }
-
-    @Test
-    fun `native workspace main-frame 401 and 403 renew the session, other errors leave`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val statuses = mutableListOf<Int?>()
-        val otherErrors = mutableListOf<Int>()
-        val client =
-            client(
-                pinnedOrigin = DATABRICKS_ORIGIN,
-                onMainFrameHttpError = otherErrors::add,
-                workspaceSession = { workspaceSession() },
-                onWorkspaceSessionInvalid = { statuses += it },
-            )
-
-        listOf(401, 403, 500).forEach { status ->
-            client.onReceivedHttpError(
-                webView,
-                request("$DATABRICKS_ORIGIN/triune"),
-                httpError(status),
-            )
+        val client = client()
+        for (path in listOf("/", "/app/", "/app/c/abc?tab=files#preview")) {
+            val url = "$PINNED_ORIGIN$path"
+            assertFalse(client.shouldOverrideUrlLoading(webView, request(url)))
+            client.onPageStarted(webView, url, null)
+            client.doUpdateVisitedHistory(webView, url, false)
+            assertFalse(webView.stopLoadingCalled)
+            assertNull(webView.loadedUrl)
         }
-
-        assertEquals(listOf(401, 403), statuses)
-        assertTrue(webView.stopLoadingCalled)
-        assertEquals(listOf(500), otherErrors)
-    }
-
-    @Test
-    fun `a login chain landing on the workspace root bounces to the mount`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        // The SSO hand-back is a POST navigation, which never reaches
-        // shouldOverrideUrlLoading — only onPageStarted sees it.
-        client.onPageStarted(webView, "$DATABRICKS_ORIGIN/", null)
-        idleMainLooper()
-
-        assertTrue(webView.stopLoadingCalled)
-        assertEquals("$DATABRICKS_ORIGIN/triune", webView.loadedUrl)
-    }
-
-    @Test
-    fun `in-page routing to the workspace root bounces to the mount`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        // pushState/replaceState loads nothing, so this is the only callback the
-        // shell gets for a client-side route change.
-        client.doUpdateVisitedHistory(webView, "$DATABRICKS_ORIGIN/?o=123", false)
-        idleMainLooper()
-
-        assertEquals("$DATABRICKS_ORIGIN/triune?o=123", webView.loadedUrl)
-    }
-
-    @Test
-    fun `in-page routing inside the app is left alone`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        client.doUpdateVisitedHistory(webView, "$DATABRICKS_ORIGIN/triune/c/abc", false)
-        // A foreign origin mid-login must not be treated as an app route either.
-        client.doUpdateVisitedHistory(webView, IDP_URL, false)
-        idleMainLooper()
-
-        assertNull(webView.loadedUrl)
-    }
-
-    @Test
-    fun `landing on an app page is left alone`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        client.onPageStarted(webView, "$DATABRICKS_ORIGIN/triune", null)
-        idleMainLooper()
-
-        assertFalse(webView.stopLoadingCalled)
-        assertNull(webView.loadedUrl)
-    }
-
-    @Test
-    fun `landing on the workspace root bounces to the triune mount`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        val handled =
-            client.shouldOverrideUrlLoading(webView, request("$DATABRICKS_ORIGIN/?o=123"))
-        idleMainLooper()
-
-        assertTrue(handled)
-        assertEquals("$DATABRICKS_ORIGIN/triune?o=123", webView.loadedUrl)
-    }
-
-    @Test
-    fun `a workspace that bounces the mount back to the root does not loop`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        client.shouldOverrideUrlLoading(webView, request("$DATABRICKS_ORIGIN/"))
-        idleMainLooper()
-        webView.loadedUrl = null
-
-        // /triune answered with a redirect back to the root: no app page loaded
-        // in between, so the budget is spent and the root now loads normally.
-        val handled = client.shouldOverrideUrlLoading(webView, request("$DATABRICKS_ORIGIN/"))
-        idleMainLooper()
-
-        assertFalse(handled)
-        assertNull(webView.loadedUrl)
-    }
-
-    @Test
-    fun `the budget is re-armed once an app page loads`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val client = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        client.doUpdateVisitedHistory(webView, "$DATABRICKS_ORIGIN/", false)
-        idleMainLooper()
-        client.onPageFinished(webView, "$DATABRICKS_ORIGIN/triune")
-        webView.loadedUrl = null
-
-        // Back to the workspace root later in the session: bounce again.
-        client.doUpdateVisitedHistory(webView, "$DATABRICKS_ORIGIN/", false)
-        idleMainLooper()
-
-        assertEquals("$DATABRICKS_ORIGIN/triune", webView.loadedUrl)
-    }
-
-    @Test
-    fun `app pages and non-databricks roots load untouched`() {
-        val webView = RecordingWebView(ApplicationProvider.getApplicationContext())
-        val databricks = client(pinnedOrigin = DATABRICKS_ORIGIN)
-
-        assertFalse(
-            databricks.shouldOverrideUrlLoading(
-                webView,
-                request("$DATABRICKS_ORIGIN/triune/c/a"),
-            ),
-        )
-        assertFalse(
-            client().shouldOverrideUrlLoading(webView, request("$PINNED_ORIGIN/")),
-        )
-        assertNull(webView.loadedUrl)
     }
 
     @Test
@@ -541,9 +257,6 @@ class TriuneWebViewClientTest {
         assertEquals(listOf<String?>("$PINNED_ORIGIN/c/1"), visited)
     }
 
-    /** Run posted bounces (see the client's mainHandler) before asserting. */
-    private fun idleMainLooper() = shadowOf(Looper.getMainLooper()).idle()
-
     private fun client(
         shouldInjectBridgeAtPageReady: Boolean = false,
         pinnedOrigin: String = PINNED_ORIGIN,
@@ -552,9 +265,6 @@ class TriuneWebViewClientTest {
         onPageReady: (String?) -> Unit = {},
         onNavigationStarted: () -> Unit = {},
         onMainFrameHttpError: (Int) -> Unit = {},
-        workspaceSession: () -> DatabricksWebSession? = { null },
-        onWorkspaceSessionInvalid: (Int?) -> Unit = {},
-        onWorkspaceSignOut: () -> Unit = {},
         handlesNavigation: (String?) -> Boolean = { false },
         onHistoryUpdated: (String?) -> Unit = {},
     ) = TriuneWebViewClient(
@@ -565,27 +275,9 @@ class TriuneWebViewClientTest {
         onLoginRequired = onLoginRequired,
         onRendererGone = onRendererGone,
         onMainFrameHttpError = onMainFrameHttpError,
-        workspaceSession = workspaceSession,
-        onWorkspaceSessionInvalid = onWorkspaceSessionInvalid,
-        onWorkspaceSignOut = onWorkspaceSignOut,
         handlesNavigation = handlesNavigation,
         onHistoryUpdated = onHistoryUpdated,
     )
-
-    private fun workspaceSession(): DatabricksWebSession {
-        val configuration =
-            DatabricksOAuthConfiguration(
-                "client",
-                java.net.URI("https://login.databricks.com/mobile-redirect"),
-            )
-        return DatabricksWebSession(
-            java.net.URI("$DATABRICKS_ORIGIN/triune?o=42"),
-            emptyList(),
-            setOf(DATABRICKS_ORIGIN, "https://alias.cloud.databricks.com"),
-            configuration,
-            "42",
-        )
-    }
 
     private fun request(
         url: String,
@@ -650,8 +342,6 @@ class TriuneWebViewClientTest {
     private companion object {
         const val PINNED_ORIGIN = "https://example.com"
         const val PINNED_URL = "$PINNED_ORIGIN/app"
-        const val DATABRICKS_ORIGIN = "https://myshard.cloud.databricks.com"
-        const val DATABRICKS_APP_ORIGIN = "https://myapp.databricksapps.com"
-        const val IDP_URL = "https://databricks.okta.com/authorize?state=abc"
+        const val IDP_URL = "https://idp.example.test/authorize?state=abc"
     }
 }

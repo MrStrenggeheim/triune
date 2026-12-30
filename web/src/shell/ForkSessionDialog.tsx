@@ -910,7 +910,7 @@ function SupportedForkSessionForm({
   // The source's bound agent, reduced to its ROOT name by peeling every
   // " (fork <id>)" / " (switch <id>)" clone suffix the fork/switch routes
   // append. A fork-of-a-fork or a switched session is named e.g.
-  // "databricks_coding_agent (fork ag_a) (fork ag_b)" or
+  // "sample_coding_agent (fork ag_a) (fork ag_b)" or
   // "claude-native-ui (switch ag_c)", neither of which matches a built-in by
   // name. agentRootName peels ALL layers — a single-layer / fork-only strip
   // (the previous regex here) would miss nested clones and the "(switch …)"

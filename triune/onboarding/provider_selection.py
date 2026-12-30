@@ -13,6 +13,8 @@ from dataclasses import dataclass
 import click
 from rich.console import Console
 
+from triune.errors import TriuneError
+from triune.llms.routing import validate_model_route
 from triune.onboarding.providers import (
     PROVIDER_ENV_VARS,
     AuthField,
@@ -53,6 +55,10 @@ def resolve_provider_from_model(model_string: str) -> ProviderSelection:
     :raises click.ClickException: If the model string is malformed or
         the required env var is not set.
     """
+    try:
+        validate_model_route(model_string)
+    except TriuneError as exc:
+        raise click.ClickException(str(exc)) from exc
     if "/" not in model_string:
         raise click.ClickException(
             f"Model must be in provider/model_name format, got: {model_string!r}"
@@ -79,7 +85,7 @@ def _read_credentials_from_env(provider: str) -> dict[str, str]:
     For the ``openai`` provider, also picks up ``OPENAI_BASE_URL``
     when set (same convention the OpenAI SDK reads, same behavior
     as the interactive wizard) so onboarding can target an
-    OpenAI-compatible gateway like Databricks serving-endpoints.
+    OpenAI-compatible gateway.
 
     :param provider: Provider name, e.g. ``"anthropic"``.
     :returns: Dict with credential fields from env vars.

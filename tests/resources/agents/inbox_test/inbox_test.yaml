@@ -9,9 +9,7 @@
 # ``INBOX_TEST_TAG[<label>]`` should appear in the drain output.
 #
 # Usage:
-#   .venv/bin/python -m triune \
-#     tests/resources/agents/inbox_test/inbox_test.yaml \
-#     --profile <your-profile>
+#   triune run tests/resources/agents/inbox_test/inbox_test.yaml
 #
 # Try:
 #   1) Dispatch tag_label with label='alpha' via sys_call_async
@@ -49,8 +47,7 @@ prompt: |
 
 executor:
   harness: claude-sdk
-  model: databricks-claude-sonnet-4-6
-  profile: test-profile
+  model: claude-sonnet-4-6
 
 async: true
 

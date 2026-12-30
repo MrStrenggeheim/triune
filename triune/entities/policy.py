@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Policy entity — persisted in the ``policies`` table.
 
 Policies are either session-scoped (``session_id`` set) or
@@ -49,7 +50,7 @@ class Policy:
     :param created_by: User ID of the admin who created this
         policy, e.g. ``"alice@example.com"``. ``None`` in
         single-user mode or for session-scoped policies.
-    :param workspace_id: Databricks workspace id that owns this
+    :param workspace_id: Workspace id that owns this
         policy row (0 on single-workspace OSS). The store reads
         are workspace-scoped, so this equals the reader's
         workspace; carried so a denial can be attributed to the

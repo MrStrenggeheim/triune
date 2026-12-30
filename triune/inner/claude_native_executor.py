@@ -521,9 +521,7 @@ class ClaudeNativeExecutor(Executor):
         if not wanted_model:
             return False
         if self._applied_model is None:
-            # Both reads are best-effort (no statusLine capture yet, no ucode
-            # profile); an unknown baseline means we switch to be safe — a
-            # redundant ``/model`` to the current model is a harmless no-op.
+            # A redundant switch is harmless when neither source knows the current model.
             self._applied_model = read_claude_status_model(self._bridge_dir) or read_launch_model(
                 self._bridge_dir
             )

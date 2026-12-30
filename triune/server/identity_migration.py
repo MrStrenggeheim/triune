@@ -287,8 +287,7 @@ def remap_identities(
 
             # ── hosts.user_id is a unique-constraint part (user_id, name); a
             # collision with an existing (new, name) host would violate the
-            # constraint, so guard per-row. Rare in OSS (hosts are a
-            # Databricks-connect feature), but correctness over assumption.
+            # constraint, so guard per-row.
             old_hosts = (
                 session.execute(
                     select(SqlHost).where(

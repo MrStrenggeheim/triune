@@ -14,17 +14,15 @@
 #     confidential set. Writing to — or creating — any other file is a
 #     write-down and is blocked.
 #
-# The confidential set is declared explicitly rather than inferred from a
-# per-document label, so the policy works on any Google Drive tenant — nothing
-# depends on Databricks-internal classification labels.
+# Each Google Drive tenant can declare confidential files explicitly.
 #
 # The very same "create a new doc and write the summary there" action is allowed
 # before the agent has opened the strategy doc, and denied after — the action
 # didn't change, the session state did.
 #
 # Usage:
-#   export DATABRICKS_CONFIG_PROFILE=<your-profile>
-#   python -m triune tests/resources/examples/info_flow_agent.yaml \
+#   Configure the model provider with triune setup.
+#   triune run tests/resources/examples/info_flow_agent.yaml \
 #       --prompt "Read the strategy doc, then create a public summary doc and paste the highlights."
 #   # Reading the confidential strategy doc puts the session in the compartment;
 #   # the follow-up docs_document_create is then blocked as a write-down.
@@ -41,10 +39,7 @@ prompt: |
 
 executor:
   harness: openai-agents
-  model: databricks-gpt-5-4-mini
-  auth:
-    type: databricks
-    profile: oss
+  model: gpt-5.4-mini
 
 tools:
   # Point this at your Google MCP server. The policy matches tools by canonical

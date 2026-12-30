@@ -59,16 +59,16 @@ def hello_world_yaml(tmp_path: Path) -> Path:
 def executor_block_yaml(tmp_path: Path) -> Path:
     """
     Triune YAML with an ``executor:`` block declaring
-    model + harness + profile. Round-trip checks that every
+    model, harness and auth. Round-trip checks that every
     executor field survives both directions unchanged.
     """
     config = {
         "name": "executor_example",
         "prompt": "Assistant with a fixed executor.",
         "executor": {
-            "model": "databricks-claude-sonnet-4",
+            "model": "anthropic/claude-sonnet-4",
             "harness": "claude-sdk",
-            "profile": "test-profile",
+            "auth": {"type": "provider", "name": "local"},
         },
     }
     path = tmp_path / "executor.yaml"
@@ -86,7 +86,7 @@ def function_tool_yaml(tmp_path: Path) -> Path:
     config = {
         "name": "tool_user",
         "prompt": "Use tools when helpful.",
-        "executor": {"model": "databricks-claude-sonnet-4"},
+        "executor": {"model": "anthropic/claude-sonnet-4"},
         "tools": {
             "get_current_time": {
                 "type": "function",
@@ -108,8 +108,7 @@ def _roundtrip(yaml_path: Path) -> None:
 
     **Lossy by design.** :class:`AgentSpec` does not model every
     triune :class:`FunctionTool` field — ``description``,
-    ``input_schema``, ``output_schema``, ``scopes``, and
-    ``catalog_path`` are dropped on the way to AgentSpec and not
+    ``input_schema``, ``output_schema`` and ``scopes`` may be dropped and not
     recovered on the way back. We compare on the structural fields
     we DO promise to round-trip: ``name``, ``prompt``, ``executor``,
     and the per-tool ``(name, callable identity)`` pair.
@@ -133,7 +132,7 @@ def _roundtrip(yaml_path: Path) -> None:
     # "every field the caller explicitly set must survive", not
     # "no field can gain a value".
     assert recovered.executor.model == original.executor.model
-    assert (recovered.executor.profile or None) == original.executor.profile
+    assert recovered.executor.auth == original.executor.auth
     if original.executor.harness:
         # Explicit harness must be preserved byte-for-byte.
         assert recovered.executor.harness == original.executor.harness
@@ -180,10 +179,10 @@ def test_roundtrip_hello_world_is_incomplete_for_triune(
 
 def test_roundtrip_executor_block(executor_block_yaml: Path) -> None:
     """
-    Executor-block YAML (model + harness + profile) round-trips
+    Executor-block YAML (model, harness and auth) round-trips
     unchanged.
 
-    What breaks if this fails: harness / profile encoding
+    What breaks if this fails: harness and auth encoding
     differs between the two directions — TriuneExecutor
     would pick the wrong harness on the reverse trip.
     """

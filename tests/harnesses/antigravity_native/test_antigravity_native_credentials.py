@@ -214,9 +214,6 @@ def test_invalid_gateway_url_is_actionable_and_does_not_echo_secrets(url: str) -
 @pytest.mark.parametrize(
     "url",
     [
-        "https://workspace.cloud.databricks.com/",
-        "https://workspace.azuredatabricks.net/ai-gateway/gemini",
-        "https://workspace.gcp.databricks.com/ai-gateway/mlflow/v1/responses",
         "https://gateway.example/v1/responses",
         "https://gateway.example/v1/chat/completions",
         "https://api.openai.com/v1",
@@ -339,53 +336,6 @@ def test_upgrade_of_existing_gemini_block_preserves_other_defaults(
     path.write_text(yaml.safe_dump(config))
     assert build_agy_launch(conversation_id=None, model=None, resume=False)[1] == expected_env
     assert default_provider_for_harness(config, "native-codex").name == "existing"
-
-
-@pytest.mark.parametrize(
-    "profile_text",
-    [
-        "token = private-malformed-secret\n",
-        "[broken]\nhost = https://workspace.example\nprivate-malformed-secret\n",
-        "[broken]\nhost = https://one.example\nhost = https://two.example\n",
-    ],
-)
-def test_cli_and_readiness_handle_malformed_databricks_profile(
-    monkeypatch, tmp_path, profile_text
-):
-    from click.testing import CliRunner
-
-    from triune.cli import cli
-
-    profile = tmp_path / "databrickscfg"
-    profile.write_text(profile_text)
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(profile))
-    (tmp_path / "config.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "providers": {
-                    "broken": {
-                        "kind": "databricks",
-                        "profile": "broken",
-                        "native_gemini": True,
-                        "default": ["gemini"],
-                    }
-                }
-            }
-        )
-    )
-    monkeypatch.setattr("triune.harnesses.antigravity_native.main.agy_binary_path", lambda: "agy")
-    monkeypatch.setattr(
-        "triune.harnesses.antigravity_native.main._preflight_local_tools", lambda: None
-    )
-    monkeypatch.setattr("triune.cli._ensure_backend", lambda _: "http://127.0.0.1:1")
-    result = CliRunner().invoke(cli, ["agy"])
-    assert result.exit_code == 1
-    assert "Repair" in result.output
-    assert "profile" in result.output
-    assert "Traceback" not in result.output
-    assert "private-malformed-secret" not in result.output
-    assert not isinstance(result.exception, TriuneError)
-    assert not antigravity_credentials_ready()
 
 
 @pytest.mark.parametrize(

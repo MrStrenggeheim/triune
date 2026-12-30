@@ -234,13 +234,12 @@ def _schedule_delivery(
         return queue not in _internal_queues
 
 
-# ── SSE-event debug logging (ZeroBus table and/or local file; see
-# triune.debug_logging) ─────────────────────────────────────────────────────
+# SSE-event debug logging uses the sinks configured in triune.debug_logging.
 # Frequent, low-signal events not worth a debug-log row.
 _SSE_SKIP_TYPES = frozenset(
     {"session.terminal.activity", "session.heartbeat", "response.heartbeat"}
 )
-# Failure events logged at WARNING so the table's level column flags them.
+# Failure events log at WARNING.
 _SSE_WARN_TYPES = frozenset(
     {"response.failed", "response.error", "turn.failed", "response.policy_denied"}
 )
@@ -298,7 +297,7 @@ def _sse_safe_attributes(event: dict[str, Any]) -> dict[str, object]:
     A strict whitelist: content and free-text fields (``delta`` text, tool
     ``arguments`` / outputs, message/reasoning ``data``, ``error.message``,
     human/LLM-authored ``reason`` / ``blocked_on``, and ``tool_name``) are never
-    read, so no model response or user content reaches the debug table.
+    read, so no model response or user content reaches the debug log.
     """
     attrs: dict[str, object] = {}
     for key in _SSE_SAFE_KEYS:
@@ -363,7 +362,7 @@ def _sse_safe_attributes(event: dict[str, Any]) -> dict[str, object]:
 def _log_sse_event(conversation_id: str, event: dict[str, Any]) -> None:
     """Mirror one emitted SSE event to the debug-log sinks (best-effort).
 
-    No-op unless a sink is enabled (the ZeroBus table, the local file, or both).
+    Log only when an operator has enabled an SSE sink.
     Logs the event name and safe ids only (never content); heartbeats /
     terminal-activity are skipped, and failure events go at WARNING. Never raises
     into :func:`publish`.
@@ -378,21 +377,13 @@ def _log_sse_event(conversation_id: str, event: dict[str, Any]) -> None:
         extra = debug_event(event_type, session_id=conversation_id)
         extra["attributes"] = _sse_safe_attributes(event)
         sse_event_logger().log(level, "sse %s", event_type, extra=extra)
-        # Turn-outcome audit rows are table-only: emit them only when the ZeroBus
-        # sink is on, not merely when the file sink is (the audit logger has no
-        # handler without the table, so an unguarded call would leak to root).
+        # Local SSE logging alone must not forward audit events to the root logger.
         if debug_sink_enabled():
             _log_turn_outcome(conversation_id, event_type, event)
 
 
 def _log_turn_outcome(conversation_id: str, event_type: str, event: dict[str, Any]) -> None:
-    """Emit a first-class ``turn_finished`` audit row on a terminal SSE event.
-
-    One row per turn (terminal events fire once), carrying the outcome plus safe
-    ids, so turn success/failure rate is a direct query rather than an inference
-    over the raw stream. Table-only via the audit logger; caller already gated on
-    :func:`debug_sink_enabled` and wrapped in ``suppress``.
-    """
+    """Log the outcome and safe IDs once per terminal event when audit logging is enabled."""
     outcome = _TURN_OUTCOME_BY_EVENT_TYPE.get(event_type)
     if outcome is None:
         return

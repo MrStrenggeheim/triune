@@ -111,14 +111,14 @@ def _items_body() -> dict:
 
 _ITEMS_BODY = _items_body()
 _MODEL_OPTIONS = [
-    {"id": "opus", "model": "system.ai.claude-opus-4-10", "displayName": "Opus 4.10"},
+    {"id": "opus", "model": "claude-opus-4-10", "displayName": "Opus 4.10"},
     {
         "id": "sonnet",
-        "model": "system.ai.claude-sonnet-5",
+        "model": "claude-sonnet-5",
         "displayName": "Sonnet 5",
         "isDefault": True,
     },
-    {"id": "haiku", "model": "system.ai.claude-haiku-4-5", "displayName": "Haiku 4.5"},
+    {"id": "haiku", "model": "claude-haiku-4-5", "displayName": "Haiku 4.5"},
 ]
 _SESSION_BODY = {
     "id": _SESSION_ID,
@@ -129,7 +129,7 @@ _SESSION_BODY = {
     "updated_at": 1704067200,
     "labels": {"triune.wrapper": "claude-code-native-ui"},
     "harness": "claude",
-    "llm_model": "system.ai.claude-sonnet-5",
+    "llm_model": "claude-sonnet-5",
     "model_options": _MODEL_OPTIONS,
 }
 _AGENT_BODY = {

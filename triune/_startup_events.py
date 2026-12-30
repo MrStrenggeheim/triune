@@ -190,11 +190,11 @@ def native_startup_attempt(
     """Track one launch through attachment, retaining unsuccessful attempts."""
     attempt = _Attempt(_entry.get() or _capture_entry(), harness, launch_kind)
     token = _attempt.set(attempt)
-    # Fleet telemetry must survive a quieter CLI. Local file/stderr handlers
+    # Structured startup events survive a quieter CLI. Local log handlers
     # still apply their own configured level.
     _logger.setLevel(logging.INFO)
     # The general CLI diagnostics logger is local-only. Attach the existing
-    # optional uploader to this content-free logger, before the first event.
+    # optional sender to this content-free logger before the first event.
     with contextlib.suppress(Exception):
         from triune.debug_logging import attach_debug_log_sink
 

@@ -1,10 +1,9 @@
 """Server-side YAML config for the non-CLI entrypoints.
 
 The ``triune server`` CLI already takes ``-c/--config`` and reads a
-YAML file (see ``triune/cli.py``). The hosted entrypoints —
-``deploy/docker/entrypoint.py`` and ``deploy/databricks/src/app.py`` —
-don't go through that CLI; they build the app directly from env vars.
-This module gives those entrypoints the *same* config-file experience a
+YAML file (see ``triune/cli.py``). Hosted entrypoints such as
+``deploy/docker/entrypoint.py`` build the app directly from environment variables.
+This module gives them the *same* config-file experience a
 laptop gets from ``-c``, so a deployment can keep most of its settings
 (admins, allowed domains, policy modules, artifact location, host/port,
 database URI) in one file on the persistent volume instead of a pile of
@@ -34,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -56,39 +56,80 @@ SESSION_TITLE_INSTRUCTIONS_KEY = "session_title_instructions"
 SESSION_TITLE_INSTRUCTIONS_MAX_CHARS = 4_000
 
 
+class ServerConfigError(RuntimeError):
+    """A configuration error safe to report without including file contents."""
+
+
+class _ServerConfigLoader(yaml.SafeLoader):
+    """Reject duplicate settings before YAML merges can hide an access or routing policy."""
+
+    def construct_mapping(
+        self, node: yaml.MappingNode, deep: bool = False
+    ) -> dict[object, object]:
+        seen = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                continue
+            if key.value in seen:
+                raise yaml.MarkedYAMLError(
+                    problem="Duplicate setting", problem_mark=key.start_mark
+                )
+            seen.add(key.value)
+        return super().construct_mapping(node, deep=deep)
+
+
 def resolve_config_path() -> Path | None:
     """Resolve the server config file path, or ``None`` if there is none.
 
     :returns: ``TRIUNE_CONFIG`` if set; else ``<data_dir>/config.yaml``
         when that file exists; else ``None``.
     """
-    explicit = os.environ.get("TRIUNE_CONFIG", "").strip()
-    if explicit:
-        return Path(explicit)
+    explicit = os.environ.get("TRIUNE_CONFIG")
+    if explicit is not None:
+        if not explicit.strip():
+            raise ServerConfigError("TRIUNE_CONFIG must specify a path or be unset.")
+        return Path(explicit.strip())
     default = resolve_data_dir() / "config.yaml"
-    return default if default.is_file() else None
+    try:
+        # A dangling symlink is a broken configuration, not an absent default.
+        default.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise ServerConfigError(f"Cannot inspect server config {default}.") from None
+    return default
 
 
-def load_server_config() -> dict[str, Any]:
-    """Load the resolved server config file into a dict.
+def load_server_config(path: Path | None = None) -> dict[str, Any]:
+    """Load a server mapping, accepting absence only for the optional default.
 
-    :returns: The parsed mapping, or an empty dict when no config file is
-        resolved. A present-but-unreadable / malformed file logs a
-        warning and returns ``{}`` rather than crashing startup — the
-        entrypoint then falls back to env + defaults.
+    :param path: Explicit file, otherwise resolve it from the server environment.
+    :raises ServerConfigError: The configured access policy cannot be read safely.
     """
-    path = resolve_config_path()
+    if path is None:
+        path = resolve_config_path()
     if path is None:
         return {}
     try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise ServerConfigError(f"Server config {path} must be a regular file.")
         with open(path, encoding="utf-8") as handle:
-            data = yaml.safe_load(handle)
-    except (OSError, yaml.YAMLError) as exc:
-        logger.warning("server config %s unreadable/invalid: %s — falling back to env", path, exc)
-        return {}
+            data = yaml.load(handle, Loader=_ServerConfigLoader)
+    except OSError:
+        raise ServerConfigError(f"Cannot read server config {path}.") from None
+    except (yaml.YAMLError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        mark = getattr(exc, "problem_mark", None)
+        location = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ServerConfigError(f"Invalid YAML in server config {path}{location}.") from None
     if not isinstance(data, dict):
-        logger.warning("server config %s is not a mapping — ignoring", path)
-        return {}
+        raise ServerConfigError(f"Server config {path} must be a YAML mapping.")
+    for key in ("allowed_domains", "admins"):
+        if key in data:
+            items = data[key] if isinstance(data[key], list) else [data[key]]
+            if any(not isinstance(item, str) or not item.strip() for item in items):
+                raise ServerConfigError(
+                    f"Server config {path} requires nonblank strings for {key}."
+                )
     logger.info("loaded server config from %s", path)
     return data
 

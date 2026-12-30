@@ -33,8 +33,7 @@ ANTIGRAVITY_EXTRA = "antigravity"
 def antigravity_sdk_installed() -> bool:
     """Return whether the ``google-antigravity`` SDK (the optional extra) is importable.
 
-    Setup uses this to detect a missing SDK and offer to install it. Mirrors
-    :func:`triune.onboarding.databricks_config.databricks_sdk_installed`: uses
+    Setup uses this to detect a missing SDK and offer to install it. It uses
     :func:`importlib.util.find_spec` to avoid importing the heavy SDK, and guards the
     ``ModuleNotFoundError`` ``find_spec`` raises when the parent ``google`` namespace
     package is absent (it raises instead of returning ``None``).

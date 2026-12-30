@@ -86,15 +86,11 @@ _LABEL_GATE_EXTRA_CONFIG: dict = {
 @pytest.fixture(scope="session")
 def policy_gate_agent(
     http_client: httpx.Client,
-    databricks_workspace_host: str | None,
-    databricks_profile_or_none: str | None,
 ) -> str:
     """Upload the e2e-policy-gate fixture and return its name."""
     return upload_agent(
         http_client,
         _E2E_POLICY_GATE_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
-        databricks_profile=databricks_profile_or_none,
         operator_authored=True,
     )
 
@@ -102,15 +98,11 @@ def policy_gate_agent(
 @pytest.fixture(scope="session")
 def label_gate_agent(
     http_client: httpx.Client,
-    databricks_workspace_host: str | None,
-    databricks_profile_or_none: str | None,
 ) -> str:
     """Upload the e2e-label-gate fixture and return its name."""
     return upload_agent(
         http_client,
         _E2E_LABEL_GATE_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
-        databricks_profile=databricks_profile_or_none,
         operator_authored=True,
     )
 
@@ -124,15 +116,11 @@ def ask_demo_agent(http_client: httpx.Client) -> str:
 @pytest.fixture(scope="session")
 def prompt_policy_agent(
     http_client: httpx.Client,
-    databricks_workspace_host: str | None,
-    databricks_profile_or_none: str | None,
 ) -> str:
     """Upload the e2e-prompt-policy fixture and return its name."""
     return upload_agent(
         http_client,
         _E2E_PROMPT_POLICY_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
-        databricks_profile=databricks_profile_or_none,
         operator_authored=True,
     )
 
@@ -188,7 +176,6 @@ def test_policy_gate_allows_clean_message(
         name=f"pg-clean-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a minimal test agent. Respond briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config={
@@ -336,7 +323,6 @@ def test_label_gate_taint_persists_across_turns(
         name=f"lg-taint-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a minimal test agent. Respond briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config=_LABEL_GATE_EXTRA_CONFIG,
@@ -397,7 +383,6 @@ def test_label_gate_untainted_conversation_passes(
         name=f"lg-clean-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a minimal test agent. Respond briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config=_LABEL_GATE_EXTRA_CONFIG,
@@ -445,7 +430,6 @@ def test_label_gate_persisted_labels_in_store(
         name=f"lg-persist-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a minimal test agent. Respond briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config=_LABEL_GATE_EXTRA_CONFIG,
@@ -500,7 +484,6 @@ def test_no_guardrails_agent_unaffected(
         name=f"no-guard-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a minimal test agent. Respond briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -597,7 +580,6 @@ def test_prompt_policy_allow_path_reaches_llm(
         name=f"pp-allow-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=agent_model,
-        profile="",
         prompt="You are a minimal test agent. Reply briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config=_DENY_CANADA_POLICY_CONFIG,
@@ -656,7 +638,6 @@ def test_prompt_policy_deny_path_short_circuits(
         name=f"pp-deny-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=agent_model,
-        profile="",
         prompt="You are a minimal test agent. Reply briefly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
         extra_config=_DENY_CANADA_POLICY_CONFIG,

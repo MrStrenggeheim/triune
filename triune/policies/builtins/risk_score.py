@@ -71,11 +71,8 @@ from triune.policies.schema import PolicyEvent, PolicyResponse, StateUpdateEntry
 # the conversation's persisted ``session_state`` and callers may inspect it.
 DEFAULT_RISK_STATE_KEY = "risk_score"
 
-# Result-payload keys whose string value is treated as a data-classification /
-# DLP sensitivity label. Drive results use ``label_classification``; the others
-# cover common variants so the policy works across MCP servers.
+# Common classification fields. Additional names can be configured through label_keys.
 _DEFAULT_LABEL_KEYS: tuple[str, ...] = (
-    "label_classification",
     "classification",
     "sensitivity",
     "sensitivity_label",
@@ -182,7 +179,7 @@ def _parse_result_payload(data: Any) -> Any:  # type: ignore[explicit-any]
     stringified) and the runner-side shape (raw string / already-structured).
 
     :param data: The raw ``event["data"]`` on a ``tool_result`` event, e.g.
-        ``{"result": '{"label_classification": "internal"}'}``.
+        ``{"result": '{"classification": "internal"}'}``.
     :returns: The parsed structure when the payload was JSON, else the raw value.
     """
     inner = data
@@ -204,7 +201,7 @@ def _collect_labels(payload: Any, label_keys: tuple[str, ...], max_depth: int) -
     risk (fail-safe — the score never drops).
 
     :param payload: Parsed ``tool_result`` payload — dict, list, or scalar, e.g.
-        ``{"label_classification": "Highly Confidential"}``.
+        ``{"classification": "Highly Confidential"}``.
     :param label_keys: Keys whose string value is a classification label.
     :param max_depth: Remaining levels to descend; decremented per recursion. At
         ``0`` the walk stops.
@@ -370,7 +367,7 @@ def risk_score_policy(
     :param state_key: ``session_state`` key holding the running score. Defaults
         to ``"risk_score"``.
     :param label_keys: Result-payload keys inspected for a classification label.
-        ``None`` uses the defaults (``label_classification``, ``classification``,
+        ``None`` uses the defaults (``classification``,
         ``sensitivity``, ``sensitivity_label``, ``dlp_label``).
     :param reason: Human-readable prefix on ASK / DENY escalations.
     :returns: A one-argument policy callable.
@@ -475,7 +472,7 @@ POLICY_REGISTRY: list[dict[str, Any]] = [  # type: ignore[explicit-any]
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "Result-payload keys inspected for a classification "
-                    "label (default: label_classification, classification, "
+                    "label (default: classification, "
                     "sensitivity, sensitivity_label, dlp_label).",
                 },
                 "reason": {

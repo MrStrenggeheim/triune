@@ -104,8 +104,8 @@ The desktop app does **not** ship a copy of the server web UI. It bundles small
 shell-owned pages for connecting to a server and native utilities such as the
 About modal. On launch:
 
-1. If no server URL is saved yet, the classic setup page suggests `http://localhost:6767`.
-   Enter your Triune server URL and choose **Connect**.
+1. On a first launch, [setup](#choosing-a-setup-page) offers the wizard or a direct connection.
+   Enter a server address or use an available local installation.
 2. It persists that URL to the per-user app data dir (`settings.json` under
    Electron's `userData` path) and **loads the server's own origin**, where
    the server serves the real SPA (the production `web` build, the same
@@ -128,152 +128,45 @@ Open another view with **Server → New Window** (`Cmd/Ctrl+N`). It clones the
 focused window's current URL onto a new window against the same server, so two
 conversations can be watched at once.
 
-## Optional Databricks sign-in
+## Choosing a setup page
 
-Triune ships without a Databricks OAuth client ID.
-When someone enters a Databricks workspace or account URL, the desktop uses embedded sign-in by default.
-The macOS CLI installer also omits optional Databricks dependencies.
+On ordinary first launch and **Server → Change Server…**, a packaged macOS app with the wizard and installer opens **Meet Triune**.
+Returning users with recent servers see their list.
+Choose **Get started locally** to install or reuse the local CLI, or **Join your team** to connect to an existing server.
+An ordinary remote connection requires no local CLI.
 
-To enable **system-browser OAuth** for HTTPS workspace and account URLs, register a public PKCE client with a `http://localhost` redirect and ephemeral port support.
-Set `TRIUNE_DATABRICKS_OAUTH_CLIENT_ID` in the desktop process environment before launch.
-The optional `TRIUNE_DATABRICKS_OAUTH_SCOPES` defaults to `all-apis offline_access`.
-Databricks Apps (`*.databricksapps.com`), localhost and other servers keep their existing authentication behavior.
+The direct form defaults to `http://localhost:6767`.
+Linux, Windows, unpackaged development, missing installer resources, configured macOS server lists, additional server windows and sign-in or error returns use this form by default.
+Enter a running server URL here to use an SSH tunnel or a server running in WSL2.
+Without a native Windows launcher the form offers direct connection only.
+On Linux or macOS, **Set up local CLI** opens installation instructions and the path picker if no CLI is detected.
+The [installation guide](../../README.md#manual-installation-and-development) covers manual installation.
 
-The desktop completes browser sign-in and creates a DBAUTH cookie before loading
-the workspace. It renews the cookie before its known expiry and on cookie removal.
-If the workspace rejects the session, login requests are blocked while the shell
-tries silent renewal. Missing credentials, failed renewal, unavailable OAuth,
-and cancellation lead to the shell's connect/retry screen—not embedded workspace
-SSO. Failed connections stay blocked through the selector handoff so a late login
-redirect cannot replace it. Connect reuses stored credentials and opens the
-system browser only when they can't sign in. Credentials are stored per
-workspace, so an account URL that names its workspace (`?o=<workspace id>`)
-reuses the credentials of the workspace it reached last time; without `?o=` it
-runs the account sign-in and workspace picker. To use another account, choose
-**Server → Sign Out of Server** (or **Sign out of <workspace>** in the server
-picker at the bottom of the sidebar, on servers whose web app includes it): it
-forgets the stored OAuth token, clears DBAUTH, and returns every window on that
-workspace to the connect screen, so the next Connect signs in through the
-browser. Saved-server launches, additional windows, server switches, and deep
-links use stored credentials without opening a browser automatically.
+The wizard's gear switches to the direct form.
+The direct form's gear opens CLI settings and offers the wizard if available.
+Switching pages saves the boolean `server_selector_v2` in `settings.json`.
+An explicit choice overrides the defaults above, and `TRIUNE_SERVER_SELECTOR_V2=1` forces the wizard over either choice.
+If the packaged wizard page is missing, the shell keeps the preference and opens the direct form.
+A saved server takes precedence over either page.
 
-When the workspace is briefly unreachable (a VPN reconnecting after wake, an IP
-access list refusing this network, or HTTP 5xx/429), the window keeps its page
-under a **Reconnecting to Databricks…** overlay and retries every 5s for a minute,
-then every 10s for another. After that, an unreachable or IP-blocked workspace
-keeps retrying every minute until it answers; HTTP 5xx/429 stops there. Attempts
-wait while the Mac is offline without counting, and waking or unlocking the Mac
-starts the 5s retries over. Cancel, or running out of retries, returns to the
-setup page with the reason.
+## Upgrading an existing desktop
 
-To use embedded sign-in with a configured client on packaged macOS builds, set this preference.
-
-```bash
-# Quit Triune first, then set the preference and reopen it.
-defaults write io.github.mrstrenggeheim.triune.desktop DatabricksBrowserAuthEnabled -bool false
-```
-
-This selects the entire legacy lifecycle: no browser OAuth, no OAuth-based cookie
-renewal, and the existing embedded login/return-banner behavior. It is not a
-fallback after a browser-auth failure. The preference is read once per process;
-restart the app after changing it. It does not delete saved credentials.
-
-To restore browser authentication with a configured client, quit Triune and remove the override.
-
-```bash
-defaults delete io.github.mrstrenggeheim.triune.desktop DatabricksBrowserAuthEnabled
-```
-
-The preference alone cannot enable OAuth without a client ID.
-Development Electron uses its own bundle's NSUserDefaults domain for this preference.
-
-### Manual verification
-
-The classic Connect screen shows a spinner with **Connecting…**, then
-**Authenticating…** during browser OAuth. Its trailing **×** button cancels the
-window's current attempt, closes the local callback listener/picker, and stops
-pending authentication requests. The URL stays entered for retry; late responses
-cannot navigate the window. The external browser tab may remain open—Cancel does
-not sign you out of that browser. The experimental React selector is unchanged.
-
-You can exercise the classic button states, cancel, and retry without Databricks
-configuration:
-
-```bash
-node --test web/electron/test/setup_connect.test.js
-node --test --test-name-pattern='interactive OAuth cancellation' web/electron/test/databricks-oauth.test.js
-```
-
-- With the test client configured, run `just electron-dev`, use **Server → Change Server…**, and connect to an
-  OAuth-enabled Databricks test workspace. Complete system-browser sign-in and
-  confirm the desktop opens Triune. Terminal output must include
-  `databricks session: signed in to ...`; merely reaching a login page is not success.
-- Before completing browser sign-in, click the trailing **×** beside
-  **Authenticating…**. The form should immediately return to Connect with the
-  same URL. Retry once and confirm that an old attempt cannot change the new
-  attempt's loading state or navigate the window.
-- Under **Debug → Authentication**, use **Simulate Session Expiry** to
-  clear DBAUTH without forcing a page reload. The existing cookie lifecycle
-  handles normal recovery in the background; it must not display workspace/IdP
-  login or the return banner. Removal affects windows sharing that session.
-- **Simulate OAuth Token Expiry** only marks the focused workspace's cached
-  access token expired. It does not request a refresh or reload the page.
-- **Invalidate Cached Refresh Token** removes the refresh token from that
-  workspace's local cache. It leaves the access token intact, makes no request,
-  and does not revoke the grant at Databricks.
-- To exercise the sign-in-required path, invalidate the cached refresh token,
-  expire the access token, then simulate session expiry. The first two actions
-  do not force renewal; the last triggers normal recovery, which should return
-  to the shell's Connect screen because no usable OAuth grant remains locally.
-  Normal runtime renewal is unchanged. All three actions are dev-build-only;
-  token actions require a connected Databricks workspace in browser-auth mode.
-- Test unavailable OAuth and cancel the account workspace picker: the shell
-  should offer Connect/retry without loading embedded SSO.
-- Build with `just electron-build` and open the packaged app. Verify account-first
-  sign-in shows a working workspace picker. Apply the macOS embedded sign-in preference,
-  restart, and verify embedded sign-in works without opening the browser. Remove
-  the preference and restart to verify browser-only behavior returns.
-
-### Databricks authentication diagnostics
-
-For a customer report, reproduce the problem and choose **Server → Export
-Diagnostics…**. This works in packaged builds without Developer Mode or a
-terminal. It saves a bounded JSON Lines file (current log plus two rotated
-files, up to 3 MiB) from Electron's per-user logs directory, including desktop
-connection and authentication milestones. On macOS the directory is under
-`~/Library/Logs/Triune/` (or `Triune Dev` for development). This is an
-application log, **not** the macOS Unified Log or a collection of system-wide
-logs. The export excludes renderer console, CLI/server output, cookies and token
-stores; it does not include server-side diagnostics. The native Server menu is
-available even if the app is stuck on the connect screen.
-
-For development, `just electron-dev` still prints `[triune] databricks`
-lines in the terminal. Launching a packaged executable from a terminal also
-shows its stdout/stderr. No extra logging flag is required.
-
-The logs identify the selected mode, public OAuth client ID, requested scopes,
-whether a client secret is configured (not its value), token-exchange status,
-account/workspace routing, bridge redirects, final response phase/status, and
-cookie counts. Backend error codes and request IDs are included when available.
-Tokens, cookie values, client secrets, authorization codes, PKCE verifiers, full
-callback URLs, and raw response bodies are not logged. Token and account-API
-requests never follow redirects, so a 3xx from those endpoints is reported as a
-failure rather than carrying the grant or bearer to another destination. Workspace and client IDs
-are still deployment metadata; review and redact those before sharing logs
-publicly. The exported file records only approved fields (origin, phase,
-outcome, selected error codes, HTTP status and request ID), rather than copying
-all terminal output. OIDC diagnostics distinguish existing sessions, silent
-refresh, browser sign-in, token exchange and rejection/recovery. If an auth
-failure needs server-side context, correlate its request ID with the server's
-logs separately.
-
-- `bridge response` with `phase: 'session-create'` means the status came from
-  `/auth/session/create` itself, before following a redirect.
-- `phase: 'workspace landing'` means the bridge redirected and the status came
-  from the destination page; it is not a rejection from the session-create endpoint.
-- For a direct `403 PERMISSION_DENIED`, give the request ID and custom client ID
-  to the Databricks platform owner to check the denial reason (client enablement,
-  token scope, or workspace permissions). Do not infer the cause from status alone.
+1. Confirm the direct HTTPS address of your Triune server.
+   Use **Server → Change Server…** and enter the server base address, such as `https://team.example.com/triune`.
+   Manually entered addresses and [managed presets](docs/managed-preferences.md) keep the server path.
+   Remove conversation links, credentials, query strings and fragments before connecting.
+   Check the complete address before choosing **My laptop**.
+   This option lets the server run agents on this computer.
+   Leave it unchecked to open the server without registering a host.
+2. Remove retired employer feature settings and provider-specific OAuth environment variables from deployment profiles.
+   Revoke unused grants with the old identity provider.
+   The shell ignores old cross-host labels and separate legacy token files and leaves them on disk.
+3. For browser sign-in, publish the [OIDC manifest](#oidc-sign-in-through-the-system-browser) and configure the native callback.
+   Sign in separately on each origin.
+   Other servers keep their normal in-window authentication.
+4. For hosting, install the standard Triune CLI and verify its path in the direct form's gear menu.
+   The shell keeps `triune_path` and uses per-server CLI logins.
+   It removes `TRIUNE_REMOTE_AUTH_TOKEN` from CLI child environments because this token has no destination binding.
 
 ## OIDC sign-in through the system browser
 
@@ -282,9 +175,9 @@ their identity provider in your **system browser**, not inside the app window.
 Google sign-in (which rejects embedded browsers), passkeys, password managers,
 and the browser's existing IdP session all work there.
 
-Before loading a server, the shell reads its unauthenticated
-`/.well-known/triune.json` manifest. Only `auth.mode: "oidc"` switches to
-browser sign-in:
+Before loading a server, the shell reads its public `.well-known/triune.json` manifest under the selected address.
+For example, the manifest for `https://team.example.com/triune` belongs at `https://team.example.com/triune/.well-known/triune.json`.
+The shell uses browser sign-in when the manifest advertises `auth.mode: "oidc"`.
 
 | Server                                                     | Sign-in                                         |
 | ---------------------------------------------------------- | ----------------------------------------------- |
@@ -292,7 +185,6 @@ browser sign-in:
 | Accounts (username + password)                             | Unchanged: the server's own form, in the window |
 | Header mode, custom providers, no auth                     | Unchanged                                       |
 | No `auth` in the manifest (older servers, subpath proxies) | Unchanged: in the window                        |
-| Databricks workspaces, accounts, and Apps                  | Unchanged: detected by URL, manifest not read   |
 
 - **Connect** opens the browser at the server's `/auth/login` with an RFC 8252
   loopback redirect (`http://127.0.0.1:<random port>/callback`) and a PKCE
@@ -437,8 +329,7 @@ dismisses.
   - The microphone permission grant is likewise scoped: only the audio set,
     only for pages on an origin some window is pinned to, and only when the
     requesting page is the top-level page — everything else is denied.
-- **OAuth sign-in popups**: the workspace UI's OAuth flows (connect an MCP
-  service, Catalog Explorer connections) hand the authorization code back
+- **OAuth sign-in popups** can hand the authorization code back
   via `window.opener.postMessage` plus a nonce in the opener's
   `localStorage` — both exist only in a real, same-profile child window,
   so sending these popups to the external browser strands the code and the
@@ -822,12 +713,7 @@ install production desktop updates. `build:mac:release` retains
 cross-platform publishing and update-feed checklist, see [the desktop release
 runbook](RELEASING.md).
 
-macOS apps, including unpackaged development, default to V2 onboarding only when the MDM preference
-`databricksInternalFeaturesEnabled` is `true`, for both new and existing profiles.
-Public macOS users and Windows/Linux keep the legacy
-default. The setup-page switch still persists an explicit choice on every
-platform, and `TRIUNE_SERVER_SELECTOR_V2=1` forces V2 regardless of the saved
-choice. A saved server still reconnects on launch.
+See [Choosing a setup page](#choosing-a-setup-page) for packaged and development defaults.
 
 Unpackaged `pnpm start` / `just electron-dev` runs inside Electron's own macOS
 bundle, but reads local preferences from `io.github.mrstrenggeheim.triune.desktop-dev` explicitly
@@ -947,46 +833,44 @@ deliberately separate:
 The shell checks `settings.triune_path`, then looks for `triune` on `PATH`.
 GUI apps can inherit a minimal `PATH`, so the shell also checks `~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin` and `/usr/local/bin` in order.
 
-You can see and change which binary is used in two places:
-
-- **Setup page** — hidden by default behind a **gear icon** (top-right) that
-  opens a small modal. The resolved/auto-detected path shows as the field's
-  **placeholder** (the value stays empty until you type an override); set it via
-  free-text or a native file picker. When nothing is found the gear gets an
-  accent dot and the modal links to the [installation instructions](../../README.md#run-on-your-machine).
-- **In-app** — **Settings → Local CLI** (desktop only): shows the resolved path
-  and version, a **Change…** button (native file picker) and **Reset to
-  auto-detected**. For safety the in-app surface exposes **no free-text setter**
-  — a connected server must not be able to silently repoint the CLI at an
-  arbitrary binary, so changing it requires a user-driven OS dialog.
-
+The direct setup page's gear opens the CLI path settings.
+Type a path or use **Browse…** to select a binary.
+When the CLI is missing, the dialog links to the [installation instructions](../../README.md#run-on-your-machine).
+The server's **Settings → Local CLI** can show the detected path and reset the override.
+Only the trusted setup page can set a new path.
 A configured path is saved to `settings.json` (`triune_path`) only once it
 validates as a runnable CLI; clearing it reverts to auto-detection. Connecting
 to a **remote** server never needs the CLI — only "Start locally" and hosting do.
 
 ### Start locally
 
-**"Start a server on this machine"** runs `triune server --background` (idempotent —
-reuses a healthy one) and then connects this window to its
-`http://127.0.0.1:<port>` URL through the normal connect flow. It does not
-connect this machine as a runner — that stays an explicit step in the app.
+**Start locally** reuses a healthy server or runs `triune server --background`.
+The window connects to `http://127.0.0.1:<port>` through the normal connection flow.
+Connecting a host is a separate action.
 
 ### Connecting this machine as a runner
 
-There is **no** connect-time toggle and no sidebar status row: the shell never
-connects a runner automatically. Inside the connected app, the host selection
-menu (when starting a chat) tags this machine and offers to connect it. Choosing
-it calls `controlHost("start")` over the bridge. Because that call originates in
-server-served code, the main process does not treat it as the user's consent: on
-the first `start`/`restart` for a server origin it shows a **native confirmation
-dialog** ("Allow _host_ to manage Triune on this machine?") with **Don't Allow**
-(default) / **Allow Once** / **Always Allow**. Only after approval does it — once
-the CLI is authenticated for the server (remote only; local needs none) — either
-adopt a daemon already serving that server (one you started by hand) or spawn
-`triune host --server <url>`. **Allow Once** connects this time and re-prompts
-next time; **Always Allow** records the origin in `settings.json`
-(`allowed_hosting_origins`) so later connects skip the prompt. `stop` is
-fail-safe and needs no confirmation. The same bridge exposes `stop` / `restart`.
+Setup opens a remote server without registering this computer by default.
+When the wizard offers **My laptop**, check the full server address before enabling it.
+Registration can succeed even if the page subsequently fails to load.
+Check host status before trying again.
+
+You can also connect through the host menu when starting a chat.
+The native app asks before letting a request from a web page start or restart a host.
+It shows the complete destination, including the server path.
+Only allow a server you trust to run code and commands here.
+
+| Choice           | Result                                                                        |
+| ---------------- | ----------------------------------------------------------------------------- |
+| **Don't Allow**  | Declines the connection and is the default.                                   |
+| **Allow Once**   | Permits this request and asks again next time.                                |
+| **Always Allow** | Saves this server address under `allowed_hosting_servers` in `settings.json`. |
+
+Older `allowed_hosting_origins` entries do not identify a specific server path.
+Approve each server again after upgrading.
+Stopping a host needs no confirmation.
+
+Once the CLI has authenticated, the app adopts an existing matching daemon or starts `triune host --server <url>`.
 
 Status is read live (host connected = a live daemon process **and** an online
 host tunnel; the shell never caches it). The host surface goes through the JS
@@ -1018,11 +902,8 @@ complete a roaming USB security-key request (e.g. YubiKey) against a
 third-party SSO relying party — the ceremony dies with an opaque
 `NotAllowedError` ("The operation either timed out or was not allowed").
 Leaving it off keeps security keys on Chromium's built-in CTAP path, which
-handles both roaming keys and Touch-ID-as-security-key. The native Touch ID
-platform passkey served no supported sign-in path: Databricks Touch ID
-sign-in goes through Okta FastPass (Okta Verify over the localhost loopback),
-not WebAuthn, and browser-registered passkeys are invisible to the app's
-keychain-access group anyway.
+handles roaming keys.
+Use the system browser for OIDC sign-in with browser-registered passkeys.
 
 Because no restricted entitlements are used, a Developer ID certificate
 alone is sufficient for signing — no embedded provisioning profile is
@@ -1079,21 +960,19 @@ count and notification titles are prefixed with the firing server's hostname.
 
 ## Deep links
 
-An `triune://<hostname>/c/<session_id>` URL opens that session on that
+A `triune://<hostname>/c/<session_id>` URL opens that session on that
 server in the desktop app — the way a browser deep link opens a page:
 
 ```
 triune://localhost:8000/c/conv_abc              → http://localhost:8000/c/conv_abc
-triune://my-workspace.cloud.databricks.com/c/x → https://…/triune/c/x
+triune://team.example/c/x                      → https://team.example/c/x
 ```
 
-The link names a server by **host** (with port if non-default) and carries no
-`http`/`https` — the shell infers the scheme with the same rule the setup page
-uses (`http` for loopback, `https` for a remote host), so a deep link and a
-pasted URL can never disagree. The Databricks workspace mount (`/triune`)
-is **not** in the link; it is server-determined and discovered the same way a
-pasted workspace URL is. v1 accepts only `/c/<session_id>`; other paths are
-ignored.
+The link names a host and optional port.
+The shell infers HTTP for loopback and HTTPS for other hosts.
+A known server can supply a mount from its saved URL on that exact origin.
+An unknown server opens at its origin root after confirmation.
+Only `/c/<session_id>` paths are supported.
 
 **Window handling** (the careful part):
 

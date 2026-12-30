@@ -93,7 +93,7 @@ def test_write_install_ledger_from_env_records_profile_and_dep_provenance(
     monkeypatch.setenv("TRIUNE_DATA_DIR", str(state))
     monkeypatch.setenv("TRIUNE_LEDGER_PROFILE", str(profile))
     monkeypatch.setenv("TRIUNE_LEDGER_DEP_UV", "triune")
-    monkeypatch.setenv("TRIUNE_LEDGER_DEP_DATABRICKS", "triune")
+    monkeypatch.setenv("TRIUNE_LEDGER_DEP_TMUX", "triune")
 
     ledger = install_ledger.write_install_ledger_from_env()
 
@@ -103,8 +103,8 @@ def test_write_install_ledger_from_env_records_profile_and_dep_provenance(
     assert data["entries"]["profiles"][0]["path"] == str(profile)
     assert ledger.entries.deps["uv"].installed_by == "triune"
     assert ledger.entries.deps["uv"].confidence == "certain"
-    assert ledger.entries.deps["databricks"].installed_by == "triune"
-    assert ledger.entries.deps["databricks"].confidence == "certain"
+    assert ledger.entries.deps["tmux"].installed_by == "triune"
+    assert ledger.entries.deps["tmux"].confidence == "certain"
 
 
 @pytest.mark.skipif(

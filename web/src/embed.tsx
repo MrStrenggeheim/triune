@@ -21,10 +21,7 @@ import { IdentityAwareSidebarDataProvider } from "./hooks/useSidebarData";
 //
 // Only React/ReactDOM, react/jsx-runtime, and react-router(-dom) are left as
 // BARE externals in the intermediate build (`vite.embed.config.ts`); the host
-// monolith's rspack resolves them to its own copies (React 18, react-router
-// 6.4.1), so the island shares the host's single React + react-router instance.
-// Everything else (react-query, monaco, shiki, xterm, …) is bundled by Vite;
-// rspack then ingests the single intermediate module and emits the final chunks.
+// supplies React and routing. Vite bundles all other dependencies.
 
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { ThemeProvider as NextThemesProvider } from "next-themes";

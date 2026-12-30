@@ -1,25 +1,19 @@
 # Modified for Triune.
 """Fixtures for Triune e2e tests (mock LLM).
 
-All tests use the in-process mock LLM server via :func:`mock_credentials_env`
-and :func:`mock_llm_server_url`. Real-credential fixtures have been removed
-since the migration to mock LLM completed.
+The parent directory owns the loopback model server.
+Provider-specific SDK journeys check their own explicit opt-ins before resolving credentials.
 """
 
 from __future__ import annotations
 
 import os
-import signal
-import subprocess
-import sys
-import time
-from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 
-from tests._helpers.live_server import find_free_port
+from tests.e2e._mock_provider import write_mock_provider
 
 # Root of the Triune checkout that ships the ``triune``
 # package, the example YAMLs, and (in the main checkout) the
@@ -124,7 +118,7 @@ def mock_credentials_env(
 
     Wires ``OPENAI_BASE_URL`` to the session-scoped mock LLM server
     so all LLM calls go to deterministic canned responses instead of
-    a real Databricks gateway.
+    a live provider.
 
     :param mock_llm_server_url: Base URL of the mock LLM server,
         e.g. ``"http://127.0.0.1:12345"``.
@@ -132,98 +126,34 @@ def mock_credentials_env(
         config home.
     :returns: A dict suitable for ``subprocess.Popen(env=...)``.
     """
-    env = dict(os.environ)
+    env = {
+        key: os.environ[key]
+        for key in os.environ
+        if not key.endswith(("_API_KEY", "_TOKEN", "_SECRET"))
+        and not key.startswith(("OPENAI_", "ANTHROPIC_", "CURSOR_", "GEMINI_", "ANTIGRAVITY_"))
+    }
     env["OPENAI_BASE_URL"] = f"{mock_llm_server_url}/v1"
     env["OPENAI_API_KEY"] = "mock-key"
     # Strip vars that could interfere with the mock path.
     for stale in (
-        "ANTHROPIC_API_KEY",
-        "DATABRICKS_HOST",
-        "DATABRICKS_TOKEN",
         "CLAUDE_CODE",
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_EXECPATH",
         "CODEX",
-        "DATABRICKS_CONFIG_PROFILE",
     ):
         env.pop(stale, None)
     env["TRIUNE_SKIP_ONBOARD"] = "1"
     env["TRIUNE_NO_UPDATE_CHECK"] = "1"
     config_home = tmp_path_factory.mktemp("triune-mock-e2e-config")
-    (config_home / "config.yaml").write_text(
-        "auth:\n  type: api_key\n",
-        encoding="utf-8",
-    )
+    write_mock_provider(config_home, mock_llm_server_url)
     env["TRIUNE_CONFIG_HOME"] = str(config_home)
+    env["TRIUNE_DISABLE_TELEMETRY"] = "1"
     repo = str(_TRIUNE_REPO)
     triune_path = str(_TRIUNE_REPO / "triune")
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = os.pathsep.join(p for p in (repo, triune_path, existing_pp) if p)
     return env
-
-
-# ── Mock LLM server fixtures ────────────────────────────────
-
-
-@pytest.fixture(scope="session")
-def mock_llm_server_url(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[str]:
-    """
-    Start a mock LLM server for the test session.
-
-    Spawns ``tests/server/integration/mock_llm_server.py`` as a
-    subprocess and waits for its ``/stats`` endpoint to respond.
-    The fixture yields the base URL (e.g.
-    ``http://127.0.0.1:<port>``) and kills the process on teardown.
-
-    :param tmp_path_factory: Pytest temp path factory for logs.
-    :yields: The mock server base URL.
-    """
-    mock_port = find_free_port()
-    mock_log = tmp_path_factory.mktemp("mock_llm_logs") / "mock_llm.log"
-    log_handle = open(mock_log, "w")  # noqa: SIM115
-
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            str(_TRIUNE_REPO / "tests" / "server" / "integration" / "mock_llm_server.py"),
-            str(mock_port),
-        ],
-        env={**os.environ, "PYTHONPATH": str(_TRIUNE_REPO)},
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-    )
-    base_url = f"http://127.0.0.1:{mock_port}"
-
-    deadline = time.monotonic() + 10.0
-    while time.monotonic() < deadline:
-        try:
-            resp = httpx.get(f"{base_url}/stats", timeout=1.0)
-            if resp.status_code == 200:
-                break
-        except httpx.ConnectError:
-            continue
-        time.sleep(0.1)
-    else:
-        proc.kill()
-        log_handle.close()
-        log_contents = mock_log.read_text() if mock_log.exists() else ""
-        raise RuntimeError(
-            f"Mock LLM server didn't start within 10s.\nLog at {mock_log}:\n{log_contents[-2000:]}"
-        )
-
-    try:
-        yield base_url
-    finally:
-        proc.send_signal(signal.SIGTERM)
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
-        log_handle.close()
 
 
 def configure_mock_llm(

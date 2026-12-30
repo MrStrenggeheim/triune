@@ -284,7 +284,7 @@ async def test_catalog_keeps_custom_agent_distinct_from_builtin_claude_and_codex
     name + harness, with its description surfaced as the picker label.
 
     This is the custom-agent value prop: bringing your own YAML agent
-    (here ``databricks-coding-agent`` on the ``openai-agents`` harness)
+    (here ``team-coding-agent`` on the ``openai-agents`` harness)
     must not collapse into the built-ins. The Add Agent picker keys the
     glyph off harness and the label off name + description, so a custom
     entry that reported a built-in's harness or dropped its name would be
@@ -316,10 +316,10 @@ async def test_catalog_keeps_custom_agent_distinct_from_builtin_claude_and_codex
         agent_store,
         artifact_store,
         agent_id="f157d3110ddee6bc0f8e1b893270c8a6",
-        name="databricks-coding-agent",
+        name="team-coding-agent",
         description="Custom coding agent",
         bundle=build_agent_bundle(
-            name="databricks-coding-agent",
+            name="team-coding-agent",
             executor={"type": "triune", "config": {"harness": "openai-agents"}},
         ),
     )
@@ -342,7 +342,7 @@ async def test_catalog_keeps_custom_agent_distinct_from_builtin_claude_and_codex
     assert by_id["f157d3110ddee6bc0f8e1b893270c8a6"]["harness"] == "openai-agents"
     # The custom agent keeps its registered name and description (the
     # picker's label), distinct from both built-ins.
-    assert by_id["f157d3110ddee6bc0f8e1b893270c8a6"]["name"] == "databricks-coding-agent"
+    assert by_id["f157d3110ddee6bc0f8e1b893270c8a6"]["name"] == "team-coding-agent"
     assert by_id["f157d3110ddee6bc0f8e1b893270c8a6"]["description"] == "Custom coding agent"
 
 

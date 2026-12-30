@@ -27,7 +27,6 @@ from triune.entities.conversation import (
     parse_item_data,
     synthesize_conversation_title,
 )
-from triune.entities.databricks_connection import DatabricksConnection
 from triune.entities.device_grant import DeviceGrant
 from triune.entities.file import StoredFile
 from triune.entities.github_connection import GithubConnection
@@ -57,7 +56,6 @@ __all__ = [
     "CompactionData",
     "Conversation",
     "ConversationItem",
-    "DatabricksConnection",
     "DeviceGrant",
     "ErrorData",
     "FunctionCallData",

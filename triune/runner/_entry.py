@@ -42,13 +42,13 @@ from triune.runner.transports.ws_tunnel.serve import (
     RunnerTunnelAuthRejectedError,
 )
 from triune.util.event_loop_watchdog import monitor_event_loop
+from triune.util.server_url import ServerUrl
 from triune.util.threaded_auth import ThreadedAuth
 from triune.version import VERSION
 
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from triune.inner.databricks_executor import _ReusedDatabricksTokenSource
     from triune.runner.native import ResolvedSpec
     from triune.runner.transports.ws_tunnel.serve import _ASGIApp
     from triune.spec.types import AgentSpec
@@ -80,10 +80,7 @@ _GRACEFUL_SHUTDOWN_TUNNEL_TIMEOUT_S = 15.0
 _MANAGED_MINT_REFRESH_SKEW_S = 300.0
 _logger = logging.getLogger(__name__)
 
-# Module-level singleton set once at runner startup. All later
-# _make_auth_token_factory() calls return this instance so every call site
-# shares the proxy bearer, even after RUNNER_INITIAL_AUTH_TOKEN has been
-# popped from the environment.
+# Share bootstrap state and renewal locks for the runner's own server.
 _runner_auth_factory: Callable[[], str | None] | None = None
 
 
@@ -142,7 +139,7 @@ def _server_url_from_env() -> str:
         raise RuntimeError(
             f"{_RUNNER_SERVER_URL_ENV_VAR} is required for the runner WebSocket tunnel"
         )
-    return server_url.strip()
+    return ServerUrl(api_base=server_url).api_base
 
 
 def _runner_config_path() -> Path:
@@ -323,148 +320,64 @@ async def _run_inactivity_monitor(
         await asyncio.sleep(min(poll_interval_s, idle_timeout_s - elapsed_s))
 
 
-class _RunnerDatabricksAuth(ThreadedAuth):
-    """httpx Auth that mints a fresh Databricks OAuth token per request.
-
-    Used by the runner's HTTP client for callbacks to the Triune server
-    (agent-bundle downloads, response lookups, file APIs, idle
-    notifications). Tokens are refreshed transparently so
-    long-running sessions survive the 1-hour OAuth token lifetime.
-
-    When no Databricks credentials are available (e.g. local
-    unauthenticated servers), the auth flow is a no-op.
-    """
+class _RunnerAuth(ThreadedAuth):
+    """Refresh HTTP callback credentials on a worker thread for one server mount."""
 
     def __init__(
         self,
         factory: Callable[[], str | None] | None,
         server_url: str | None = None,
     ) -> None:
-        """
-        :param factory: Sync callable that returns a fresh bearer
-            token, e.g. the return value of
-            :func:`_make_auth_token_factory`. ``None`` disables
-            auth (local unauthenticated servers).
-        :param server_url: Triune server URL used to look up the ``?o=``
-            workspace selector for the ``X-Databricks-Org-Id`` routing
-            header. Defaults to ``RUNNER_SERVER_URL`` so existing callers
-            (which pass only the factory) need no change.
-        """
         self._factory = factory
-        self._server_url = server_url or os.environ.get(_RUNNER_SERVER_URL_ENV_VAR)
+        url = server_url or os.environ.get(_RUNNER_SERVER_URL_ENV_VAR)
+        self._base = httpx.URL(ServerUrl(api_base=url).api_base) if url else None
 
     def auth_flow(
         self,
         request: httpx.Request,
     ) -> Generator[httpx.Request, httpx.Response, None]:
-        """Inject a fresh ``Authorization`` header before each request.
+        """Retry a buffered request once on an explicit authentication rejection."""
+        from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, server_request_headers
+        from triune.runner.session_requests import REQUEST_HOST_EXTENSION
 
-        Fails closed: when the factory is configured but returns no
-        token (transient SDK failure), raises rather than silently
-        sending an unauthenticated request. Retries once with a freshly
-        minted token on either:
-
-        - HTTP 401 (the standard "your bearer is invalid" response), or
-        - a 3xx redirect whose ``Location`` points at the Databricks
-          Apps OAuth login flow (``/oidc/`` or ``/.auth/``). The Apps
-          front door does NOT return 401 for an expired bearer; it
-          bounces the request to ``/oidc/oauth2/v2.0/authorize`` with
-          a 302. Without this branch, every subsequent runner→AP
-          callback after token expiry surfaces as a redirect that
-          the caller treats as a hard error (e.g. MCP-proxy tool
-          calls hang and "never resolve").
-
-        :param request: The outgoing httpx request.
-        :yields: The request with the auth header set, or
-            unmodified when no factory is configured.
-        :raises httpx.RequestError: When the factory is configured
-            but returns no token.
-        """
-        # Workspace routing: name the workspace or the request routes to the
-        # account (the forwarder's POST /events otherwise 403s). Empty when
-        # none recorded. Set once here; it persists across the retry yield.
-        if self._server_url:
-            from triune.cli_auth import databricks_request_headers
-            from triune.runner.session_requests import REQUEST_HOST_EXTENSION
-
-            request.headers.update(
-                databricks_request_headers(
-                    self._server_url, host_id=request.extensions.get(REQUEST_HOST_EXTENSION)
+        base = self._base
+        if base is not None:
+            url = request.url
+            prefix = base.path.rstrip("/")
+            if (
+                url.scheme != base.scheme
+                or url.host != base.host
+                or url.port != base.port
+                or not (url.path == prefix or url.path.startswith(prefix + "/"))
+                or ".." in url.path.split("/")
+            ):
+                raise httpx.RequestError(
+                    "Request is outside the configured Triune server", request=request
                 )
-            )
-        if self._factory is not None:
-            token, declined = _call_factory_with_declined(self._factory)
-            if not token:
-                if declined:
-                    # The mint path declined for this runner (HTTP 400/404
-                    # no-auth/header mode, or a 5xx from an intermediary).
-                    # Bare requests are correct on a no-auth server; do NOT
-                    # fail closed or the runner bricks every callback.
-                    response = yield request
-                    if not _is_login_redirect_or_unauthorized(response):
-                        return
-                    # The bare request was rejected, so the server DOES
-                    # require auth and the decline was wrong (e.g. an
-                    # intermediary 5xx latched it while the server was
-                    # briefly down). Clear the latch and try a fresh mint
-                    # so a recovered server re-authenticates the runner.
-                    # Only a 5xx-latched decline is recoverable; a genuine
-                    # no-auth refusal (400/404) must not re-probe the mint
-                    # endpoint on every rejected callback.
-                    if not getattr(self._factory, "declined_by_server_error", False):
-                        return
-                    reset = getattr(self._factory, "reset_decline", None)
-                    if not callable(reset):
-                        return
-                    reset()
-                    token = self._factory()
-                    if token:
-                        request.headers["Authorization"] = f"Bearer {token}"
-                        yield request
-                    return
-                raise httpx.RequestError("Databricks token refresh returned no token")
-            request.headers["Authorization"] = f"Bearer {token}"
-        response = yield request
-        if self._factory is None:
+        host_id = request.extensions.get(REQUEST_HOST_EXTENSION)
+        request.headers.pop(TRIUNE_SLICE_KEY_HEADER, None)
+        factory = self._factory
+        if factory is None:
+            request.headers.update(server_request_headers(host_id=host_id))
+            yield request
             return
-        if _is_login_redirect_or_unauthorized(response):
-            _invalidate_auth_token_factory(self._factory)
-            token = self._factory()
-            if token:
-                request.headers["Authorization"] = f"Bearer {token}"
-                yield request
-
-
-def _is_login_redirect_or_unauthorized(response: httpx.Response) -> bool:
-    """Return ``True`` when ``response`` is a re-auth signal.
-
-    Treats both HTTP 401 and a 3xx redirect to the Databricks Apps
-    OAuth login flow as a "the bearer is no good, mint a new one"
-    signal. The Apps proxy returns 302→``/oidc/oauth2/v2.0/authorize``
-    (with ``redirect_uri`` ending at ``/.auth/callback``) for expired
-    bearers instead of the standard 401, so callers that only check
-    for 401 silently fail.
-
-    Returns ``False`` for unrelated 3xx (e.g. an application-level
-    redirect to another resource) so the caller doesn't accidentally
-    re-mint on every redirect.
-
-    :param response: The httpx response to classify.
-    :returns: ``True`` when the response indicates the request should
-        be retried with a fresh token, ``False`` otherwise.
-    """
-    if response.status_code in (401, 403):
-        # Databricks Apps returns 403 "Invalid Token" for an expired bearer
-        # in addition to the 302→/oidc/ bounce; treat both as re-auth signals.
-        return True
-    if not response.is_redirect:
-        return False
-    location = response.headers.get("location", "")
-    # Match the Apps front-door OAuth flow specifically. ``/oidc/`` is
-    # the OAuth provider mount; ``/.auth/`` covers the callback path
-    # (e.g. ``/.auth/callback``) the Apps proxy uses when stitching the
-    # browser-style flow back together.
-    return "/oidc/" in location or "/.auth/" in location
+        token, declined = _call_factory_with_declined(factory)
+        if not token and not declined:
+            raise httpx.RequestError("Runner token refresh returned no token", request=request)
+        request.headers.pop("Authorization", None)
+        request.headers.update(server_request_headers(bearer_token=token, host_id=host_id))
+        replayable = isinstance(request.stream, httpx.ByteStream)
+        response = yield request
+        if response.status_code != 401 or not token:
+            return
+        _invalidate_auth_token_factory(factory)
+        # A consumed upload stream cannot be sent again.
+        if not replayable:
+            return
+        refreshed = factory()
+        if refreshed and refreshed != token:
+            request.headers.update(server_request_headers(bearer_token=refreshed, host_id=host_id))
+            yield request
 
 
 def _call_factory_with_declined(
@@ -472,10 +385,7 @@ def _call_factory_with_declined(
 ) -> tuple[str | None, bool]:
     """Fetch a token and the factory's ``declined`` state as one snapshot.
 
-    Factories that expose ``call_with_declined`` produce the pair atomically
-    (under their own lock), so a concurrent decline-reset+mint can't leave a
-    caller seeing ``(None, False)`` when a token exists or a decline is
-    latched. Plain factories fall back to two reads.
+    Read both values under the same lock when the provider supports it.
 
     :param factory: Runner auth token factory.
     :returns: ``(token, declined)`` — the token (or ``None``) and whether the
@@ -513,7 +423,6 @@ class _InitialAuthTokenFactory:
         :param server_url: Triune server URL used by the fallback resolver.
         """
         self._initial_token: str | None = token
-        self._last_initial_token: str = token  # retained for managed-mint proxy auth
         self._server_url = server_url
         self._fallback_factory: Callable[[], str | None] | None = None
         self._retry_discovery_at = 0.0
@@ -538,27 +447,14 @@ class _InitialAuthTokenFactory:
             self._fallback_factory = _make_auth_token_factory(
                 self._server_url,
                 _allow_initial_token=False,
-                _proxy_bearer=self._last_initial_token,
             )
         token = self._fallback_factory() if self._fallback_factory is not None else None
-        # Managed mint cannot renew itself when its proxy bearer expires —
-        # the injected host bearer before a first mint, or the minted JWT
-        # once a session outlives it. Re-resolve SDK/OIDC in the same call
-        # so the request that hit the failure still gets a credential.
-        if token is None and getattr(self._fallback_factory, "proxy_auth_failed", False):
-            self._fallback_factory = _make_auth_token_factory(
-                self._server_url,
-                _allow_initial_token=False,
-                _allow_delegated_mint=False,
-            )
-            token = self._fallback_factory() if self._fallback_factory is not None else None
         if self._fallback_factory is None:
             self._retry_discovery_at = time.monotonic() + _AUTH_DISCOVERY_RETRY_INTERVAL_S
             if not self._no_credential_logged:
                 self._no_credential_logged = True
                 _logger.error(
-                    "host bootstrap bearer expired and no SDK/OIDC credential is available "
-                    "to renew it; run `databricks auth login` to re-authenticate",
+                    "Host bootstrap bearer expired. Run `triune login` to re-authenticate.",
                     extra={"session_id": runner_primary_session_id()},
                 )
         elif token:
@@ -576,8 +472,7 @@ class _InitialAuthTokenFactory:
 
         :returns: See :attr:`declined`.
         """
-        f = self._fallback_factory
-        return getattr(f, "declined", False) and not getattr(f, "proxy_auth_failed", False)
+        return bool(getattr(self._fallback_factory, "declined", False))
 
     def call_with_declined(self) -> tuple[str | None, bool]:
         """Return ``(token, declined)`` as one atomic snapshot.
@@ -590,25 +485,12 @@ class _InitialAuthTokenFactory:
             return self._call_locked(), self._declined_locked()
 
     @property
-    def declined_by_server_error(self) -> bool:
-        """True when the inner fallback factory's decline came from a 5xx."""
-        with self._lock:
-            return bool(getattr(self._fallback_factory, "declined_by_server_error", False))
-
-    @property
     def sign_in_pending(self) -> bool:
         """True while the fallback credential source waits on an interactive sign-in."""
         with self._lock:
             if self._initial_token is not None:
                 return False
             return bool(getattr(self._fallback_factory, "sign_in_pending", False))
-
-    def reset_decline(self) -> None:
-        """Clear the inner fallback factory's ``declined`` latch, if any."""
-        with self._lock:
-            reset = getattr(self._fallback_factory, "reset_decline", None)
-            if callable(reset):
-                reset()
 
     def invalidate(self) -> bool:
         """Invalidate the host bearer or the resolved fallback credential."""
@@ -629,328 +511,114 @@ def _make_auth_token_factory(
     *,
     _allow_initial_token: bool = True,
     _allow_delegated_mint: bool = True,
-    _proxy_bearer: str | None = None,
 ) -> Callable[[], str | None] | None:
-    """Build a callable that mints fresh auth tokens.
-
-    Resolution order:
-      1. Host's current bearer, when injected for runner bootstrap. This is
-         used until rejection; local refreshable auth resolves lazily.
-      2. Host-delegated runner token, when the host launch marker and
-         binding token are present.
-      3. Stored OIDC token from ``~/.triune/auth_tokens.json``
-         (populated by ``triune login``), keyed by ``server_url``.
-      4. Databricks OAuth token (refreshed via the SDK) — host-keyed
-         when a Databricks Apps pointer record is stored for
-         ``server_url`` (``triune login <apps-url>``), ambient
-         otherwise.
-
-    Returns ``None`` when no credentials are available.
-
-    :param server_url: Server URL to look up the stored OIDC token
-        for. When omitted, falls back to the ``RUNNER_SERVER_URL``
-        env var — the runner subprocess always has this set, but
-        non-runner callers (e.g. ``triune host``) must pass
-        it explicitly or the OIDC token won't be discovered and the
-        factory will silently fall through to the Databricks path.
-
-    Used by:
-    - :func:`serve_tunnel` for the WebSocket ``Authorization`` header
-      (refreshed on each reconnect).
-    - :class:`_RunnerDatabricksAuth` for the httpx client
-      (refreshed on each HTTP callback to the Triune server).
-    - ``triune/host/connect.py`` for the host tunnel's WS upgrade
-      headers.
-
-    :returns: A sync callable returning a bearer token string, or
-        ``None`` when no refresh mechanism is available.
-    """
-    # Return the runner-process singleton when it has been set and no
-    # caller-specific overrides are requested. This ensures every harness
-    # setup or terminal-creation call made after runner startup reuses the
-    # factory that already has the proxy bearer, rather than constructing a
-    # fresh one after RUNNER_INITIAL_AUTH_TOKEN has been popped from env.
-    # Also match when the caller explicitly passes the same URL the runner
-    # was started with — in-runner helpers like native_policy_hook pass
-    # server_url explicitly but still want the shared factory.
-    _runner_url = os.environ.get(_RUNNER_SERVER_URL_ENV_VAR)
-    if (
-        _runner_auth_factory is not None
-        and _allow_initial_token
-        and _allow_delegated_mint
-        and _proxy_bearer is None
-        and (server_url is None or server_url == _runner_url)
-    ):
-        return _runner_auth_factory
-    resolved_server_url = server_url or os.environ.get(_RUNNER_SERVER_URL_ENV_VAR)
-
-    # Consume the host bearer before any credential discovery. Removing it
-    # from os.environ here ensures later harness/terminal children cannot
-    # inherit it even if a spawn path bypasses the standard secret scrubber.
+    """Resolve credentials for a single Triune base URL, including its proxy path."""
+    from triune.cli_auth import stored_token_status
     from triune.runner.identity import (
         RUNNER_DELEGATED_AUTH_ENV_VAR,
         RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR,
-        RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR,
     )
-
-    # Behind the Databricks Apps proxy (header auth) the server cannot mint a
-    # runner token and the proxy admits only the owner's own Databricks token,
-    # so that launcher-refreshed bearer is the runner's credential, for its server only.
     from triune.util.proxy_bearer import (
         proxy_bearer_allowed_for,
         proxy_bearer_configured,
         read_proxy_bearer,
     )
 
-    if (
-        proxy_bearer_configured()
-        and resolved_server_url
-        and proxy_bearer_allowed_for(resolved_server_url)
-    ):
-        os.environ.pop(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, None)
-        return lambda: read_proxy_bearer(resolved_server_url)
+    runner_url = os.environ.get(_RUNNER_SERVER_URL_ENV_VAR)
+    url = server_url or runner_url
+    if not url:
+        return None
+    base = ServerUrl(api_base=url).api_base
+    runner_server = bool(runner_url and base == ServerUrl(api_base=runner_url).api_base)
+    if runner_server and _allow_initial_token and _allow_delegated_mint and _runner_auth_factory:
+        return _runner_auth_factory
 
+    # Only the launched runner may consume its one-shot token or binding.
     initial_token = (
         os.environ.pop(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "").strip()
-        if _allow_initial_token
+        if runner_server and _allow_initial_token
         else ""
     )
-    if initial_token and resolved_server_url:
-        _logger.info(
-            "using host-provided bearer for runner bootstrap",
-            extra={"session_id": runner_primary_session_id()},
-        )
-        return _InitialAuthTokenFactory(initial_token, resolved_server_url)
+    if proxy_bearer_configured() and proxy_bearer_allowed_for(base):
+        return lambda: read_proxy_bearer(base)
+    if initial_token:
+        return _InitialAuthTokenFactory(initial_token, base)
 
-    # Prefer the host-launched runner's owner-bound capability so user
-    # credentials stay out of the runner and credential discovery is skipped.
-    delegated_auth = os.environ.get(RUNNER_DELEGATED_AUTH_ENV_VAR, "").strip() == "1"
-    binding_token = os.environ.get(RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR, "").strip()
-    # A binding token the server just refused to mint for (bare request), so
-    # the managed fallback below doesn't resend the identical probe.
-    refused_binding_token: str | None = None
-    if _allow_delegated_mint and delegated_auth and resolved_server_url and binding_token:
-        delegated_factory = _make_managed_mint_factory(
-            resolved_server_url, binding_token, proxy_bearer=_proxy_bearer
-        )
-        if delegated_factory is not None:
-            return delegated_factory
-        if _proxy_bearer is None:
-            refused_binding_token = binding_token
+    binding = (
+        _runner_tunnel_binding_token_from_env()
+        if runner_server and _allow_delegated_mint
+        else None
+    )
+    delegated = os.environ.get(RUNNER_DELEGATED_AUTH_ENV_VAR, "").strip() == "1"
+    if binding and delegated:
+        factory = _make_managed_mint_factory(base, binding)
+        if factory is not None:
+            return factory
 
-    sdk_token_source: _ReusedDatabricksTokenSource | None = None
+    def account_token() -> str | None:
+        return _account_token(base)
 
-    def _factory() -> str | None:
-        """Return a fresh auth token.
+    if account_token() is not None:
+        return account_token
+    if binding and not delegated:
+        factory = _make_managed_mint_factory(base, binding)
+        if factory is not None:
+            return factory
+    # A lapsed login can recover on a later refresh. Never silently drop auth.
+    return account_token if stored_token_status(base) != "absent" else None
 
-        Checks the stored OIDC token first (from ``triune login``),
-        then falls back to the reused Databricks SDK auth.
 
-        :returns: Bearer token string, or ``None`` if no credentials
-            are configured.
-        """
-        nonlocal sdk_token_source
-        # Check stored OIDC token first.
-        if resolved_server_url:
-            from triune.cli_auth import (
-                REFRESH_MIN_REMAINING_SECONDS,
-                load_token,
-                refresh_stored_token,
-            )
+def _account_token(server_url: str) -> str | None:
+    """Renew near expiry and keep a still-valid token during a transient outage."""
+    from triune.cli_auth import REFRESH_MIN_REMAINING_SECONDS, load_token, refresh_stored_token
 
-            # Require enough remaining life that the token cannot lapse
-            # mid-handshake; a token inside that window falls through to
-            # the renewal path below rather than being used and rejected.
-            oidc_token = load_token(
-                resolved_server_url,
-                min_remaining_seconds=REFRESH_MIN_REMAINING_SECONDS,
-            )
-            if oidc_token:
-                return oidc_token
-            # Expired or near-lapse: renew from the login-issued refresh
-            # grant when one exists. This is what keeps an unattended host
-            # alive past session-JWT expiry — the tunnel rebuilds headers
-            # through this factory on every reconnect.
-            refreshed = refresh_stored_token(resolved_server_url)
-            if refreshed:
-                return refreshed
-            # Nothing to renew with: a near-expiry token that has NOT
-            # actually lapsed still authenticates, so prefer it over
-            # falling through to no credential at all.
-            still_valid = load_token(resolved_server_url)
-            if still_valid:
-                return still_valid
-        if sdk_token_source is None:
-            # Optional SDK imports must not prevent delegated/OIDC recovery or
-            # bypass the managed-mint fallback when the executor cannot load.
-            from triune.inner.databricks_executor import _ReusedDatabricksTokenSource
-
-            sdk_token_source = _ReusedDatabricksTokenSource(resolved_server_url)
-        return sdk_token_source.current_token()
-
-    # Probe once to check if a user credential is available.
-    try:
-        if _factory() is not None:
-            return _factory
-    except (ValueError, OSError, ImportError):
-        pass
-
-    # Managed-sandbox fallback: no user credential resolved (no stored
-    # OIDC token, no Databricks config), but a managed runner still holds
-    # its tunnel binding token. Authenticate its HTTP callbacks (and the
-    # tunnel bearer) with a short-lived owner JWT the server mints against
-    # that binding token — refreshed on demand, so there is no static
-    # credential at rest and no fixed session-length cap.
-    if _allow_delegated_mint and resolved_server_url:
-        try:
-            fallback_binding_token = _runner_tunnel_binding_token_from_env()
-        except RuntimeError:
-            fallback_binding_token = None
-        if fallback_binding_token is not None and fallback_binding_token != refused_binding_token:
-            return _make_managed_mint_factory(resolved_server_url, fallback_binding_token)
-    return None
+    return (
+        load_token(server_url, min_remaining_seconds=REFRESH_MIN_REMAINING_SECONDS)
+        or refresh_stored_token(server_url)
+        or load_token(server_url)
+    )
 
 
 def _make_managed_mint_factory(
     server_url: str,
     binding_token: str,
-    *,
-    proxy_bearer: str | None = None,
 ) -> Callable[[], str | None] | None:
-    """Build a token factory that mints a managed runner's owner JWT.
-
-    For a server-managed sandbox runner with no user credential of its
-    own: mint a short-lived owner JWT from ``POST /v1/runners/{id}/token``,
-    authenticated by the runner's tunnel binding token, and cache it in
-    memory. The cached token is reused until it nears expiry, then
-    re-minted — so a managed session runs arbitrarily long without its
-    auth expiring (no fixed session-length cap), and no long-lived
-    credential is ever written to the sandbox environment.
-
-    The same factory feeds both the WS tunnel bearer and the httpx
-    callback client (see :func:`_make_auth_token_factory` callers), so one
-    credential authenticates every runner->server surface.
-
-    :param server_url: Triune server base URL, e.g.
-        ``"https://triune.example.com"``.
-    :param binding_token: The runner's tunnel binding token (the sandbox's
-        only credential), presented to the mint endpoint.
-    :param proxy_bearer: Optional bearer to include on the mint request so
-        an Apps proxy lets it through. Used when a host-injected initial
-        bearer is available (the minted JWT takes over on subsequent
-        refreshes).
-    :returns: A sync callable returning a fresh owner JWT, or ``None`` only
-        when the server *definitively* will not mint for this runner (HTTP
-        400 no-auth/header mode, 404 older server without the endpoint, or a
-        Databricks Apps OAuth redirect before the request reaches the app) —
-        the runner then uses the legacy credential path. A *transient* probe
-        failure still installs the factory, which re-mints on the next
-        callback (so a blip at boot does not leave the runner unauthenticated
-        until process restart). A probe 5xx (an intermediary answering for
-        the mint endpoint) installs the factory with ``declined`` latched:
-        callbacks go out bare, and a rejected bare request clears the latch
-        and re-mints once the server recovers. If a post-install mint gets a
-        definitive refusal, the factory latches ``declined`` and returns
-        ``None`` thereafter, and :class:`_RunnerDatabricksAuth` falls back to
-        bare requests. A post-install 401/403 with no still-valid cache
-        latches ``proxy_auth_failed`` instead, which
-        :class:`_InitialAuthTokenFactory` answers by re-resolving SDK/OIDC.
-    """
+    """Probe the binding once and retain the factory across transient failures."""
     from triune.runner.identity import token_bound_runner_id
 
     runner_id = token_bound_runner_id(binding_token)
     mint_url = f"{server_url.rstrip('/')}/v1/runners/{runner_id}/token"
 
-    # Construction probe. Decline to install the factory ONLY when the
-    # server definitively will not mint for this runner — HTTP 400 (no auth
-    # provider / header mode), 404 (an older server without the endpoint),
-    # or an Apps OAuth redirect that happens before the request reaches
-    # Triune. Every other outcome installs the factory: a success seeds
-    # the cache; a transient failure (network blip, timeout) installs it
-    # anyway so the next callback re-mints; a 5xx from an intermediary
-    # installs it with declined latched so callbacks go bare but can
-    # recover via reset_decline once the server is reachable again.
-    factory = _ManagedMintTokenFactory(
-        mint_url, server_url, binding_token, proxy_bearer=proxy_bearer
-    )
+    factory = _ManagedMintTokenFactory(mint_url, server_url, binding_token)
     factory()
-    if factory.declined and factory.declined_by_server_error:
-        # An intermediary 5xx at boot: install the factory anyway, declined
-        # latched. Callbacks go out bare, and a rejected bare request clears
-        # the latch and re-mints once the server is reachable again —
-        # dropping the factory here would lose that recovery path.
-        return factory
-    if factory.declined or factory.proxy_auth_failed:
-        return None
-    return factory
+    return None if factory.declined else factory
 
 
 class _ManagedMintTokenFactory:
-    """Callable that mints (and caches) a managed runner's owner JWT.
-
-    Each call returns the cached JWT until it nears expiry, then re-mints
-    via :func:`_mint_managed_owner_token`. When a mint gets a *definitive*
-    refusal (HTTP 400 no-auth/header mode, 404 older server, an Apps OAuth
-    redirect, or a 5xx from an intermediary before any successful mint), the
-    :attr:`declined` latch is set and every subsequent call returns
-    ``None`` without touching the network —
-    :meth:`_RunnerDatabricksAuth.auth_flow` reads the latch to send bare
-    requests instead of failing closed. The latch matters when the
-    construction probe loses a boot race (a connection error installs the
-    factory, then the first real mint learns the server never mints).
-
-    A mint 401/403 with no still-valid cached token latches
-    :attr:`proxy_auth_failed` instead: the credential presented to the proxy
-    died (the seeded host bearer, or the minted JWT once a session outlives
-    it), so callers should re-resolve SDK/OIDC rather than send bare requests.
-    """
+    """Serialize owner-token renewal across HTTP callbacks and tunnel reconnects."""
 
     def __init__(
         self,
         mint_url: str,
         server_url: str,
         binding_token: str,
-        *,
-        proxy_bearer: str | None = None,
     ) -> None:
         """
         :param mint_url: Fully-qualified ``/v1/runners/{id}/token`` URL.
         :param server_url: Triune server base URL.
         :param binding_token: The runner's tunnel binding token.
-        :param proxy_bearer: Optional bearer for the Apps proxy. Seeded with
-            the host's initial bearer; replaced by the minted JWT after the
-            first successful mint so the proxy sees a valid credential on
-            every subsequent refresh.
         """
         self._mint_url = mint_url
         self._server_url = server_url
         self._binding_token = binding_token
-        self._proxy_bearer = proxy_bearer
         self._cached_token: str | None = None
         self._cached_expires_at = 0.0
-        # Serializes mint/latch state across concurrent callbacks so a
-        # decline reset and a re-mint cannot interleave into duplicate
-        # mints or a declined-latch alongside a freshly cached token.
         self._lock = threading.Lock()
         self.declined = False
-        # True when ``declined`` was latched by an intermediary 5xx rather
-        # than a genuine server refusal — that latch is recoverable via
-        # :meth:`reset_decline`, so the factory stays installed.
-        self.declined_by_server_error = False
-        # Set when mint fails with 401/403 on the proxy bearer (not a server
-        # refusal). Unlike ``declined``, this means the caller should try
-        # another credential path (SDK/OIDC) rather than sending bare requests.
-        self.proxy_auth_failed = False
+        self._minted = False
 
     def __call__(self) -> str | None:
-        """Return a fresh owner JWT, or ``None``.
-
-        :returns: The cached or freshly-minted JWT; ``None`` after a
-            definitive server decline or a 5xx with no prior successful
-            mint (sets :attr:`declined`), after a mint 401/403 with no
-            still-valid cached token (sets :attr:`proxy_auth_failed`), or
-            on a transient mint failure with no still-valid cached token.
-        """
+        """Return a cached or newly minted owner token, or None on failure."""
         with self._lock:
             return self._call_locked()
 
@@ -972,48 +640,23 @@ class _ManagedMintTokenFactory:
                 self._mint_url,
                 self._server_url,
                 self._binding_token,
-                proxy_bearer=self._proxy_bearer,
             )
         except httpx.HTTPStatusError as exc:
             response = exc.response
-            if (
-                response.status_code in (400, 404)
-                or response.is_server_error
-                or (response.is_redirect and _is_login_redirect_or_unauthorized(response))
-            ):
-                # Only treat as a definitive refusal if we have never
-                # successfully minted. A 400/404 mid-session (e.g. during an
-                # IP ACL flip) is transient — the server already proved it
-                # mints for this runner. A 5xx with no cache means an
-                # intermediary (e.g. an Apps relay's Bad Gateway page) is
-                # answering for the mint endpoint; latch declined so
-                # callbacks go out bare instead of failing closed forever.
-                if self._cached_token is None:
-                    self.declined = True
-                    self.declined_by_server_error = response.is_server_error
-                    return None
-                return self._still_valid_cached_token(now)
-            if response.status_code in (401, 403):
-                # The proxy bearer is expired or invalid — the seeded host
-                # bearer, or the minted JWT once a session outlives it. With
-                # no still-valid cache left the mint loop cannot renew itself:
-                # latch proxy_auth_failed so the caller re-resolves SDK/OIDC
-                # instead of failing closed on every callback.
-                cached = self._still_valid_cached_token(now)
-                if cached is None:
-                    self.proxy_auth_failed = True
-                return cached
-            return self._still_valid_cached_token(now)
+            if response.status_code in (400, 404) and not self._minted:
+                # A server with no mint support can run in trusted-header mode.
+                self.declined = True
+                return None
+            cached = self._still_valid_cached_token(now)
+            if cached is None and response.status_code in (401, 403):
+                return _account_token(self._server_url)
+            return cached
         except (httpx.HTTPError, ValueError, KeyError, OSError):
-            # Transient mint failure: keep serving the cached token while
-            # it is still valid; otherwise report "no token" and let the
-            # tunnel's / HTTP client's on-401 retry drive the next mint.
+            # Keep a valid cached token. The next callback or reconnect retries the mint.
             return self._still_valid_cached_token(now)
         self._cached_token = token
         self._cached_expires_at = expires_at
-        # Promote the minted JWT to proxy bearer so subsequent refreshes
-        # through the Apps proxy are authenticated with a valid credential.
-        self._proxy_bearer = token
+        self._minted = True
         return token
 
     def call_with_declined(self) -> tuple[str | None, bool]:
@@ -1025,18 +668,6 @@ class _ManagedMintTokenFactory:
         """
         with self._lock:
             return self._call_locked(), self.declined
-
-    def reset_decline(self) -> None:
-        """Clear the ``declined`` latch so the next call re-attempts a mint.
-
-        Used when a bare request is rejected with a re-auth signal: the
-        server does require auth, so a decline latched by an intermediary
-        5xx (rather than a genuine no-auth server) must not stick once the
-        server is reachable again.
-        """
-        with self._lock:
-            self.declined = False
-            self.declined_by_server_error = False
 
     def invalidate(self) -> bool:
         """Discard the cached JWT so the next call re-mints.
@@ -1069,27 +700,20 @@ def _mint_managed_owner_token(
     mint_url: str,
     server_url: str,
     binding_token: str,
-    *,
-    proxy_bearer: str | None = None,
 ) -> tuple[str, float]:
     """Mint one managed-runner owner JWT from the server.
 
     :param mint_url: Fully-qualified ``/v1/runners/{id}/token`` URL.
-    :param server_url: Server base URL, used for the Databricks workspace
-        routing header (``X-Databricks-Org-Id``) when applicable.
+    :param server_url: Triune server base URL.
     :param binding_token: The runner's tunnel binding token, sent as the
         ``X-Triune-Runner-Tunnel-Token`` header to authenticate the mint.
-    :param proxy_bearer: Optional bearer for a Databricks Apps proxy sitting
-        in front of the Triune server. The proxy requires a valid
-        ``Authorization`` header even on unauthenticated-to-Triune
-        endpoints; the binding token alone is not enough to pass it.
     :returns: ``(jwt, expires_at_epoch_seconds)``.
     :raises httpx.HTTPError: On network failure or a non-2xx response.
     :raises KeyError: If the response is missing the expected fields.
     """
     from triune_client._http import is_loopback_url
 
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
     from triune.runner.identity import (
         RUNNER_TUNNEL_TOKEN_HEADER,
         TRIUNE_INTERNAL_WS_ORIGIN,
@@ -1098,7 +722,7 @@ def _mint_managed_owner_token(
     headers = {
         "Origin": TRIUNE_INTERNAL_WS_ORIGIN,
         RUNNER_TUNNEL_TOKEN_HEADER: binding_token,
-        **databricks_request_headers(server_url, bearer_token=proxy_bearer),
+        **server_request_headers(),
     }
     with httpx.Client(timeout=10.0, trust_env=not is_loopback_url(server_url)) as client:
         response = client.post(mint_url, headers=headers)
@@ -1515,14 +1139,13 @@ def create_app(
 
     from triune.runner.mcp_manager import RunnerMcpManager
 
-    # Reuse the caller's factory when given (shares one resolved SDK auth +
-    # token cache); otherwise build our own.
+    # Reuse the tunnel credential and its renewal lock.
     if auth_token_factory is None and not auth_resolved:
         auth_token_factory = _make_auth_token_factory()
     binding_token = _runner_tunnel_binding_token_from_env()
     server_client = open_server_client(
         server_url,
-        auth=_RunnerDatabricksAuth(auth_token_factory),
+        auth=_RunnerAuth(auth_token_factory, server_url),
         # Announce the runner as a first-party non-browser client via the
         # sentinel Origin. The server's require_trusted_origin CSRF guard on
         # the multipart routes (POST /v1/sessions bundle create, file upload
@@ -1536,14 +1159,6 @@ def create_app(
             **({RUNNER_TUNNEL_TOKEN_HEADER: binding_token} if binding_token is not None else {}),
         },
         timeout=httpx.Timeout(5.0, read=None),
-        # NOTE: ``follow_redirects`` deliberately stays False.
-        # ``_RunnerDatabricksAuth.auth_flow`` needs to *see* the
-        # Databricks Apps OAuth login redirect (302 →
-        # ``/oidc/...authorize``) to know it should re-mint the bearer
-        # and retry the original POST. With ``follow_redirects=True``,
-        # httpx walks the redirect chain inside the auth loop and
-        # hands the auth flow only the terminal HTML login page,
-        # defeating the retry. See ``_is_login_redirect_or_unauthorized``.
         follow_redirects=False,
     )
 
@@ -1793,7 +1408,7 @@ async def _run_tunnel_from_env() -> None:
     )
 
     server_url = _server_url_from_env()
-    auth_token_factory = _make_auth_token_factory()
+    auth_token_factory = await asyncio.to_thread(_make_auth_token_factory)
     # Write the singleton to the canonical module so it is visible to all
     # importers even when this file runs as __main__ (which Python treats as a
     # separate module object from triune.runner._entry). Importing the
@@ -1803,7 +1418,7 @@ async def _run_tunnel_from_env() -> None:
 
     _canonical_entry._set_runner_auth_factory(auth_token_factory)
     _set_runner_auth_factory(auth_token_factory)
-    auth_token = auth_token_factory() if auth_token_factory is not None else None
+    auth_token = await asyncio.to_thread(auth_token_factory) if auth_token_factory else None
     binding_token = _runner_tunnel_binding_token_from_env()
     parent_pid = _runner_parent_pid_from_env()
     runner_id = get_stable_runner_id()
@@ -1822,8 +1437,7 @@ async def _run_tunnel_from_env() -> None:
             extra={"session_id": runner_primary_session_id()},
         )
 
-    # Reuse the tunnel's token factory for the app's httpx client so the
-    # runner resolves Databricks auth once at boot, not twice.
+    # Share a single credential factory across tunnel and HTTP callbacks.
     app = create_app(auth_token_factory=auth_token_factory, auth_resolved=True)
     from triune.native._native_forwarder_health import (
         last_post_at as native_forwarder_last_post_at,

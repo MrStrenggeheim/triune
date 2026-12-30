@@ -163,7 +163,7 @@ runs:
         # --capture=no + --log-cli-level=INFO stream live so progress shows
         # even if the step hits its timeout before buffered output renders.
         # --timeout=180 caps a single hung test (see e2e.yml).
-        env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY -u DATABRICKS_TOKEN \
+        env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY \
           uv run pytest tests/integration/ \
             --model "$MODEL" \
             --harness "$HARNESS" \

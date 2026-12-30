@@ -272,17 +272,17 @@ def test_session_rotation_keeps_a_concurrent_model_vocabulary_record(tmp_path: P
     bridge_dir = prepare_bridge_dir("conv_old", workspace=tmp_path)
     record_model_vocabulary(
         bridge_dir,
-        launch_env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-7"},
-        launch_model="databricks-claude-opus-4-7",
-        picker_values=["databricks-claude-opus-4-7"],
+        launch_env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-7"},
+        launch_model="proxy-claude-opus-4-7",
+        picker_values=["proxy-claude-opus-4-7"],
     )
-    assert read_model_picker_values(bridge_dir) == ["databricks-claude-opus-4-7"]
+    assert read_model_picker_values(bridge_dir) == ["proxy-claude-opus-4-7"]
 
     fresh_env = {
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
-        "ANTHROPIC_CUSTOM_MODEL_OPTION": "system.ai.glm-5-3",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "proxy-claude-opus-4-8",
+        "ANTHROPIC_CUSTOM_MODEL_OPTION": "proxy.glm-5-3",
     }
-    fresh_picker = ["databricks-claude-opus-4-8", "system.ai.glm-5-3"]
+    fresh_picker = ["proxy-claude-opus-4-8", "proxy.glm-5-3"]
     with (
         ThreadPoolExecutor(max_workers=1) as pool,
         start_paused_bridge_writer(
@@ -299,7 +299,7 @@ def test_session_rotation_keeps_a_concurrent_model_vocabulary_record(tmp_path: P
             record_model_vocabulary,
             bridge_dir,
             launch_env=fresh_env,
-            launch_model="databricks-claude-opus-4-8",
+            launch_model="proxy-claude-opus-4-8",
             picker_values=fresh_picker,
         )
         rotation.resume_and_wait()
@@ -310,4 +310,4 @@ def test_session_rotation_keeps_a_concurrent_model_vocabulary_record(tmp_path: P
         read_model_env(bridge_dir),
         read_model_picker_values(bridge_dir),
         read_launch_model(bridge_dir),
-    ) == (fresh_env, fresh_picker, "databricks-claude-opus-4-8")
+    ) == (fresh_env, fresh_picker, "proxy-claude-opus-4-8")

@@ -21,6 +21,7 @@ from starlette.requests import HTTPConnection
 
 from tests.budgets import budget
 from tests.runner.helpers import NullServerClient
+from tests.server.integration.oidc_fixtures import make_oidc_config
 from triune.errors import TriuneError
 from triune.runner import create_runner_app
 from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER, token_bound_runner_id
@@ -41,7 +42,12 @@ from triune.runner.transports.ws_tunnel.registry import RunnerSession, TunnelReg
 from triune.runner.transports.ws_tunnel.serve import dispatch_via_asgi
 from triune.runner.transports.ws_tunnel.transport import WSTunnelTransport
 from triune.server import tunnel_handshake
-from triune.server.auth import RESERVED_USER_LOCAL, AuthProvider
+from triune.server.auth import (
+    RESERVED_USER_LOCAL,
+    RESERVED_USER_PUBLIC,
+    AuthProvider,
+    UnifiedAuthProvider,
+)
 from triune.server.disconnect_evidence import DisconnectEvidence
 from triune.server.routes.runner_tunnel import create_runner_tunnel_router
 
@@ -171,11 +177,9 @@ class _CredentialHeaderAuthProvider(AuthProvider):
 
     Returns the user id carried by a credential header when present,
     and ``None`` otherwise — exactly how ``UnifiedAuthProvider``
-    behaves in ``oidc`` / ``accounts`` mode (the deployed
-    Databricks-OAuth posture), where a missing or invalid cookie /
-    Bearer yields ``None``. This is deliberately *not* header mode,
-    which falls back to :data:`RESERVED_USER_LOCAL` on a missing
-    header and so never produces the ``None`` that the fail-closed gate turns on.
+    behaves in ``oidc`` / ``accounts`` mode, where a missing or invalid cookie /
+    Bearer yields ``None``. Only explicit single-user header mode
+    falls back to :data:`RESERVED_USER_LOCAL` on a missing header.
 
     A real ``AuthProvider`` subclass (not a ``MagicMock``) so the
     route's ``auth_provider is not None`` and ``isinstance`` checks
@@ -1998,6 +2002,55 @@ async def _post_mint_token(
         base_url="http://server",
     ) as client:
         return await client.post(f"/v1/runners/{runner_id}/token", headers=headers)
+
+
+@pytest.mark.parametrize("source", ["header", "none"])
+async def test_local_mint_decline_requires_valid_binding_before_owner_lookup(
+    source: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Local runners can start before any conversation is bound to them."""
+    provider = (
+        UnifiedAuthProvider(source="header", local_single_user=True)
+        if source == "header"
+        else None
+    )
+
+    def unexpected_lookup(_runner_id: str) -> None:
+        pytest.fail("Local mint probes must not look up a launch owner")
+
+    app = _mint_route_app(auth_provider=provider, resolve_managed_runner_owner=unexpected_lookup)
+    binding = "synthetic-local-binding"
+    runner_id = token_bound_runner_id(binding)
+    for token in (None, "", "   ", "different-binding"):
+        response = await _post_mint_token(app, runner_id, token=token)
+        assert response.status_code == 401
+        assert "different-binding" not in response.text
+
+    response = await _post_mint_token(app, runner_id, token=binding)
+    assert response.status_code == 400
+    assert "token" not in response.json()
+    assert binding not in response.text
+    assert binding not in caplog.text
+    assert "different-binding" not in caplog.text
+
+
+@pytest.mark.parametrize("source", ["header", "oidc", "accounts"])
+async def test_mint_requires_launch_owner_when_identity_is_required(source: str) -> None:
+    """A self-consistent binding alone never waives a required identity."""
+    provider = UnifiedAuthProvider(source=source, local_single_user=source != "header")
+    app = _mint_route_app(auth_provider=provider, resolve_managed_runner_owner=lambda _rid: None)
+    binding = "synthetic-unmanaged-binding"
+    response = await _post_mint_token(app, token_bound_runner_id(binding), token=binding)
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("owner", ["", "  ", RESERVED_USER_LOCAL, RESERVED_USER_PUBLIC])
+async def test_mint_rejected_oidc_owner_is_not_a_local_decline(owner: str) -> None:
+    provider = UnifiedAuthProvider(source="oidc", oidc_config=make_oidc_config())
+    app = _mint_route_app(auth_provider=provider, resolve_managed_runner_owner=lambda _rid: owner)
+    binding = "synthetic-oidc-binding"
+    response = await _post_mint_token(app, token_bound_runner_id(binding), token=binding)
+    assert response.status_code == 401
 
 
 async def test_mint_token_endpoint_returns_owner_bearer_for_valid_binding_token() -> None:

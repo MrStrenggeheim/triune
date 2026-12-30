@@ -20,7 +20,6 @@ from websockets.exceptions import (
     ConnectionClosedError,
     ConnectionClosedOK,
     InvalidStatus,
-    InvalidURI,
     WebSocketException,
 )
 from websockets.frames import Close
@@ -45,7 +44,6 @@ from triune.runner.transports.ws_tunnel.frames import (
 from triune.runner.transports.ws_tunnel.serve import (
     _handle_tunnel_frame,
     _serve_tunnel_once,
-    _websocket_auth_redirect_url,
     _websocket_close_code,
     _websocket_http_status,
     serve_tunnel,
@@ -428,7 +426,7 @@ async def test_serve_tunnel_fails_loud_on_http_auth_rejection(
     with pytest.raises(serve_module.RunnerTunnelAuthRejectedError, match="HTTP 401"):
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_auth_rejected",
             runner_version="0.1.0",
             auth_token="tok-expired",
@@ -441,13 +439,7 @@ async def test_serve_tunnel_fails_loud_on_http_auth_rejection(
 async def test_serve_tunnel_no_credential_error_after_streak(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Repeated 401s on bearer-less upgrades end in the no-credential error.
-
-    The streak is kept so a transient mint failure still gets re-minted on retry.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
+    """A missing credential retries locally without an anonymous upgrade."""
     from triune.runner.transports.ws_tunnel.serve import (
         _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
     )
@@ -455,18 +447,9 @@ async def test_serve_tunnel_no_credential_error_after_streak(
     monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
     attempt = 0
 
-    async def _serve_once(app: Any, *, auth_token: str | None = None, **_kwargs: Any) -> None:
-        """Raise 401 the way the front door answers an unauthenticated upgrade.
-
-        :param app: Runner ASGI app.
-        :param auth_token: Bearer token (expected ``None``).
-        :raises InvalidStatus: Always with 401.
-        """
-        del app
-        assert auth_token is None
+    def token() -> None:
         nonlocal attempt
         attempt += 1
-        raise InvalidStatus(Response(401, "Unauthorized", [], b""))
 
     async def _sleep(_delay: float) -> None:
         """No-op sleep.
@@ -474,22 +457,21 @@ async def test_serve_tunnel_no_credential_error_after_streak(
         :param _delay: Reconnect delay (unused).
         """
 
-    monkeypatch.setattr(serve_module, "_serve_tunnel_once", _serve_once)
     monkeypatch.setattr(serve_module.asyncio, "sleep", _sleep)
 
     with pytest.raises(serve_module.RunnerTunnelAuthRejectedError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/triune?o=123",
+            server_url="https://example.test/triune",
             runner_id="runner_no_credential",
             runner_version="0.1.0",
-            auth_token_factory=lambda: None,
+            auth_token_factory=token,
         )
 
     message = str(exc_info.value)
     assert attempt == _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
     assert message.startswith(serve_module.RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX)
-    assert "login https://ws.cloud.databricks.com/triune?o=123` " in message
+    assert "login https://example.test/triune` " in message
 
 
 class _SignInFactory:
@@ -555,7 +537,7 @@ async def test_serve_tunnel_waits_for_a_pending_sign_in_then_connects(
     with pytest.raises(asyncio.CancelledError):
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
+            server_url="https://example.test/triune",
             runner_id="runner_sign_in_wait",
             runner_version="0.1.0",
             auth_token_factory=factory,
@@ -647,7 +629,6 @@ async def test_serve_tunnel_fails_once_the_sign_in_is_no_longer_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sign-in that stops being pending without a token fails like any missing credential."""
-    from triune.runner.transports.ws_tunnel.serve import _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
 
     factory = _SignInFactory(pending_calls=2, token=None)
     attempts = 0
@@ -664,14 +645,14 @@ async def test_serve_tunnel_fails_once_the_sign_in_is_no_longer_pending(
     with pytest.raises(RuntimeError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
+            server_url="https://example.test/triune",
             runner_id="runner_sign_in_required",
             runner_version="0.1.0",
             auth_token_factory=factory,
         )
 
     assert str(exc_info.value).startswith(serve_module.RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX)
-    assert attempts == _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
+    assert attempts == 0
 
 
 @pytest.mark.asyncio
@@ -680,7 +661,6 @@ async def test_serve_tunnel_bounds_the_wait_for_a_pending_sign_in(
 ) -> None:
     """A sign-in still pending at the budget fails the launch as before."""
     from triune.runner.transports.ws_tunnel.serve import (
-        _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS,
         _SIGN_IN_PENDING_POLL_INTERVAL_S,
         _SIGN_IN_PENDING_WAIT_S,
     )
@@ -700,7 +680,7 @@ async def test_serve_tunnel_bounds_the_wait_for_a_pending_sign_in(
     with pytest.raises(RuntimeError, match="no credential available"):
         await serve_tunnel(
             _noop_app,
-            server_url="https://ws.cloud.databricks.com/api/2.0/triune",
+            server_url="https://example.test/triune",
             runner_id="runner_sign_in_timeout",
             runner_version="0.1.0",
             auth_token_factory=factory,
@@ -708,7 +688,7 @@ async def test_serve_tunnel_bounds_the_wait_for_a_pending_sign_in(
 
     polls = [delay for delay in sleeps if delay == _SIGN_IN_PENDING_POLL_INTERVAL_S]
     assert sum(polls) == _SIGN_IN_PENDING_WAIT_S
-    assert attempts == _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
+    assert attempts == 0
 
 
 class _ContendedSignInFactory:
@@ -720,7 +700,7 @@ class _ContendedSignInFactory:
         self.loop_stayed_free = False
 
     def __call__(self) -> str | None:
-        return None
+        return "synthetic-token"
 
     @property
     def sign_in_pending(self) -> bool:
@@ -752,7 +732,7 @@ async def test_serve_tunnel_reads_sign_in_pending_off_the_event_loop(
         with pytest.raises(asyncio.CancelledError):
             await serve_tunnel(
                 _noop_app,
-                server_url="https://ws.cloud.databricks.com/api/2.0/triune",
+                server_url="https://example.test/triune",
                 runner_id="runner_sign_in_flag_off_loop",
                 runner_version="0.1.0",
                 auth_token_factory=factory,
@@ -776,7 +756,7 @@ async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "wrapper triune")
 
     async def _serve_once(app: Any, **_kwargs: Any) -> None:
         """Raise 401.
@@ -798,11 +778,11 @@ async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
 
     with pytest.raises(
         RuntimeError,
-        match=r"run `isaac triune login https://example.databricksapps\.com` to re-authenticate",
+        match=r"run `wrapper triune login https://example\.test` to re-authenticate",
     ):
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_env_hint",
             runner_version="0.1.0",
             auth_token="tok-expired",
@@ -812,80 +792,21 @@ async def test_serve_tunnel_reauth_hint_uses_wrapper_command(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4bee5907fa810"
 )
-def test_websocket_auth_redirect_url_detects_https_redirect() -> None:
-    """An ``InvalidURI`` carrying an https:// target is classified as auth.
+def test_tunnel_refuses_cross_origin_redirects() -> None:
+    from websockets.datastructures import Headers
 
-    Mirrors the real failure mode in Databricks Apps deployments:
-    an unauthenticated WS handshake is 302'd to the OAuth
-    ``/oidc/oauth2/v2.0/authorize?…`` URL, and the websockets
-    library surfaces that via :class:`InvalidURI`. We must catch
-    that case so the runner can stop retrying.
-
-    :returns: None.
-    """
-    login_url = (
-        "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
-        "?client_id=abc&response_type=code"
-    )
-    exc = InvalidURI(login_url, "scheme isn't ws or wss")
-    assert _websocket_auth_redirect_url(exc) == login_url
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8c58da7c8f6424"
-)
-def test_websocket_auth_redirect_url_ignores_non_redirect_invalid_uri() -> None:
-    """A bare malformed ``ws://`` URL is NOT an auth redirect.
-
-    A literal ``ws://`` with bad syntax should fall through to
-    the existing retry path — it could be a transient typo from
-    the caller and the regular reconnect machinery handles it.
-    Only HTTP(S) targets are the "server is redirecting to a
-    login page" signal we treat as fatal.
-
-    :returns: None.
-    """
-    exc = InvalidURI("ws://bad host/path", "invalid")
-    assert _websocket_auth_redirect_url(exc) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-53371d7526e51c"
-)
-def test_websocket_auth_redirect_url_ignores_non_invalid_uri_exceptions() -> None:
-    """Non-``InvalidURI`` exceptions return ``None`` (no false fatals).
-
-    The helper is consulted on the generic ``WebSocketException``
-    branch, so it must reject every other exception class even
-    if they happen to carry a ``uri`` attribute.
-
-    :returns: None.
-    """
-    assert _websocket_auth_redirect_url(WebSocketException("boom")) is None
-    assert _websocket_auth_redirect_url(RuntimeError("other")) is None
+    headers = Headers({"Location": "wss://other.invalid/private"})
+    redirect = InvalidStatus(Response(307, "Temporary Redirect", headers, b""))
+    client = serve_module._RunnerTunnelConnect("wss://example.test/tunnel")
+    assert client.process_redirect(redirect) is redirect
 
 
 @pytest.mark.asyncio
 async def test_serve_tunnel_fails_loud_on_auth_redirect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A never-connected runner exits after persistent login redirects.
-
-    A runner that has never completed a WS upgrade in this process is
-    almost certainly unauthenticated, so a login-page redirect that
-    persists across a few attempts (allowing for a server mid-restart)
-    raises a fatal ``RuntimeError`` carrying the login URL, and lets
-    the runner exit via ``_entry.main`` so the parent CLI surfaces
-    the failure with the log-path hint.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
+    """Stop after repeated refused redirects without leaking a target."""
     monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
-    login_url = (
-        "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
-        "?client_id=abc&response_type=code"
-    )
     attempts: list[int] = []
     sleeps: list[float] = []
     reconnects: list[int] = []
@@ -908,19 +829,10 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
         tunnel_token: str | None = None,
         **_kwargs: Any,
     ) -> None:
-        """Simulate websockets following a redirect into an OAuth URL.
-
-        :param app: Runner ASGI app.
-        :param tunnel_url: WebSocket URL.
-        :param runner_id: Stable runner id.
-        :param runner_version: Runner version string.
-        :param auth_token: Optional bearer token.
-        :param tunnel_token: Optional tunnel binding token.
-        :raises InvalidURI: Always, carrying the OAuth target.
-        """
+        """Report a refused redirect."""
         del app, tunnel_url, runner_id, runner_version, auth_token, tunnel_token
         attempts.append(1)
-        raise InvalidURI(login_url, "scheme isn't ws or wss")
+        raise InvalidStatus(Response(302, "Found", [], b""))
 
     async def _sleep(delay: float) -> None:
         """Record retry backoff delays without waiting.
@@ -938,7 +850,7 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
     with pytest.raises(RuntimeError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_redirected",
             runner_version="0.1.0",
             on_reconnect=_on_reconnect,
@@ -955,11 +867,8 @@ async def test_serve_tunnel_fails_loud_on_auth_redirect(
     # and exits instead of re-raising; the type marks it as a sign-in problem.
     assert isinstance(exc_info.value, serve_module.RunnerTunnelAuthRejectedError)
     assert "runner tunnel rejected by server" in message
-    # The actual redirect target shows up so the user can see
-    # what the server is asking for.
-    assert login_url in message
-    # User-actionable next step.
-    assert "run `triune setup` to configure credentials" in message
+    assert "HTTP 302 redirect refused" in message
+    assert "triune login https://example.test" in message
 
 
 @pytest.mark.asyncio
@@ -974,18 +883,12 @@ async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "wrapper triune")
 
     async def _serve_once(app: Any, **_kwargs: Any) -> None:
-        """Redirect every upgrade to the OAuth login page.
-
-        :param app: Runner ASGI app.
-        :raises InvalidURI: Always, carrying the OAuth target.
-        """
+        """Refuse the redirect."""
         del app
-        raise InvalidURI(
-            "https://example.databricks.com/oidc/oauth2/v2.0/authorize", "scheme isn't ws or wss"
-        )
+        raise InvalidStatus(Response(307, "Temporary Redirect", [], b""))
 
     async def _sleep(_delay: float) -> None:
         """No-op sleep.
@@ -999,16 +902,14 @@ async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
     with pytest.raises(RuntimeError) as exc_info:
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_redirect_env_hint",
             runner_version="0.1.0",
         )
 
     message = str(exc_info.value)
     assert message.startswith(serve_module.RUNNER_TUNNEL_REJECTION_PREFIX)
-    # Both hints name the wrapper the user actually runs, not the naked binary.
-    assert "`isaac triune login https://example.databricksapps.com` to re-authenticate" in message
-    assert "run `isaac triune setup` to configure credentials" in message
+    assert "`wrapper triune login https://example.test` to re-authenticate" in message
     assert "`triune " not in message
 
 
@@ -1016,19 +917,7 @@ async def test_serve_tunnel_auth_redirect_hint_uses_wrapper_command(
 async def test_serve_tunnel_retries_auth_redirect_after_successful_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Login redirects on an ever-connected runner retry, not exit.
-
-    Databricks Apps signals an expired bearer as a redirect to the
-    OAuth login page, not a 401 — e.g. after the machine slept
-    through the token's lifetime. A runner that has already served
-    this tunnel must keep retrying (the loop-top refresh mints a
-    fresh token each attempt) instead of exiting and killing the
-    session with ``runner_disconnected``.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    login_url = "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
+    """An established tunnel keeps retrying only its configured endpoint."""
     redirects_after_connect = 5
     attempts: list[int] = []
     sleeps: list[float] = []
@@ -1054,7 +943,7 @@ async def test_serve_tunnel_retries_auth_redirect_after_successful_connection(
         :param auth_token: Optional bearer token.
         :param tunnel_token: Optional tunnel binding token.
         :param on_connected: Successful-upgrade callback from the loop.
-        :raises InvalidURI: On every attempt after the first.
+        :raises InvalidStatus: On every attempt after the first.
         :raises asyncio.CancelledError: Once enough redirects were retried.
         """
         del app, tunnel_url, runner_id, runner_version, auth_token, tunnel_token
@@ -1064,7 +953,7 @@ async def test_serve_tunnel_retries_auth_redirect_after_successful_connection(
             return
         if len(attempts) > 1 + redirects_after_connect:
             raise asyncio.CancelledError
-        raise InvalidURI(login_url, "scheme isn't ws or wss")
+        raise InvalidStatus(Response(307, "Temporary Redirect", [], b""))
 
     async def _sleep(delay: float) -> None:
         """Record retry backoff delays without waiting.
@@ -1082,7 +971,7 @@ async def test_serve_tunnel_retries_auth_redirect_after_successful_connection(
     with pytest.raises(asyncio.CancelledError):
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_redirect_retry",
             runner_version="0.1.0",
         )
@@ -1101,7 +990,6 @@ async def test_serve_tunnel_replaces_rejected_host_bootstrap_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rejected host bearer activates local refresh before tunnel retry."""
-    login_url = "https://example.databricks.com/oidc/oauth2/v2.0/authorize"
     seen_tokens: list[str | None] = []
 
     class _BootstrapFactory:
@@ -1134,7 +1022,7 @@ async def test_serve_tunnel_replaces_rejected_host_bootstrap_token(
         del app, tunnel_url, server_url, runner_id, runner_version, tunnel_token
         seen_tokens.append(auth_token)
         if len(seen_tokens) == 1:
-            raise InvalidURI(login_url, "scheme isn't ws or wss")
+            raise InvalidStatus(Response(401, "Unauthorized", [], b""))
         raise asyncio.CancelledError
 
     factory = _BootstrapFactory()
@@ -1143,7 +1031,7 @@ async def test_serve_tunnel_replaces_rejected_host_bootstrap_token(
     with pytest.raises(asyncio.CancelledError):
         await serve_tunnel(
             _noop_app,
-            server_url="https://example.databricksapps.com",
+            server_url="https://example.test",
             runner_id="runner_bootstrap_refresh",
             runner_version="0.1.0",
             auth_token="host-bootstrap-token",
@@ -1165,7 +1053,6 @@ async def test_serve_tunnel_once_sends_bearer_header(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import websockets
 
     class _ConnectKwargs(TypedDict, total=False):
         """Expected kwargs passed to ``websockets.connect``.
@@ -1246,10 +1133,8 @@ async def test_serve_tunnel_once_sends_bearer_header(
         captured["kwargs"] = kwargs
         return _ConnectContext()
 
-    monkeypatch.setattr(websockets, "connect", _fake_connect)
-    # No recorded ?o= selector, so no workspace-routing header rides the
-    # handshake (keeps the asserted header set exact).
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _server_url: None)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", _fake_connect)
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
 
     import logging
 
@@ -1258,8 +1143,8 @@ async def test_serve_tunnel_once_sends_bearer_header(
     connected: list[int] = []
     close = await _serve_tunnel_once(
         _noop_app,
-        tunnel_url="wss://example.databricksapps.com/v1/runners/runner_auth/tunnel",
-        server_url="https://example.databricksapps.com",
+        tunnel_url="wss://example.test/v1/runners/runner_auth/tunnel",
+        server_url="https://example.test",
         runner_id="runner_auth",
         runner_version="0.1.0",
         auth_token="tok-auth",
@@ -1295,7 +1180,7 @@ async def test_serve_tunnel_once_sends_bearer_header(
     assert isinstance(sent, str)
     assert json.loads(sent)["connection_id"] == attributes["connection_id"]
 
-    assert captured["url"] == "wss://example.databricksapps.com/v1/runners/runner_auth/tunnel"
+    assert captured["url"] == "wss://example.test/v1/runners/runner_auth/tunnel"
     # A wss:// tunnel carries a verifying SSL context (asserted separately since
     # an SSLContext isn't equality-comparable to a literal).
     kwargs = dict(captured["kwargs"])
@@ -1328,8 +1213,8 @@ async def test_serve_tunnel_once_sends_bearer_header(
     # dropped.
     await _serve_tunnel_once(
         _noop_app,
-        tunnel_url="wss://example.databricksapps.com/v1/runners/runner_auth/tunnel",
-        server_url="https://example.databricksapps.com",
+        tunnel_url="wss://example.test/v1/runners/runner_auth/tunnel",
+        server_url="https://example.test",
         runner_id="runner_auth",
         runner_version="0.1.0",
         auth_token="tok-auth",
@@ -1349,19 +1234,12 @@ async def test_serve_tunnel_once_sends_bearer_header(
     assert json.loads(captured["sent"])["connection_id"] == "conn-reconnect"
 
 
-async def test_serve_tunnel_once_sends_org_header(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_serve_tunnel_once_sends_host_slice_only_when_enabled(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
-    """A recorded ?o= selector rides the tunnel handshake.
-
-    The WS upgrade must name the workspace via ``X-Databricks-Org-Id`` or it
-    routes to the account. The selector is keyed by the server URL, not the
-    ws tunnel URL, so the handshake resolves it from *server_url*.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    import websockets
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "synthetic-host")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1" if enabled else "0")
 
     captured: dict[str, object] = {}
 
@@ -1380,15 +1258,12 @@ async def test_serve_tunnel_once_sends_org_header(
         captured["headers"] = kwargs.get("additional_headers")
         return _Ctx()
 
-    monkeypatch.setattr(websockets, "connect", _fake_connect)
-    monkeypatch.setattr(
-        "triune.cli_auth.load_databricks_org_id", lambda _server_url: "4000000000000040"
-    )
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", _fake_connect)
 
     await _serve_tunnel_once(
         _noop_app,
-        tunnel_url="wss://acme.databricks.com/v1/runners/r/tunnel",
-        server_url="https://acme.databricks.com/api/2.0/triune",
+        tunnel_url="wss://acme.example.org/v1/runners/r/tunnel",
+        server_url="https://acme.example.org",
         runner_id="r",
         runner_version="0.1.0",
         auth_token="tok",
@@ -1396,7 +1271,7 @@ async def test_serve_tunnel_once_sends_org_header(
 
     headers = captured["headers"]
     assert isinstance(headers, dict)
-    assert headers["X-Databricks-Org-Id"] == "4000000000000040"
+    assert headers.get("X-Triune-Slice-Key") == ("synthetic-host" if enabled else None)
 
 
 class _CleanCloseCtx:
@@ -1420,8 +1295,6 @@ async def test_runner_retry_row_retains_application_heartbeat_observations(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     import logging
-
-    import websockets
 
     class HeartbeatWS(_CleanCloseWS):
         ping_interval = 30.0
@@ -1449,7 +1322,7 @@ async def test_runner_retry_row_retains_application_heartbeat_observations(
             raise asyncio.CancelledError
         yield HeartbeatWS()
 
-    monkeypatch.setattr(websockets, "connect", connect)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", connect)
     monkeypatch.setattr(serve_module, "_INITIAL_RECONNECT_DELAY_S", 0.001)
     caplog.set_level(logging.INFO, logger=serve_module.__name__)
     with pytest.raises(asyncio.CancelledError):
@@ -1486,7 +1359,6 @@ async def test_runner_close_freezes_pending_response_send(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Cancelling dispatch tasks during disconnect cannot hide an outstanding send."""
-    import websockets
 
     from triune.runner.transports.ws_tunnel import diagnostics as diagnostics_module
 
@@ -1524,7 +1396,7 @@ async def test_runner_close_freezes_pending_response_send(
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"ok"})
 
-    monkeypatch.setattr(websockets, "connect", connect)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", connect)
     diagnostics = TunnelDiagnostics()
     tasks_before = asyncio.all_tasks()
     with pytest.raises(ConnectionClosedError) as raised:
@@ -1564,7 +1436,6 @@ async def test_runner_close_freezes_pending_response_send(
 async def test_runner_cancelled_pong_send_keeps_heartbeat_and_send_timings(
     monkeypatch: pytest.MonkeyPatch, graceful_shutdown: bool, idle_stop: bool
 ) -> None:
-    import websockets
 
     pong_started = asyncio.Event()
     close_frames: list[tuple[int, str]] = []
@@ -1585,7 +1456,7 @@ async def test_runner_cancelled_pong_send_keeps_heartbeat_and_send_timings(
     async def connect(_url, **_kwargs):
         yield BlockedPongWS()
 
-    monkeypatch.setattr(websockets, "connect", connect)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", connect)
     now = 100.0
     diagnostics = TunnelDiagnostics(clock=lambda: now)
     tasks_before = asyncio.all_tasks()
@@ -1637,10 +1508,10 @@ async def test_serve_tunnel_once_reraises_received_recycle_close_code(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import websockets
 
-    monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _CleanCloseCtx(1001))
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr(
+        serve_module, "_RunnerTunnelConnect", lambda *_a, **_kw: _CleanCloseCtx(1001)
+    )
 
     with pytest.raises(ConnectionClosedOK):
         await _serve_tunnel_once(
@@ -1664,10 +1535,10 @@ async def test_serve_tunnel_once_swallows_non_recycle_clean_close(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import websockets
 
-    monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _CleanCloseCtx(1000))
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr(
+        serve_module, "_RunnerTunnelConnect", lambda *_a, **_kw: _CleanCloseCtx(1000)
+    )
 
     # No exception -> the function returned normally, same as today's
     # ``async for`` swallow of an ordinary clean close.
@@ -1774,7 +1645,6 @@ class _ShutdownFakeWS:
 
 def _install_shutdown_fake_ws(monkeypatch: pytest.MonkeyPatch) -> _ShutdownFakeWS:
     """Route ``websockets.connect`` to one :class:`_ShutdownFakeWS`."""
-    import websockets
 
     ws = _ShutdownFakeWS()
 
@@ -1789,8 +1659,7 @@ def _install_shutdown_fake_ws(monkeypatch: pytest.MonkeyPatch) -> _ShutdownFakeW
         del url, kwargs
         return _Ctx()
 
-    monkeypatch.setattr(websockets, "connect", _fake_connect)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _server_url: None)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", _fake_connect)
     return ws
 
 
@@ -1829,8 +1698,8 @@ async def test_serve_tunnel_once_graceful_shutdown_returns_and_closes(
     await asyncio.wait_for(
         _serve_tunnel_once(
             app,
-            tunnel_url="wss://acme.databricks.com/v1/runners/r/tunnel",
-            server_url="https://acme.databricks.com",
+            tunnel_url="wss://acme.example.org/v1/runners/r/tunnel",
+            server_url="https://acme.example.org",
             runner_id="r",
             runner_version="0.1.0",
             auth_token="tok",
@@ -1865,8 +1734,8 @@ async def test_serve_tunnel_once_cancelled_shutdown_omits_idle_reason(
     task = asyncio.create_task(
         _serve_tunnel_once(
             _noop_app,
-            tunnel_url="wss://acme.databricks.com/v1/runners/r/tunnel",
-            server_url="https://acme.databricks.com",
+            tunnel_url="wss://acme.example.org/v1/runners/r/tunnel",
+            server_url="https://acme.example.org",
             runner_id="r",
             runner_version="0.1.0",
             auth_token="tok",
@@ -2747,7 +2616,7 @@ async def test_serve_tunnel_reconnect_uses_fresh_token_not_stale(
     call_count = 0
 
     def _factory() -> str:
-        """Simulate the Databricks SDK minting a fresh token.
+        """Simulate a login renewal.
 
         :returns: Token string with incrementing sequence number.
         """
@@ -2852,15 +2721,13 @@ async def _capture_connect_kwargs(
     monkeypatch: pytest.MonkeyPatch, tunnel_url: str
 ) -> dict[str, Any]:
     """Drive one ``_serve_tunnel_once`` and return the captured connect kwargs."""
-    import websockets
 
     captured: dict[str, Any] = {}
-    monkeypatch.setattr(websockets, "connect", _StubConnect(captured))
-    monkeypatch.setattr("triune.cli_auth.databricks_request_headers", lambda *_a, **_k: {})
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", _StubConnect(captured))
     await _serve_tunnel_once(
         None,  # type: ignore[arg-type]  # app unused: the stub ws closes immediately
         tunnel_url=tunnel_url,
-        server_url="https://example.databricks.com",
+        server_url=tunnel_url.replace("ws", "http", 1).split("/v1/")[0],
         runner_id="runner_test",
         runner_version="0.1.0",
     )
@@ -2873,7 +2740,7 @@ async def test_serve_tunnel_passes_ssl_context_for_wss(
 ) -> None:
     """A wss:// tunnel gets a verifying SSL context (fixes empty-trust-store)."""
     captured = await _capture_connect_kwargs(
-        monkeypatch, "wss://example.databricks.com/v1/runners/runner_test/tunnel"
+        monkeypatch, "wss://example.test/v1/runners/runner_test/tunnel"
     )
     assert isinstance(captured["kwargs"]["ssl"], ssl.SSLContext)
 
@@ -3073,7 +2940,6 @@ async def test_server_silence_reconnects_despite_protocol_pongs(
     protocol_pong = asyncio.Event()
     timeout_s = 0.4 if application_traffic else 0.1
     monkeypatch.setattr(serve_module, "RUNNER_TUNNEL_SILENCE_TIMEOUT_S", timeout_s, raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     async def peer(ws: ServerConnection) -> None:
         await ws.recv()  # Runner hello.
@@ -3127,7 +2993,6 @@ async def test_server_silence_reconnects_the_runner(
     hellos: list[dict[str, Any]] = []
     reconnects: list[bool] = []
     monkeypatch.setattr(serve_module, "RUNNER_TUNNEL_SILENCE_TIMEOUT_S", 0.1, raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
 
     async def reconnected() -> None:
         reconnects.append(True)
@@ -3170,7 +3035,6 @@ async def test_serve_tunnel_once_suspend_resume_aborts_tunnel(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    import websockets
 
     class _FakeTransport:
         """asyncio-transport stub whose ``abort()`` kills the pending recv."""
@@ -3243,8 +3107,7 @@ async def test_serve_tunnel_once_suspend_resume_aborts_tunnel(
         on_resume(3600.0)
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(websockets, "connect", lambda *_a, **_kw: _Ctx())
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
+    monkeypatch.setattr(serve_module, "_RunnerTunnelConnect", lambda *_a, **_kw: _Ctx())
     monkeypatch.setattr(serve_module, "watch_for_resume", _fake_watch)
 
     noted: list[bool] = []
@@ -3341,101 +3204,26 @@ async def test_serve_tunnel_wake_forces_prompt_reconnect(
 
 
 @pytest.mark.asyncio
-async def test_serve_tunnel_403_clears_server_error_decline_and_remints(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An upgrade 403 clears a 5xx-latched mint decline so the tunnel re-mints.
+async def test_tunnel_recovers_from_a_transient_mint_failure(monkeypatch) -> None:
+    tokens = iter([None, "renewed"])
+    upgrades = []
 
-    When an intermediary 5xx latched the managed-mint factory's ``declined``
-    while the server was down, the factory returns ``None`` without touching
-    the network. If the tunnel handshake itself requires the minted bearer,
-    the runner must recover without an HTTP callback triggering the reset
-    first: the upgrade rejection is the re-auth signal, so the tunnel clears
-    the latch and the loop-top refresh re-mints on the next attempt.
+    async def serve_once(*args: Any, **kwargs: Any) -> None:
+        upgrades.append(kwargs["auth_token"])
+        raise asyncio.CancelledError
 
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    attempt = 0
-    tokens: list[str | None] = []
-
-    class _DeclinedFactory:
-        """Managed-mint factory stand-in with a 5xx-latched decline."""
-
-        def __init__(self) -> None:
-            self.declined = True
-            self.declined_by_server_error = True
-
-        def __call__(self) -> str | None:
-            if self.declined:
-                return None
-            return "tok-reminted"
-
-        def reset_decline(self) -> None:
-            self.declined = False
-            self.declined_by_server_error = False
-
-    factory = _DeclinedFactory()
-
-    async def _serve_once(
-        app: Any,
-        *,
-        tunnel_url: str,
-        server_url: str = "",
-        runner_id: str,
-        runner_version: str,
-        auth_token: str | None = None,
-        tunnel_token: str | None = None,
-        **_kwargs: Any,
-    ) -> None:
-        """First (bare) attempt gets 403; the re-minted attempt succeeds.
-
-        :param app: Runner ASGI app.
-        :param tunnel_url: WebSocket URL.
-        :param runner_id: Stable runner id.
-        :param runner_version: Runner version string.
-        :param auth_token: Bearer token for this attempt.
-        :param tunnel_token: Tunnel binding token.
-        :raises InvalidStatus: On the first, bare attempt.
-        :returns: None on the re-minted attempt.
-        """
-        del app, tunnel_url, runner_id, runner_version, tunnel_token
-        nonlocal attempt
-        attempt += 1
-        tokens.append(auth_token)
-        if attempt == 1:
-            raise InvalidStatus(Response(403, "Forbidden", [], b""))  # type: ignore[arg-type]
-
-    sleep_calls = 0
-
-    async def _sleep(_delay: float) -> None:
-        """Let the post-403 backoff pass; cancel after the success.
-
-        :param _delay: Reconnect delay (unused).
-        :raises asyncio.CancelledError: On second call.
-        """
-        nonlocal sleep_calls
-        sleep_calls += 1
-        if sleep_calls >= 2:
-            raise asyncio.CancelledError
-
-    monkeypatch.setattr(serve_module, "_serve_tunnel_once", _serve_once)
-    monkeypatch.setattr(serve_module.asyncio, "sleep", _sleep)
-
+    monkeypatch.setattr(serve_module, "_serve_tunnel_once", serve_once)
+    sleeps = _clock_advanced_by_sleep(monkeypatch)
     with pytest.raises(asyncio.CancelledError):
         await serve_tunnel(
             _noop_app,
-            server_url="http://127.0.0.1:8000",
-            runner_id="runner_decline_recovery",
-            runner_version="0.1.0",
-            auth_token=None,
-            auth_token_factory=factory,
+            server_url="https://example.test/service",
+            runner_id="r",
+            runner_version="test",
+            auth_token_factory=lambda: next(tokens),
         )
-
-    # Attempt 1 goes bare (declined latch); the 403 clears the latch, so
-    # attempt 2 carries the re-minted bearer.
-    assert tokens == [None, "tok-reminted"]
-    assert factory.declined is False
+    assert upgrades == ["renewed"]
+    assert sleeps == [0.5]
 
 
 @pytest.mark.asyncio
@@ -3451,20 +3239,15 @@ async def test_serve_tunnel_403_keeps_genuine_no_auth_decline_latched(
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
     """
-    resets: list[int] = []
 
     class _RefusedFactory:
         """Managed-mint factory stand-in with a definitive decline."""
 
         def __init__(self) -> None:
             self.declined = True
-            self.declined_by_server_error = False
 
         def __call__(self) -> str | None:
             return None
-
-        def reset_decline(self) -> None:
-            resets.append(1)
 
     attempt = 0
 
@@ -3521,6 +3304,7 @@ async def test_serve_tunnel_403_keeps_genuine_no_auth_decline_latched(
             auth_token=None,
             auth_token_factory=_RefusedFactory(),
         )
+    assert attempt == 2
 
 
 # ── reconnect backoff stability reset ────────────────────────────────────────

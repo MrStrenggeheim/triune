@@ -26,13 +26,12 @@ from tests.runner.helpers import make_test_terminal_instance
 from tests.runner.native_helpers import _harness_spec
 from tests.server.helpers import create_test_agent
 from tests.server.integration.test_codex_model_change_after_idle_reap import _LoopbackCodex
+from triune.cli_auth import server_request_headers
 from triune.harnesses.claude_native import bridge as claude_bridge
 from triune.harnesses.claude_native import main as claude_native
 from triune.harnesses.codex_native import app_server
 from triune.harnesses.codex_native import bridge as codex_bridge
-from triune.inner.databricks_executor import DatabricksAuthError
 from triune.runner import create_runner_app, native_controls
-from triune.runner._entry import _RunnerDatabricksAuth
 from triune.runner.transports.ws_tunnel.frames import (
     Frame,
     HelloFrame,
@@ -75,13 +74,12 @@ class _Credentials:
     available: bool = True
     failures: int = 0
 
-    def token(self) -> str:
+    def __call__(self, request: httpx.Request) -> httpx.Request:
         if not self.available:
             self.failures += 1
-            raise DatabricksAuthError(
-                "Host credential service could not supply workspace credentials"
-            )
-        return "test-token"
+            raise httpx.RequestError("Server session credential unavailable", request=request)
+        request.headers.update(server_request_headers(bearer_token="test-token"))
+        return request
 
 
 @dataclass
@@ -303,7 +301,7 @@ async def native_session(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            auth=_RunnerDatabricksAuth(credentials.token, server_url="http://test"),
+            auth=credentials,
         ) as callbacks:
             runner_app = create_runner_app(
                 process_manager=_FakeProcessManager(_ScriptedHarnessClient([])),  # type: ignore[arg-type]

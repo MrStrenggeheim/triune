@@ -2368,7 +2368,7 @@ def test_model_settings_update_mirrors_model_into_config_toml(
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
     home.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text('model = "databricks-gpt-5-5"\n')
+    (home / "config.toml").write_text('model = "gpt-5-5"\n')
     executor = CodexNativeExecutor(bridge_dir=tmp_path)
 
     _run_turn_with_config(executor, "hello", ExecutorConfig(model="gpt-5.6-luna"))
@@ -2377,7 +2377,7 @@ def test_model_settings_update_mirrors_model_into_config_toml(
 
 
 def _catalog_client(supported: list[str]) -> type[_FakeCodexNativeClient]:
-    """Return a fresh fake whose catalog lists ``gpt-5.6-sol`` with *supported* efforts."""
+    """Advertise efforts by both Codex's picker ID and the provider's exact wire ID."""
 
     class CatalogClient(_FakeCodexNativeClient):
         requests: list[tuple[str, dict[str, Any]]] = []
@@ -2392,6 +2392,7 @@ def _catalog_client(supported: list[str]) -> type[_FakeCodexNativeClient]:
                         "data": [
                             {
                                 "id": "gpt-5.6-sol",
+                                "model": "team/reasoning",
                                 "supportedReasoningEfforts": [
                                     {"reasoningEffort": value} for value in supported
                                 ],
@@ -2417,8 +2418,8 @@ def _catalog_client(supported: list[str]) -> type[_FakeCodexNativeClient]:
         ("persistent", "medium", ["low", "persistent"], "persistent", None),
         ("Mode+β@2", "medium", ["high", "Mode+β@2"], "Mode+β@2", None),
         ("off", "medium", ["off", "xhigh"], "off", None),
-        ("minimal", "medium", ["low", "medium", "high", "xhigh"], None, "databricks-gpt-5-6-sol"),
-        (None, "high", ["low", "medium", "high", "xhigh"], "high", "databricks-gpt-5-6-sol"),
+        ("minimal", "medium", ["low", "medium", "high", "xhigh"], None, "team/reasoning"),
+        (None, "high", ["low", "medium", "high", "xhigh"], "high", "team/reasoning"),
     ],
 )
 @pytest.mark.skipif(
@@ -2538,12 +2539,12 @@ def test_effort_only_settings_update_leaves_config_toml_model(
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
     home.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text('model = "databricks-gpt-5-5"\n')
+    (home / "config.toml").write_text('model = "gpt-5-5"\n')
     executor = CodexNativeExecutor(bridge_dir=tmp_path)
 
     _run_turn_with_config(executor, "hello", ExecutorConfig(extra={"reasoning_effort": "high"}))
 
-    assert read_codex_config_model(tmp_path) == "databricks-gpt-5-5"
+    assert read_codex_config_model(tmp_path) == "gpt-5-5"
 
 
 @pytest.mark.skipif(
@@ -2605,9 +2606,7 @@ def test_model_and_effort_settings_update_mirrors_both_into_config_toml(
     _start_state(tmp_path)
     home = tmp_path / "codex-home"
     home.mkdir(parents=True, exist_ok=True)
-    (home / "config.toml").write_text(
-        'model = "databricks-gpt-5-5"\nmodel_reasoning_effort = "medium"\n'
-    )
+    (home / "config.toml").write_text('model = "gpt-5-5"\nmodel_reasoning_effort = "medium"\n')
     executor = CodexNativeExecutor(bridge_dir=tmp_path)
 
     _run_turn_with_config(
@@ -2748,8 +2747,8 @@ def test_run_turn_surfaces_coded_startup_failure(
     write_bridge_startup_error(
         tmp_path,
         "Codex is waiting for a sign-in in this session's terminal.",
-        code="databricks_sign_in_pending",
-        title="Codex can't start until you sign in to Databricks",
+        code="sign_in_pending",
+        title="Codex can't start until you sign in",
         remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD.",
     )
     executor = CodexNativeExecutor(bridge_dir=tmp_path)
@@ -2761,8 +2760,8 @@ def test_run_turn_surfaces_coded_startup_failure(
     error = events[0]
     assert isinstance(error, ExecutorError)
     assert error.message == "Codex is waiting for a sign-in in this session's terminal."
-    assert error.code == "databricks_sign_in_pending"
-    assert error.title == "Codex can't start until you sign in to Databricks"
+    assert error.code == "sign_in_pending"
+    assert error.title == "Codex can't start until you sign in"
     assert error.remediation is not None
     assert "HQ7M-2KPD" in error.remediation
     # The message never reached Codex: the sender's queued copy is the record.

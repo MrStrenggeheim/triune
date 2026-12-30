@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end tests for the Phase 4 named-sub-agent pipeline.
 
 Coverage of:
@@ -24,9 +25,7 @@ Always uses mock-LLM mode. The fixture agent bundle is uploaded
 come from the mock LLM server's keyed queues.
 
 Each turn is driven through a runner-bound session: the agent
-bundle is registered (``upload_agent`` rewrites the native
-``gpt-5.4`` model to a Databricks-served name and stamps the
-``--profile`` onto the executor blocks), a session is created and
+bundle is registered, a session is created and
 bound to the live runner, and the user message is posted to
 ``POST /v1/sessions/{id}/events``. The terminal turn is read from
 the session snapshot — the legacy ``POST /v1/responses`` route was
@@ -43,8 +42,7 @@ dispatch turn's terminal reply, mirroring ``test_subagent_autowake_e2e``.
 Excluded from default ``pytest`` runs via
 ``--ignore=tests/e2e``. Invoke with::
 
-    pytest tests/e2e/test_named_sub_agent_persistence.py \\
-        --profile oss -v
+    pytest tests/e2e/test_named_sub_agent_persistence.py -v
 """
 
 from __future__ import annotations
@@ -212,29 +210,16 @@ def _configure_spawn_flow(
 @pytest.fixture(scope="session")
 def named_sub_agent_test_agent(
     http_client: httpx.Client,
-    databricks_workspace_host: str | None,
-    databricks_profile_or_none: str | None,
 ) -> str:
     """
     Upload the named-sub-agent-test fixture (parent + 2 sub-agents).
 
-    Rewrites the parent's and nested sub-agents' ``executor.model``
-    values and stamps the active profile onto their (harness-less,
-    native) executor blocks when ``--profile`` is set — otherwise the
-    native executors reach the gateway with no profile and 401.
-
     :param http_client: HTTP client pointed at the live server.
-    :param databricks_workspace_host: Workspace host URL when
-        ``--profile`` is set, else ``None``.
-    :param databricks_profile_or_none: Active ``--profile`` value,
-        stamped onto the native executors so they authenticate.
     :returns: Agent name ``"named-sub-agent-test"``.
     """
     return upload_agent(
         http_client,
         _NAMED_FIXTURE,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
-        databricks_profile=databricks_profile_or_none,
     )
 
 

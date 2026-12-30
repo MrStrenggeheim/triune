@@ -11,7 +11,7 @@ afterEach(() => {
 
 function makeSetup(over: Partial<ServerSelectorV2Setup> = {}): ServerSelectorV2Setup {
   return {
-    initialUrl: "http://localhost:6767",
+    initialUrl: "",
     recentServers: [],
     managedServers: [],
     onConnect: vi.fn().mockResolvedValue({}),
@@ -28,6 +28,169 @@ function openPresetDropdown() {
 }
 
 describe("ServerSelectorV2", () => {
+  it("opens the health-checked custom loopback address without invoking a launcher", async () => {
+    const localServerUrl = "http://127.0.0.1:8123";
+    const setup = makeSetup({
+      installed: false,
+      localServerRunning: true,
+      localServerUrl,
+      onInstallCli: vi.fn(),
+    });
+    render(<ServerSelectorV2 setup={setup} />);
+    fireEvent.click(screen.getByRole("button", { name: "Get started locally" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
+    await waitFor(() =>
+      expect(setup.onConnect).toHaveBeenCalledWith(localServerUrl, expect.any(Function)),
+    );
+    expect(setup.onStartLocal).not.toHaveBeenCalled();
+    expect(setup.onInstallCli).not.toHaveBeenCalled();
+  });
+
+  it("opens a preset mount without installing or enrolling this laptop by default", async () => {
+    const url = "https://team.example.com/private/triune";
+    const setup = makeSetup({
+      managedServers: [url],
+      installed: false,
+      onConnectRunner: vi.fn(),
+      onInstallCli: vi.fn(),
+    });
+    render(<ServerSelectorV2 setup={setup} />);
+    fireEvent.click(screen.getByRole("button", { name: /join your team/i }));
+    const laptop = screen.getByRole("checkbox", { name: /my laptop/i });
+    expect(laptop).not.toBeChecked();
+    expect(laptop).toHaveAccessibleDescription(`Server ${url}`);
+    expect(screen.getByText(url)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
+    await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(url, expect.any(Function)));
+    expect(setup.onInstallCli).not.toHaveBeenCalled();
+    expect(setup.onConnectRunner).not.toHaveBeenCalled();
+  });
+
+  it("binds laptop consent to a mounted preset and resets it on a sibling", async () => {
+    const first = "https://desk.test:8443/a";
+    const second = "https://desk.test:8443/b/";
+    const setup = makeSetup({
+      managedServers: [first, second],
+      managedServerNames: { [first]: "Team", [second]: "Team" },
+      installed: true,
+      onConnectRunner: vi.fn().mockResolvedValue({ ok: true }),
+    });
+    render(<ServerSelectorV2 setup={setup} />);
+    const join = () => fireEvent.click(screen.getByRole("button", { name: /join your team/i }));
+    join();
+    const laptop = () => screen.getByRole("checkbox", { name: /my laptop/i });
+    expect(laptop()).toHaveAccessibleDescription(`Server ${first}`);
+    fireEvent.click(laptop());
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    openPresetDropdown();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /desk.test:8443\/b\// }));
+    join();
+    expect(laptop()).toHaveAccessibleDescription(`Server ${second}`);
+    expect(laptop()).not.toBeChecked();
+    expect(setup.onConnectRunner).not.toHaveBeenCalled();
+    fireEvent.click(laptop());
+    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
+    await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(second, expect.any(Function)));
+    expect(setup.onConnectRunner).toHaveBeenCalledExactlyOnceWith(second, "local");
+  });
+
+  it.each([
+    { managedServers: ["http://desk.test/unsafe"] },
+    { managedServers: ["https://desk.test/a?token=hidden"] },
+    { recentServers: ["https://user:hidden@desk.test/a"] },
+    { initialUrl: "https://desk.test/a#hidden", error: "Failed https://desk.test/a#hidden" },
+  ])("rejects unsafe bridge targets before rendering choices or dispatching", (over) => {
+    const setup = makeSetup({ ...over, onConnectRunner: vi.fn() });
+    render(<ServerSelectorV2 setup={setup} />);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByLabelText("Server URL")).toHaveValue("");
+    expect(document.body.innerHTML).not.toContain("desk.test");
+    expect(setup.onConnect).not.toHaveBeenCalled();
+    expect(setup.onCheckServer).not.toHaveBeenCalled();
+    expect(setup.onConnectRunner).not.toHaveBeenCalled();
+  });
+
+  it("warns before probing a manual HTTP mount and preserves it when opening", async () => {
+    const url = "http://desk.test/team/";
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const setup = makeSetup({ initialStep: "server" });
+    render(<ServerSelectorV2 setup={setup} />);
+    fireEvent.change(screen.getByLabelText("Server URL"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(url));
+    expect(setup.onCheckServer).not.toHaveBeenCalled();
+    expect(setup.onConnect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    await waitFor(() => expect(setup.onCheckServer).toHaveBeenCalledExactlyOnceWith(url));
+    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
+    await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(url, expect.any(Function)));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a typed server across Back without carrying over laptop consent", async () => {
+    const setup = makeSetup({
+      managedServers: ["https://team.example.com/"],
+      installed: true,
+      onConnectRunner: vi.fn(),
+    });
+    render(<ServerSelectorV2 setup={setup} />);
+    openPresetDropdown();
+    const input = screen.getByLabelText("Server URL");
+    fireEvent.change(input, { target: { value: "typed.example.org:8443/projects/a/" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const join = () =>
+      fireEvent.click(screen.getByRole("button", { name: /join your team .*typed/i }));
+    join();
+    fireEvent.click(screen.getByRole("checkbox", { name: /my laptop/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    join();
+    const url = "https://typed.example.org:8443/projects/a/";
+    expect(screen.getByText(url)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /my laptop/i })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
+    await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(url, expect.any(Function)));
+    expect(setup.onConnectRunner).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "opens a reachable loopback without installing (installer %s)",
+    async (installSupported) => {
+      const url = "http://127.0.0.1:6767/";
+      const setup = makeSetup({
+        installed: false,
+        installSupported,
+        recentServers: [url],
+        onInstallCli: vi.fn(),
+      });
+      render(<ServerSelectorV2 setup={setup} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open Triune" }));
+      await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(url, expect.any(Function)));
+      expect(setup.onInstallCli).not.toHaveBeenCalled();
+      expect(setup.onStartLocal).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a stopped Windows loopback usable after manual startup", async () => {
+    const url = "http://localhost:6767/";
+    const setup = makeSetup({
+      installed: false,
+      installSupported: false,
+      localLaunchSupported: false,
+      recentServers: [url],
+      onInstallCli: vi.fn(),
+      onCheckServer: vi.fn().mockResolvedValue({ status: "unreachable" }),
+    });
+    render(<ServerSelectorV2 setup={setup} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install Triune" }));
+    expect(await screen.findByText(/WSL2/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Continue anyway" }));
+    await waitFor(() => expect(setup.onConnect).toHaveBeenCalledWith(url, expect.any(Function)));
+    expect(setup.onInstallCli).not.toHaveBeenCalled();
+    expect(setup.onStartLocal).not.toHaveBeenCalled();
+  });
   it("opens only the project and its issue tracker from the landing footer", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     render(<ServerSelectorV2 setup={makeSetup()} />);
@@ -93,7 +256,6 @@ describe("ServerSelectorV2", () => {
     async (installed) => {
       const onConnect = vi.fn().mockResolvedValue({});
       const onInstallCli = vi.fn().mockResolvedValue({ ok: true });
-      const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: true });
       render(
         <ServerSelectorV2
           setup={makeSetup({
@@ -102,7 +264,7 @@ describe("ServerSelectorV2", () => {
             managedServers: ["https://team.example.com/"],
             onConnect,
             onInstallCli,
-            getRunnerOptions,
+            onConnectRunner: vi.fn(),
           })}
         />,
       );
@@ -110,7 +272,6 @@ describe("ServerSelectorV2", () => {
       await waitFor(() =>
         expect(onConnect).toHaveBeenCalledWith("https://team.example.com/", expect.any(Function)),
       );
-      expect(getRunnerOptions).not.toHaveBeenCalled();
       expect(onInstallCli).not.toHaveBeenCalled();
     },
   );
@@ -145,6 +306,7 @@ describe("ServerSelectorV2", () => {
           installed: true,
           recentServers: ["https://old.example.com/"],
           managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
           onConnect,
         })}
       />,
@@ -164,7 +326,6 @@ describe("ServerSelectorV2", () => {
         })}
       />,
     );
-    expect(screen.getByRole("heading", { name: "Meet Triune" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load");
   });
 
@@ -333,10 +494,12 @@ describe("ServerSelectorV2", () => {
 
   // TRIUNE-FULL-AUDIT-e71883fc41bcd4
   it.skip("a new MDM user's typed URL goes through the runner step", async () => {
-    const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: false });
     render(
       <ServerSelectorV2
-        setup={makeSetup({ managedServers: ["https://team.example.com/"], getRunnerOptions })}
+        setup={makeSetup({
+          managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
+        })}
       />,
     );
     fireEvent.pointerDown(screen.getByRole("button", { name: /choose team url/i }), { button: 0 });
@@ -348,80 +511,25 @@ describe("ServerSelectorV2", () => {
     expect(
       await screen.findByRole("heading", { name: /where do you work today/i }),
     ).toBeInTheDocument();
-    expect(getRunnerOptions).toHaveBeenCalledWith("https://typed.example.com/");
   });
 
   // TRIUNE-FULL-AUDIT-8b8297009aa2c4
   it.skip("picking a preset offers only this laptop for setup", async () => {
-    const getRunnerOptions = vi.fn().mockResolvedValue({ bundledCli: false });
     render(
       <ServerSelectorV2
-        setup={makeSetup({ managedServers: ["https://team.example.com/"], getRunnerOptions })}
+        setup={makeSetup({
+          managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
+        })}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
     expect(
       await screen.findByRole("heading", { name: /where do you work today/i }),
     ).toBeInTheDocument();
-    expect(getRunnerOptions).toHaveBeenCalledWith("https://team.example.com/");
-    expect(screen.getAllByRole("radio")).toEqual([
-      screen.getByRole("radio", { name: /my laptop/i }),
+    expect(screen.getAllByRole("checkbox")).toEqual([
+      screen.getByRole("checkbox", { name: /my laptop/i }),
     ]);
-  });
-
-  // TRIUNE-FULL-AUDIT-71b3de1fde8867
-  it.skip("a slow runner lookup can't replace a newer pick", async () => {
-    let resolveFirst: (v: { bundledCli: boolean }) => void = () => {};
-    const getRunnerOptions = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveFirst = resolve;
-          }),
-      )
-      .mockResolvedValue({ bundledCli: false });
-    const onConnect = vi.fn().mockResolvedValue({});
-    render(
-      <ServerSelectorV2
-        setup={makeSetup({
-          installed: true,
-          managedServers: ["https://team.example.com/"],
-          getRunnerOptions,
-          onConnect,
-        })}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
-    openPresetDropdown();
-    fireEvent.change(screen.getByLabelText("Server URL"), {
-      target: { value: "https://typed.example.com" },
-    });
-    fireEvent.keyDown(screen.getByLabelText("Server URL"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("button", { name: "Join your team (typed.example.com)" }));
-    const laptop = await screen.findByRole("radio", { name: /my laptop/i });
-    resolveFirst({ bundledCli: true });
-    await waitFor(() => expect(getRunnerOptions).toHaveBeenCalledTimes(2));
-    expect(laptop).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Open Triune" }));
-    await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith("https://typed.example.com/", expect.any(Function)),
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-cd0c1c9cbc0211
-  it.skip("a failed runner lookup still opens the runner step, laptop only", async () => {
-    render(
-      <ServerSelectorV2
-        setup={makeSetup({
-          managedServers: ["https://team.example.com/"],
-          getRunnerOptions: vi.fn().mockRejectedValue(new Error("ipc down")),
-        })}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
-    expect(await screen.findByRole("radio", { name: /my laptop/i })).toBeChecked();
-    expect(screen.getAllByRole("radio")).toHaveLength(1);
   });
 
   // TRIUNE-FULL-AUDIT-7dc904688f065e
@@ -431,6 +539,7 @@ describe("ServerSelectorV2", () => {
         setup={makeSetup({
           installed: true,
           managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
           onConnect: vi.fn().mockResolvedValue({ error: "unreachable" }),
         })}
       />,
@@ -448,6 +557,7 @@ describe("ServerSelectorV2", () => {
         setup={makeSetup({
           installed: true,
           managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
           onConnect,
         })}
       />,
@@ -460,7 +570,12 @@ describe("ServerSelectorV2", () => {
     unmount();
 
     render(
-      <ServerSelectorV2 setup={makeSetup({ managedServers: ["https://team.example.com/"] })} />,
+      <ServerSelectorV2
+        setup={makeSetup({
+          managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
+        })}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
@@ -478,9 +593,7 @@ describe("ServerSelectorV2", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
-    if (pick) {
-      fireEvent.click(await screen.findByRole("radio", { name: pick }));
-    }
+    fireEvent.click(await screen.findByRole("checkbox", { name: pick ?? /my laptop/i }));
     fireEvent.click(await screen.findByRole("button", { name: action }));
   }
 
@@ -503,7 +616,6 @@ describe("ServerSelectorV2", () => {
       installed: true,
       onConnectRunner: vi.fn().mockResolvedValue({ ok: true }),
       onConnect: vi.fn().mockResolvedValue({ cancelled: true }),
-      getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
     });
     expect(await screen.findByText("Connection cancelled.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
@@ -581,6 +693,7 @@ describe("ServerSelectorV2", () => {
           installed: true,
           connectedBefore: true,
           managedServers: ["https://team.example.com/"],
+          onConnectRunner: vi.fn(),
           onConnect,
           onCancelConnect: vi.fn(),
         })}
@@ -616,36 +729,14 @@ describe("ServerSelectorV2", () => {
       <ServerSelectorV2
         setup={makeSetup({
           managedServers: ["https://team.example.com/"],
-          getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
+          onConnectRunner: vi.fn(),
         })}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /join your team \(team\)/i }));
-    expect(await screen.findByRole("radio", { name: /my laptop/i })).toHaveAccessibleName(
+    expect(await screen.findByRole("checkbox", { name: /my laptop/i })).toHaveAccessibleName(
       expect.stringContaining(grant),
     );
-  });
-
-  // TRIUNE-FULL-AUDIT-373f91bc3b156a
-  it.skip("the laptop skips the install when its host CLI is bundled", async () => {
-    const onConnectRunner = vi.fn().mockResolvedValue({ ok: true });
-    const onInstallCli = vi.fn().mockResolvedValue({ ok: true });
-    const onConnect = vi.fn().mockResolvedValue({});
-    await installFromRunnerStep(
-      {
-        installed: false,
-        onInstallCli,
-        onConnectRunner,
-        onConnect,
-        getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
-      },
-      /my laptop/i,
-      // Nothing is installed, so the action only opens.
-      "Open Triune",
-    );
-    await waitFor(() => expect(onConnect).toHaveBeenCalledOnce());
-    expect(onConnectRunner).toHaveBeenCalledWith("https://team.example.com/", "local");
-    expect(onInstallCli).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-dfa1ee00a1c269
@@ -672,18 +763,6 @@ describe("ServerSelectorV2", () => {
     expect(onConnectRunner).toHaveBeenCalledWith("https://team.example.com/", "local");
   });
 
-  // TRIUNE-FULL-AUDIT-25314a9edfed55
-  it.skip("still installs for explicit laptop setup on shells without runner support", async () => {
-    const onInstallCli = vi.fn().mockResolvedValue({ ok: true });
-    const onConnect = vi.fn().mockResolvedValue({});
-    await installFromRunnerStep({ installed: false, onInstallCli, onConnect });
-    await waitFor(() => expect(onConnect).toHaveBeenCalledOnce());
-    expect(onInstallCli).toHaveBeenCalledOnce();
-    expect(onInstallCli.mock.invocationCallOrder[0]).toBeLessThan(
-      onConnect.mock.invocationCallOrder[0],
-    );
-  });
-
   // TRIUNE-FULL-AUDIT-b86157a4b4ab10
   it.skip("a failed runner connect shows the error, doesn't open the server, and Back returns to the runner step", async () => {
     const onConnect = vi.fn().mockResolvedValue({});
@@ -691,7 +770,6 @@ describe("ServerSelectorV2", () => {
       installed: true,
       onConnect,
       onConnectRunner: vi.fn().mockResolvedValue({ ok: false, error: "host unavailable" }),
-      getRunnerOptions: vi.fn().mockResolvedValue({ bundledCli: true }),
     });
     expect(await screen.findByText(/host unavailable/)).toBeInTheDocument();
     expect(onConnect).not.toHaveBeenCalled();
@@ -720,12 +798,16 @@ describe("ServerSelectorV2", () => {
     [
       "Connect to new server…, MDM",
       { initialStep: "server", managedServers: ["https://team.example.com/"] },
-      openPresetDropdown,
+      () => fireEvent.click(screen.getByRole("button", { name: "Add server" })),
     ],
     [
       "failed connect, MDM",
-      { error: "Could not load http://dead/", managedServers: ["https://team.example.com/"] },
-      openPresetDropdown,
+      {
+        error: "Could not load http://dead/",
+        initialUrl: "https://dead.example.com/",
+        managedServers: ["https://team.example.com/"],
+      },
+      () => {},
     ],
     ["failed connect, no servers", { error: "Could not load http://dead/" }, () => {}],
   ])("reaches a server URL input: %s", (_name, over, open) => {
@@ -821,6 +903,7 @@ describe("onboarding parity", () => {
       const setup = makeSetup({
         installed: false,
         recentServers: ["http://localhost:6767/"],
+        onCheckServer: vi.fn().mockResolvedValue({ status: "unreachable" }),
         onInstallCli: vi.fn().mockResolvedValue({ ok: false, error: "Installer failed" }),
         onConnect: vi.fn().mockResolvedValue(result),
       });
@@ -869,11 +952,16 @@ describe("onboarding parity", () => {
       .mockReturnValueOnce(true);
     const setup = makeSetup({
       installed: true,
-      managedServers: ["http://team.example.com/"],
+      managedServers: ["https://preset.test/"],
       onConnectRunner: vi.fn().mockResolvedValue({ ok: true }),
     });
     render(<ServerSelectorV2 setup={setup} />);
+    openPresetDropdown();
+    const field = screen.getByLabelText("Server URL");
+    fireEvent.change(field, { target: { value: "http://team.example.com/work/" } });
+    fireEvent.keyDown(field, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: /join your team/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /my laptop/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Triune" }));
     await screen.findByText("Connection cancelled.");
     expect(setup.onConnectRunner).not.toHaveBeenCalled();
@@ -902,11 +990,14 @@ describe("onboarding parity", () => {
     const setup = makeSetup({
       installed: false,
       installSupported: false,
+      onCheckServer: vi.fn().mockResolvedValue({ status: "unreachable" }),
       recentServers: ["http://localhost:6767/"],
     });
     render(<ServerSelectorV2 setup={setup} />);
     fireEvent.click(screen.getByRole("button", { name: "Install Triune" }));
-    expect(screen.getByRole("link", { name: "Installation instructions" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: "Installation instructions" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue anyway" }));
     await waitFor(() => expect(setup.onConnect).toHaveBeenCalledOnce());
     expect(setup.onStartLocal).not.toHaveBeenCalled();

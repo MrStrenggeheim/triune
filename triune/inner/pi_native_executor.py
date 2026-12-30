@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -121,41 +122,21 @@ class PiNativeExecutor(Executor):
         """
         Re-mint the extension's bearer so a long session survives token expiry.
 
-        The bearer baked into ``config.json`` at launch dies with the ~1h
-        Databricks OAuth lifetime, and the resident extension re-reads the
-        config per request (``freshAuthHeaders``). Refreshing it at each turn
-        keeps its policy/MCP POSTs authenticated instead of failing closed —
-        the same outcome the refresh-capable runtime auth and the native
-        policy hooks already get via re-mint. Minting runs in-runner through
-        the same factory those use. Best-effort: any failure (no factory in
-        local/unauthenticated runs, transient SDK error) leaves the existing
-        headers in place rather than blocking the turn. Minting is synchronous
-        and can run CLI auth, so async callers run this in a worker thread.
-
-        ponytail: refreshes per turn, so a *single* turn running past ~1h
-        still risks expiry mid-turn; add a background refresh task keyed to
-        the pi terminal if that case ever bites.
+        The extension reads the config before each request.
+        Keep the previous headers on transient refresh failures.
         """
         try:
-            from triune.cli_auth import databricks_request_headers
+            from triune.cli_auth import server_request_headers
             from triune.runner._entry import _make_auth_token_factory
 
             factory = _make_auth_token_factory()
             token = factory() if factory is not None else None
             if token:
-                # Rebuild the FULL routing header set (not just the bearer) so the
-                # per-turn refresh preserves the workspace / deployment routing
-                # selectors baked at launch (see runner/app.py). A bearer-only
-                # refresh would drop them and re-break routing after the first turn.
                 refresh_config_auth_headers(
-                    self._bridge_dir,
-                    databricks_request_headers(
-                        os.environ.get("RUNNER_SERVER_URL", "http://localhost:6767").rstrip("/"),
-                        bearer_token=token,
-                    ),
+                    self._bridge_dir, server_request_headers(bearer_token=token)
                 )
         except Exception:  # noqa: BLE001 — best-effort refresh; never block a turn
-            pass
+            logging.getLogger(__name__).warning("Could not refresh Pi bridge authentication")
 
 
 def _bridge_dir_from_env() -> Path:

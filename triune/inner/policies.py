@@ -637,10 +637,13 @@ def _merge_executor_specs(
         return None
     base = base or ExecutorSpec()
     override = override or ExecutorSpec()
+    auth = override.auth
+    if auth is None and (not override.harness or override.harness == base.harness):
+        auth = base.auth
     return ExecutorSpec(
         model=override.model or base.model,
         harness=override.harness or base.harness,
-        profile=override.profile or base.profile,
+        auth=auth,
     )
 
 

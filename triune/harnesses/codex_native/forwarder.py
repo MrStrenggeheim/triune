@@ -1362,10 +1362,10 @@ class _CodexTurnStatusEdge:
         or ``None`` for ordinary lifecycle edges. Surfaced as the status
         output by :func:`_post_turn_status_edge`.
     :param compaction_model: Previous model a failed pre-turn compaction
-        ran on, e.g. ``"system.ai.gpt-6-astra"``; ``None`` unless it differs
+        ran on, e.g. ``"gpt-5.4"``; ``None`` unless it differs
         from *selected_model*.
     :param selected_model: Model the thread had selected when that
-        compaction failed, e.g. ``"system.ai.gpt-6-1-sol"``.
+        compaction failed, e.g. ``"gpt-5.5"``.
     """
 
     status: str
@@ -8720,7 +8720,7 @@ def codex_rollout_last_turn_model(rollout_path: Path) -> str | None:
     reloads it as the previous model on resume or fork.
 
     :param rollout_path: Codex rollout JSONL.
-    :returns: The recorded model, e.g. ``"system.ai.gpt-6-astra"``, or
+    :returns: The recorded model, e.g. ``"gpt-5.4"``, or
         ``None`` when no ``turn_context`` names one.
     """
     model: str | None = None
@@ -8754,8 +8754,8 @@ def _codex_compacts_on_previous_model(
 
     :param codex_home: The session's private ``CODEX_HOME``.
     :param previous_model: The thread's previous model, e.g.
-        ``"system.ai.gpt-6-astra"``.
-    :param selected_model: The selected model, e.g. ``"system.ai.gpt-6-1-sol"``.
+        ``"gpt-5.4"``.
+    :param selected_model: The selected model, e.g. ``"gpt-5.5"``.
     :returns: ``False`` only when the catalog rules the compaction out;
         ``True`` when it requires it or can't tell.
     """
@@ -8800,7 +8800,7 @@ def _failed_compaction_model(bridge_dir: Path, selected_model: str) -> str | Non
 
     :param bridge_dir: Native Codex bridge directory.
     :param selected_model: The thread's selected model, e.g.
-        ``"system.ai.gpt-6-1-sol"``.
+        ``"gpt-5.5"``.
     :returns: The rollout's last turn model when it differs from
         *selected_model* and Codex compacts on it, else ``None``.
     """

@@ -175,7 +175,7 @@ route layer            provider-specific writes, uniform credential reads
    │
    ▼
 ConnectionStore(ABC)   per-provider façade: maps the provider surface ⇄ a row
-   │                   (GithubConnectionStore, DatabricksConnectionStore, …)
+   │                   (GithubConnectionStore, …)
    ▼
 CredentialStore        the one concrete DB backend (SQLAlchemy) — uniform writes
    │
@@ -260,27 +260,13 @@ Configuring neither disables the store unless the local option is explicitly sel
 The store is the base for two credential needs; the encryption above is shared,
 the delivery differs.
 
-**MCP auth → Databricks Unity Gateway (AIGW), primary.** Routing MCP through AIGW
-makes per-MCP OAuth *Databricks's* problem, not Triune's. The store then holds
-only a small `provider="databricks"` exchange grant (per-user, KMS-encrypted);
-the server performs the triune→databricks token exchange + refresh, and the
-sandbox's MCP proxy fetches a short-lived AIGW token from the broker per
-connection, never persisted. Leave an "MCP connection backend" seam (mirroring
-the `SecretCipher` port) so a self-hosted OSS layer (e.g. Nango) can slot in
-later.
+For MCP, configure bearer or OAuth credentials per service in the [registry](../examples/mcp-registry/README.md#administrator-configuration).
+The server stores encrypted grants by workspace and user.
 
 **GitHub clone stays on the broker.** MCP can't `git clone`, so the GitHub App
 token remains in the store and the broker vends it into the sandbox for git
 (the credential-helper path); a wrapper `gh` CLI can do the Open-in-Triune PR
 stamp instead of the MCP proxy.
-
-### Phased plan
-
-1. Generic per-user store + KMS cipher behind `SecretCipher`. *(this PR)*
-2. KMS key + IRSA role provisioned in infra (Pulumi); wired into the demo
-   deployment. *(connect PR / infra)*
-3. AIGW MCP track: `provider="databricks"` + triune→databricks exchange/refresh +
-   AIGW MCP proxy + the sandbox Databricks plugin behind the connection seam.
 
 ### Open questions
 
@@ -291,9 +277,6 @@ stamp instead of the MCP proxy.
 - **Encryption-context IAM condition:** whether to constrain the server's key
   policy with a `kms:EncryptionContext:*` condition (tighter, but couples the
   policy to the identity shape) or keep it key-scoped (simpler).
-- **Databricks token exchange:** what the server exchanges the triune identity for
-  (AIGW OAuth token / RFC 8693 token exchange / Databricks U2M/M2M grant) —
-  drives the `provider=databricks` row shape and refresh cadence.
 
 ## Private Vault use in chat
 

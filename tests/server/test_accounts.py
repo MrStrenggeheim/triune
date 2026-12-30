@@ -300,6 +300,17 @@ def test_accounts_source_reads_valid_cookie() -> None:
     assert provider.get_user_id(request) == "admin"
 
 
+@pytest.mark.parametrize("source", ["oidc", "retired"])
+def test_accounts_source_rejects_a_different_login(source: str) -> None:
+    from triune.server.oidc import mint_session_cookie
+
+    cfg = _make_accounts_config()
+    provider = UnifiedAuthProvider(source="accounts", accounts_config=cfg)
+    token = mint_session_cookie("admin", cfg.cookie_secret, 8, provider=source)
+    assert provider.get_user_id(_FakeReq(cookies={cfg.session_cookie_name: token})) is None
+    assert provider.get_user_id(_FakeReq(headers={"Authorization": f"Bearer {token}"})) is None
+
+
 def test_accounts_source_rejects_reserved_user_in_cookie() -> None:
     """Reserved usernames in a cookie's sub claim are rejected.
 
@@ -571,8 +582,9 @@ def test_factory_rejects_unknown_source(monkeypatch: pytest.MonkeyPatch) -> None
     """A bogus AUTH_PROVIDER value fails loud, doesn't fall through."""
     monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "bogus")
 
-    with pytest.raises(RuntimeError, match="bogus"):
+    with pytest.raises(RuntimeError, match="Unknown TRIUNE_AUTH_PROVIDER") as error:
         create_auth_provider()
+    assert "bogus" not in str(error.value)
 
 
 @pytest.mark.parametrize("disable_value", ["0", "false", "no", "FALSE"])
@@ -1860,8 +1872,6 @@ def test_cli_accounts_login_happy_path_stores_token(
             self._body = body
             self.is_success = 200 <= status_code < 300
             self.text = str(body)
-            # The login probe inspects response headers (Databricks-fronted
-            # server detection); a plain accounts server sends none relevant.
             self.headers: dict[str, str] = {}
 
         def json(self) -> object:
@@ -1934,8 +1944,6 @@ def test_cli_accounts_login_wrong_password_surfaces_clean_error(
             self._body = body
             self.is_success = 200 <= status_code < 300
             self.text = str(body)
-            # The login probe inspects response headers (Databricks-fronted
-            # server detection); a plain accounts server sends none relevant.
             self.headers: dict[str, str] = {}
 
         def json(self) -> object:
@@ -1984,8 +1992,6 @@ def test_cli_accounts_login_network_failure_surfaces_clean_error(
             self._body = body
             self.is_success = 200 <= status_code < 300
             self.text = str(body)
-            # The login probe inspects response headers (Databricks-fronted
-            # server detection); a plain accounts server sends none relevant.
             self.headers: dict[str, str] = {}
 
         def json(self) -> object:

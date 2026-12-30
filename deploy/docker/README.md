@@ -17,32 +17,91 @@ Auth is in-process — the server has both header-proxy and native
 OIDC modes built in (see [Multi-user mode](#multi-user-mode-oidc)
 below). There is no separate auth-proxy container.
 
-## Quickstart (single-user)
+## Quickstart with local accounts
+
+From the checkout root, prepare the private `.env` file.
 
 ```bash
 cd deploy/docker
-./bootstrap.sh                          # mints POSTGRES_PASSWORD + cookie secret into .env
-docker compose up --build -d           # builds this fork from the checkout
-docker compose logs -f triune       # ctrl-c when boot is clean
+./bootstrap.sh
 ```
 
-`bootstrap.sh` is idempotent — re-running it leaves already-set secrets
-alone. If you prefer to manage `.env` yourself, just `cp .env.example
-.env` and edit `POSTGRES_PASSWORD` (and `TRIUNE_OIDC_COOKIE_SECRET`
-if you're enabling OIDC) by hand.
-
-Server is on http://localhost:8000. The web UI prints the CLI command
-to launch a local runner against it. From your laptop:
+The script generates the database password and cookie secrets, preserving existing values.
+If anyone else can reach loopback, set a strong `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` in `.env` now.
+Otherwise, keep the service private until you have claimed the first administrator.
 
 ```bash
-triune run path/to/agent.yaml --server http://localhost:8000
+docker compose up --build -d
+docker compose logs -f triune       # Ctrl-C exits the log viewer
 ```
 
-Reset everything (drops the DB and the artifact store):
+Open http://localhost:8000 and create the first administrator or sign in with the pre-seeded account.
+Before enabling a proxy, confirm a private browser window asks for login.
+With the Triune CLI installed on the same machine, register it as a host.
 
 ```bash
-docker compose down -v
+triune login http://localhost:8000
+triune host --server http://localhost:8000
 ```
+
+Use `docker compose down` to stop the stack and retain the volumes.
+Adding `-v` deletes the database and local artifacts.
+
+## Access and configuration on upgrade
+
+Compose publishes the application on `127.0.0.1:8000` by default.
+For accounts or OIDC, set `TRIUNE_PUBLISH_HOST` to a specific reachable host address only if direct access is intentional.
+Keep setup private until the first administrator exists.
+The HTTPS overlay removes the direct port mapping.
+
+Containers enable login when `TRIUNE_AUTH_ENABLED` is absent.
+Use `1`, `true` or `yes` for login.
+Only use `0`, `false` or `no` with no provider on an isolated development machine where every caller can share one identity.
+An explicit provider selects its own mode.
+Blank or unknown switch values stop startup even with an explicit provider.
+
+Compose forwards `TRIUNE_CONFIG` as a path inside the container.
+Leave it unset for the optional `/data/config.yaml` default.
+An explicit path must exist and every supplied file must contain a readable YAML mapping.
+Remove duplicate setting names before restarting.
+Use `{}` for an intentionally empty configuration.
+Set `admins` and `allowed_domains` to a nonblank string or a list of nonblank strings.
+Omitting `allowed_domains` or using `[]` contributes no restriction.
+If the combined domain list is empty, every authenticated OIDC domain is eligible.
+
+Set `routing: {provider: none}` to disable both routing backends while retaining the server LLM for policies.
+An external router takes priority and falls back to the configured server judge when available.
+Forward the key named in the [routing example](../../docs/AGENT_YAML_SPEC.md#server-routing) using the override below.
+
+## Optional Compose settings
+
+The base [Compose file](docker-compose.yaml) passes only selected variables into the container.
+For other settings, create `operator.yaml` in `deploy/docker/`.
+**Keep only the lines you need** under `environment` and supply each selected value in the private `.env` file or shell.
+Use in-container paths for files and mount them if they live outside the persistent volume.
+For example, to supply a local `config.yaml`, create the file first and add `volumes: ["./config.yaml:/data/config.yaml:ro"]` under `services.triune` alongside `environment`.
+
+```yaml
+services:
+  triune:
+    environment:
+      TRIUNE_WS_ALLOWED_ORIGINS: "${TRIUNE_WS_ALLOWED_ORIGINS:?set browser origins}"
+      TRIUNE_WEB_BASE_PATH: "${TRIUNE_WEB_BASE_PATH:?set mount path}"
+      TRIUNE_OIDC_REDIRECT_URI: "${TRIUNE_OIDC_REDIRECT_URI:?set callback URL}"
+      TRIUNE_GRANT_MAX_LIFETIME_DAYS: "${TRIUNE_GRANT_MAX_LIFETIME_DAYS:?set positive days}"
+      TRIUNE_ADMIN_LIST_PATH: "${TRIUNE_ADMIN_LIST_PATH:?set admin file path}"
+      TRIUNE_OIDC_ALLOWED_DOMAINS_PATH: "${TRIUNE_OIDC_ALLOWED_DOMAINS_PATH:?set domain file path}"
+      ROUTER_API_KEY: "${ROUTER_API_KEY:?set router key}"
+```
+
+Include the override whenever you run Compose for this stack.
+If using the HTTPS overlay, also include `-f docker-compose.https.yaml` before `up` and complete private setup first.
+
+```bash
+docker compose -f docker-compose.yaml -f operator.yaml up --build -d
+```
+
+For remote artifact storage, follow the [S3 migration notes](../../docs/managed-updater-migration.md#s3-artifact-storage).
 
 ## Release features
 
@@ -122,29 +181,18 @@ intentional.
 
 ## Multi-user mode (accounts — default)
 
-Built-in accounts auth: no IdP to register, no proxy to host.
-This is the default — `docker compose up -d` brings it up with no
-extra env wiring. No credentials are auto-generated. On first boot,
-when no admin exists yet and none was pre-seeded, the server creates
-nothing and prints:
+Compose enables accounts by default unless you configure an OIDC issuer or pin another provider.
+First boot leaves the administrator unclaimed unless you pre-seed a password.
+Complete the [private quickstart](#quickstart-with-local-accounts) before enabling remote access.
 
-```
-→ No admin yet. Open <base_url> to create the first admin account (choose a username + password).
-```
+For a reverse proxy, set the browser-facing HTTPS URL in `.env` before sharing the service.
+Include any mount path so cookies and invite links use the correct destination.
 
-You then open the web UI's **Create admin** form (it appears while no
-admin exists) and pick your own username + password.
-
-For any deploy reachable through a public domain, also set the
-external URL so the printed link and invite links resolve correctly:
-
-```bash
-# Add to .env (bootstrap.sh already minted the cookie secret for you):
+```dotenv
 TRIUNE_ACCOUNTS_BASE_URL=https://triune.example.com
-
-docker compose up -d
-docker compose logs triune      # shows the "No admin yet" line with your base URL
 ```
+
+Run `docker compose up -d` with your usual overrides to apply changes.
 
 Once you've created the admin and signed in:
 
@@ -168,12 +216,13 @@ is deleted by `docker compose down -v`.
 
 ## Multi-user mode (OIDC)
 
-Single-user mode trusts everyone who reaches the port and uses the
-identity `"local"` for all requests. For a shared deploy, the server
-has native OIDC support — it handles the full
-login flow itself (`/auth/login`, `/auth/callback`, `/auth/logout`)
-with a signed session cookie. No extra container, no Caddy basic-auth
-shim, no oauth2-proxy.
+For a new deployment, run `./bootstrap.sh` in `deploy/docker/` and retain its `TRIUNE_OIDC_COOKIE_SECRET`.
+Set `TRIUNE_DOMAIN` to the public hostname without a scheme or path.
+The base stack derives `https://<domain>/auth/callback` and ignores `TRIUNE_OIDC_REDIRECT_URI` in `.env` unless explicitly forwarded.
+For a [subpath](#serving-under-a-subpath-triune_web_base_path), register the full mounted callback instead.
+
+Before publishing, restrict admission at the identity provider or configure allowed domains and administrators.
+For existing accounts, [remap identities before switching](../README.md#single-sign-on-oidc).
 
 ### Walkthrough: GitHub OAuth (easiest to register)
 
@@ -193,7 +242,7 @@ shim, no oauth2-proxy.
    TRIUNE_OIDC_ISSUER=https://github.com
    TRIUNE_OIDC_CLIENT_ID=Iv1.abc123…
    TRIUNE_OIDC_CLIENT_SECRET=…
-   TRIUNE_OIDC_REDIRECT_URI=https://triune.example.com/auth/callback
+   TRIUNE_DOMAIN=triune.example.com
    # TRIUNE_OIDC_COOKIE_SECRET is already set by bootstrap.sh — leave it alone.
    ```
 
@@ -216,13 +265,13 @@ TRIUNE_AUTH_PROVIDER=oidc
 TRIUNE_OIDC_ISSUER=https://accounts.google.com
 TRIUNE_OIDC_CLIENT_ID=…apps.googleusercontent.com
 TRIUNE_OIDC_CLIENT_SECRET=…
-TRIUNE_OIDC_REDIRECT_URI=https://triune.example.com/auth/callback
-TRIUNE_OIDC_COOKIE_SECRET=<64-hex-chars>
+TRIUNE_DOMAIN=triune.example.com
+# Keep the generated TRIUNE_OIDC_COOKIE_SECRET.
 TRIUNE_OIDC_ALLOWED_DOMAINS=example.com,subsidiary.example.com
 ```
 
-`ALLOWED_DOMAINS` is critical when the OAuth consent screen is
-"External" — without it, any Google account on the planet can log in.
+With an external consent screen, restrict admission through `TRIUNE_OIDC_ALLOWED_DOMAINS` or the server configuration before publishing.
+Check the combined domain list, administrators and invitations.
 
 ### Generic OIDC (Okta, Auth0, Keycloak, Entra ID)
 
@@ -234,8 +283,8 @@ TRIUNE_AUTH_PROVIDER=oidc
 TRIUNE_OIDC_ISSUER=https://your-tenant.okta.com
 TRIUNE_OIDC_CLIENT_ID=…
 TRIUNE_OIDC_CLIENT_SECRET=…
-TRIUNE_OIDC_REDIRECT_URI=https://triune.example.com/auth/callback
-TRIUNE_OIDC_COOKIE_SECRET=<64-hex-chars>
+TRIUNE_DOMAIN=triune.example.com
+# Keep the generated TRIUNE_OIDC_COOKIE_SECRET.
 ```
 
 #### Public PKCE clients and explicit endpoints
@@ -257,8 +306,8 @@ TRIUNE_OIDC_TOKEN_ENDPOINT_AUTH_METHOD=none
 TRIUNE_OIDC_AUTHORIZATION_ENDPOINT=https://login.example.com/authorize
 TRIUNE_OIDC_TOKEN_ENDPOINT=https://tokens.example.com/token
 TRIUNE_OIDC_JWKS_URI=https://keys.example.com/jwks
-TRIUNE_OIDC_REDIRECT_URI=https://triune.example.com/auth/callback
-TRIUNE_OIDC_COOKIE_SECRET=<64-hex-chars>
+TRIUNE_DOMAIN=triune.example.com
+# Keep the generated TRIUNE_OIDC_COOKIE_SECRET.
 ```
 
 With all three overrides, discovery is skipped. Partial overrides fail at
@@ -298,7 +347,7 @@ enforce PKCE and one-time authorization codes; Triune supplies the verifier.
 
 Most IdPs require HTTPS for non-localhost redirect URIs, and the
 session cookie uses the `__Host-` prefix which browsers only
-accept over HTTPS. Three options:
+accept over HTTPS. Choose one of these options.
 
 1. **Use the bundled Caddy overlay** (easiest — any VPS / EC2 / home
    server with a public domain):
@@ -306,7 +355,7 @@ accept over HTTPS. Three options:
    ```bash
    # In .env:
    TRIUNE_DOMAIN=triune.example.com
-   TRIUNE_ACME_EMAIL=you@example.com      # optional, for Let's Encrypt notices
+   # Keep the generated cookie secret.
 
    # Point DNS A/AAAA records at the host, then:
    docker compose -f docker-compose.yaml -f docker-compose.https.yaml up -d
@@ -324,16 +373,20 @@ accept over HTTPS. Three options:
 
 ## Serving under a subpath (`TRIUNE_WEB_BASE_PATH`)
 
-By default the Web UI is served from the origin root (`/`). To serve it
-under a path prefix instead — e.g. behind code-server's port proxy at
-`https://<host>/proxy/6767/`, or an nginx/Traefik `location /triune/`
-block — set the base path:
+For Compose, forward `TRIUNE_WEB_BASE_PATH` with the [operator override](#optional-compose-settings).
+For OIDC, also forward `TRIUNE_OIDC_REDIRECT_URI` and register the same callback with the provider.
+For accounts, the base stack already forwards `TRIUNE_ACCOUNTS_BASE_URL`.
+Set the relevant values in `.env`.
 
-```bash
-TRIUNE_WEB_BASE_PATH=/proxy/6767 triune server
-# or, equivalently:
-triune server --base-path /proxy/6767
+```dotenv
+TRIUNE_WEB_BASE_PATH=/proxy/6767
+# Accounts
+TRIUNE_ACCOUNTS_BASE_URL=https://triune.example.com/proxy/6767
+# OIDC
+TRIUNE_OIDC_REDIRECT_URI=https://triune.example.com/proxy/6767/auth/callback
 ```
+
+For a foreground CLI server, pass `--base-path /proxy/6767` to `triune server` and export the corresponding authentication settings.
 
 The Web UI then prefixes its API, SSE, WebSocket, and asset URLs with that
 path, and the server accepts requests **whether or not** the proxy forwards
@@ -345,24 +398,13 @@ the prefix. That covers both code-server modes from one value:
   `/proxy/6767/v1/...` — the server strips the configured prefix before
   routing.
 
-Notes:
-
-- Leading slash, no trailing slash (`/proxy/6767`). Empty/unset = root
-  deployment (unchanged).
-- The root deployment (`http://localhost:6767/`) is unaffected.
-- For accounts login behind a subpath, also set `TRIUNE_ACCOUNTS_BASE_URL`
-  to the full public URL including the prefix (e.g.
-  `https://<host>/proxy/6767`) so login/invite redirects and cookies resolve
-  correctly. For OIDC login, set `TRIUNE_OIDC_REDIRECT_URI` to the full
-  public callback URL including the prefix (e.g.
-  `https://<host>/proxy/6767/auth/callback`).
+Use a leading slash and omit the trailing slash.
+Keep the mount in CLI login and host URLs.
 
 ## Header-proxy mode (for deploys behind an existing SSO proxy)
 
-If you already have oauth2-proxy, Databricks Apps, AWS ALB OIDC,
-Cloudflare Access, Tailscale Funnel, or any other proxy that injects
-an identity header, set `TRIUNE_AUTH_PROVIDER=header`. The
-server will reject requests without the header.
+Pin the provider only when a trusted proxy authenticates each client and supplies its identity.
+Disabling login alone would give callers a shared account.
 
 ```bash
 TRIUNE_AUTH_PROVIDER=header
@@ -389,10 +431,13 @@ TRIUNE_AUTH_HEADER=X-Goog-Authenticated-User-Email
 TRIUNE_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:
 ```
 
-**Security note:** in this mode the proxy is responsible for
-stripping any inbound copy of the identity header from the client
-request — otherwise any visitor can spoof an identity. The server
-trusts whatever value reaches it.
+**Only the authenticating proxy may reach the application port.**
+Have it strip every incoming copy of the identity header and set a single verified value for HTTP and WebSocket requests.
+For a host proxy, keep the loopback binding and restrict local access to trusted processes.
+For a container proxy, isolate its network and remove host publishing with `ports: !reset []` under `services.triune` in a Compose override.
+The bundled HTTPS overlay provides TLS alone and cannot authenticate header-mode users.
+Before publishing, check that protected HTTP and WebSocket requests without a verified identity are denied.
+Connect hosts through the proxy URL and confirm the proxy authenticates them too.
 
 ## Environment variables
 
@@ -401,11 +446,13 @@ trusts whatever value reaches it.
 | `POSTGRES_PASSWORD` | *required* | DB password for the bundled Postgres container. |
 | `POSTGRES_USER` / `POSTGRES_DB` | `triune` | DB user + database name. |
 | `TRIUNE_PORT` | `8000` | Host port the server is published on. |
-| `TRIUNE_AUTH_ENABLED` | `1` (in compose) | Master auth switch. `1` → accounts (or oidc if `TRIUNE_OIDC_ISSUER` is set); `0` → single-user local mode (every request is the shared `local` user — local dev only, never shared deploys). |
-| `TRIUNE_AUTH_PROVIDER` | unset | Escape hatch to pin a mode explicitly: `header` / `accounts` / `oidc`. Overrides the `AUTH_ENABLED` auto-selection. |
+| `TRIUNE_PUBLISH_HOST` | `127.0.0.1` | Host address for the application port. |
+| `TRIUNE_CONFIG` | unset | Required in-container file when set. |
+| `TRIUNE_AUTH_ENABLED` | `1` | Without a pinned provider, `1` selects accounts or OIDC and `0` shares a local identity. |
+| `TRIUNE_AUTH_PROVIDER` | unset | Pin `header`, `accounts` or `oidc` to override automatic selection. |
 | `TRIUNE_AUTH_HEADER` | `X-Forwarded-Email` | Header-mode only: name of the trusted identity header. Set for proxies that use another name, e.g. `Cf-Access-Authenticated-User-Email` (Cloudflare Access). |
 | `TRIUNE_AUTH_HEADER_STRIP_PREFIX` | unset (strip nothing) | Header-mode only: prefix removed from the identity header value. Set to `accounts.google.com:` for Google IAP's `X-Goog-Authenticated-User-Email`. |
-| `TRIUNE_OIDC_*` | unset | OIDC config — required in oidc mode (issuer set, or `AUTH_PROVIDER=oidc`). See `.env.example`. |
+| `TRIUNE_OIDC_*` | varies | See [OIDC configuration](#multi-user-mode-oidc) and [.env.example](.env.example). |
 | `TRIUNE_BUILTIN_AGENT_DIRS` | unset | Colon-separated paths (in-container) to extra always-available built-in agents, seeded once at startup. See [Extra built-in agents](#extra-built-in-agents). |
 | `PYPI_INDEX_URL` | `https://pypi.org/simple` | Build-time PyPI index — override only behind a corporate proxy. |
 

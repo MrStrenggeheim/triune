@@ -107,22 +107,9 @@ def _config(**overrides: Any) -> dict[str, Any]:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fd7e2406b3d673"
 )
 def test_load_config_accepts_the_test_binding(tmp_path: Path) -> None:
-    binding, route, profile = svc._load_config(_config_fd(_config(), tmp_path))
+    binding, route = svc._load_config(_config_fd(_config(), tmp_path))
     assert binding == svc._TEST_BINDING
     assert route == _ROUTE
-    assert profile is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-88bc253c0fe85f"
-)
-def test_load_config_accepts_the_ucode_binding_with_a_profile(tmp_path: Path) -> None:
-    binding, route, profile = svc._load_config(
-        _config_fd(_config(binding_id=svc._UCODE_BINDING, auth_profile="work"), tmp_path)
-    )
-    assert binding == svc._UCODE_BINDING
-    assert route.host == "api.example.test"
-    assert profile == "work"
 
 
 @pytest.mark.parametrize(
@@ -132,7 +119,7 @@ def test_load_config_accepts_the_ucode_binding_with_a_profile(tmp_path: Path) ->
         (["not", "dict"], "fields are invalid"),
         (_config(extra=1), "fields are invalid"),
         (_config(binding_id="unknown-binding"), "fields are invalid|unavailable"),
-        (_config(binding_id=svc._UCODE_BINDING), "fields are invalid"),
+        (_config(auth_profile="old"), "fields are invalid"),
         (_config(routes=[]), "exactly one route"),
         (_config(routes=[{"method": "POST"}]), "route fields are invalid"),
         (_config(endpoint="http://api.example.test/v1"), "exact POST trusted"),
@@ -159,7 +146,7 @@ def test_load_config_accepts_the_ucode_binding_with_a_profile(tmp_path: Path) ->
         "not-a-dict",
         "extra-key",
         "unknown-binding",
-        "ucode-without-profile",
+        "obsolete-profile",
         "no-routes",
         "route-missing-keys",
         "http-endpoint",
@@ -296,7 +283,7 @@ def test_main_maps_auth_required_to_a_structured_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     async def _auth_required(config_fd: int) -> int:
-        raise ProviderAuthRequired.for_authority("https://api.example.test", "work")
+        raise ProviderAuthRequired(ProviderAuthRequired.cause)
 
     monkeypatch.setattr("sys.argv", ["signer", "--config-fd", "3"])
     monkeypatch.setattr(svc, "_run_supervised", _auth_required)

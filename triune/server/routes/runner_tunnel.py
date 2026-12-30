@@ -54,7 +54,12 @@ from triune.runner.transports.ws_tunnel.registry import (
     TunnelRegistry,
 )
 from triune.server import managed_host_keepalive, session_live_state, shutdown_state
-from triune.server.auth import RESERVED_USER_LOCAL, AuthProvider
+from triune.server.auth import (
+    RESERVED_USER_LOCAL,
+    AuthProvider,
+    auth_mode,
+    authentication_requires_identity,
+)
 from triune.server.host_registry import RunnerExitReports
 from triune.server.routes._auth_helpers import require_user
 from triune.server.tunnel_handshake import receive_tunnel_hello
@@ -350,10 +355,13 @@ def create_runner_tunnel_router(
         :param runner_id: Token-bound runner id from the path.
         :returns: ``{"token": <jwt>, "expires_at": <epoch seconds>}``.
         :raises TriuneError: 401 when the binding token is absent,
-            doesn't match ``runner_id``, or resolves to no managed-launch
-            owner; 400 when the active auth mode can't mint server-side
-            (header/proxy, or no auth provider).
+            doesn't match ``runner_id``, or has no required launch owner.
+            Local single-user and no-auth servers decline a valid binding
+            with 400 even before a session exists.
         """
+        token = (request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER) or "").strip()
+        if not token or token_bound_runner_id(token) != runner_id:
+            raise TriuneError("unauthenticated", code=ErrorCode.UNAUTHORIZED)
         if auth_provider is None:
             # No auth configured: the runner authenticates by binding
             # token alone and needs no bearer — minting is meaningless.
@@ -361,10 +369,10 @@ def create_runner_tunnel_router(
                 "runner token minting requires an auth provider",
                 code=ErrorCode.INVALID_INPUT,
             )
-        token = (request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER) or "").strip()
-        if not token or token_bound_runner_id(token) != runner_id:
-            raise TriuneError("unauthenticated", code=ErrorCode.UNAUTHORIZED)
-        if mint_managed_runner_token is not None:
+        if not authentication_requires_identity(auth_provider):
+            # Local header mode starts its runner before any session has an owner.
+            bearer = None
+        elif mint_managed_runner_token is not None:
             bearer = await asyncio.to_thread(
                 mint_managed_runner_token, runner_id, _MANAGED_RUNNER_TOKEN_TTL_S
             )
@@ -374,9 +382,12 @@ def create_runner_tunnel_router(
             owner: str | None = None
             if resolve_managed_runner_owner is not None:
                 owner = await asyncio.to_thread(resolve_managed_runner_owner, runner_id)
-            if owner is None:
+            if owner is None or not owner.strip():
                 raise TriuneError("unauthenticated", code=ErrorCode.UNAUTHORIZED)
             bearer = auth_provider.mint_runner_token(owner, _MANAGED_RUNNER_TOKEN_TTL_S)
+            if bearer is None and auth_mode(auth_provider) in ("oidc", "accounts"):
+                # A rejected owner must never authorize callbacks without a bearer.
+                raise TriuneError("unauthenticated", code=ErrorCode.UNAUTHORIZED)
         if bearer is None:
             # oidc/accounts mint; header/proxy mode can't (identity is
             # asserted upstream). Signal clearly rather than 401.

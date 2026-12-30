@@ -119,7 +119,6 @@ def _register_mock_fork_agent(
         name=f"fork-{prefix}-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse assistant. When asked to recall, repeat codewords exactly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )
@@ -524,7 +523,6 @@ def test_fork_with_agent_switch_carries_history(
             name=f"fork-switch-src-{uid}",
             harness="openai-agents",
             model=source_model,
-            profile="",
             prompt="You are a terse assistant.",
             mock_llm_base_url=f"{mock_llm_server_url}/v1",
         )

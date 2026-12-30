@@ -16,37 +16,28 @@ multi-instance, point `DATABASE_URL` at a Postgres URL instead (see below).
 
 ## Deploy (CLI — the primary path)
 
-Built-in `accounts` auth (multi-user, no external IdP) is the default.
+For built-in accounts, [stage the initial credentials](https://fly.io/docs/flyctl/secrets-import/) before deploying.
+Otherwise anyone reaching setup can claim the first admin.
+Run these commands in Bash from the repository root with your own globally unique app name.
+Generate and save a unique password in your password manager using only letters and digits (at least 32 characters) for this import.
 
 ```bash
-# from the repo root
-fly apps create <your-app>                                  # globally unique name
-fly volumes create artifact_data --size 1 --region iad -a <your-app>   # match fly.toml region
-fly deploy -c deploy/fly/fly.toml -a <your-app>
+app=your-app
+fly apps create "$app"
+fly volumes create artifact_data --size 1 --region iad -a "$app"
+read -rs -p 'Initial admin password: ' password
+printf '\n'
+printf 'TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME=admin\nTRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD=%s\n' \
+  "${password:?Password required}" | fly secrets import --stage -a "$app"
+unset password
 ```
 
-Then:
+Only after the import succeeds, run `fly deploy -c deploy/fly/fly.toml -a "$app"`.
+Keep the configured 1 GB of memory.
 
-1. **Memory** — `fly.toml` pins a **1 GB** machine (`[[vm]] memory = "1gb"`).
-   The server idles around ~275 MB RSS, so Fly's 256 MB default OOM-loops.
-   Keep it at 1 GB (or `fly scale memory 1024 -a <your-app>` if you changed it).
-2. **Create the first admin.** No credentials are auto-generated. First boot
-   prints a "No admin yet" line pointing at your `*.fly.dev` URL:
-   ```bash
-   fly logs -a <your-app>
-   ```
-   Open `https://<your-app>.fly.dev` and use the web Create-admin form to pick
-   your own username + password. For a headless deploy, pre-seed
-   `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` (`fly secrets set …`) before first
-   boot to create the admin directly instead.
-3. Log in with the admin you just created. The cookie secret and base URL
-   (`FLY_APP_NAME` -> `<app>.fly.dev`) are handled automatically.
-
-> **Security note for public deployments:** `POST /auth/setup` is
-> unauthenticated while no password-bearing account exists, so an instance
-> exposed before you reach the Create-admin form can be claimed by the first
-> visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
-> promptly after the deploy goes live.
+Sign in as `admin` at `https://<your-app>.fly.dev`.
+Run `fly secrets unset TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD -a "$app"` and keep the same volume.
+Removing the secret leaves the account and its password in SQLite.
 
 ## Deploy from a registry
 
@@ -54,6 +45,10 @@ To use an existing server image, replace `dockerfile` in the `[build]` section w
 Use a versioned tag or digest from your registry.
 
 ## Use Postgres instead of SQLite
+
+Choose the database before first deploy.
+Changing `DATABASE_URL` does not migrate users.
+For an empty replacement database, stage fresh initial credentials before switching or keep setup private.
 
 For multiple instances or managed backups, use Postgres instead of the volume
 SQLite. Two options:
@@ -77,6 +72,8 @@ automatically.
 > doesn't kill the machine mid-migration on the first deploy.
 
 ## Use your own IdP instead (OIDC)
+
+For OIDC from first boot, remove the `TRIUNE_AUTH_PROVIDER` line from `fly.toml` and stage the following secrets with `--stage` in place of the accounts credentials.
 
 Switch the provider with `fly secrets set` (OIDC requires HTTPS, which Fly
 provides on `*.fly.dev`):

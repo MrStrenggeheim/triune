@@ -4,7 +4,7 @@ import type { TriuneHostConfig } from "./host";
 
 const fetchMock = vi.fn();
 const getHostConfig = vi.fn<() => TriuneHostConfig>();
-const isWorkspace = vi.fn(() => true);
+const routingEnabled = vi.fn(() => true);
 const SLICE_KEY = "X-Triune-Slice-Key";
 const SESSION_ID = "managed-session";
 const EVENTS_URL = `/v1/sessions/${SESSION_ID}/events`;
@@ -21,13 +21,12 @@ beforeEach(() => {
   vi.resetModules();
   fetchMock.mockReset();
   getHostConfig.mockReset().mockReturnValue({ fetcher: fetchMock });
-  isWorkspace.mockReturnValue(true);
+  routingEnabled.mockReturnValue(true);
   vi.doUnmock("./sessionHost");
   vi.doMock("./host", () => ({
     getTriuneHostConfig: getHostConfig,
     hostFetch: fetchMock,
-    isDatabricksWorkspace: isWorkspace,
-    isHostRoutingEnabled: isWorkspace,
+    isHostRoutingEnabled: routingEnabled,
   }));
 });
 
@@ -46,6 +45,14 @@ async function setup() {
 }
 
 describe("managed first-message routing", () => {
+  it("omits host keys and lookups on unsharded embeds even with a caller hint", async () => {
+    routingEnabled.mockReturnValue(false);
+    const { authenticatedFetch, resolve } = await setup();
+    fetchMock.mockResolvedValueOnce(Response.json({}));
+    await authenticatedFetch(EVENTS_URL, { headers: { [SLICE_KEY]: "hint" } });
+    expect(requestHeaders(0).has(SLICE_KEY)).toBe(false);
+    expect(resolve).not.toHaveBeenCalled();
+  });
   it("refreshes an attempted hostless lookup and replays the same message with its new host", async () => {
     const { authenticatedFetch, resolve, resolveSessionHost } = await setup();
     await resolveSessionHost(SESSION_ID);
@@ -95,14 +102,15 @@ describe("managed first-message routing", () => {
     expect(requestHeaders(1).get(SLICE_KEY)).toBe("new-host");
   });
 
-  it("recovers workspace dev requests without an embedded fetcher", async () => {
+  it("recovers routed requests without an embedded fetcher", async () => {
     getHostConfig.mockReturnValue({});
     const { authenticatedFetch, resolve } = await setup();
     fetchMock.mockResolvedValueOnce(wrongReplica()).mockResolvedValueOnce(Response.json({}));
 
     expect((await authenticatedFetch(EVENTS_URL)).ok).toBe(true);
 
-    expect(resolve).toHaveBeenCalledExactlyOnceWith(SESSION_ID, { force: true });
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenLastCalledWith(SESSION_ID, { force: true });
     expect(requestHeaders(0).has(SLICE_KEY)).toBe(false);
     expect(requestHeaders(1).get(SLICE_KEY)).toBe("new-host");
   });
@@ -235,7 +243,7 @@ describe("managed first-message routing", () => {
     "leaves %s requests outside managed first-message recovery",
     async (mode) => {
       const { authenticatedFetch, resolve } = await setup();
-      if (mode === "standalone") isWorkspace.mockReturnValue(false);
+      if (mode === "standalone") routingEnabled.mockReturnValue(false);
       const url =
         mode === "create"
           ? "/v1/sessions"

@@ -1,11 +1,10 @@
+# Modified for Triune.
 name: sys-async-inbox-harness-test
 description: |
   Test-only agent that exercises the harness inline drain path for
   ``sys_read_inbox``.
 
-  NOTE: original used executor.type: claude_sdk + databricks
-  profile. Lossy conversion: dropped the Databricks profile gating;
-  now uses the default openai-agents harness with OPENAI_API_KEY.
+  Uses the default OpenAI Agents harness.
 
 async: true
 

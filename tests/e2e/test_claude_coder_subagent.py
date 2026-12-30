@@ -57,7 +57,6 @@ def test_claude_coder_spawns_reviewer(
         name=f"coder-subagent-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a coding assistant. You have a sub-agent called 'reviewer' that reviews code."
         ),

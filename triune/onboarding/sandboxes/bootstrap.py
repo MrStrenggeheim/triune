@@ -1,26 +1,9 @@
 """
 Provider-agnostic sandbox bootstrap for Triune hosts.
 
-Composes a :class:`~triune.onboarding.sandboxes.base.SandboxLauncher`
-into the full host-bootstrap flow: build the Triune wheels locally,
-ship + install them in the sandbox, run the Databricks Apps OAuth flow
-*inside the sandbox* (driving the browser step from the local machine
-over a forwarded callback port), and register the sandbox as a host by
-holding ``triune host`` open in it. The end state is a sandbox whose
-sessions are reachable from the Triune server's UI, TUI, and
-``triune resume``.
-
-The OAuth token is minted and stored by the sandbox's own CLI rather
-than shipped from the laptop. Shipping a laptop-minted token was
-fundamentally broken: modern CLIs store the live token in the OS
-keyring (so the shippable file was stale), the local and in-sandbox CLI
-versions disagree on the token-cache layout, and U2M refresh tokens are
-single-use — laptop and sandbox can't both hold the same one. Logging
-in inside the sandbox makes it the sole token holder and sidesteps all
-three.
-
-Everything provider-specific (transport, image quirks, pip flags) lives
-behind the launcher.
+Install the local Triune wheels in a new or existing sandbox.
+Sign in there when required, then register the host with the explicit server URL.
+Managed hosts use a separate launch path with host-scoped tokens.
 """
 
 # Modified for Triune.
@@ -28,27 +11,21 @@ behind the launcher.
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import shutil
 import subprocess
 import tarfile
 import tempfile
-import webbrowser
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlparse
 
 import click
-import httpx
 
 from triune.cli_invocation import cli_invocation
+from triune.util.server_url import ServerUrl
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-    from triune.onboarding.sandboxes.base import RemoteProcess, SandboxLauncher
+    from triune.onboarding.sandboxes.base import SandboxLauncher
 
 
 # ── Constants ──────────────────────────────────────────
@@ -73,12 +50,6 @@ new sandbox."""
 _REMOTE_WHEELS_TGZ: str = "/tmp/oa-wheels.tgz"
 """Where :func:`ship_wheels` places the wheel tarball inside the
 sandbox before unpacking it."""
-
-# Matches ANSI CSI escape sequences. In-sandbox `databricks auth login`
-# output arrives over a PTY, so URL lines may be wrapped in color/cursor
-# codes that must be stripped before parsing.
-_ANSI_ESCAPE_PATTERN: re.Pattern[str] = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-
 
 # ── Wheel build ────────────────────────────────────────
 
@@ -201,9 +172,7 @@ def ship_wheels(
 
     Performs three remote operations, in order: ship wheels.tgz →
     pip install (the launcher supplies the image-appropriate flags) →
-    PATH-export persistence. Credentials are *not* shipped — the
-    sandbox mints its own OAuth token via
-    :func:`login_app_oauth_in_sandbox`.
+    PATH-export persistence. No credentials are shipped.
 
     :param launcher: The provider's launcher.
     :param sandbox_id: Target sandbox, e.g. ``"lovable-wattlebird-1530"``.
@@ -226,361 +195,6 @@ def ship_wheels(
         'echo "export PATH=\\$HOME/.local/bin:\\$PATH" >> "$f"; '
         "done",
     )
-
-
-# ── App OAuth (minted inside the sandbox) ──────────────
-
-
-def _extract_oauth_url(line: str) -> str | None:
-    """
-    Pull a Databricks OAuth authorize URL out of one line of CLI output.
-
-    ``databricks auth login`` prints the verification URL on its own
-    line (``https://<host>/oidc/v1/authorize?...``). Sandbox output is
-    wrapped in a PTY, so the line may carry ANSI codes and a trailing
-    carriage return; both are stripped before matching.
-
-    :param line: One line of combined stdout/stderr from the in-sandbox
-        login process.
-    :returns: The authorize URL if this line contains one, else
-        ``None``.
-    """
-    clean = _ANSI_ESCAPE_PATTERN.sub("", line).strip()
-    start = clean.find("https://")
-    if start == -1 or "/oidc/v1/authorize" not in clean:
-        return None
-    return clean[start:]
-
-
-def _loopback_port_from_authorize_url(url: str) -> int:
-    """
-    Extract the loopback callback port from an OAuth authorize URL.
-
-    The authorize URL carries a ``redirect_uri`` query parameter such as
-    ``http://localhost:8022``. The in-sandbox CLI binds that port
-    dynamically (the first free loopback port at/above 8020), so the
-    actual value must be read back from the URL to know which port to
-    forward.
-
-    :param url: The authorize URL, e.g. ``"https://example.databricks."
-        "com/oidc/v1/authorize?...&redirect_uri=http%3A%2F%2Flocalhost"
-        "%3A8022&..."``.
-    :returns: The callback port, e.g. ``8022``.
-    :raises click.ClickException: If no ``redirect_uri`` with a loopback
-        port can be parsed (the login URL format changed).
-    """
-    redirect = parse_qs(urlparse(url).query).get("redirect_uri", [None])[0]
-    port = urlparse(redirect).port if redirect else None
-    if port is None:
-        raise click.ClickException(
-            f"Could not parse an OAuth callback port from the login URL: {url}"
-        )
-    return port
-
-
-def _read_login_url(stream: Iterable[str]) -> str | None:
-    """
-    Read login-process output until the OAuth verification URL appears,
-    echoing every non-URL line (ANSI-stripped) as it streams.
-
-    The echo is load-bearing for debuggability: when the in-sandbox
-    login dies before printing a URL, its own error message is the
-    only evidence of why — swallowing it here would leave the user
-    with nothing but an exit code.
-
-    :param stream: Line iterator over the in-sandbox login process's
-        combined output (``RemoteProcess.lines``, or a list of lines in
-        tests).
-    :returns: The authorize URL, or ``None`` when the stream ends
-        without printing one — which is NOT necessarily an error:
-        ``triune login`` reuses a cached workspace OAuth grant when
-        one verifies against the server, completing without a browser
-        step. The caller distinguishes success from failure by the
-        process's exit code.
-    """
-    for line in stream:
-        url = _extract_oauth_url(line)
-        if url is not None:
-            return url
-        text = _ANSI_ESCAPE_PATTERN.sub("", line).rstrip()
-        if text:
-            click.echo(f"    {text}")
-    return None
-
-
-def _drain_login_output(stream: Iterable[str]) -> None:
-    """
-    Echo remaining login output (ANSI-stripped) until the stream ends.
-
-    Called after the URL is revealed; the in-sandbox CLI prints a
-    confirmation line when the user completes the browser flow, then
-    closes the stream.
-
-    :param stream: Line iterator over the login process's output.
-    """
-    for line in stream:
-        text = _ANSI_ESCAPE_PATTERN.sub("", line).rstrip()
-        if text:
-            click.echo(f"    {text}")
-
-
-def _probe_server(server_url: str) -> httpx.Response | None:
-    """
-    GET ``<server_url>/v1/me`` unauthenticated, without following
-    redirects (the 302 IS the signal for Databricks Apps).
-
-    :param server_url: The server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :returns: The probe response, or ``None`` when the server is
-        unreachable — the caller treats that as "shape unknown" and
-        lets the in-sandbox login surface the real connectivity error.
-    """
-    try:
-        return httpx.get(f"{server_url}/v1/me", timeout=10.0)
-    except httpx.HTTPError:
-        return None
-
-
-@dataclass
-class DerivedWorkspace:
-    """
-    Databricks workspace coordinates derived from unauthenticated
-    probes of a Triune server URL.
-
-    Used to seed the sandbox's ``~/.databrickscfg`` before login.
-
-    :param host: Workspace host fronting the server, e.g.
-        ``"https://example.databricks.com"``.
-    :param workspace_id: The workspace's numeric id, e.g.
-        ``"4168070633950267"``, or ``None`` when the workspace didn't
-        reveal it (the cfg's ``workspace_id`` line is then omitted).
-    """
-
-    host: str
-    workspace_id: str | None
-
-
-def _workspace_org_id(workspace_host: str) -> str | None:
-    """
-    Read a workspace's numeric id off an unauthenticated response.
-
-    Databricks workspaces stamp ``x-databricks-org-id`` on responses
-    even for anonymous requests; ``/login.html`` is a stable
-    unauthenticated path to probe.
-
-    :param workspace_host: Workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: The id, e.g. ``"4168070633950167"``, or ``None`` when
-        the header is absent or the workspace is unreachable.
-    """
-    try:
-        response = httpx.get(f"{workspace_host}/login.html", timeout=10.0)
-    except httpx.HTTPError:
-        return None
-    workspace_id = response.headers.get("x-databricks-org-id")
-    return str(workspace_id) if workspace_id is not None else None
-
-
-def derive_workspace(server_url: str) -> DerivedWorkspace | None:
-    """
-    Return the Databricks workspace fronting *server_url*, if any.
-
-    Runs the same unauthenticated detection as ``triune login`` locally
-    to seed the sandbox's ``~/.databrickscfg``.
-
-    :param server_url: The server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :returns: The derived workspace, or ``None`` when the server is
-        unreachable or not Databricks-fronted (accounts / OIDC /
-        header-auth servers need no Databricks cfg).
-    """
-    # Deferred import: cli.py transitively imports this module at
-    # startup, so a top-level import would be a cycle. The classifier
-    # is cli-private; promoting it to a shared module is follow-up.
-    from triune.cli import _databricks_workspace_login_target
-
-    probe = _probe_server(server_url)
-    if probe is None:
-        return None
-    host = _databricks_workspace_login_target(server_url, probe)
-    if host is None:
-        return None
-    return DerivedWorkspace(host=host, workspace_id=_workspace_org_id(host))
-
-
-def login_app_oauth_in_sandbox(
-    launcher: SandboxLauncher,
-    sandbox_id: str,
-    *,
-    server_url: str | None,
-    workspace: DerivedWorkspace | None,
-    skip: bool = False,
-) -> None:
-    """
-    Log the sandbox in to *server_url* by running ``triune login``
-    **inside the sandbox**, driving the browser step from the local
-    machine.
-
-    Databricks Apps require workspace OAuth tokens for HTTP and WebSocket
-    connections and reject workspace PATs. ``triune login``
-    probes *server_url*, discovers the fronting workspace
-    from the probe response, mints a workspace OAuth grant (running
-    ``databricks auth login --host <workspace>`` when no cached grant
-    verifies), and stores a pointer record so ``triune host`` and
-    runners mint fresh workspace tokens for this server automatically.
-    No Databricks profile is created or consulted.
-
-    The sandbox is headless, so when the login needs a browser this:
-
-    1. runs ``triune login <server_url>`` inside the sandbox over a
-       PTY;
-    2. reads the dynamically-chosen loopback callback port back from the
-       printed authorize URL;
-    3. forwards ``localhost:<port>`` on the local machine into the
-       sandbox (and waits for it to bind) so the browser's OAuth
-       redirect reaches the in-sandbox listener; and
-    4. opens the authorize URL in the local browser.
-
-    When the in-sandbox login completes without printing an authorize
-    URL (a cached workspace grant verified against the server), the
-    browser steps are skipped and success is read from the exit code.
-
-    The sandbox ends up the sole holder of its OAuth grant — nothing is
-    shipped from the laptop — which sidesteps CLI-version cache-format
-    skew, OS-keyring storage, and single-use refresh-token rotation.
-
-    For Databricks-fronted servers (*workspace* is not ``None``), the
-    sandbox's ``~/.databrickscfg`` is first RESET to exactly one
-    ``[DEFAULT]`` entry naming the fronting workspace. Both halves
-    matter: the image's baked PAT must go — host-keyed credential
-    resolution prefers a host-matching cfg credential, and the Apps
-    edge 302s PATs, so it shadows the OAuth grant the login mints —
-    and a host entry must exist, because ``databricks auth login``
-    stalls on an interactive profile-name prompt when the cfg has no
-    entry for its host. The credential-less entry resolves through
-    the ``databricks-cli`` token cache (the minted grant), which also
-    serves in-sandbox workspace API calls, so nothing is lost with
-    the PAT.
-
-    :param launcher: The provider's launcher. Must support
-        ``forward_local_port`` (providers without it raise
-        ``SandboxCapabilityError`` naming the ``--no-auth`` escape
-        hatch).
-    :param sandbox_id: Target sandbox, e.g. ``"fast-tarantula-6030"``.
-    :param server_url: Triune server URL to log in to, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``. Required
-        unless *skip*.
-    :param workspace: The workspace fronting *server_url*, from
-        :func:`derive_workspace`. When ``None``, skip the cfg seed and use
-        the server's native login flow.
-    :param skip: When ``True``, skip authentication entirely (the
-        ``--no-auth`` escape hatch).
-    :raises click.ClickException: If *server_url* is missing, the
-        forward fails to bind, or the in-sandbox login exits non-zero.
-    """
-    if skip:
-        click.echo("▸ Skipping the in-sandbox server login")
-        return
-    # Fail fast for providers that can't bridge the OAuth callback port
-    # (e.g. Modal) — BEFORE validating flags or touching the sandbox, so
-    # the user gets the --no-auth hint instead of a misleading error
-    # from a doomed in-sandbox login.
-    if not launcher.capabilities.local_port_forward:
-        raise launcher.forward_capability_error()
-    if server_url is None:
-        raise click.ClickException(
-            "The in-sandbox login needs the server URL — pass --server, or --no-auth to skip."
-        )
-
-    from triune.util.server_url import display_server_url
-
-    click.echo(f"▸ Logging sandbox '{sandbox_id}' in to {display_server_url(server_url)}")
-    if workspace is not None:
-        # Reset ~/.databrickscfg to exactly one [DEFAULT] entry shaped
-        # like what `databricks auth login` itself writes (host +
-        # auth_type + workspace_id) — see the docstring for why the
-        # baked PAT must go AND a host entry must exist. auth_type =
-        # databricks-cli pins the profile to the CLI token cache, so
-        # credential resolution can't wander to another strategy and
-        # miss the grant the login mints. Deterministic full reset
-        # (not a surgical edit): leftover image keys would pin the
-        # profile to the dead PAT instead. Idempotent; also replaces
-        # the image's read-only-mount symlink with a real file.
-        click.echo(f"  → seeding ~/.databrickscfg with workspace {workspace.host}")
-        cfg_lines = [f"host = {workspace.host}", "auth_type = databricks-cli"]
-        if workspace.workspace_id is not None:
-            cfg_lines.append(f"workspace_id = {workspace.workspace_id}")
-        cfg_body = "[DEFAULT]\n" + "\n".join(cfg_lines) + "\n"
-        launcher.run(
-            sandbox_id,
-            f"rm -f ~/.databrickscfg && printf '%s' {shlex.quote(cfg_body)} > ~/.databrickscfg",
-        )
-    login = launcher.stream_exec(
-        sandbox_id,
-        f"triune login {shlex.quote(server_url)}",
-        pty=True,
-    )
-    try:
-        _complete_browser_login(launcher, sandbox_id, login)
-    finally:
-        login.close()
-
-
-def _complete_browser_login(
-    launcher: SandboxLauncher,
-    sandbox_id: str,
-    login: RemoteProcess,
-) -> None:
-    """
-    Drive the browser half of an in-sandbox ``triune login``.
-
-    Reads the authorize URL off the login process's output, bridges the
-    URL's dynamically-chosen loopback callback port into the sandbox,
-    opens the URL in the local browser, and waits for the login to
-    finish. A login that completes without printing an authorize URL
-    (cached workspace grant verified) skips the browser steps entirely
-    — success vs. failure is then read from the exit code alone.
-
-    :param launcher: The provider's launcher (supplies the port
-        forward).
-    :param sandbox_id: Sandbox the login process is running in.
-    :param login: The streaming in-sandbox login process; the caller
-        owns its cleanup.
-    :raises click.ClickException: If the forward fails or the login
-        exits non-zero.
-    """
-    url = _read_login_url(login.lines)
-    if url is None:
-        # No browser needed: `triune login` verified a cached
-        # workspace grant against the server (or failed before the
-        # browser step — the exit code tells which).
-        returncode = login.wait()
-        if returncode != 0:
-            raise click.ClickException(
-                f"`{cli_invocation()} login` inside sandbox '{sandbox_id}' exited "
-                f"with code {returncode} before printing a verification "
-                "URL. Run it inside the sandbox manually to debug."
-            )
-        click.echo("  → cached workspace credentials accepted; no browser login needed")
-        return
-    port = _loopback_port_from_authorize_url(url)
-    # Stand up (and confirm) the forward BEFORE revealing the URL so
-    # the browser redirect can't race ahead of the tunnel.
-    with launcher.forward_local_port(sandbox_id, port):
-        click.echo("  → Opening the OAuth URL in your browser. If it doesn't open, visit:")
-        click.echo(f"    {url}")
-        click.echo(
-            "  → On a headless host? Forward the callback port to your "
-            f"laptop too: `ssh -L {port}:localhost:{port} -N <this-host>`."
-        )
-        webbrowser.open(url)
-        _drain_login_output(login.lines)
-        returncode = login.wait()
-        if returncode != 0:
-            raise click.ClickException(
-                f"`{cli_invocation()} login` inside sandbox '{sandbox_id}' "
-                f"exited with code {returncode}."
-            )
 
 
 # ── Host registration ──────────────────────────────────
@@ -636,11 +250,7 @@ def connect_sandbox_host(
     The remote command holds a WebSocket open until interrupted —
     Ctrl-C tears down the foreground transport and the remote process.
 
-    The remote command is always the bare ``triune host --server
-    <url>``: ``triune host`` no longer takes a ``--profile`` flag
-    — it resolves credentials itself, via a stored
-    ``triune login`` token or the sandbox's ambient Databricks
-    credentials.
+    Run ``triune login`` in the sandbox first if sign-in is required.
 
     When *host_name* is set, the sandbox's
     ``~/.triune/config.yaml`` is updated so the host registers
@@ -650,22 +260,20 @@ def connect_sandbox_host(
 
     :param launcher: The provider's launcher.
     :param sandbox_id: Target sandbox.
-    :param server_url: Triune App URL the runner registers with.
+    :param server_url: Triune server URL, including any reverse proxy path.
     :param host_name: Optional override for the host's registered
         name. ``None`` keeps whatever's already in the sandbox's
         config.yaml (usually ``socket.gethostname()``).
     :raises click.ClickException: If the remote command exits non-zero.
     """
-    from triune.util.server_url import display_server_url
-
-    click.echo(
-        f"▸ Registering sandbox '{sandbox_id}' as a host with {display_server_url(server_url)}"
-    )
-    # The executed command keeps the wire URL — it must work verbatim in-sandbox.
+    server = ServerUrl(api_base=server_url)
+    click.echo(f"▸ Registering sandbox '{sandbox_id}' as a host with {server.display}")
     if host_name is not None:
         set_sandbox_host_name(launcher, sandbox_id, host_name)
     click.echo(f"  → running `{cli_invocation()} host` in the sandbox (Ctrl-C to detach)")
-    returncode = launcher.exec_foreground(sandbox_id, f"triune host --server {server_url}")
+    returncode = launcher.exec_foreground(
+        sandbox_id, f"triune host --server {shlex.quote(server.api_base)}"
+    )
     if returncode != 0:
         raise click.ClickException(
             f"`{cli_invocation()} host` on sandbox '{sandbox_id}' exited with code {returncode}."
@@ -680,43 +288,23 @@ def bootstrap_sandbox_host(
     *,
     sandbox_id: str | None,
     sandbox_name: str,
-    server_url: str | None,
-    workspace: DerivedWorkspace | None,
+    server_url: str,
     repo_root: Path,
-    skip_auth: bool,
 ) -> str:
     """
-    Run the full sandbox-host bootstrap end-to-end.
-
-    Six steps: provider preflight → provision or attach sandbox →
-    keep-alive → build wheels → ship wheels → ``triune login``
-    inside the sandbox.
+    Prepare the sandbox and install the wheels without changing authentication.
 
     :param launcher: The provider's launcher.
     :param sandbox_id: Existing sandbox id to attach to, or ``None`` to
         provision a new one.
     :param sandbox_name: Label for a new sandbox (ignored when
         *sandbox_id* is set).
-    :param server_url: Triune server URL the sandbox logs in to.
-        Required unless *skip_auth*.
-    :param workspace: The workspace fronting *server_url*, from
-        :func:`derive_workspace` (the CLI derives once per command).
-        ``None`` when the server is not Databricks-fronted.
+    :param server_url: Target server address, validated before provisioning.
     :param repo_root: Path to the triune repo checkout.
-    :param skip_auth: When ``True``, skip the in-sandbox login.
     :returns: The sandbox id (the one we created or attached to).
     :raises click.ClickException: Propagated from any failing step.
-    :raises SandboxCapabilityError: Immediately (before any remote
-        work) when auth is requested but the provider cannot forward
-        the OAuth callback port — pass ``skip_auth`` for such
-        providers (the CLI does this automatically).
     """
-    # The login step is last; check its one hard capability requirement
-    # up front so a misconfigured call fails before the wheel build and
-    # ship already ran. (The CLI skips auth automatically for providers
-    # without the capability; this backstops programmatic callers.)
-    if not skip_auth and not launcher.capabilities.local_port_forward:
-        raise launcher.forward_capability_error()
+    ServerUrl(api_base=server_url)
     launcher.prepare()
     if sandbox_id is None:
         sandbox_id = launcher.provision(sandbox_name)
@@ -731,11 +319,4 @@ def bootstrap_sandbox_host(
         pypi_proxy=launcher.wheel_build_index_url,
     )
     ship_wheels(launcher, sandbox_id, wheels_tgz=wheels_tgz)
-    login_app_oauth_in_sandbox(
-        launcher,
-        sandbox_id,
-        server_url=server_url,
-        workspace=workspace,
-        skip=skip_auth,
-    )
     return sandbox_id

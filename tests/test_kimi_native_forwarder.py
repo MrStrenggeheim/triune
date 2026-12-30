@@ -239,7 +239,7 @@ class TestRowToItem:
         """Pinned Kimi Code 0.34.0 ``usage.record`` shape → a usage item."""
         row = {
             "type": "usage.record",
-            "model": "kimi-k3-databricks",
+            "model": "kimi-k3-alias",
             "usage": {
                 "inputOther": 2975,
                 "output": 76,
@@ -258,7 +258,7 @@ class TestRowToItem:
             "cache_read": 17920,
             "cache_creation": 0,
         }
-        assert item.model == "kimi-k3-databricks"
+        assert item.model == "kimi-k3-alias"
         assert item.time_ms == 1786275843173
         assert item.response_id == "kimi:usage:7"
 
@@ -269,7 +269,7 @@ class TestRowToItem:
         """Only turn-scoped records carry the session's own spend."""
         row = {
             "type": "usage.record",
-            "model": "kimi-k3-databricks",
+            "model": "kimi-k3-alias",
             "usage": {"inputOther": 10, "output": 1, "inputCacheRead": 0, "inputCacheCreation": 0},
             "usageScope": "aggregate",
             "time": 1786275843173,
@@ -295,7 +295,7 @@ class TestRowToItem:
             }
             row: dict[str, object] = {
                 "type": "usage.record",
-                "model": "kimi-k3-databricks",
+                "model": "kimi-k3-alias",
                 "usage": usage,
                 "usageScope": "turn",
                 "time": 1786275843173,
@@ -331,24 +331,24 @@ class TestRowToItem:
             "type": "llm.request",
             "kind": "loop",
             "provider": "openai",
-            "model": "system.ai.kimi-k3",
-            "modelAlias": "kimi-k3-databricks",
+            "model": "custom/kimi-k3",
+            "modelAlias": "kimi-k3-alias",
             "maxTokens": 65536,
             "time": 1786190562670,
         }
         item = _row_to_item(2, row)
         assert item is not None
         assert item.kind == "model"
-        assert item.model == "system.ai.kimi-k3"
+        assert item.model == "custom/kimi-k3"
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2a198e52022b1"
     )
     def test_llm_request_falls_back_to_alias(self) -> None:
-        row: dict[str, object] = {"type": "llm.request", "modelAlias": "kimi-k3-databricks"}
+        row: dict[str, object] = {"type": "llm.request", "modelAlias": "kimi-k3-alias"}
         item = _row_to_item(0, row)
         assert item is not None
-        assert item.model == "kimi-k3-databricks"
+        assert item.model == "kimi-k3-alias"
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9408def6766bea"
@@ -552,12 +552,12 @@ class TestReadNewIncremental:
     def test_usage_state_round_trip(self, tmp_path: Path) -> None:
         state = _UsageState(
             totals={"input_other": 100, "output": 20, "cache_read": 50, "cache_creation": 5},
-            model="system.ai.kimi-k3",
-            posted_model="system.ai.kimi-k3",
+            model="custom/kimi-k3",
+            posted_model="custom/kimi-k3",
             context_tokens=150,
             billed={"/x/wire.jsonl": 42},
             by_model={
-                "system.ai.kimi-k3": _segment(
+                "custom/kimi-k3": _segment(
                     input_other=100, output=20, cache_read=50, cache_creation=5
                 )
             },
@@ -578,7 +578,7 @@ class TestReadNewIncremental:
         totals = {"input_other": 100, "output": 20, "cache_read": 0, "cache_creation": 0}
         _write_usage_state(
             tmp_path,
-            _UsageState(totals=dict(totals), by_model={"system.ai.kimi-k3": _segment(**totals)}),
+            _UsageState(totals=dict(totals), by_model={"custom/kimi-k3": _segment(**totals)}),
         )
 
         clear_kimi_bridge_state(tmp_path)
@@ -611,7 +611,7 @@ def _usage_row(
     output: int = 0,
     cache_read: int = 0,
     cache_creation: int = 0,
-    model: str = "kimi-k3-databricks",
+    model: str = "kimi-k3-alias",
     time_ms: int = 1786275843173,
 ) -> dict[str, object]:
     """A pinned-schema ``usage.record`` wire row."""
@@ -636,7 +636,7 @@ def _usage_item(
     output: int = 0,
     cache_read: int = 0,
     cache_creation: int = 0,
-    model: str = "kimi-k3-databricks",
+    model: str = "kimi-k3-alias",
     time_ms: int = 1786275843173,
 ) -> KimiWireItem:
     item = _row_to_item(
@@ -676,11 +676,11 @@ def _valid_usage_payload() -> dict:
     """The canonical on-disk usage-state shape the writer emits."""
     return {
         "totals": {"input_other": 10, "output": 2, "cache_read": 3, "cache_creation": 0},
-        "model": "system.ai.kimi-k3",
-        "posted_model": "system.ai.kimi-k3",
+        "model": "custom/kimi-k3",
+        "posted_model": "custom/kimi-k3",
         "context_tokens": 13,
         "billed": {"/w/a": 5},
-        "by_model": {"system.ai.kimi-k3": _segment(input_other=10, output=2, cache_read=3)},
+        "by_model": {"custom/kimi-k3": _segment(input_other=10, output=2, cache_read=3)},
     }
 
 
@@ -736,7 +736,7 @@ class TestUsageSync:
             "cumulative_cache_read_input_tokens": 17920,
             "cumulative_output_tokens": 160 + 76,
             "context_tokens": 2975 + 17920,
-            "model": "kimi-k3-databricks",
+            "model": "kimi-k3-alias",
         }
 
     @pytest.mark.asyncio
@@ -752,7 +752,7 @@ class TestUsageSync:
         _no_window(monkeypatch)
         client = _RecordingClient()
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
 
         sync.record(_usage_item(1, input_other=10, output=1), wire="/w/a")
         await sync.sync(client)
@@ -761,7 +761,7 @@ class TestUsageSync:
 
         posts = _usage_posts(client)
         assert len(posts) == 2
-        assert all(b["data"]["model"] == "system.ai.kimi-k3" for b in posts)
+        assert all(b["data"]["model"] == "custom/kimi-k3" for b in posts)
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -774,12 +774,10 @@ class TestUsageSync:
         client = _RecordingClient()
         sync = _sync(tmp_path)
 
-        sync.record(
-            _usage_item(1, input_other=10, output=1, model="kimi-k3-databricks"), wire="/w/a"
-        )
+        sync.record(_usage_item(1, input_other=10, output=1, model="kimi-k3-alias"), wire="/w/a")
         await sync.sync(client)
 
-        assert _usage_posts(client)[0]["data"]["model"] == "kimi-k3-databricks"
+        assert _usage_posts(client)[0]["data"]["model"] == "kimi-k3-alias"
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -822,15 +820,15 @@ class TestUsageSync:
         client = _RecordingClient()
         sync = _sync(tmp_path)
 
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         await sync.sync(client)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         await sync.sync(client)
 
         assert client.posts == [
             (
                 "http://ap/v1/sessions/conv_k/events",
-                {"type": "external_model_change", "data": {"model": "system.ai.kimi-k3"}},
+                {"type": "external_model_change", "data": {"model": "custom/kimi-k3"}},
             )
         ]
 
@@ -839,14 +837,14 @@ class TestUsageSync:
         client = _RecordingClient()
         sync = _sync(tmp_path)
 
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         await sync.sync(client)
-        sync.note_model("system.ai.kimi-k3-mini")
+        sync.note_model("custom/kimi-k3-mini")
         await sync.sync(client)
 
         assert [b["data"]["model"] for b in _model_posts(client)] == [
-            "system.ai.kimi-k3",
-            "system.ai.kimi-k3-mini",
+            "custom/kimi-k3",
+            "custom/kimi-k3-mini",
         ]
 
     @pytest.mark.asyncio
@@ -861,7 +859,7 @@ class TestUsageSync:
         monkeypatch.setattr(context_window, "find_model_context_window", lambda _m, **_kw: 262_144)
         client = _RecordingClient()
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
 
         sync.record(_usage_item(1, input_other=10, output=1), wire="/w/a")
         await sync.sync(client)
@@ -880,7 +878,7 @@ class TestUsageSync:
         _no_window(monkeypatch)
         client = _RecordingClient()
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
 
         sync.record(_usage_item(1, input_other=10, output=1), wire="/w/a")
         await sync.sync(client)
@@ -904,7 +902,7 @@ class TestUsageSync:
 
         monkeypatch.setattr(context_window, "find_model_context_window", _lookup)
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
 
         assert await sync._context_window() is None
         assert await sync._context_window() == 262_144
@@ -924,14 +922,14 @@ class TestUsageSync:
         client.fail_with = httpx.ConnectError("boom")
         sync = _sync(tmp_path)
 
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=10, output=1), wire="/w/a")
         await sync.sync(client)
         assert client.posts == []
 
         client.fail_with = None
         await sync.sync(client)
-        assert [b["data"]["model"] for b in _model_posts(client)] == ["system.ai.kimi-k3"]
+        assert [b["data"]["model"] for b in _model_posts(client)] == ["custom/kimi-k3"]
         assert _usage_posts(client)[0]["data"]["cumulative_input_tokens"] == 10
 
     @pytest.mark.asyncio
@@ -951,7 +949,7 @@ class TestUsageSync:
         _no_window(monkeypatch)
         client = _RecordingClient()
         first = _sync(tmp_path)
-        first.note_model("system.ai.kimi-k3")
+        first.note_model("custom/kimi-k3")
         first.record(
             _usage_item(1, input_other=100, output=20, cache_read=50, cache_creation=5),
             wire="/w/a",
@@ -973,7 +971,7 @@ class TestUsageSync:
         assert data["cumulative_cache_read_input_tokens"] == 50
         assert data["cumulative_output_tokens"] == 21
         # Attribution stays on the resolved llm.request model, not the alias.
-        assert data["model"] == "system.ai.kimi-k3"
+        assert data["model"] == "custom/kimi-k3"
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -1301,32 +1299,32 @@ class TestUsageSync:
             pytest.param(lambda p: p.pop("by_model"), id="by-model-missing"),
             pytest.param(lambda p: p.update(by_model={}), id="by-model-sum-mismatch"),
             pytest.param(
-                lambda p: p["by_model"].update({"": p["by_model"].pop("system.ai.kimi-k3")}),
+                lambda p: p["by_model"].update({"": p["by_model"].pop("custom/kimi-k3")}),
                 id="by-model-empty-key",
             ),
             pytest.param(
-                lambda p: p["by_model"]["system.ai.kimi-k3"].pop("cache_read"),
+                lambda p: p["by_model"]["custom/kimi-k3"].pop("cache_read"),
                 id="by-model-partial-segment",
             ),
             pytest.param(
-                lambda p: p["by_model"]["system.ai.kimi-k3"].pop("cost_usd"),
+                lambda p: p["by_model"]["custom/kimi-k3"].pop("cost_usd"),
                 id="segment-cost-missing",
             ),
             pytest.param(
-                lambda p: p["by_model"]["system.ai.kimi-k3"].update(cost_usd=-0.5),
+                lambda p: p["by_model"]["custom/kimi-k3"].update(cost_usd=-0.5),
                 id="segment-cost-negative",
             ),
             pytest.param(
-                lambda p: p["by_model"]["system.ai.kimi-k3"].update(cost_usd=float("nan")),
+                lambda p: p["by_model"]["custom/kimi-k3"].update(cost_usd=float("nan")),
                 id="segment-cost-nan",
             ),
             pytest.param(
-                lambda p: p["by_model"]["system.ai.kimi-k3"]["priced"].pop("output"),
+                lambda p: p["by_model"]["custom/kimi-k3"]["priced"].pop("output"),
                 id="segment-priced-partial",
             ),
             pytest.param(
                 # priced ahead of the tokens would under-price later deltas.
-                lambda p: p["by_model"]["system.ai.kimi-k3"]["priced"].update(input_other=999),
+                lambda p: p["by_model"]["custom/kimi-k3"]["priced"].update(input_other=999),
                 id="segment-priced-ahead",
             ),
         ],
@@ -1363,11 +1361,11 @@ class TestUsageSync:
         client = _RecordingClient()
         prior = _UsageState(
             totals={"input_other": 100, "output": 20, "cache_read": 0, "cache_creation": 0},
-            model="system.ai.kimi-k3",
-            posted_model="system.ai.kimi-k3",
+            model="custom/kimi-k3",
+            posted_model="custom/kimi-k3",
             context_tokens=42,
             billed={"/w/a": 5},
-            by_model={"system.ai.kimi-k3": _segment(input_other=100, output=20)},
+            by_model={"custom/kimi-k3": _segment(input_other=100, output=20)},
         )
         assert _write_usage_state(tmp_path, prior) is True
         on_disk = (tmp_path / "kimi_usage_state.json").read_text(encoding="utf-8")
@@ -1379,7 +1377,7 @@ class TestUsageSync:
         real_read = fwd._read_usage_state
         monkeypatch.setattr(fwd, "_read_usage_state", lambda _b: (None, False))
         sync = _sync(tmp_path, state=None, trusted=False)
-        sync.note_model("system.ai.kimi-k3-mini")
+        sync.note_model("custom/kimi-k3-mini")
         sync.record(_usage_item(9, input_other=999, output=99), wire="/w/b")
 
         # Nothing persisted: the recoverable on-disk state is untouched.
@@ -1391,7 +1389,7 @@ class TestUsageSync:
         # under its old value.
         monkeypatch.setattr(fwd, "_read_usage_state", real_read)
         await sync.sync(client)
-        assert [b["data"]["model"] for b in _model_posts(client)] == ["system.ai.kimi-k3-mini"]
+        assert [b["data"]["model"] for b in _model_posts(client)] == ["custom/kimi-k3-mini"]
         data = _usage_posts(client)[-1]["data"]
         assert data["cumulative_input_tokens"] == 100
         assert data["cumulative_output_tokens"] == 20
@@ -1415,7 +1413,7 @@ class TestUsageSync:
         client = _RecordingClient()
         prior = _UsageState(
             totals={"input_other": 100, "output": 20, "cache_read": 0, "cache_creation": 0},
-            by_model={"system.ai.kimi-k3": _segment(input_other=100, output=20)},
+            by_model={"custom/kimi-k3": _segment(input_other=100, output=20)},
         )
         assert _write_usage_state(tmp_path, prior) is True
 
@@ -1440,9 +1438,9 @@ class TestUsageSync:
         client = _RecordingClient()
         prior = _UsageState(
             totals={"input_other": 100, "output": 20, "cache_read": 0, "cache_creation": 0},
-            model="system.ai.kimi-k3",
-            posted_model="system.ai.kimi-k3",
-            by_model={"system.ai.kimi-k3": _segment(input_other=100, output=20)},
+            model="custom/kimi-k3",
+            posted_model="custom/kimi-k3",
+            by_model={"custom/kimi-k3": _segment(input_other=100, output=20)},
         )
         assert _write_usage_state(tmp_path, prior) is True
 
@@ -1451,7 +1449,7 @@ class TestUsageSync:
         real_read = fwd._read_usage_state
         monkeypatch.setattr(fwd, "_read_usage_state", lambda _b: (None, False))
         sync = _sync(tmp_path, state=None, trusted=False)
-        sync.note_model("system.ai.kimi-k3-mini")
+        sync.note_model("custom/kimi-k3-mini")
 
         monkeypatch.setattr(fwd, "_read_usage_state", real_read)
         client.fail_with = httpx.ConnectError("server down")
@@ -1461,8 +1459,8 @@ class TestUsageSync:
         state, trusted = _read_usage_state(tmp_path)
         assert trusted is True
         assert state is not None
-        assert state.model == "system.ai.kimi-k3-mini"
-        assert state.posted_model == "system.ai.kimi-k3"
+        assert state.model == "custom/kimi-k3-mini"
+        assert state.posted_model == "custom/kimi-k3"
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -1499,7 +1497,7 @@ class TestUsageSync:
             tmp_path,
             _UsageState(
                 totals={"input_other": 50, "output": 5, "cache_read": 0, "cache_creation": 0},
-                by_model={"system.ai.kimi-k3": _segment(input_other=50, output=5)},
+                by_model={"custom/kimi-k3": _segment(input_other=50, output=5)},
             ),
         )
         await sync.sync(client)
@@ -1557,20 +1555,20 @@ class TestUsageSync:
 
         _no_window(monkeypatch)
         rates = {
-            "system.ai.kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6),
-            "system.ai.kimi-k2.7": ModelPricing(input_per_token=0.95e-6, output_per_token=4e-6),
+            "custom/kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6),
+            "custom/kimi-k2.7": ModelPricing(input_per_token=0.95e-6, output_per_token=4e-6),
         }
         monkeypatch.setattr(context_window, "fetch_model_pricing", rates.get)
         client = _RecordingClient()
         sync = _sync(tmp_path)
 
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=1_000_000), wire="/w/a")
         await sync.sync(client)
         first = _usage_posts(client)[-1]["data"]
         assert first["cumulative_cost_usd"] == pytest.approx(3.00)
 
-        sync.note_model("system.ai.kimi-k2.7")
+        sync.note_model("custom/kimi-k2.7")
         sync.record(_usage_item(2, input_other=1_000_000), wire="/w/a")
         await sync.sync(client)
         second = _usage_posts(client)[-1]["data"]
@@ -1586,31 +1584,31 @@ class TestUsageSync:
         self, tmp_path: Path
     ) -> None:
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
-        sync.note_model("system.ai.kimi-k2.7")
+        sync.note_model("custom/kimi-k3")
+        sync.note_model("custom/kimi-k2.7")
 
-        sync.record(_usage_item(2, input_other=30, model="kimi-k3-databricks"), wire="/w/a")
-        sync.record(_usage_item(3, input_other=9, model="kimi-k2.7-databricks"), wire="/w/a")
+        sync.record(_usage_item(2, input_other=30, model="kimi-k3-alias"), wire="/w/a")
+        sync.record(_usage_item(3, input_other=9, model="kimi-k2.7-alias"), wire="/w/a")
 
         state, trusted = _read_usage_state(tmp_path)
         assert trusted is True and state is not None
-        assert state.by_model["system.ai.kimi-k3"]["input_other"] == 30
-        assert state.by_model["system.ai.kimi-k2.7"]["input_other"] == 9
+        assert state.by_model["custom/kimi-k3"]["input_other"] == 30
+        assert state.by_model["custom/kimi-k2.7"]["input_other"] == 9
 
     @pytest.mark.skipif(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-025f4a35f32320"
     )
     def test_wire_restart_discards_pending_model_attribution(self, tmp_path: Path) -> None:
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
 
         sync.note_wire_restarted("/w/a")
-        sync.note_model("system.ai.kimi-k2.7")
+        sync.note_model("custom/kimi-k2.7")
         sync.record(_usage_item(1, input_other=9), wire="/w/a")
 
         state, trusted = _read_usage_state(tmp_path)
         assert trusted is True and state is not None
-        assert state.by_model == {"system.ai.kimi-k2.7": _segment(input_other=9)}
+        assert state.by_model == {"custom/kimi-k2.7": _segment(input_other=9)}
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -1627,12 +1625,12 @@ class TestUsageSync:
         from triune.llms.context_window import ModelPricing
 
         _no_window(monkeypatch)
-        rates = {"system.ai.kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6)}
+        rates = {"custom/kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6)}
         monkeypatch.setattr(context_window, "fetch_model_pricing", rates.get)
         client = _RecordingClient()
         sync = _sync(tmp_path)
 
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=100), wire="/w/a")
         sync.note_model("totally-uncatalogued")
         sync.record(_usage_item(2, input_other=50), wire="/w/a")
@@ -1656,20 +1654,20 @@ class TestUsageSync:
 
         _no_window(monkeypatch)
         rates = {
-            "system.ai.kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6),
-            "system.ai.kimi-k2.7": ModelPricing(input_per_token=0.95e-6, output_per_token=4e-6),
+            "custom/kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=15e-6),
+            "custom/kimi-k2.7": ModelPricing(input_per_token=0.95e-6, output_per_token=4e-6),
         }
         monkeypatch.setattr(context_window, "fetch_model_pricing", rates.get)
         client = _RecordingClient()
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=1_000_000), wire="/w/a")
 
         state, trusted = _read_usage_state(tmp_path)
         assert trusted is True and state is not None
-        assert state.by_model == {"system.ai.kimi-k3": _segment(input_other=1_000_000)}
+        assert state.by_model == {"custom/kimi-k3": _segment(input_other=1_000_000)}
         resumed = _sync(tmp_path, state=state)
-        resumed.note_model("system.ai.kimi-k2.7")
+        resumed.note_model("custom/kimi-k2.7")
         resumed.record(_usage_item(2, input_other=1_000_000), wire="/w/a")
         await resumed.sync(client)
         assert _usage_posts(client)[-1]["data"]["cumulative_cost_usd"] == pytest.approx(3.95)
@@ -1708,12 +1706,10 @@ class TestUsageSync:
         monkeypatch.setattr(
             context_window,
             "fetch_model_pricing",
-            {
-                "system.ai.kimi-k3": ModelPricing(input_per_token=old_rate, output_per_token=0.0)
-            }.get,
+            {"custom/kimi-k3": ModelPricing(input_per_token=old_rate, output_per_token=0.0)}.get,
         )
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=1_000_000), wire="/w/a")
         await sync.sync(client)
         assert _usage_posts(client)[-1]["data"]["cumulative_cost_usd"] == pytest.approx(
@@ -1724,9 +1720,7 @@ class TestUsageSync:
         monkeypatch.setattr(
             context_window,
             "fetch_model_pricing",
-            {
-                "system.ai.kimi-k3": ModelPricing(input_per_token=new_rate, output_per_token=0.0)
-            }.get,
+            {"custom/kimi-k3": ModelPricing(input_per_token=new_rate, output_per_token=0.0)}.get,
         )
         state, trusted = _read_usage_state(tmp_path)
         assert trusted is True and state is not None
@@ -1750,10 +1744,10 @@ class TestUsageSync:
 
         _no_window(monkeypatch)
         client = _RecordingClient()
-        rates = {"system.ai.kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=0.0)}
+        rates = {"custom/kimi-k3": ModelPricing(input_per_token=3e-6, output_per_token=0.0)}
         monkeypatch.setattr(context_window, "fetch_model_pricing", rates.get)
         sync = _sync(tmp_path)
-        sync.note_model("system.ai.kimi-k3")
+        sync.note_model("custom/kimi-k3")
         sync.record(_usage_item(1, input_other=1_000_000), wire="/w/a")
         await sync.sync(client)
         assert _usage_posts(client)[-1]["data"]["cumulative_cost_usd"] == pytest.approx(3.00)
@@ -1776,7 +1770,7 @@ class TestUsageSync:
         monkeypatch.setattr(
             context_window,
             "fetch_model_pricing",
-            {"system.ai.kimi-k3": ModelPricing(input_per_token=9e-6, output_per_token=0.0)}.get,
+            {"custom/kimi-k3": ModelPricing(input_per_token=9e-6, output_per_token=0.0)}.get,
         )
         state2, _trusted2 = _read_usage_state(tmp_path)
         assert state2 is not None
@@ -1793,10 +1787,10 @@ class TestUsageSync:
     def test_record_without_llm_request_attributes_to_alias(self, tmp_path: Path) -> None:
         """Before any llm.request, the record's own alias keys the segment."""
         sync = _sync(tmp_path)
-        sync.record(_usage_item(1, input_other=10, model="kimi-k3-databricks"), wire="/w/a")
+        sync.record(_usage_item(1, input_other=10, model="kimi-k3-alias"), wire="/w/a")
         state, _trusted = _read_usage_state(tmp_path)
         assert state is not None
-        assert set(state.by_model) == {"kimi-k3-databricks"}
+        assert set(state.by_model) == {"kimi-k3-alias"}
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
@@ -3016,6 +3010,7 @@ class _FakeAsyncClient:
 
     def __init__(self, *, fail_usage_posts: int = 0) -> None:
         self.posts: list[dict] = []
+        self.headers: list[dict] = []
         self.fail_usage_posts = fail_usage_posts
 
     async def __aenter__(self) -> _FakeAsyncClient:
@@ -3025,7 +3020,7 @@ class _FakeAsyncClient:
         return False
 
     async def post(self, url: str, *, headers: dict, json: dict) -> httpx.Response:
-        del headers
+        self.headers.append(dict(headers))
         if json.get("type") == "external_session_usage" and self.fail_usage_posts > 0:
             self.fail_usage_posts -= 1
             raise httpx.ConnectError("boom")
@@ -3059,7 +3054,7 @@ async def _drive_loop(
     task = asyncio.create_task(
         forward_kimi_wire_to_session(
             base_url="http://ap",
-            headers={},
+            headers={"Authorization": "Bearer session-token", "X-Triune-Installation-Id": "old"},
             session_id="conv_loop",
             bridge_dir=bridge_dir,
             kimi_home=home,
@@ -3079,6 +3074,31 @@ async def _drive_loop(
 
 
 class TestForwardLoopUsage:
+    @pytest.mark.parametrize("routing", ["0", "1"])
+    async def test_forwarder_respects_current_routing_and_telemetry_settings(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, routing: str
+    ) -> None:
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", routing)
+        monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "runner-host")
+        monkeypatch.setenv("DO_NOT_TRACK", "1")
+        home = tmp_path / "home"
+        bridge = tmp_path / "bridge"
+        bridge.mkdir()
+        _loop_wire(home, [_prompt_row(), _usage_row(input_other=42, output=7)])
+        client = _FakeAsyncClient()
+        await _drive_loop(
+            monkeypatch,
+            bridge_dir=bridge,
+            home=home,
+            client=client,
+            launch_epoch_ms=0,
+            until=lambda: any(post["type"] == "external_session_usage" for post in client.posts),
+        )
+        expected = {"Authorization": "Bearer session-token"}
+        if routing == "1":
+            expected["X-Triune-Slice-Key"] = "runner-host"
+        assert client.headers and all(headers == expected for headers in client.headers)
+
     @pytest.mark.asyncio
     async def test_dead_writer_stable_final_usage_without_newline_is_billed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -3091,7 +3111,7 @@ class TestForwardLoopUsage:
             home,
             [
                 _prompt_row(),
-                {"type": "llm.request", "kind": "loop", "model": "system.ai.kimi-k3"},
+                {"type": "llm.request", "kind": "loop", "model": "custom/kimi-k3"},
                 _usage_row(input_other=42, output=7, time_ms=now_ms),
             ],
         )
@@ -3129,7 +3149,7 @@ class TestForwardLoopUsage:
         totals = {"input_other": 100, "output": 20, "cache_read": 0, "cache_creation": 0}
         assert _write_usage_state(
             bridge,
-            _UsageState(totals=dict(totals), by_model={"system.ai.kimi-k3": _segment(**totals)}),
+            _UsageState(totals=dict(totals), by_model={"custom/kimi-k3": _segment(**totals)}),
         )
         client = _FakeAsyncClient()
         await _drive_loop(
@@ -3156,7 +3176,7 @@ class TestForwardLoopUsage:
             home,
             [
                 _prompt_row(),
-                {"type": "llm.request", "kind": "loop", "model": "system.ai.kimi-k3"},
+                {"type": "llm.request", "kind": "loop", "model": "custom/kimi-k3"},
                 _usage_row(input_other=42, output=7, time_ms=now_ms),
             ],
         )
@@ -3196,7 +3216,7 @@ class TestForwardLoopUsage:
         _loop_wire(
             home,
             [
-                {"type": "llm.request", "kind": "loop", "model": "system.ai.kimi-k3"},
+                {"type": "llm.request", "kind": "loop", "model": "custom/kimi-k3"},
                 _usage_row(input_other=42, output=7, time_ms=now_ms),
             ],
         )
@@ -3214,7 +3234,7 @@ class TestForwardLoopUsage:
         usage = next(b for b in client.posts if b["type"] == "external_session_usage")
         assert usage["data"]["cumulative_input_tokens"] == 42
         assert usage["data"]["cumulative_output_tokens"] == 7
-        assert usage["data"]["model"] == "system.ai.kimi-k3"
+        assert usage["data"]["model"] == "custom/kimi-k3"
         # The cursor advanced past the record even while its post was failing.
         state = _read_state(bridge)
         assert state is not None
@@ -3344,7 +3364,7 @@ class TestForwardLoopUsage:
         _loop_wire(
             home,
             [
-                {"type": "llm.request", "kind": "loop", "model": "system.ai.kimi-k3"},
+                {"type": "llm.request", "kind": "loop", "model": "custom/kimi-k3"},
                 _usage_row(input_other=42, output=7, time_ms=now_ms),
                 {
                     "type": "turn.prompt",

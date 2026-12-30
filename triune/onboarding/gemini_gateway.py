@@ -3,7 +3,6 @@
 
 from urllib.parse import urlsplit
 
-from triune.databricks_ai_gateway import _under_trusted_domain
 from triune.errors import ErrorCode, TriuneError
 
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com"
@@ -36,13 +35,6 @@ def validate_gemini_base_url(value: str) -> str:
             code=ErrorCode.INVALID_INPUT,
         )
     hostname = (parsed.hostname or "").rstrip(".")
-    if _under_trusted_domain(hostname):
-        raise TriuneError(
-            "Choose Databricks — profile for a Databricks workspace. "
-            "Its native Gemini API needs profile authentication and model-name mapping; "
-            "a workspace URL and API key cannot be used directly here.",
-            code=ErrorCode.INVALID_INPUT,
-        )
     if (
         hostname == "openai.com"
         or hostname.endswith(".openai.com")

@@ -2,13 +2,9 @@
 """Tests for the Policy type hierarchy and PolicyEngine."""
 
 import asyncio
-import sys
 import unittest
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.resources.examples._shared.rate_limit_policy import (
     max_tool_calls_per_turn,
@@ -207,6 +203,8 @@ class TestPromptPolicy(unittest.TestCase):
         self.assertEqual(result.set_labels, {})
 
     def test_prompt_policy_uses_configured_executor_spec(self):
+        from triune.spec.types import ProviderAuth
+
         captured = {}
 
         def make_executor(agent_def: AgentDef) -> MockExecutor:
@@ -226,7 +224,7 @@ class TestPromptPolicy(unittest.TestCase):
                     default_executor_spec=ExecutorSpec(
                         model="base-model",
                         harness="open-responses",
-                        profile="default-profile",
+                        auth=ProviderAuth(name="test-provider"),
                     ),
                     executor_factory=make_executor,
                 )
@@ -238,11 +236,21 @@ class TestPromptPolicy(unittest.TestCase):
                 ExecutorSpec(
                     model="policy-model",
                     harness="open-responses",
-                    profile="default-profile",
+                    auth=ProviderAuth(name="test-provider"),
                 ),
             )
 
         _run(_t())
+
+    def test_policy_harness_switch_does_not_forward_unrelated_credentials(self):
+        from triune.inner.policies import _merge_executor_specs
+        from triune.spec.types import ApiKeyAuth
+
+        default = ExecutorSpec(
+            harness="claude-sdk", auth=ApiKeyAuth(api_key="synthetic", base_url="https://example")
+        )
+        selected = ExecutorSpec(harness="codex", model="gpt-5.4")
+        self.assertEqual(_merge_executor_specs(default, selected), selected)
 
     def test_prompt_policy_loader_fields(self):
         from triune.inner.loader import load_agent_def

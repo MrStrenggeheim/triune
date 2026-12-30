@@ -25,6 +25,6 @@ class OidcAuthDebugMenuTest {
         assertNotNull(popup.menu.findItem(OidcAuthDebugMenu.CLEAR_SESSION_COOKIE))
         assertNotNull(popup.menu.findItem(OidcAuthDebugMenu.CLEAR_REFRESH_TOKEN))
         assertTrue(OidcAuthDebugMenu.handles(OidcAuthDebugMenu.CLEAR_REFRESH_TOKEN))
-        assertFalse(OidcAuthDebugMenu.handles(DatabricksAuthDebugMenu.CLEAR_SESSION_COOKIE))
+        assertFalse(OidcAuthDebugMenu.handles(android.R.id.home))
     }
 }

@@ -21,7 +21,7 @@ const {
   localServerHealthy,
   candidatePaths,
   resolveCliPath,
-  cliCommandParts,
+  cliEnvironment,
   parseJsonLoose,
   matchesServer,
   parseDaemonRecord,
@@ -47,34 +47,6 @@ describe("getCliStatus", () => {
   });
 });
 
-describe("cliCommandParts", () => {
-  it("keeps public CLI paths bare and adds fixed isaac argv without a shell", () => {
-    assert.deepEqual(cliCommandParts("/bin/triune"), {
-      executable: "/bin/triune",
-      prefixArgs: [],
-      displayName: "triune",
-    });
-    assert.deepEqual(
-      cliCommandParts({
-        executable: "/usr/local/bin/isaac",
-        prefixArgs: ["triune"],
-        displayName: "isaac triune",
-      }),
-      {
-        executable: "/usr/local/bin/isaac",
-        prefixArgs: ["triune"],
-        displayName: "isaac triune",
-      },
-    );
-  });
-
-  it("rejects malformed descriptors", () => {
-    assert.throws(() => cliCommandParts(null));
-    assert.throws(() => cliCommandParts({ executable: "", prefixArgs: ["triune"] }));
-    assert.throws(() => cliCommandParts({ executable: "/bin/isaac", prefixArgs: "triune" }));
-  });
-});
-
 describe("normalizeServerUrl", () => {
   it("strips trailing slashes and trims", () => {
     assert.equal(normalizeServerUrl("https://x.com/"), "https://x.com");
@@ -97,7 +69,7 @@ describe("isLoopbackServer", () => {
   });
 
   it("is false for remote hosts and junk", () => {
-    assert.equal(isLoopbackServer("https://example.databricksapps.com"), false);
+    assert.equal(isLoopbackServer("https://team.example"), false);
     assert.equal(isLoopbackServer("not a url"), false);
   });
 });
@@ -147,13 +119,23 @@ describe("localServerHealthy", () => {
   }
 
   // A loopback server answering /health; resolves its port.
-  async function healthServer() {
-    const server = http.createServer((_req, res) => res.end("ok"));
+  async function healthServer(handler = (_req, res) => res.end("ok")) {
+    const server = http.createServer(handler);
     await new Promise((resolve) => {
       server.listen(0, "127.0.0.1", resolve);
     });
     return { server, port: server.address().port };
   }
+
+  it("rejects a redirect from the recorded health endpoint", async (t) => {
+    const { server, port } = await healthServer((req, res) => {
+      if (req.url === "/health") res.writeHead(302, { Location: "/other" });
+      res.end("ok");
+    });
+    t.after(() => server.close());
+    withPidfile(`${process.pid}\n${port}\n`);
+    assert.equal(await localServerHealthy(), null);
+  });
 
   it("is null without a pidfile", async () => {
     withPidfile(undefined);
@@ -394,6 +376,8 @@ describe("getHostConnectionFast — probe destination & token handling (S1)", ()
     // it. Even on a loopback probe (which would attach any available bearer),
     // the Authorization header stays absent when only the env var is set.
     process.env.TRIUNE_REMOTE_AUTH_TOKEN = "secret-token";
+    assert.equal(cliEnvironment().TRIUNE_REMOTE_AUTH_TOKEN, undefined);
+    assert.equal(process.env.TRIUNE_REMOTE_AUTH_TOKEN, "secret-token");
     const record = {
       pid: process.pid,
       target: "http://localhost:6767",
@@ -438,11 +422,10 @@ describe("probeServerAuth — /v1/me auth gate", () => {
     assert.equal(calls[0].init.redirect, "manual");
   });
 
-  it("returns not-authed for non-200 statuses (Databricks 302, opaque-redirect 0, 401)", async () => {
+  it("returns not-authed for non-200 statuses (302, opaque-redirect 0, 401)", async () => {
     mock.method(fs, "readFileSync", () => "{}");
     const url = "https://app.example.com";
 
-    // Databricks-edge 302 to the workspace OAuth page.
     mock.method(globalThis, "fetch", async () => ({ status: 302 }));
     assert.deepEqual(await probeServerAuth(url), { authed: false, reachable: true });
 
@@ -466,7 +449,7 @@ describe("probeServerAuth — /v1/me auth gate", () => {
     assert.deepEqual(res, { authed: false, reachable: false });
   });
 
-  it("attaches a stored session token, but none for a Databricks pointer", async () => {
+  it("attaches a stored session token only to its own server", async () => {
     const url = "https://app.example.com";
 
     // Session-token record → Authorization attached, so an authed OIDC/accounts
@@ -482,17 +465,7 @@ describe("probeServerAuth — /v1/me auth gate", () => {
     await probeServerAuth(url);
     assert.equal(seen.Authorization, "Bearer sess-123");
 
-    // Databricks pointer → no in-process token → no Authorization header (the
-    // unauthenticated probe correctly yields not-authed and defers to login).
-    mock.method(fs, "readFileSync", () =>
-      JSON.stringify({ [url]: { auth_type: "databricks", workspace_host: "https://ws" } }),
-    );
-    seen = undefined;
-    mock.method(globalThis, "fetch", async (_target, init) => {
-      seen = init.headers;
-      return { status: 302 };
-    });
-    await probeServerAuth(url);
+    await probeServerAuth("https://unrelated.example/");
     assert.equal(seen.Authorization, undefined);
   });
 

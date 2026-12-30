@@ -970,14 +970,14 @@ def test_run_turn_reports_wire_usage(monkeypatch: pytest.MonkeyPatch, tmp_path: 
                 "type": "llm.request",
                 "kind": "loop",
                 "provider": "openai",
-                "model": "system.ai.kimi-k3",
-                "modelAlias": "kimi-k3-databricks",
+                "model": "custom/kimi-k3",
+                "modelAlias": "kimi-k3-alias",
                 "maxTokens": 65536,
             },
             _usage_row(input_other=20559, output=160, time_ms=now_ms),
             {
                 "type": "usage.record",
-                "model": "kimi-k3-databricks",
+                "model": "kimi-k3-alias",
                 "usage": {
                     "inputOther": 2975,
                     "output": 76,
@@ -1005,7 +1005,7 @@ def test_run_turn_reports_wire_usage(monkeypatch: pytest.MonkeyPatch, tmp_path: 
         # The relay path accumulates total_tokens independently (never
         # derived), so it must be reported or the total stays 0 forever.
         "total_tokens": 20559 + 2975 + 160 + 76 + 17920 + 8,
-        "model": "system.ai.kimi-k3",
+        "model": "custom/kimi-k3",
     }
 
 
@@ -1260,15 +1260,15 @@ def test_run_turn_timeless_historical_request_cannot_stamp_new_usage(
                 {
                     "type": "llm.request",
                     "kind": "loop",
-                    "model": "system.ai.kimi-k3",
-                    "modelAlias": "kimi-k3-databricks",
+                    "model": "custom/kimi-k3",
+                    "modelAlias": "kimi-k3-alias",
                 },
                 # Its own usage row, pre-turn (gated out of billing).
                 _usage_row(input_other=999, output=99, time_ms=now_ms - 60_000),
                 # This turn's usage — its llm.request row went missing.
                 {
                     "type": "usage.record",
-                    "model": "kimi-k2.7-databricks",
+                    "model": "kimi-k2.7-alias",
                     "usage": {
                         "inputOther": 9,
                         "output": 1,
@@ -1289,7 +1289,7 @@ def test_run_turn_timeless_historical_request_cannot_stamp_new_usage(
     assert turn.usage["input_tokens"] == 9
     # The historical K3 request was consumed by ITS usage row; the counted
     # record's own model attributes these tokens.
-    assert turn.usage["model"] == "kimi-k2.7-databricks"
+    assert turn.usage["model"] == "kimi-k2.7-alias"
 
 
 @pytest.mark.skipif(
@@ -1399,14 +1399,16 @@ def test_run_turn_first_read_attributes_model_from_real_fixture(
     stay strictly time-gated.
     """
     fixture = Path(__file__).parent.parent / "fixtures" / "kimi_wire" / "completed.jsonl"
+    captured = [json.loads(line) for line in fixture.read_text(encoding="utf-8").splitlines()]
+    request = next(row for row in captured if row["type"] == "llm.request")
+    assert request["model"] != request["modelAlias"]
 
     def _write_restamped() -> None:
         # Built at spawn time so the re-stamped usage rows land inside the
         # turn window (matching real kimi, which writes them mid-turn).
         now_ms = int(time.time() * 1000)
         rows: list[dict[str, Any]] = []
-        for line in fixture.read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
+        for row in captured:
             if row.get("type") == "usage.record":
                 row["time"] = now_ms
             rows.append(row)
@@ -1420,8 +1422,7 @@ def test_run_turn_first_read_attributes_model_from_real_fixture(
     )
     turn = next(e for e in events if isinstance(e, TurnComplete))
     assert turn.usage is not None
-    # Provider-resolved id from llm.request, never the kimi-k3-databricks alias.
-    assert turn.usage["model"] == "system.ai.kimi-k3"
+    assert turn.usage["model"] == request["model"]
     assert turn.usage["input_tokens"] > 0
     assert turn.usage["output_tokens"] > 0
 
@@ -1446,7 +1447,7 @@ def test_run_turn_model_falls_back_to_usage_record(
     )
     turn = next(e for e in events if isinstance(e, TurnComplete))
     assert turn.usage is not None
-    assert turn.usage["model"] == "kimi-k3-databricks"
+    assert turn.usage["model"] == "kimi-k3-alias"
 
 
 @pytest.mark.skipif(
@@ -1465,7 +1466,7 @@ def test_run_turn_historical_request_model_does_not_override(
             {
                 "type": "llm.request",
                 "kind": "loop",
-                "model": "system.ai.stale-model",
+                "model": "custom/stale-model",
                 "modelAlias": "stale-alias",
                 "time": int(time.time() * 1000) - 1,
             }
@@ -1485,7 +1486,7 @@ def test_run_turn_historical_request_model_does_not_override(
     )
     turn = next(e for e in events if isinstance(e, TurnComplete))
     assert turn.usage is not None
-    assert turn.usage["model"] == "kimi-k3-databricks"
+    assert turn.usage["model"] == "kimi-k3-alias"
 
 
 def test_run_turn_survives_homeless_environment_when_seeding(
@@ -1546,7 +1547,7 @@ def test_sum_wire_usage_counts_valid_final_row_without_newline(tmp_path: Path) -
     assert totals is not None
     assert totals["input_tokens"] == 7
     assert totals["output_tokens"] == 2
-    assert model == "kimi-k3-databricks"
+    assert model == "kimi-k3-alias"
     assert offset == wire.stat().st_size
 
 
@@ -1562,7 +1563,7 @@ def test_sum_wire_usage_clears_stale_request_at_nonbillable_boundary(
     stale_request = {
         "type": "llm.request",
         "kind": "loop",
-        "model": "system.ai.stale-model",
+        "model": "custom/stale-model",
     }
     if boundary == "turn.ended":
         boundary_row: dict[str, Any] = {"type": "turn.ended", "reason": "failed"}
@@ -1580,13 +1581,13 @@ def test_sum_wire_usage_clears_stale_request_at_nonbillable_boundary(
 
     assert totals is not None
     assert totals["input_tokens"] == 7
-    assert model == "kimi-k3-databricks"
+    assert model == "kimi-k3-alias"
 
 
 def _usage_row(*, input_other: int, output: int, time_ms: int) -> dict[str, Any]:
     return {
         "type": "usage.record",
-        "model": "kimi-k3-databricks",
+        "model": "kimi-k3-alias",
         "usage": {
             "inputOther": input_other,
             "output": output,

@@ -60,8 +60,8 @@ ENV UV_FROZEN=1 \
     TRIUNE_TEST_TIMEOUT_SCALE=4
 
 # A best-effort smoke check of the auth, permission and policy tests; failures don't abort the build.
-# Other tests: `pytest <path> -m "not databricks"`.
+# Other tests: `pytest <path>`.
 RUN pytest tests/server/test_auth_mode.py tests/server/test_permissions.py \
         tests/server/test_public_sharing_policy.py tests/policies \
-        -m "not databricks" -q -p no:cacheprovider \
+        -q -p no:cacheprovider \
     || echo "WARNING: pytest reported failures"

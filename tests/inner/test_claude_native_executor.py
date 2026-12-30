@@ -1163,13 +1163,13 @@ async def test_run_turn_applies_routed_model_before_message_under_one_lock(
         del bridge_dir_arg, timeout_s
         calls.append(("message", content))
 
-    # No ucode profile at launch -> unknown baseline -> the routed model is
+    # No model selection at launch -> unknown baseline -> the routed model is
     # treated as a change and switched.
     monkeypatch.setattr(claude_native_executor, "read_launch_model", lambda _bridge: None)
     monkeypatch.setattr(
         claude_native_executor,
         "read_model_env",
-        lambda _bridge: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5"},
+        lambda _bridge: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-5"},
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
     monkeypatch.setattr(claude_native_executor, "inject_user_message", fake_inject_user_message)
@@ -1181,7 +1181,7 @@ async def test_run_turn_applies_routed_model_before_message_under_one_lock(
             messages=[{"role": "user", "content": "review this function"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-sonnet-5"),
+            config=ExecutorConfig(model="custom-claude-sonnet-5"),
         )
     ]
 
@@ -1222,8 +1222,8 @@ async def test_run_turn_uses_the_custom_model_slot_id_verbatim(
         claude_native_executor,
         "read_model_env",
         lambda _bridge: {
-            "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-4-6",
-            "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-sonnet-5",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-4-6",
+            "ANTHROPIC_CUSTOM_MODEL_OPTION": "custom-claude-sonnet-5",
         },
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
@@ -1240,11 +1240,11 @@ async def test_run_turn_uses_the_custom_model_slot_id_verbatim(
             messages=[{"role": "user", "content": "hi"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-sonnet-5"),
+            config=ExecutorConfig(model="custom-claude-sonnet-5"),
         )
     ]
 
-    assert slash_calls == ["/model databricks-claude-sonnet-5"]
+    assert slash_calls == ["/model custom-claude-sonnet-5"]
     assert events == [TurnComplete(response=None)]
 
 
@@ -1281,14 +1281,14 @@ async def test_run_turn_types_a_managed_picker_row_verbatim(
         claude_native_executor,
         "read_model_env",
         lambda _bridge: {
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-8[1m]",
-            "ANTHROPIC_DEFAULT_SONNET_MODEL": "system.ai.claude-sonnet-4-6[1m]",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "custom/claude-opus-4-8[1m]",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "custom/claude-sonnet-4-6[1m]",
         },
     )
     monkeypatch.setattr(
         claude_native_executor,
         "read_model_picker_values",
-        lambda _bridge: ["system.ai.claude-opus-4-8[1m]", "system.ai.glm-5-3"],
+        lambda _bridge: ["custom/claude-opus-4-8[1m]", "custom/glm-5-3"],
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
     monkeypatch.setattr(
@@ -1304,11 +1304,11 @@ async def test_run_turn_types_a_managed_picker_row_verbatim(
             messages=[{"role": "user", "content": "hi"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="system.ai.glm-5-3"),
+            config=ExecutorConfig(model="custom/glm-5-3"),
         )
     ]
 
-    assert slash_calls == ["/model system.ai.glm-5-3"]
+    assert slash_calls == ["/model custom/glm-5-3"]
     assert events == [TurnComplete(response=None)]
 
 
@@ -1353,7 +1353,7 @@ async def test_run_turn_skips_switch_for_untranslatable_model(
     monkeypatch.setattr(
         claude_native_executor,
         "read_model_env",
-        lambda _bridge: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8"},
+        lambda _bridge: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8"},
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
     monkeypatch.setattr(claude_native_executor, "inject_user_message", fake_inject_user_message)
@@ -1365,7 +1365,7 @@ async def test_run_turn_skips_switch_for_untranslatable_model(
             messages=[{"role": "user", "content": "hello"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-sonnet-5"),
+            config=ExecutorConfig(model="custom-claude-sonnet-5"),
         )
     ]
 
@@ -1396,7 +1396,7 @@ async def test_run_turn_skips_switch_when_the_family_pin_drifted(
     monkeypatch.setattr(
         claude_native_executor,
         "read_model_env",
-        lambda _bridge: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5"},
+        lambda _bridge: {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-5"},
     )
     monkeypatch.setattr(
         claude_native_executor,
@@ -1418,7 +1418,7 @@ async def test_run_turn_skips_switch_when_the_family_pin_drifted(
             messages=[{"role": "user", "content": "hello"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-opus-4-8"),
+            config=ExecutorConfig(model="custom-claude-opus-4-8"),
         )
     ]
 
@@ -1523,7 +1523,7 @@ async def test_run_turn_skips_model_switch_when_already_on_that_model(
     monkeypatch.setattr(
         claude_native_executor,
         "read_launch_model",
-        lambda _bridge: "databricks-claude-opus-4-8",
+        lambda _bridge: "custom-claude-opus-4-8",
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
     monkeypatch.setattr(claude_native_executor, "inject_user_message", fake_inject_user_message)
@@ -1535,7 +1535,7 @@ async def test_run_turn_skips_model_switch_when_already_on_that_model(
             messages=[{"role": "user", "content": "hello"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-opus-4-8"),
+            config=ExecutorConfig(model="custom-claude-opus-4-8"),
         )
     ]
 
@@ -1581,12 +1581,12 @@ async def test_a_routed_first_message_switches_the_model_exactly_once(
     monkeypatch.setattr(
         claude_native_executor,
         "read_launch_model",
-        lambda _bridge: "databricks-claude-sonnet-5",
+        lambda _bridge: "custom-claude-sonnet-5",
     )
     monkeypatch.setattr(
         claude_native_executor,
         "read_claude_status_model",
-        lambda _bridge: "claude-opus-4-8",
+        lambda _bridge: "custom-claude-opus-4-8",
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", fake_inject_slash_command)
     monkeypatch.setattr(claude_native_executor, "inject_user_message", fake_inject_user_message)
@@ -1598,7 +1598,7 @@ async def test_a_routed_first_message_switches_the_model_exactly_once(
             messages=[{"role": "user", "content": "hello"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-opus-4-8"),
+            config=ExecutorConfig(model="custom-claude-opus-4-8"),
         )
     ]
 
@@ -1729,7 +1729,7 @@ async def test_run_turn_reports_a_refused_routed_model_switch_as_undelivered(
     monkeypatch.setattr(
         claude_native_executor,
         "read_model_env",
-        lambda _bridge: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5"},
+        lambda _bridge: {"ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-5"},
     )
     monkeypatch.setattr(claude_native_executor, "inject_slash_command", refuse_slash_command)
     monkeypatch.setattr(claude_native_executor, "inject_user_message", record_message)
@@ -1746,7 +1746,7 @@ async def test_run_turn_reports_a_refused_routed_model_switch_as_undelivered(
             messages=[{"role": "user", "content": "review this function"}],
             tools=[],
             system_prompt="",
-            config=ExecutorConfig(model="databricks-claude-sonnet-5"),
+            config=ExecutorConfig(model="custom-claude-sonnet-5"),
         )
     ]
 
@@ -1883,7 +1883,7 @@ async def test_run_turn_keeps_the_pane_when_a_sign_in_prompt_blocks_delivery(
         raise ClaudeSignInPending(
             "Claude Code is waiting for a sign-in in this session's terminal, "
             "so the message was not delivered.",
-            title="Claude Code can't start until you sign in to Databricks",
+            title="Claude Code can't start until you sign in",
             remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD.",
         )
 
@@ -1908,8 +1908,8 @@ async def test_run_turn_keeps_the_pane_when_a_sign_in_prompt_blocks_delivery(
     assert len(events) == 1
     error = events[0]
     assert isinstance(error, ExecutorError)
-    assert error.code == "databricks_sign_in_pending"
-    assert error.title == "Claude Code can't start until you sign in to Databricks"
+    assert error.code == "sign_in_pending"
+    assert error.title == "Claude Code can't start until you sign in"
     assert error.remediation is not None
     assert "HQ7M-2KPD" in error.remediation
     # The gate failed before the prompt was typed: the message never reached Claude Code.

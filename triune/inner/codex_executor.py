@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import copy
 import json
 import logging
 import os
@@ -43,11 +42,6 @@ from typing import Any, Protocol, TypeAlias, cast
 from packaging.version import InvalidVersion, Version
 
 from triune._platform import resolve_cli_binary
-from triune.databricks_ai_gateway import (
-    CODEX_AGENT,
-    is_databricks_ai_gateway_url,
-    with_gateway_attribution,
-)
 from triune.errors import HarnessTransportClosedError
 from triune.harnesses.codex_egress import (
     CERTIFICATE_FAILURE_CODE,
@@ -69,13 +63,8 @@ from triune.inner.agent_env import clean_agent_env, declared_passthrough
 from triune.inner.prompt_history import render_blocks, render_history
 from triune.inner.resume import needs_replay
 from triune.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
-from triune.models import model_catalog
-from triune.models.codex_model_vocabulary import (
-    EXTENDED_CATALOG_MODELS,
-    EXTENDED_MODEL_DEFAULT_EFFORT,
-    EXTENDED_MODEL_EFFORTS,
-)
-from triune.models.model_fallbacks import CODEX_CATALOG_CLONE_SOURCE_SLUG, CODEX_DEFAULT_MODEL
+from triune.llms.routing import validate_model_route
+from triune.models.model_fallbacks import CODEX_DEFAULT_MODEL
 from triune.native import _native_forwarder_health as native_forwarder_health
 from triune.runtime.mcp_tool_result import decode_mcp_image_result
 from triune.spec.types import RetryPolicy
@@ -83,7 +72,6 @@ from triune.util.reasoning_effort import CODEX_EFFORTS, EFFORT_ALIASES, validate
 
 from . import _proc
 from ._subprocess_lifecycle import close_subprocess_transport, terminate_subprocess
-from .async_utils import run_sync_on_thread
 from .codex_goal_command import goal_objective_from_content as _goal_objective_from_content
 from .codex_goal_command import goal_objective_length_error as _goal_objective_length_error
 from .codex_staging import (
@@ -97,9 +85,6 @@ from .codex_worker import (
     CodexWorkerLaunch,
     prepare_codex_catalog_probe,
     prepare_codex_worker,
-)
-from .databricks_executor import (
-    _databricks_gateway_host,
 )
 from .datamodel import OSEnvSandboxSpec, OSEnvSpec
 from .executor import (
@@ -136,8 +121,6 @@ logger = logging.getLogger(__name__)
 
 # Default auth-token refresh cadence (ms) for the vendor-neutral gateway
 # transport when ``HARNESS_CODEX_GATEWAY_AUTH_REFRESH_INTERVAL_MS`` is unset.
-# Not Databricks-specific: the same fallback applies to any gateway producer
-# (Databricks Unity Gateway or a generic key/gateway provider).
 _GATEWAY_AUTH_REFRESH_MS = 900_000
 _GATEWAY_AUTH_TIMEOUT_MS = 15_000
 
@@ -529,8 +512,7 @@ def _unwrap_provider_error_json(text: str) -> str:
     Try to JSON-parse *text* and return its ``message`` field.
 
     Codex relays provider HTTP errors as a stringified JSON blob
-    (e.g. ``'{"error_code":"BAD_REQUEST","message":"..."}'`` from
-    Databricks gateway). Returning the raw string is technically
+    (e.g. ``'{"error_code":"BAD_REQUEST","message":"..."}'``). Returning the raw string is
     accurate but visually noisy; extracting the human-readable
     ``message`` field gives the user the actionable line directly.
 
@@ -742,17 +724,6 @@ def _clean_codex_env(extra_allow: Iterable[str] = ()) -> dict[str, str]:
         allow_exact=(
             "PYTHONUTF8",
             "OTEL_RESOURCE_ATTRIBUTES",
-            "DATABRICKS_BEARER",  # explicit CI/integration bearer used by auth.command
-            "DATABRICKS_CODEX_TOKEN",  # env_key in ~/.codex/config.toml's DB provider
-            # Service-principal M2M credentials, so a Databricks-gateway
-            # ``auth.command`` can mint an OAuth token from the SP on each
-            # refresh. Only DATABRICKS_BEARER survived before, forcing a
-            # pre-minted (expiring) token or an inlined secret; these let the
-            # standard client-credentials mint work on a non-interactive host.
-            # DATABRICKS_CONFIG_PROFILE / DATABRICKS_TOKEN are deliberately NOT
-            # here (they stay host secrets, gated behind env_passthrough).
-            "DATABRICKS_CLIENT_ID",
-            "DATABRICKS_CLIENT_SECRET",
             *_CODEX_TRIUNE_LAUNCH_ENV_VARS,
         ),
         deny_exact=_CODEX_ENV_DENY_EXACT,
@@ -1129,7 +1100,6 @@ def _populate_codex_home_config(
     *,
     minimal_config: bool | None = None,
     inject_hooks: bool = False,
-    extend_model_catalog: bool = False,
     supported_efforts: frozenset[str] = CODEX_EFFORTS,
     include_credentials: bool = True,
     required_brokered_probe: tuple[str, Path, OSEnvSpec] | None = None,
@@ -1174,10 +1144,6 @@ def _populate_codex_home_config(
         path instead — see :func:`write_codex_hooks_file`. Left ``False`` when
         no hooks are injected, so the user's file stays symlinked and a
         mid-session edit to it still takes effect.
-    :param extend_model_catalog: Replace codex's bundled model catalog with
-        its own catalog plus the gateway-only arms. Costs a ``codex debug
-        models`` probe, so it is reserved for Smart Routing sessions whose
-        turns/spawns can land on such an arm.
     :param include_credentials: Bridge host credential stores. Signer-backed
         workers set this to ``False`` because authentication stays exclusively
         in the trusted signer process.
@@ -1294,14 +1260,6 @@ def _populate_codex_home_config(
         shutil.copy2(source_file, dest_path)
         if filename == "config.toml":
             _normalize_copied_codex_effort(dest_path, supported_efforts=supported_efforts)
-            if extend_model_catalog:
-                # Routed turns and spawns can land on an arm codex's bundled
-                # catalog has no entry for, which it then refuses client-side.
-                catalog_path = write_codex_model_catalog(
-                    target_dir, codex_path=_find_codex_cli(), source_home=source_dir
-                )
-                if catalog_path is not None:
-                    set_codex_model_catalog_path(dest_path, catalog_path)
 
 
 def materialize_codex_provider_config(
@@ -1319,8 +1277,6 @@ def materialize_codex_provider_config(
 
     Built-in provider tables (e.g. ``[model_providers.amazon-bedrock]``) stay
     untouched: Codex rejects unsupported fields there by discarding the whole config.
-    Custom providers on a Databricks Unity Gateway also get the gateway's
-    usage-attribution ``http_headers``.
 
     :param codex_home: Private session ``CODEX_HOME`` directory.
     :param config_overrides: Pending Codex config override strings.
@@ -1385,12 +1341,6 @@ def materialize_codex_provider_config(
         provider_config["stream_max_retries"] = policy.max_retries
         if policy.timeout_per_request_s is not None:
             provider_config["stream_idle_timeout_ms"] = int(policy.timeout_per_request_s * 1000)
-        base_url = provider_config.get("base_url")
-        if isinstance(base_url, str) and is_databricks_ai_gateway_url(base_url):
-            headers = provider_config.get("http_headers")
-            provider_config["http_headers"] = with_gateway_attribution(
-                headers if isinstance(headers, Mapping) else None, CODEX_AGENT, base_url
-            )
 
     fd, tmp_name = tempfile.mkstemp(prefix="config.toml.", dir=str(codex_home))
     try:
@@ -1695,116 +1645,16 @@ def codex_router_session_id(env: Mapping[str, str] | None = None) -> str | None:
     return (source.get(CODEX_ROUTER_SESSION_ID_ENV_VAR) or "").strip() or None
 
 
-# Set for a session whose turns or spawns can land on a gateway arm codex's
-# bundled catalog has no entry for, i.e. any Smart Routing session. Carried in
-# the process env (not a launch argument) so the wrapped executor and the native
-# app-server read the same signal, and absent everywhere else — a plain codex
-# session keeps codex's own catalog and never pays the probe.
-CODEX_EXTENDED_CATALOG_ENV_VAR = "TRIUNE_CODEX_EXTENDED_MODEL_CATALOG"
-
-
-def codex_extended_catalog_env(enabled: bool) -> dict[str, str]:
-    """
-    Build the env that asks a codex process for the extended model catalog.
-
-    :param enabled: ``True`` for a Smart Routing session (pinned or
-        auto-harness).
-    :returns: Env-var overrides, empty when the catalog stays codex's own.
-    """
-    return {CODEX_EXTENDED_CATALOG_ENV_VAR: "1"} if enabled else {}
-
-
-def codex_extended_catalog_requested(env: Mapping[str, str] | None = None) -> bool:
-    """
-    Report whether this codex process should extend the model catalog.
-
-    :param env: Environment to read; ``None`` uses :data:`os.environ`.
-    :returns: ``True`` when the launch asked for the extended catalog.
-    """
-    source = os.environ if env is None else env
-    return (source.get(CODEX_EXTENDED_CATALOG_ENV_VAR) or "").strip() == "1"
-
-
-#: Triune's own per-session signals for a codex launch: the subagent-router
-#: rendezvous, its session id, and the extended-catalog request. The runner sets
-#: them in the harness process env, and the executor reads them back out of
-#: ``_clean_codex_env``'s filtered copy — so they must be allowed through it or
-#: both features silently never engage on the wrapped ``codex`` harness.
+# Keep the routing rendezvous and session ID through the worker environment filter.
 _CODEX_TRIUNE_LAUNCH_ENV_VARS: tuple[str, ...] = (
     CODEX_ROUTER_DIR_ENV_VAR,
     CODEX_ROUTER_SESSION_ID_ENV_VAR,
-    CODEX_EXTENDED_CATALOG_ENV_VAR,
 )
 
 
-# Catalog file written into the private codex-home, naming the models the
-# session's ``spawn_agent`` may target. See :func:`extended_model_catalog`.
 _CODEX_MODEL_CATALOG_FILENAME = "model_catalog.json"
 _BROKERED_MODEL_CATALOG_MAX_BYTES = 4 * 1024 * 1024
 _BROKERED_MODEL_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}\Z")
-# Entry a gateway-only model is cloned from: the cheapest current arm, so an
-# unset field inherits a sane current-generation value rather than a frozen one.
-_CATALOG_CLONE_SOURCE_SLUG = CODEX_CATALOG_CLONE_SOURCE_SLUG
-
-
-def extended_model_catalog(
-    catalog: dict[str, Any],
-    *,
-    clone_source: str = _CATALOG_CLONE_SOURCE_SLUG,
-) -> dict[str, Any] | None:
-    """
-    Add the routed arms codex's own catalog has no entry for.
-
-    Codex validates ``spawn_agent``'s ``model`` against this catalog before
-    the request leaves the CLI, so an arm absent from it cannot be spawned
-    however servable the gateway makes it — that is what blocked GLM
-    subagents. Each missing arm is cloned from *clone_source* and re-slugged
-    to the id the gateway serves it as, with its own effort ladder so codex
-    clamps the spawn instead of refusing it.
-
-    :param catalog: ``codex debug models`` output, i.e.
-        ``{"models": [{"slug": ..., ...}, ...]}``.
-    :param clone_source: Slug whose entry supplies every field the added
-        arms do not override.
-    :returns: A new catalog including the added arms, or ``None`` when
-        *catalog* is unusable or has nothing to add (so the caller can leave
-        codex on its own bundled catalog).
-    """
-    models = catalog.get("models")
-    if not isinstance(models, list) or not models:
-        return None
-    by_slug = {m.get("slug"): m for m in models if isinstance(m, dict)}
-    template = by_slug.get(clone_source)
-    if template is None:
-        return None
-    added: list[dict[str, Any]] = []
-    for bare, slug in EXTENDED_CATALOG_MODELS.items():
-        if slug in by_slug:
-            continue
-        efforts = EXTENDED_MODEL_EFFORTS.get(bare, ())
-        entry = copy.deepcopy(template)
-        entry.update(
-            {
-                "slug": slug,
-                "display_name": slug.rsplit(".", 1)[-1],
-                "visibility": "list",
-                "default_reasoning_level": EXTENDED_MODEL_DEFAULT_EFFORT.get(bare, "medium"),
-                "supported_reasoning_levels": [
-                    level
-                    for level in template.get("supported_reasoning_levels", [])
-                    if isinstance(level, dict) and level.get("effort") in efforts
-                ],
-                # Upsell/nux metadata describes the cloned arm, not this one.
-                "availability_nux": None,
-                "upgrade": None,
-            }
-        )
-        added.append(entry)
-    if not added:
-        return None
-    return {**catalog, "models": [*models, *added]}
-
-
 # Cached ``codex debug models`` result, keyed by (binary, CODEX_HOME). The
 # catalog is a property of the installed CLI, not of a session, so a successful
 # probe is paid once per host process rather than once per session.
@@ -1813,9 +1663,7 @@ _MODEL_CATALOG_CACHE: dict[tuple[str, str, int, int], dict[str, Any]] = {}
 # Failures are cached only briefly, keyed the same way and holding the
 # monotonic time the negative expires. Caching them forever turned one
 # transient 10s timeout — a loaded host, a cold binary — into "this host has no
-# catalog" for the life of the process, silently dropping the gateway-only arms
-# from every later session's ``spawn_agent``. Caching them not at all would pay
-# the full timeout per session on a genuinely broken CLI.
+# catalog for the life of the process.
 _MODEL_CATALOG_FAILURE_TTL_S = 60.0
 _MODEL_CATALOG_FAILURES: dict[tuple[str, str, int, int], float] = {}
 
@@ -1898,7 +1746,7 @@ def read_codex_model_catalog(
     (per-model prompts included) that a pinned copy would silently freeze.
 
     Blocking (it shells out with a timeout), so callers on the event loop must
-    reach it through a thread — see :func:`write_codex_model_catalog`.
+    reach it through a worker thread.
 
     :param codex_path: The codex binary.
     :param source_home: ``CODEX_HOME`` to resolve config from.
@@ -1960,53 +1808,12 @@ def _probe_codex_model_catalog(
     return cast(dict[str, Any], catalog)
 
 
-def write_codex_model_catalog(
-    target_dir: Path,
-    *,
-    codex_path: str | None,
-    source_home: Path,
-) -> Path | None:
-    """
-    Give the session a model catalog its ``spawn_agent`` can route across.
-
-    ``model_catalog_json`` REPLACES codex's bundled catalog rather than
-    merging into it (probed: a one-entry file leaves ``spawn_agent`` with
-    exactly that one model), so the file is codex's own catalog plus the
-    gateway-only arms — never a hand-written list.
-
-    Every failure returns ``None`` and leaves the session on codex's bundled
-    catalog: a spawn that cannot reach GLM beats a session that will not
-    start.
-
-    :param target_dir: The per-session private ``CODEX_HOME``.
-    :param codex_path: The codex binary, or ``None`` when unresolved.
-    :param source_home: ``CODEX_HOME`` the probe should resolve config from.
-    :returns: The written catalog path, or ``None`` when nothing was written.
-    """
-    if codex_path is None:
-        return None
-    catalog = read_codex_model_catalog(codex_path, source_home)
-    if catalog is None:
-        return None
-    extended = extended_model_catalog(catalog)
-    if extended is None:
-        return None
-    path = target_dir / _CODEX_MODEL_CATALOG_FILENAME
-    try:
-        path.write_text(json.dumps(extended), encoding="utf-8")
-    except OSError as exc:
-        logger.warning("could not write %s (%s)", path, exc)
-        return None
-    return path
-
-
 def set_codex_model_catalog_path(config_path: Path, catalog_path: Path) -> bool:
     """
     Point the session's private ``config.toml`` at *catalog_path*.
 
     :param config_path: The copied ``config.toml`` inside the private home.
-    :param catalog_path: Catalog written by
-        :func:`write_codex_model_catalog`.
+    :param catalog_path: Validated CLI model catalog.
     :returns: ``True`` when the key was written, ``False`` when the config
         already sets one (the user's choice wins) or the write failed.
     """
@@ -2176,101 +1983,18 @@ def _normalize_copied_codex_effort(
             logger.warning("could not normalize model_reasoning_effort in %s", config_path)
 
 
-def _databricks_codex_base_url(host: str) -> str:
-    """Return the Unity Gateway Codex Responses base URL for *host*."""
-    return f"{host.rstrip('/')}/ai-gateway/codex/v1"
-
-
-def _databricks_codex_auth_command(host: str, profile: str | None = None) -> str:
-    """Return the Databricks CLI ``auth.command`` for Codex.
-
-    :param host: Databricks workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :param profile: Optional ``~/.databrickscfg`` profile name, e.g. ``"oss"``.
-        Preferred over ``--host`` when known; see
-        :func:`~triune.inner.databricks_executor.databricks_bearer_token_command`,
-        which owns the command's shape for every harness.
-    :returns: Shell command that prints a bearer token.
-    """
-    from .databricks_executor import databricks_bearer_token_command
-
-    return databricks_bearer_token_command(host, profile)
-
-
-def _databricks_codex_config_overrides(
-    *,
-    model: str,
-    base_url: str,
-    auth_command: str,
-    auth_refresh_interval_ms: int | None = None,
-    auth_config: Mapping[str, object] | None = None,
-) -> list[str]:
-    """Return TOML-fragment overrides for the Codex per-conversation config.
-
-    :param model: Model id to pin, e.g. ``"databricks-gpt-5-5"``.
-    :param base_url: Provider base URL from ucode state or the legacy profile
-        path, e.g. ``"https://example.databricks.com/ai-gateway/codex/v1"``.
-    :param auth_command: Shell command from ucode state or the legacy profile
-        path that prints
-        a bearer token, e.g. ``"databricks auth token --host ..."``.
-    :param auth_refresh_interval_ms: Refresh cadence in milliseconds,
-        e.g. ``900000``.
-    :param auth_config: ucode's structured auth command, args and timeout.
-        Invalid or missing values retain the legacy shell helper and defaults.
-    :returns: Codex TOML-fragment override strings.
-    """
-    provider_name = "triune_databricks"
-    command = "sh"
-    args = ["-c", auth_command]
-    timeout_ms = _GATEWAY_AUTH_TIMEOUT_MS
-    if auth_config is not None:
-        configured_command = auth_config.get("command")
-        configured_args = auth_config.get("args", [])
-        if (
-            isinstance(configured_command, str)
-            and configured_command.strip()
-            and isinstance(configured_args, list)
-            and all(isinstance(arg, str) for arg in configured_args)
-        ):
-            command = configured_command
-            args = configured_args
-        configured_timeout = auth_config.get("timeout_ms")
-        if type(configured_timeout) is int and configured_timeout > 0:
-            timeout_ms = configured_timeout
-    return [
-        f"model={json.dumps(model, ensure_ascii=False)}",
-        f'model_provider="{provider_name}"',
-        "model_supports_reasoning_summaries=true",
-        (
-            "model_providers.triune_databricks="
-            '{name="Triune Databricks",'
-            f"base_url={json.dumps(base_url)},"
-            f"auth={{command={json.dumps(command)},"
-            f"args={json.dumps(args)},"
-            f"timeout_ms={timeout_ms},"
-            f"refresh_interval_ms={auth_refresh_interval_ms or _GATEWAY_AUTH_REFRESH_MS}"
-            "},"
-            'wire_api="responses"}'
-        ),
-    ]
-
-
 def _provider_codex_config_overrides(
     *,
     model: str | None,
     base_url: str,
-    auth_command: str,
+    auth_command: str | None,
+    api_key: str | None = None,
     wire_api: str,
+    auth_refresh_interval_ms: int = _GATEWAY_AUTH_REFRESH_MS,
 ) -> list[str]:
     """Return Codex config overrides routing through a generic provider.
 
-    The OSS counterpart to :func:`_databricks_codex_config_overrides`: it
-    points Codex at a ``configure harnesses`` provider (key / gateway / local
-    serving the ``openai`` surface) by registering an ``triune_provider``
-    ``model_provider`` with the provider's base URL, a bearer-token auth
-    command (``printf`` for a static key, or the provider's ``auth_command``),
-    and the provider's wire protocol — so a native Codex terminal routes
-    exactly like the in-process codex harness.
+    Keep static credentials in the private provider table, outside helper arguments.
 
     :param model: Model id to pin, e.g. ``"qwen/qwen3.7-plus"``. ``None``
         omits the ``model`` override (Codex keeps its own default model name
@@ -2287,16 +2011,19 @@ def _provider_codex_config_overrides(
     :returns: Codex TOML-fragment override strings.
     """
     provider_name = "triune_provider"
-    auth_command_json = json.dumps(auth_command)
-    # codex >= 0.137 removed the chat/completions wire from its config schema:
-    # any provider block carrying wire_api="chat" makes codex hard-fail config
-    # load ("wire_api = \"chat\" is no longer supported"), which broke OSS /
-    # OpenRouter provider routing outright. "responses" is the only value codex
-    # still accepts (matching _databricks_codex_config_overrides above), so
-    # coerce here rather than emit a value codex rejects. Providers that genuinely
-    # only serve chat/completions (e.g. OpenRouter) will surface that mismatch at
-    # request time against a config codex can at least load, instead of failing
-    # to start at all.
+    if api_key is not None and api_key.strip() and auth_command is None:
+        auth = f"experimental_bearer_token={json.dumps(api_key)},"
+    elif api_key is None and auth_command and auth_command.strip():
+        auth = (
+            'auth={command="sh",'
+            f'args=["-c",{json.dumps(auth_command)}],'
+            f"timeout_ms={_GATEWAY_AUTH_TIMEOUT_MS},"
+            f"refresh_interval_ms={auth_refresh_interval_ms}"
+            "},"
+        )
+    else:
+        raise ValueError("Codex provider requires exactly one nonempty API key or auth command")
+    # Codex >= 0.137 accepts only Responses. The selected endpoint stays fixed.
     effective_wire_api = "responses" if wire_api == "chat" else wire_api
     overrides: list[str] = []
     if model:
@@ -2306,11 +2033,7 @@ def _provider_codex_config_overrides(
         f"model_providers.{provider_name}="
         '{name="Triune Provider",'
         f"base_url={json.dumps(base_url)},"
-        'auth={command="sh",'
-        f'args=["-c",{auth_command_json}],'
-        f"timeout_ms={_GATEWAY_AUTH_TIMEOUT_MS},"
-        f"refresh_interval_ms={_GATEWAY_AUTH_REFRESH_MS}"
-        "},"
+        f"{auth}"
         f'wire_api="{effective_wire_api}"}}'
     )
     return overrides
@@ -2804,7 +2527,6 @@ class _CodexAppServerSession:
         skills_dir: Path | None = None,
         os_env: OSEnvSpec | None = None,
         signer_factory: Callable[[], ModelSignerSession] | None = None,
-        provider_auth_authority: tuple[str, str] | None = None,
         thread_model_provider: str | None = None,
     ) -> None:
         self._codex_path = codex_path
@@ -2820,7 +2542,6 @@ class _CodexAppServerSession:
         self._owned_skills_dir: tempfile.TemporaryDirectory[str] | None = None
         self._os_env_spec = os_env
         self._signer_factory = signer_factory
-        self._provider_auth_authority = provider_auth_authority
         self._thread_model_provider = thread_model_provider
         self._signer: ModelSignerSession | None = None
         self._signer_readiness: SignerReadiness | None = None
@@ -3008,7 +2729,6 @@ class _CodexAppServerSession:
             config_source,
             minimal_config=True if self._signer is not None else None,
             inject_hooks=router_bridge_dir is not None,
-            extend_model_catalog=codex_extended_catalog_requested(self._env),
             include_credentials=self._signer is None,
             required_brokered_probe=(
                 (
@@ -3940,12 +3660,8 @@ class _CodexAppServerSession:
                     with suppress(BaseException):
                         await event_task
                     await self._interrupt_failed_turn("auth-failure")
-                    if (
-                        fatal_gateway_error.code == 401
-                        and self._provider_auth_authority is not None
-                    ):
-                        host, profile = self._provider_auth_authority
-                        raise ProviderAuthRequired.for_authority(host, profile)
+                    if fatal_gateway_error.code == 401 and self._signer is not None:
+                        raise ProviderAuthRequired(ProviderAuthRequired.cause)
                     yield ExecutorError(
                         message=fatal_gateway_error.detail(model=model), retryable=False
                     )
@@ -4645,11 +4361,6 @@ def _default_app_session_factory(
             if signer_launch_config is not None
             else None
         ),
-        provider_auth_authority=(
-            (f"https://{signer_launch_config.routes[0].host}", signer_launch_config.auth_profile)
-            if signer_launch_config is not None and signer_launch_config.auth_profile is not None
-            else None
-        ),
         thread_model_provider=(
             _BROKERED_CODEX_PROVIDER_NAME if signer_launch_config is not None else None
         ),
@@ -4666,9 +4377,7 @@ class CodexExecutor(Executor):
         codex_path: str | None = None,
         app_session_factory: _AppSessionFactory | None = None,
         gateway: bool = False,
-        databricks_profile: str | None = None,
         model_provider_override: str | None = None,
-        gateway_host: str | None = None,
         base_url_override: str | None = None,
         gateway_auth_command: str | None = None,
         gateway_auth_refresh_interval_ms: str | None = None,
@@ -4685,42 +4394,21 @@ class CodexExecutor(Executor):
 
         :param cwd: Working directory for the Codex subprocess.
         :param os_env: Optional OS environment / sandbox spec.
-        :param model: Override the model name, e.g. ``"databricks-gpt-5-4-mini"``.
+        :param model: Override the model name, e.g. ``"gpt-5.4-mini"``.
         :param codex_path: Absolute path to a ``codex`` CLI binary.  When
             ``None`` the executor searches ``PATH``.
         :param app_session_factory: Test hook for injecting a stub session.
-        :param gateway: When ``True``, route through a vendor-neutral gateway
-            (base URL + bearer-token command + model). The Databricks AI
-            gateway (Codex Responses API at ``/ai-gateway/codex/v1``) is one
-            producer of this transport; generic providers are another.
-        :param databricks_profile: Databricks-specific config profile from
-            ``~/.databrickscfg``, e.g. ``"<your-profile>"``.  Only used on the
-            Databricks producer path (deriving base URL / auth command from
-            the profile when not supplied directly, and for token refresh).
-            ``None`` falls back to ``DATABRICKS_CONFIG_PROFILE`` then the
-            first valid profile.
+        :param gateway: Use the configured endpoint and bearer-token command.
         :param model_provider_override: A codex ``model_provider`` id to pin
             via a ``-c`` override, e.g. ``"openai"`` (force the built-in
             provider so a custom default in the user's ``~/.codex/config.toml``
-            cannot shadow a subscription) or ``"Databricks"`` (a custom
+            cannot shadow a subscription) or ``"local"`` (a custom
             ``[model_providers.X]`` table from that same file, which this
             executor bridges into the per-session ``CODEX_HOME``). Set from
             ``HARNESS_CODEX_MODEL_PROVIDER``. Mutually exclusive with
             *gateway* — the gateway path pins its own generated provider.
-        :param gateway_host: Gateway workspace host origin, e.g.
-            ``"https://example.databricks.com"``.  Set from
-            ``HARNESS_CODEX_GATEWAY_HOST`` (written by the Triune workflow
-            layer). When set, skips profile host lookup and requires the
-            gateway base URL and auth command values.
-        :param base_url_override: Override the Codex gateway base URL instead
-            of deriving it from the profile host.  Set from
-            ``HARNESS_CODEX_GATEWAY_BASE_URL`` (written by the Triune workflow
-            layer). Required whenever ``gateway_host`` is set.
-        :param gateway_auth_command: Shell command that prints a bearer token,
-            e.g.
-            ``"databricks auth token --host https://example.databricks.com ..."``
-            or ``"printf %s sk-or-..."``. Set from
-            ``HARNESS_CODEX_GATEWAY_AUTH_COMMAND``.
+        :param base_url_override: OpenAI-compatible Responses endpoint.
+        :param gateway_auth_command: Command that prints a bearer token.
         :param gateway_auth_refresh_interval_ms: Refresh cadence as a string,
             e.g. ``"900000"``. Set from
             ``HARNESS_CODEX_GATEWAY_AUTH_REFRESH_INTERVAL_MS``.
@@ -4762,13 +4450,8 @@ class CodexExecutor(Executor):
         self._model_override = model
         self._model_provider_override = model_provider_override
         self._gateway = gateway
-        self._databricks_profile = databricks_profile
-        self._gateway_host = gateway_host.rstrip("/") if gateway_host else None
-        self._base_url_override = base_url_override
-        self._gateway_auth_command = gateway_auth_command
-        self._gateway_auth_refresh_interval_ms = _parse_optional_int(
-            gateway_auth_refresh_interval_ms
-        )
+        if model:
+            validate_model_route(model)
         self._enable_web_search = enable_web_search
         self._disable_native_tools = disable_native_tools
         self._bundle_dir = bundle_dir
@@ -4806,7 +4489,6 @@ class CodexExecutor(Executor):
                     value is not None
                     for value in (
                         model_provider_override,
-                        gateway_host,
                         base_url_override,
                         gateway_auth_command,
                     )
@@ -4837,87 +4519,34 @@ class CodexExecutor(Executor):
             self._codex_config_overrides.append(
                 f"model_provider={json.dumps(model_provider_override)}"
             )
-        # True when the gateway transport was derived from a ~/.databrickscfg
-        # profile (no gateway base URL supplied directly). Gates the
-        # Databricks-specific default model in :meth:`run_turn`; the neutral
-        # generic-provider gateway path leaves this False so it never selects
-        # a ``databricks-*`` model.
-        self._gateway_uses_databricks_profile = False
         if gateway:
-            host = self._gateway_host
-            # ``effective_model`` resolves to a concrete model for the codex
-            # config. On the Databricks-profile-derivation branch (no gateway
-            # host or base URL supplied directly) a ``databricks-*`` default is
-            # legitimate Databricks behavior; on the directly-supplied neutral
-            # gateway path the Triune producer must have resolved a model, and the
-            # path never falls back to a ``databricks-*`` model.
-            effective_model: str
-            if host is None:
-                # No gateway host supplied directly: derive the transport from
-                # a Databricks profile (the Databricks producer's fallback).
-                # Use the profile's own host so the base URL matches the token
-                # the profile-pinned auth command mints (not a DATABRICKS_HOST
-                # override that would point the base URL at another workspace).
-                host = _databricks_gateway_host(databricks_profile)
-                if not host:
-                    raise OSError(
-                        "CodexExecutor(gateway=True) requires gateway credentials via "
-                        "the gateway base URL / auth command or a valid "
-                        "~/.databrickscfg profile."
-                    )
-                host = host.rstrip("/")
-                base_url = (
-                    base_url_override
-                    if base_url_override is not None
-                    else _databricks_codex_base_url(host)
+            if not base_url_override or not base_url_override.strip():
+                raise OSError("Codex gateway requires HARNESS_CODEX_GATEWAY_BASE_URL")
+            api_key = os.environ.get("HARNESS_CODEX_API_KEY")
+            if api_key is None and not (gateway_auth_command or "").strip():
+                raise OSError(
+                    "Codex requires HARNESS_CODEX_GATEWAY_AUTH_COMMAND or HARNESS_CODEX_API_KEY"
                 )
-                auth_command = (
-                    gateway_auth_command
-                    if gateway_auth_command is not None
-                    else _databricks_codex_auth_command(host, databricks_profile)
-                )
-                # Databricks-profile path: select a gateway endpoint from the
-                # catalog when no caller supplied one.
-                self._gateway_uses_databricks_profile = True
-                effective_model = (
-                    model
-                    or model_catalog.resolve_catalog_model("databricks", family="openai").model_id
-                )
-            else:
-                if base_url_override is None:
-                    raise OSError(
-                        "CodexExecutor(gateway=True) with a gateway workspace host "
-                        "requires HARNESS_CODEX_GATEWAY_BASE_URL."
-                    )
-                if gateway_auth_command is None:
-                    raise OSError(
-                        "CodexExecutor(gateway=True) with a gateway workspace host "
-                        "requires HARNESS_CODEX_GATEWAY_AUTH_COMMAND."
-                    )
-                base_url = base_url_override
-                auth_command = gateway_auth_command
-                if model is None:
-                    # Directly-supplied neutral gateway: the Triune producer always
-                    # resolves a concrete model (spec > provider default >
-                    # catalog default) before spawning. Fail loud rather than
-                    # silently selecting a ``databricks-*`` default.
-                    raise OSError(
-                        "CodexExecutor(gateway=True) with a gateway base URL requires a "
-                        "model: the Triune producer must resolve one before spawning."
-                    )
-                effective_model = model
-            # ``DATABRICKS_HOST`` is read by the Databricks ``databricks auth
-            # token`` fallback auth command; harmless for a generic gateway
-            # whose auth command is a static ``printf %s <key>``.
-            self._env["DATABRICKS_HOST"] = host
+            if not model or not model.strip():
+                raise OSError("Codex gateway requires a model")
+            interval = _parse_optional_int(gateway_auth_refresh_interval_ms)
+            if interval is not None and interval < 0:
+                raise ValueError("Codex gateway auth refresh interval must be nonnegative")
+            self._codex_config_overrides.append("model_supports_reasoning_summaries=true")
             self._codex_config_overrides.extend(
-                _databricks_codex_config_overrides(
-                    model=effective_model,
-                    base_url=base_url,
-                    auth_command=auth_command,
-                    auth_refresh_interval_ms=self._gateway_auth_refresh_interval_ms,
+                _provider_codex_config_overrides(
+                    model=model,
+                    base_url=base_url_override,
+                    auth_command=gateway_auth_command,
+                    api_key=api_key,
+                    wire_api="responses",
+                    auth_refresh_interval_ms=(
+                        interval if interval is not None else _GATEWAY_AUTH_REFRESH_MS
+                    ),
                 )
             )
+        elif base_url_override or gateway_auth_command or gateway_auth_refresh_interval_ms:
+            raise ValueError("Codex endpoint settings require gateway mode")
         if not enable_web_search and signer_launch_config is None:
             # Disable Codex's built-in web_search tool so the model can only reach
             # tools exposed by Triune as dynamicTools. The top-level web_search
@@ -5108,24 +4737,14 @@ class CodexExecutor(Executor):
         # On the cli-config path (model_provider_override set) the codex binary
         # owns its own model list via its config.toml — triune does not pass a
         # model override to thread/create, letting the binary use its configured
-        # default. Passing an unresolvable alias (e.g. gpt-5.6) would cause the
-        # binary to call UC and get a validation error.
+        # default.
         model = cfg.model or self._model_override
+        if model:
+            validate_model_route(model)
         if self._model_provider_override is not None:
             model = None
         elif model is None:
-            if self._gateway_uses_databricks_profile:
-                resolution = await run_sync_on_thread(
-                    model_catalog.resolve_catalog_model,
-                    "databricks",
-                    family="openai",
-                )
-                model = resolution.model_id
-            else:
-                # Codex's own login (ChatGPT account / API key), where codex is
-                # the vocabulary authority: the bundled OpenAI catalog's newest
-                # row is a bare family alias its backend rejects.
-                model = CODEX_DEFAULT_MODEL
+            model = CODEX_DEFAULT_MODEL
         effective_cwd = (
             self._cwd or (self._os_env_spec.cwd if self._os_env_spec else None) or os.getcwd()
         )

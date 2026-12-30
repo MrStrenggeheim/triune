@@ -8,8 +8,8 @@ import pytest
 from triune.inner.model_egress import FrozenModelRoute
 from triune.inner.model_signing import SigningRejected, reconstruct_signed_request
 
-_HOST = "workspace.cloud.databricks.com"
-_PATH = "/serving-endpoints/openai/responses"
+_HOST = "api.example.test"
+_PATH = "/v1/responses"
 _PLACEHOLDER = "oa_cred_session-placeholder"
 _TOKEN = "real-token-only-the-signer-holds"
 _ROUTE = FrozenModelRoute(method="POST", host=_HOST, path=_PATH)

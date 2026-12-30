@@ -17,22 +17,14 @@ per-request).
 Env vars read at startup:
 
 - ``HARNESS_CODEX_MODEL``: model identifier, e.g.
-  ``"databricks-gpt-5-4-mini"``. ``None`` falls back to Codex's
+  ``"gpt-5.4-mini"``. ``None`` falls back to Codex's
   own default.
 - ``HARNESS_CODEX_GATEWAY``: ``"1"`` / ``"true"`` to route
   through a vendor-neutral gateway (base URL + bearer-token
-  command + model). The Databricks Unity Gateway (Codex Responses
-  API at ``/ai-gateway/codex/v1``) is one producer of this
-  transport; generic ``key`` / ``gateway`` providers are another.
-  Otherwise the executor uses Codex's built-in API path.
-- ``HARNESS_CODEX_DATABRICKS_PROFILE``: Databricks-specific
-  ``~/.databrickscfg`` profile name, used by the executor for
-  Databricks credential resolution / token refresh when the
-  gateway transport was fed from a Databricks profile, e.g.
-  ``"<your-profile>"``.
+  command + model). Otherwise Codex uses its own provider.
 - ``HARNESS_CODEX_MODEL_PROVIDER``: a codex ``model_provider``
   id to pin via a ``-c`` override, e.g. ``"openai"`` (force the
-  built-in provider for a subscription) or ``"Databricks"`` (a
+  built-in provider for a subscription) or ``"local"`` (a
   custom ``[model_providers.X]`` table in the user's
   ``~/.codex/config.toml``, bridged into the per-session
   ``CODEX_HOME``). Mutually exclusive with
@@ -95,11 +87,10 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from triune.harness_startup_config import resolve_harness_path
+from triune.inner.agent_env import reject_obsolete_provider_settings
 from triune.inner.codex_executor import CodexExecutor
 from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 from triune.inner.executor import Executor
-from triune.inner.model_egress import UCODE_SIGNER_BINDING_ID, registered_model_provider_binding
-from triune.inner.model_signer import SignerLaunchConfig
 from triune.inner.os_env_serialization import decode_sandbox_spec
 from triune.runtime.harnesses._executor_adapter import ExecutorAdapter
 from triune.spec.types import RetryPolicy
@@ -111,9 +102,7 @@ _logger = logging.getLogger(__name__)
 # so misconfigurations surface as a single grep target.
 _ENV_MODEL = "HARNESS_CODEX_MODEL"
 _ENV_GATEWAY = "HARNESS_CODEX_GATEWAY"
-_ENV_DATABRICKS_PROFILE = "HARNESS_CODEX_DATABRICKS_PROFILE"
 _ENV_MODEL_PROVIDER = "HARNESS_CODEX_MODEL_PROVIDER"
-_ENV_GATEWAY_HOST = "HARNESS_CODEX_GATEWAY_HOST"
 _ENV_CWD = "HARNESS_CODEX_CWD"
 _ENV_CODEX_PATH = "TRIUNE_CODEX_PATH"
 # Deprecated alias — read via resolve_harness_path() which warns on use.
@@ -273,69 +262,12 @@ def _resolve_skills_filter() -> str | list[str]:
     return "all"
 
 
-def _resolve_signer_launch_config() -> SignerLaunchConfig | None:
-    """Build typed signer authority from the trusted workflow envelope."""
-    provider_id = os.environ.get(_ENV_SIGNER_PROVIDER, "").strip()
-    endpoint = os.environ.get(_ENV_SIGNER_ENDPOINT, "").strip()
-    raw_model_egress = os.environ.get(_ENV_MODEL_EGRESS, "").strip()
-    if not provider_id:
-        if endpoint or raw_model_egress:
-            raise ValueError("partial model signer configuration is not allowed")
-        return None
-    if provider_id != UCODE_SIGNER_BINDING_ID:
-        raise ValueError(f"unsupported model signer provider {provider_id!r}")
-    if _parse_truthy(_ENV_GATEWAY, default=False):
-        raise ValueError("signer-backed Codex conflicts with the legacy gateway mode")
-    if os.environ.get(_ENV_GATEWAY_AUTH_COMMAND):
-        raise ValueError("signer-backed Codex conflicts with a legacy gateway auth command")
-    if any(
-        os.environ.get(name)
-        for name in (
-            _ENV_GATEWAY_BASE_URL,
-            _ENV_GATEWAY_AUTH_REFRESH_INTERVAL_MS,
-            _ENV_MODEL_PROVIDER,
-        )
-    ):
-        raise ValueError("signer-backed Codex conflicts with legacy provider overrides")
-    host = os.environ.get(_ENV_GATEWAY_HOST, "").strip()
-    profile = os.environ.get(_ENV_DATABRICKS_PROFILE, "").strip()
-    if not endpoint or not host or not profile:
-        raise ValueError("ucode signer requires trusted endpoint, host, and profile")
-    if not raw_model_egress:
-        raise ValueError("signer-backed Codex requires explicit model egress")
-    try:
-        model_egress = json.loads(raw_model_egress)
-    except json.JSONDecodeError as exc:
-        raise ValueError("model egress must be valid JSON") from exc
-    if (
-        not isinstance(model_egress, list)
-        or not model_egress
-        or not all(isinstance(rule, str) and rule for rule in model_egress)
-    ):
-        raise ValueError("model egress must be a non-empty string list")
-    provider = registered_model_provider_binding(
-        binding_id=provider_id,
-        trusted_session_endpoint=endpoint,
-        trusted_host=host,
-    )
-    return SignerLaunchConfig.from_trusted_authority(
-        binding_id=provider_id,
-        provider=provider,
-        trusted_session_endpoint=endpoint,
-        operator_model_egress=model_egress,
-        auth_profile=profile,
-    )
-
-
 def _build_codex_executor() -> Executor:
     """
     Construct a :class:`CodexExecutor` from env-var config.
 
     Called lazily by the :class:`ExecutorAdapter` on the first
-    turn. Heavyweight init (CLI discovery, eager Databricks
-    credential resolution) happens at this point — operators
-    see the failure surface as a startup error on the first
-    request, not at FastAPI app boot.
+    turn, when CLI discovery can report an actionable startup error.
 
     :returns: A configured :class:`CodexExecutor` instance.
     :raises ImportError: If the ``codex`` CLI isn't on PATH and
@@ -349,24 +281,19 @@ def _build_codex_executor() -> Executor:
     bundle_dir = Path(bundle_dir_raw) if bundle_dir_raw else None
     agent_name_raw = os.environ.get(_ENV_AGENT_NAME, "").strip()
     agent_name = agent_name_raw or None
-    signer_launch_config = _resolve_signer_launch_config()
+    reject_obsolete_provider_settings("CODEX")
+    if any(
+        key in os.environ
+        for key in (_ENV_SIGNER_PROVIDER, _ENV_SIGNER_ENDPOINT, _ENV_MODEL_EGRESS)
+    ):
+        raise ValueError("Unsupported Codex model signer configuration")
     return CodexExecutor(
         cwd=os.environ.get(_ENV_CWD) or os.environ.get("TRIUNE_RUNNER_WORKSPACE") or None,
         os_env=_resolve_os_env(),
         model=os.environ.get(_ENV_MODEL),
         codex_path=resolve_harness_path("codex"),
-        gateway=False
-        if signer_launch_config is not None
-        else _parse_truthy(_ENV_GATEWAY, default=False),
-        databricks_profile=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_DATABRICKS_PROFILE),
-        model_provider_override=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_MODEL_PROVIDER) or None,
-        gateway_host=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_GATEWAY_HOST) or None,
+        gateway=_parse_truthy(_ENV_GATEWAY, default=False),
+        model_provider_override=os.environ.get(_ENV_MODEL_PROVIDER) or None,
         # Default ``True`` mirrors the inner CodexExecutor's
         # constructor default, which mirrors Codex's own
         # default. An operator who set the env var to ``"0"``
@@ -375,15 +302,9 @@ def _build_codex_executor() -> Executor:
         # Default ``False`` mirrors the inner executor's default
         # (native tools enabled).
         disable_native_tools=_parse_truthy(_ENV_DISABLE_NATIVE_TOOLS, default=False),
-        base_url_override=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_GATEWAY_BASE_URL) or None,
-        gateway_auth_command=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_GATEWAY_AUTH_COMMAND) or None,
-        gateway_auth_refresh_interval_ms=None
-        if signer_launch_config is not None
-        else os.environ.get(_ENV_GATEWAY_AUTH_REFRESH_INTERVAL_MS) or None,
+        base_url_override=os.environ.get(_ENV_GATEWAY_BASE_URL),
+        gateway_auth_command=os.environ.get(_ENV_GATEWAY_AUTH_COMMAND),
+        gateway_auth_refresh_interval_ms=os.environ.get(_ENV_GATEWAY_AUTH_REFRESH_INTERVAL_MS),
         retry_policy=_resolve_retry_policy(),
         bundle_dir=bundle_dir,
         agent_name=agent_name,
@@ -391,7 +312,6 @@ def _build_codex_executor() -> Executor:
         skills_dir=Path(raw_skills_dir)
         if (raw_skills_dir := os.environ.get(_ENV_SKILLS_DIR))
         else None,
-        signer_launch_config=signer_launch_config,
     )
 
 

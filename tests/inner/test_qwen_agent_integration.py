@@ -110,6 +110,13 @@ def _make_fake_send(
 
     async def fake_send(msg: dict[str, Any]) -> None:
         sent.append(msg)
+        if msg.get("method") == "session/set_config_option":
+            model = msg["params"]["value"]
+            options = [{"id": "model", "currentValue": model}]
+            ex._pending.pop(msg["id"]).set_result(
+                {"jsonrpc": "2.0", "id": msg["id"], "result": {"configOptions": options}}
+            )
+            return
         if msg.get("method") == "session/prompt":
             req_id = msg["id"]
             for item in queue_on_prompt:
@@ -164,6 +171,8 @@ async def test_normal_turn_streams_response_and_folds_system_prompt() -> None:
         events.append(ev)
 
     # System prompt folded into the first turn's prompt text.
+    assert sent[0]["method"] == "session/set_config_option"
+    assert sent[0]["params"]["value"] == spec.executor.model
     prompt_msg = next(m for m in sent if m.get("method") == "session/prompt")
     prompt_text = prompt_msg["params"]["prompt"][0]["text"]
     assert spec.instructions.strip().splitlines()[0] in prompt_text

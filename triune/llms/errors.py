@@ -16,7 +16,7 @@ from triune.errors import ErrorCategory, ErrorImpact, ErrorPhase, TriuneError
 # separately via regex).
 CONTEXT_EXCEEDED_CODES: frozenset[str] = frozenset(
     {
-        # OpenAI / Databricks gateway
+        # OpenAI-compatible endpoints
         "context_length_exceeded",
         "max_tokens_exceeded",
         "string_above_max_length",
@@ -56,7 +56,7 @@ def is_context_length_exceeded(exc: BaseException) -> bool:
     return False
 
 
-# Databricks front-door rejection of an oversized request body; sizes are
+# Some endpoints reject oversized request bodies with sizes expressed in
 # bytes, not tokens. The request/limit pair is matched directly as one adjacent
 # group (no nested ``.*?`` wildcards) to stay linear-time on hostile input.
 _CONTENT_LENGTH_PHRASE = re.compile(r"exceeds maximum allowed content length", re.IGNORECASE)
@@ -76,7 +76,7 @@ class RequestSizeOverflow:
 
     :param request_bytes: Size of the rejected request, e.g. ``33967957``.
     :param limit_bytes: The deployment's content-length cap, e.g.
-        ``33554432`` (the 32 MiB Databricks Apps front-door limit).
+        ``33554432`` (32 MiB).
     """
 
     request_bytes: int
@@ -96,7 +96,7 @@ class RequestSizeOverflow:
 def detect_request_size_overflow(message: str) -> RequestSizeOverflow | None:
     """Parse a content-length cap rejection from an error *message*.
 
-    Recognizes the Databricks front-door shape above. The byte cap and the
+    Recognizes the request size and limit above. The byte cap and the
     model's token context window are independent limits; callers still map
     this rejection to ``context_length_exceeded`` because compaction shrinks
     the request body, making it recoverable rather than permanent.

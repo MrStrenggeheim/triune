@@ -10,8 +10,7 @@ final class ServerURLTests: XCTestCase {
       "http://localhost:6767", "http://127.0.0.1", "https://", "https:///mount",
       "https://user:password@server.test", "https://server.test/?ticket=test",
       "https://server.test/#secret", "https://server.test:99999", "https://server.test:0",
-      "https://workspace.databricks.com", "https://app.databricksapps.com",
-      "https://workspace.databricks.com.", "https://server.test/a/../outside",
+      "https://server.test/team?o=123", "https://server.test/a/../outside",
       "https://server.test/a/%2e%2e/b", "https://server.test/one%2Ftwo",
       "https://server.test/one%5Ctwo", "https://server.test/a%00b",
     ] {
@@ -40,11 +39,12 @@ final class ServerURLTests: XCTestCase {
     let page = AppRootView.conversationURL(for: server, path: link.path)
     XCTAssertEqual(page.absoluteString, host + "/triune/c/demo")
     XCTAssertTrue(OidcWebSession.isPage(page, of: server))
-    XCTAssertTrue(ServerURL.permitsStorePage(page, under: server))
+    XCTAssertTrue(ServerURL.permitsPage(page, under: server, storeRelease: true))
     for raw in [
       host + "/triune", host + ":443/triune/login", host + "/triune/c/demo?view=chat#post",
     ] {
-      XCTAssertTrue(ServerURL.permitsStorePage(URL(string: raw)!, under: server), raw)
+      XCTAssertTrue(
+        ServerURL.permitsPage(URL(string: raw)!, under: server, storeRelease: true), raw)
     }
     for raw in [
       host + "/triune-other", host + "/triune/../outside", host + "/triune/%2e%2e/outside",
@@ -52,7 +52,8 @@ final class ServerURLTests: XCTestCase {
       "https://other.test/triune", "http://server.example.test/triune",
       "https://user@server.example.test/triune", "data:text/html,test",
     ] {
-      XCTAssertFalse(ServerURL.permitsStorePage(URL(string: raw)!, under: server), raw)
+      XCTAssertFalse(
+        ServerURL.permitsPage(URL(string: raw)!, under: server, storeRelease: true), raw)
     }
   }
 
@@ -104,78 +105,30 @@ final class ServerURLTests: XCTestCase {
   }
 }
 
-final class ServerAuthenticationTests: XCTestCase {
-  func testClassifiesWorkspaceHosts() {
-    for origin in [
-      "https://databricks.com",
-      "https://dbc-123.cloud.databricks.com",
-      "https://azuredatabricks.net",
-      "https://adb-123.azuredatabricks.net",
-      "https://DBC-123.CLOUD.DATABRICKS.COM",
-      "https://ADB-123.AZUREDATABRICKS.NET",
-    ] {
-      XCTAssertEqual(ServerAuthentication(origin: origin), .databricksWorkspace, origin)
+final class ServerStorageTests: XCTestCase {
+  func testStoreIdentifierSurvivesUpgradesAndSeparatesOrigins() throws {
+    let store = try XCTUnwrap(URL(string: "https://example.test")).triuneStoreIdentifier
+    XCTAssertEqual(store.uuidString, "A50D79C4-D03F-8E1D-872F-26A96713A5B9")
+    let page = URL(string: "https://EXAMPLE.test:443/triune/c/123")!
+    XCTAssertEqual(page.triuneStoreIdentifier, store)
+    for address in ["https://other.test", "https://example.test:8443", "http://example.test"] {
+      XCTAssertNotEqual(URL(string: address)!.triuneStoreIdentifier, store)
     }
   }
 
-  func testClassifiesAppsSeparatelyFromWorkspaces() {
-    for origin in [
-      "https://databricksapps.com",
-      "https://my-app.aws.databricksapps.com",
-      "https://MY-APP.AZURE.DATABRICKSAPPS.COM",
-    ] {
-      XCTAssertEqual(ServerAuthentication(origin: origin), .databricksApp, origin)
+  func testOnlyCleanServerAddressesCanEstablishAConnection() throws {
+    for release in [true, false] {
+      let server = try ServerURL.connectionURL("https://server.test/team", storeRelease: release)
+      for suffix in ["?", "?o=123", "?ticket=demo", "#section", "/%252e%252e/elsewhere"] {
+        XCTAssertThrowsError(
+          try ServerURL.connectionURL(server.absoluteString + suffix, storeRelease: release))
+      }
+      for page in ["/../elsewhere", "/%2e%2e/elsewhere", "/a%2fb"] {
+        let url = URL(string: server.absoluteString + page)!
+        XCTAssertFalse(ServerURL.permitsPage(url, under: server, storeRelease: release))
+        XCTAssertFalse(OidcWebSession.isPage(url, of: server))
+      }
     }
-  }
-
-  func testOtherHostsAndLookalikesUseOIDC() {
-    for origin in [
-      "https://example.com",
-      "https://localhost:6767",
-      "https://notdatabricks.com",
-      "https://notazuredatabricks.net",
-      "https://notdatabricksapps.com",
-      "https://databricks.com.example.org",
-      "https://azuredatabricks.net.example.org",
-      "https://databricksapps.com.example.org",
-      "https://databricks.com@example.org",
-      "https://example.org/databricks.com",
-      "not a URL",
-      "",
-    ] {
-      XCTAssertEqual(ServerAuthentication(origin: origin), .oidc, origin)
-    }
-    XCTAssertEqual(ServerAuthentication(origin: nil), .oidc)
-    XCTAssertEqual(ServerAuthentication(host: nil), .oidc)
-    XCTAssertEqual(ServerAuthentication(host: ""), .oidc)
-  }
-
-  func testClassificationDependsOnlyOnHost() {
-    for origin in [
-      "http://dbc-123.cloud.databricks.com",
-      "https://dbc-123.cloud.databricks.com:8443/triune?o=123#conversation",
-    ] {
-      XCTAssertEqual(ServerAuthentication(origin: origin), .databricksWorkspace, origin)
-    }
-    XCTAssertEqual(
-      ServerAuthentication(origin: "https://my-app.databricksapps.com:8443/c/abc"), .databricksApp)
-  }
-
-  func testHostAndOriginClassificationAgree() {
-    for host in [
-      "databricks.com", "DBC-123.CLOUD.DATABRICKS.COM", "adb-123.azuredatabricks.net",
-      "databricksapps.com", "MY-APP.AWS.DATABRICKSAPPS.COM", "example.org",
-      "notdatabricks.com", "azuredatabricks.net.example.org", "databricksapps.com.example.org",
-    ] {
-      XCTAssertEqual(
-        ServerAuthentication(host: host), ServerAuthentication(origin: "https://\(host)"), host)
-    }
-  }
-
-  func testOnlyAppsAuthenticationRemainsInline() {
-    XCTAssertFalse(ServerAuthentication.databricksWorkspace.usesInWebViewAuth)
-    XCTAssertTrue(ServerAuthentication.databricksApp.usesInWebViewAuth)
-    XCTAssertFalse(ServerAuthentication.oidc.usesInWebViewAuth)
   }
 }
 
@@ -272,7 +225,7 @@ final class TriuneEndpointTests: XCTestCase {
       ("https://h", "/v1/me", "https://h/v1/me"),
       ("https://h/", "/v1/me", "https://h/v1/me"),
       ("http://localhost:6767", "/oauth/token", "http://localhost:6767/oauth/token"),
-      ("https://h:8443/a/b?o=1#frag", "/auth/logout", "https://h:8443/a/b/auth/logout"),
+      ("https://h:8443/a/b?view=1#frag", "/auth/logout", "https://h:8443/a/b/auth/logout"),
       ("https://h/my%20mount/", "/v1/me", "https://h/my%20mount/v1/me"),
     ]
     for (server, route, expected) in cases {

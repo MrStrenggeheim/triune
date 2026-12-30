@@ -8,7 +8,13 @@ import * as identity from "@/lib/identity";
 import { readComposerDrafts, readQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { serializeReplyDraft } from "@/lib/replyDraft";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
-import { clearSessionDrafts, setSessionDraft, waitForSessionDraftSave } from "@/lib/sessionDrafts";
+import {
+  clearSessionDrafts,
+  composerDraftRevision,
+  getSessionDraft,
+  setSessionDraft,
+  waitForSessionDraftSave,
+} from "@/lib/sessionDrafts";
 import { peekUnsentSend } from "@/lib/unsentSends";
 import { initChatStore, useChatStore } from "./chatStore";
 
@@ -298,6 +304,102 @@ it("keeps the draft editable and shows the failure if IndexedDB cannot capture t
   expect(chat().pendingUserMessages).toEqual([]);
   expect(chat().blocks.some((block) => block.type === "error")).toBe(true);
   expect(posts).toEqual([]);
+});
+
+it.each(["absent", "denied"])(
+  "keeps both legacy Send attempts in the composer with %s storage, even after idle",
+  async (storage) => {
+    vi.mocked(capabilities.getCachedServerInfo).mockReturnValue(capabilities.FALLBACK_SERVER_INFO);
+    const draft = { text, files: [file("original")], replyDraft };
+    setSessionDraft(id, draft);
+    await waitForSessionDraftSave();
+    const database = indexedDB;
+    vi.stubGlobal(
+      "indexedDB",
+      storage === "absent"
+        ? undefined
+        : {
+            open: () => {
+              throw new Error("Storage denied");
+            },
+          },
+    );
+    try {
+      openChat();
+      useChatStore.setState({ sessionStatus: "running" });
+      const admitted = vi.fn(() => setSessionDraft(id, { text: "", files: [] }));
+      const attemptSend = async () => {
+        const result = await chat().enqueueMessage(
+          text,
+          draft.files,
+          replyDraft,
+          id,
+          admitted,
+          composerDraftRevision(draft),
+        );
+        expect(result).toBe(false);
+        expect(getSessionDraft(id)).toBe(draft);
+        expect(chat().queuedMessages).toEqual([]);
+      };
+      await attemptSend();
+      await attemptSend();
+      useChatStore.setState({ sessionStatus: "idle" });
+      chat().maybeFlushQueuedHead();
+      vi.stubGlobal("indexedDB", database);
+      reload();
+      await waitForSessionDraftSave();
+      chat().maybeFlushQueuedHead();
+      expect(await readQueuedMessages(owner)).toEqual([]);
+      expect((await readComposerDrafts(owner)).get(id)?.text).toBe(text);
+      expect(chat().queuedMessages).toEqual([]);
+      expect(admitted).not.toHaveBeenCalled();
+      expect(posts).toEqual([]);
+    } finally {
+      vi.stubGlobal("indexedDB", database);
+    }
+  },
+);
+
+it("flushes a legacy follow-up once after its attachment commits across an idle edge", async () => {
+  vi.mocked(capabilities.getCachedServerInfo).mockReturnValue(capabilities.FALLBACK_SERVER_INFO);
+  useChatStore.setState({ sessionStatus: "running" });
+  const attachment = file("original");
+  const draft = { text, files: [attachment], replyDraft };
+  setSessionDraft(id, draft);
+  await waitForSessionDraftSave();
+  let release!: () => void;
+  const bytesReady = new Promise<ArrayBuffer>((resolve) => {
+    release = () => resolve(new TextEncoder().encode("original").buffer);
+  });
+  const read = vi.fn(() => bytesReady);
+  Object.defineProperty(attachment, "arrayBuffer", { value: read });
+  events.mockResolvedValue(Response.json({ queued: true }));
+  const admitted = vi.fn();
+  const submitted = chat().enqueueMessage(
+    text,
+    draft.files,
+    replyDraft,
+    id,
+    admitted,
+    composerDraftRevision(draft),
+  );
+  await vi.waitFor(() => expect(read).toHaveBeenCalled());
+  useChatStore.setState({ sessionStatus: "idle" });
+  chat().maybeFlushQueuedHead();
+  expect(chat().pendingUserMessages).toEqual([]);
+  expect(admitted).not.toHaveBeenCalled();
+  expect(posts).toEqual([]);
+  release();
+  expect(await submitted).toBe(true);
+  expect(admitted).toHaveBeenCalledOnce();
+  expect((await readComposerDrafts(owner)).has(id)).toBe(false);
+  await vi.waitFor(() => expect(events).toHaveBeenCalledOnce());
+  chat().maybeFlushQueuedHead();
+  expect(chat().queuedMessages).toEqual([]);
+  expect(posts).toHaveLength(2);
+  const event = JSON.parse(String(posts[1].body));
+  expect(event.data.content).toMatchObject([{ file_id: "stored" }, { text }]);
+  expect(new Headers(posts[1].headers).get("Idempotency-Key")).toBe(event.data.stable_id);
 });
 
 it("waits for server custody when storage cannot open", async () => {

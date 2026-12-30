@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -16,6 +15,7 @@ from triune.onboarding.provider_config import (
     PI_SURFACE,
     FamilyConfig,
     default_provider_for_harness,
+    describe_active_credential,
     harness_family,
     load_providers,
     provider_families,
@@ -31,10 +31,7 @@ from triune.onboarding.provider_config import (
     "harness,expected",
     [
         ("claude-sdk", ANTHROPIC_FAMILY),
-        # Native CLI harnesses — the canonical spec spellings. These were
-        # missing from the family map, so a claude-native / codex-native
-        # agent's credential failed to resolve for the /model readout and the
-        # startup-header creds line (nessie's sub-agents use exactly these).
+        # Canonical native harnesses also need family-based credential readouts.
         ("claude-native", ANTHROPIC_FAMILY),
         ("codex-native", OPENAI_FAMILY),
         # The reversed spellings are also accepted.
@@ -47,9 +44,10 @@ from triune.onboarding.provider_config import (
         ("qwen", OPENAI_FAMILY),
         ("qwen-native", OPENAI_FAMILY),
         ("native-qwen", OPENAI_FAMILY),
-        # Antigravity SDK harness and aliases consume OpenAI family.
-        ("antigravity", OPENAI_FAMILY),
-        ("agy", OPENAI_FAMILY),
+        # SDK and native Antigravity both consume Gemini models.
+        ("antigravity", GEMINI_FAMILY),
+        ("agy", GEMINI_FAMILY),
+        ("google-antigravity", GEMINI_FAMILY),
         # Antigravity native CLI harness and aliases consume Gemini family.
         ("antigravity-native", GEMINI_FAMILY),
         ("native-antigravity", GEMINI_FAMILY),
@@ -65,12 +63,7 @@ from triune.onboarding.provider_config import (
 def test_harness_family_maps_native_harness_spellings(harness: str, expected: str | None) -> None:
     """``harness_family`` resolves both native-harness spellings to a family.
 
-    Proves the fix for the multi-vendor startup header / ``/model`` readout:
-    nessie's sub-agents declare ``claude-native`` / ``codex-native``, which
-    the family map previously didn't carry (it only had the reversed
-    ``native-claude`` / ``native-codex``), so the openai family went
-    undetected. A regression that drops the canonical spellings returns
-    ``None`` here and the creds line would silently omit Codex.
+    These names drive credential labels in the startup header and /model.
     """
     assert harness_family(harness) == expected
 
@@ -132,24 +125,19 @@ def test_resolve_secret_env_ref_accepts_triune_prefixed_alias(
 )
 def test_default_provider_for_pi_skips_subscription_defaults() -> None:
     """For the unmapped ``pi`` harness, a subscription default is skipped.
-
-    A subscription entry's credential is the claude/codex CLI's own login,
-    which pi does not wrap and cannot read —
-    ``configure_agent_harness_with_provider`` no-ops on subscription kind, so
-    routing pi to one spawns the harness with no auth at all ("No API key
-    found", observed live on the nessie ``pi`` sub-agent). The resolver must
-    fall through to the next family's default instead. A regression here
-    re-selects the claude subscription and the pi worker spawns authless.
+    Pi cannot consume a Claude or Codex login, so it uses the next eligible default.
     """
     config = {
         "providers": {
             "claude": {"kind": "subscription", "default": True, "cli": "claude"},
-            "databricks": {"kind": "databricks", "default": "openai", "profile": "p1"},
+            "gateway": {
+                "kind": "gateway",
+                "default": "openai",
+                "openai": {"base_url": "https://proxy.example/v1", "api_key_ref": "env:K"},
+            },
         }
     }
-    # pi skips the anthropic-family subscription and lands on the openai-
-    # family databricks default, which it CAN consume (ucode/gateway path).
-    assert default_provider_for_harness(config, "pi").name == "databricks"
+    assert default_provider_for_harness(config, "pi").name == "gateway"
     # The mapped claude-sdk harness still takes the subscription — it wraps
     # the claude CLI, so the CLI login is exactly its credential.
     assert default_provider_for_harness(config, "claude-sdk").name == "claude"
@@ -176,109 +164,24 @@ def test_default_provider_for_pi_none_when_only_subscriptions() -> None:
     assert default_provider_for_harness(config, "pi") is None
 
 
-_DATABRICKS_CODEX_CONFIG_TOML = """
-model_provider = "Databricks"
-
-[model_providers.Databricks]
-name = "Databricks Unity Gateway"
-base_url = "https://3000000000000003.ai-gateway.cloud.databricks.com/codex/v1"
-wire_api = "responses"
-
-[model_providers.Databricks.auth]
-command = "jq"
-args = ["-r", ".access_token", "/Users/me/.databricks/model-serving-token.json"]
-timeout_ms = 5000
-"""
-
-
-def _write_codex_toml(home: Path, body: str) -> None:
-    """Write a ``~/.codex/config.toml`` under *home* (resolver reads $HOME)."""
-    codex_dir = home / ".codex"
-    codex_dir.mkdir(parents=True, exist_ok=True)
-    (codex_dir / "config.toml").write_text(body, encoding="utf-8")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61e083896c743b"
-)
-def test_default_provider_for_pi_selects_cli_config_databricks_gateway(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """For the unmapped ``pi`` harness, a cli-config Databricks gateway IS selected.
-
-    A cli-config entry pins a provider table in ~/.codex/config.toml. PR #1251
-    made a Databricks Unity Gateway cli-config pi-consumable (Pi speaks its
-    Anthropic surface natively), and pi resolution now routes it (pi-native
-    translates it; the gateway-harness pi path translates it too). So when the
-    pinned ``[model_providers.X]`` resolves to a real Databricks gateway, the
-    shared selection returns it for pi — the previous "skip all cli-config for
-    pi" behavior was the bug.
-    """
-    _write_codex_toml(tmp_path, _DATABRICKS_CODEX_CONFIG_TOML)
-    monkeypatch.setenv("HOME", str(tmp_path))
-
-    config = {
-        "providers": {
-            "codex-databricks": {
-                "kind": "cli-config",
-                "default": True,
-                "cli": "codex",
-                "model_provider": "Databricks",
-            },
-        }
-    }
-    pi_default = default_provider_for_harness(config, "pi")
-    assert pi_default is not None
-    assert pi_default.name == "codex-databricks"
-    # The codex harness still takes the cli-config default — it is exactly the
-    # CLI whose config.toml carries the provider table.
-    assert default_provider_for_harness(config, "codex").name == "codex-databricks"
-
-
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-979e4a46739375"
 )
-def test_default_provider_for_pi_skips_non_databricks_cli_config_default(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A NON-Databricks (or unresolvable) cli-config default is still skipped for pi.
-
-    Selecting a non-Databricks cli-config for pi would just drop to Pi's own
-    login (``_cli_config_pi_provider`` returns None for it), so the pi fallback
-    must skip it. Here the pinned table points at a generic proxy, so pi
-    resolves no default (the REPL header / setup must show pi credential-less),
-    while codex still takes it.
-    """
-    _write_codex_toml(
-        tmp_path,
-        """
-model_provider = "Databricks"
-
-[model_providers.Databricks]
-name = "Some Other Proxy"
-base_url = "https://proxy.example.com/v1"
-
-[model_providers.Databricks.auth]
-command = "printf"
-args = ["%s", "sk-static"]
-""",
-    )
-    monkeypatch.setenv("HOME", str(tmp_path))
-
+def test_default_provider_for_pi_skips_cli_config_default() -> None:
+    """Codex credentials never transfer to Pi."""
     config = {
         "providers": {
-            "codex-databricks": {
+            "codex-proxy": {
                 "kind": "cli-config",
                 "default": True,
                 "cli": "codex",
-                "model_provider": "Databricks",
+                "model_provider": "Proxy",
             },
         }
     }
-    # A non-Databricks cli-config is not pi-consumable → pi falls back to None.
     assert default_provider_for_harness(config, "pi") is None
     # The codex harness still takes the cli-config default.
-    assert default_provider_for_harness(config, "codex").name == "codex-databricks"
+    assert default_provider_for_harness(config, "codex").name == "codex-proxy"
 
 
 # ── the pi default scope ──────────────────────────────────────────────
@@ -306,6 +209,45 @@ def _key_entry(
     if default is not None:
         entry["default"] = default
     return entry
+
+
+@pytest.mark.parametrize(
+    "harness",
+    [
+        "antigravity",
+        "agy",
+        "google-antigravity",
+        "antigravity-native",
+        "native-antigravity",
+        "agy-native",
+        "native-agy",
+    ],
+)
+def test_antigravity_family_is_gemini_but_only_native_uses_named_providers(harness: str) -> None:
+    config: dict[str, object] = {
+        "auth": {"type": "api_key", "api_key": "synthetic-global"},
+        "providers": {
+            "claude": _key_entry(ANTHROPIC_FAMILY, default=True),
+            "codex": _key_entry(OPENAI_FAMILY, default=["openai", "pi"]),
+        },
+    }
+    assert harness_family(harness) == provider_family_for_harness(harness) == GEMINI_FAMILY
+    assert default_provider_for_harness(config, harness) is None
+    assert describe_active_credential(config, harness) is None
+    providers = config["providers"]
+    assert isinstance(providers, dict)
+    providers["google"] = _key_entry(GEMINI_FAMILY, default=True, model="gemini-test")
+    entry = default_provider_for_harness(config, harness)
+    credential = describe_active_credential(config, harness)
+    if "native" in harness:
+        assert entry is not None and entry.name == "google"
+        assert credential is not None and credential.family == GEMINI_FAMILY
+        assert credential.model == "gemini-test"
+    else:
+        assert entry is None and credential is None
+    for other, expected in (("pi", "codex"), ("openai-agents", "codex"), ("claude-sdk", "claude")):
+        selected = default_provider_for_harness(config, other)
+        assert selected is not None and selected.name == expected
 
 
 @pytest.mark.skipif(
@@ -426,43 +368,46 @@ def test_gemini_key_cannot_claim_pi_scope_at_parse() -> None:
             load_providers({"providers": {"gemini": raw}})
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eabd3ea4467a36"
+@pytest.mark.parametrize(
+    "retired",
+    [
+        {"kind": "databricks", "profile": "work"},
+        {"kind": "databricks", "connection": "databricks"},
+        {"kind": "databricks"},
+        {"kind": "gateway", "native_gemini": True},
+        {"kind": "key", "profile": "old"},
+    ],
 )
-def test_databricks_does_not_serve_gemini_surface() -> None:
-    """Existing Databricks providers require an explicit native Gemini opt-in."""
-    config = {"providers": {"dbx": {"kind": "databricks", "profile": "ws", "default": True}}}
-    entry = load_providers(config)["dbx"]
-    assert provider_families(entry) == frozenset({ANTHROPIC_FAMILY, OPENAI_FAMILY, PI_SURFACE})
-    assert GEMINI_FAMILY not in provider_families(entry)
-    # A default databricks profile does NOT become the gemini-surface default.
-    assert default_provider_for_harness(config, "antigravity-native") is None
-    # And a databricks profile cannot name the gemini scope at parse.
-    bad = {"providers": {"dbx": {"kind": "databricks", "profile": "ws", "default": ["gemini"]}}}
-    with pytest.raises(TriuneError):
-        load_providers(bad)
-
-
-@pytest.mark.parametrize("native_gemini", [False, True])
-def test_managed_databricks_connection_native_gemini_support(native_gemini: bool) -> None:
+def test_retired_provider_cannot_fall_back_to_another_credential(
+    retired: dict[str, object],
+) -> None:
     config = {
         "providers": {
-            "dbx": {
-                "kind": "databricks",
-                "connection": "databricks",
-                "native_gemini": native_gemini,
-                "default": True,
-            }
+            "old": {**retired, "default": True},
+            "other": {"kind": "subscription", "cli": "codex"},
         }
     }
-    if native_gemini:
-        with pytest.raises(TriuneError, match="native Gemini requires a local Databricks profile"):
-            load_providers(config)
-    else:
-        entry = load_providers(config)["dbx"]
-        assert entry.connection == "databricks"
-        assert entry.profile is None
-        assert provider_families(entry) == frozenset({ANTHROPIC_FAMILY, OPENAI_FAMILY, PI_SURFACE})
+    with pytest.raises(TriuneError, match="triune setup"):
+        default_provider_for_harness(config, "codex")
+
+
+def test_codex_config_cannot_be_pinned_to_pi() -> None:
+    provider = {"kind": "cli-config", "cli": "codex", "model_provider": "Proxy"}
+    with pytest.raises(TriuneError, match="does not serve"):
+        set_default_provider({"custom": provider}, "custom", family="pi")
+    provider["default"] = "pi"
+    with pytest.raises(TriuneError, match="does not serve"):
+        load_providers({"providers": {"custom": provider}})
+
+
+def test_retired_model_on_inline_provider_rejected_before_key_resolution() -> None:
+    family = {
+        "base_url": "https://gateway.example/v1",
+        "api_key_ref": "env:NOT_SET",
+        "models": {"default": "system.ai.model"},
+    }
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        load_providers({"providers": {"gateway": {"kind": "gateway", "openai": family}}})
 
 
 @pytest.mark.parametrize("kind", ["gateway", "local"])
@@ -655,13 +600,12 @@ def test_set_default_provider_pi_scope_round_trips_and_moves() -> None:
     "raw,expect_pi",
     [
         # An inline key/gateway/local serves pi when it declares a pi-capable
-        # family (anthropic / openai); databricks routes pi too.
+        # family (anthropic / openai).
         ({"kind": "key", "openai": {"base_url": "https://x/v1", "api_key_ref": "env:K"}}, True),
         (
             {"kind": "gateway", "anthropic": {"base_url": "https://x", "api_key_ref": "env:K"}},
             True,
         ),
-        ({"kind": "databricks", "profile": "my-ws"}, True),
         # Bedrock mode is native-`triune claude` only — pi cannot use it.
         (
             {"kind": "bedrock", "anthropic": {"base_url": "https://x", "api_key_ref": "env:K"}},
@@ -699,7 +643,7 @@ def test_provider_families_pi_capability(raw: dict[str, object], expect_pi: bool
     """``provider_families`` reports the pi scope only for pi-capable providers.
 
     pi-capable = an inline key/gateway/local declaring an anthropic or openai
-    family, a databricks profile, or a pi subscription. A gemini-only key
+    family or a pi subscription. A gemini-only key
     (Gemini surface only) and a claude/codex subscription (CLI-bound) are NOT
     pi-capable. This drives both the Pi page's credential list (which rows
     appear) and set-default validation — a regression in either direction lets
@@ -765,26 +709,21 @@ def test_parse_cli_config_entry() -> None:
     entry = load_providers(
         {
             "providers": {
-                "codex-databricks": {
+                "codex-proxy": {
                     "kind": "cli-config",
                     "cli": "codex",
-                    "model_provider": "Databricks",
-                    "display_name": "Databricks Unity Gateway",
+                    "model_provider": "Proxy",
+                    "display_name": "Team Proxy",
                     "default": True,
                 }
             }
         }
-    )["codex-databricks"]
+    )["codex-proxy"]
     assert entry.kind == "cli-config"
     assert entry.cli == "codex"
-    assert entry.model_provider == "Databricks"
-    assert entry.display_name == "Databricks Unity Gateway"
-    # A codex cli-config serves the openai surface AND is structurally
-    # pi-capable: a Databricks Unity Gateway is reusable by Pi (its Anthropic
-    # surface), so it can claim the pi scope. (``default: true`` deliberately
-    # never expands to pi — only an explicit ``pi`` does — so default_families
-    # stays openai-only here.)
-    assert provider_families(entry) == frozenset({OPENAI_FAMILY, PI_SURFACE})
+    assert entry.model_provider == "Proxy"
+    assert entry.display_name == "Team Proxy"
+    assert provider_families(entry) == frozenset({OPENAI_FAMILY})
     assert entry.default_families == frozenset({OPENAI_FAMILY})
 
 
@@ -826,16 +765,16 @@ def test_describe_active_credential_cli_config() -> None:
     """The /model readout describes a cli-config default truthfully.
 
     Failure means the readout would crash on (or misname) an adopted
-    isaac-style provider.
+    custom provider.
     """
     from triune.onboarding.provider_config import describe_active_credential
 
     config = {
         "providers": {
-            "codex-databricks": {
+            "codex-proxy": {
                 "kind": "cli-config",
                 "cli": "codex",
-                "model_provider": "Databricks",
+                "model_provider": "Proxy",
                 "default": True,
             }
         }
@@ -843,10 +782,10 @@ def test_describe_active_credential_cli_config() -> None:
     cred = describe_active_credential(config, "codex")
     assert cred is not None
     assert cred.kind == "cli-config"
-    assert cred.provider_name == "codex-databricks"
+    assert cred.provider_name == "codex-proxy"
     # The source names the file and the pinned provider — the two facts a
     # user needs to find/edit the underlying credential.
-    assert cred.source == "~/.codex/config.toml provider: Databricks"
+    assert cred.source == "~/.codex/config.toml provider: Proxy"
     # No inline endpoint/model: both live in the CLI's own config.
     assert cred.base_url is None
     assert cred.model is None
@@ -1037,10 +976,10 @@ def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> N
         "providers": {
             # The poison pill a newer build might write / that the reverted
             # build left in the field.
-            "claude-databricks": {
+            "claude-proxy": {
                 "kind": "cli-config",
                 "cli": "claude",
-                "display_name": "Databricks Unity Gateway",
+                "display_name": "Team Proxy",
                 "default": True,
             },
             "openai": {
@@ -1051,7 +990,7 @@ def test_load_providers_skips_unrecognized_cli_config_cli_without_raising() -> N
     }
     parsed = load_providers(config)  # must NOT raise
     assert set(parsed) == {"openai"}
-    assert "claude-databricks" not in parsed
+    assert "claude-proxy" not in parsed
 
 
 @pytest.mark.skipif(
@@ -1064,16 +1003,16 @@ def test_load_providers_still_accepts_codex_cli_config() -> None:
     parsed = load_providers(
         {
             "providers": {
-                "codex-databricks": {
+                "codex-proxy": {
                     "kind": "cli-config",
                     "cli": "codex",
-                    "model_provider": "Databricks",
+                    "model_provider": "Proxy",
                 }
             }
         }
     )
-    assert parsed["codex-databricks"].cli == "codex"
-    assert parsed["codex-databricks"].model_provider == "Databricks"
+    assert parsed["codex-proxy"].cli == "codex"
+    assert parsed["codex-proxy"].model_provider == "Proxy"
 
 
 @pytest.mark.skipif(
@@ -1109,7 +1048,7 @@ def test_claude_sdk_resolution_survives_stray_cli_config_claude_entry() -> None:
 
     config = {
         "providers": {
-            "claude-databricks": {"kind": "cli-config", "cli": "claude", "default": True},
+            "claude-proxy": {"kind": "cli-config", "cli": "claude", "default": True},
             "vendor-anthropic": {
                 "kind": "key",
                 "default": "anthropic",

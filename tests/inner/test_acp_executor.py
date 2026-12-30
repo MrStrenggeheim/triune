@@ -596,7 +596,7 @@ def test_usage_omits_absent_and_non_integer_fields() -> None:
 def test_usage_maps_cached_writes_to_the_canonical_key() -> None:
     """``cachedWriteTokens`` surfaces as ``cache_creation_input_tokens``.
 
-    Agents that report cache-creation tokens (e.g. jcode against a Databricks
+    Agents that report cache-creation tokens (e.g. jcode against a compatible
     gateway) had them silently dropped before, understating cost — cache writes
     bill at ~1.25x the input rate.
     """
@@ -635,7 +635,7 @@ def test_usage_with_active_model_tags_the_model() -> None:
     **What breaks if this fails**: token counts never render for any ACP harness.
     """
     ex = AcpExecutor(AcpAgentConfig(command="x"))
-    ex._active_model = "system.ai.claude-haiku-4-5"
+    ex._active_model = "claude-haiku-4-5"
     usage = ex._usage_with_active_model(
         {"usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15}}
     )
@@ -643,7 +643,7 @@ def test_usage_with_active_model_tags_the_model() -> None:
         "input_tokens": 10,
         "output_tokens": 5,
         "total_tokens": 15,
-        "model": "system.ai.claude-haiku-4-5",
+        "model": "claude-haiku-4-5",
     }
 
 
@@ -663,7 +663,7 @@ def test_usage_with_active_model_skips_stamp_when_model_unknown() -> None:
 def test_usage_with_active_model_is_none_when_no_usage_reported() -> None:
     """No usage on the result → ``None`` (never a model-only dict)."""
     ex = AcpExecutor(AcpAgentConfig(command="x"))
-    ex._active_model = "system.ai.claude-haiku-4-5"
+    ex._active_model = "claude-haiku-4-5"
     assert ex._usage_with_active_model({}) is None
 
 
@@ -1437,8 +1437,8 @@ async def test_session_new_captures_advertised_model() -> None:
                 "configOptions": [
                     {
                         "id": "model",
-                        "currentValue": "system.ai.claude-haiku-4-5",
-                        "options": [{"value": "system.ai.claude-haiku-4-5"}],
+                        "currentValue": "claude-haiku-4-5",
+                        "options": [{"value": "claude-haiku-4-5"}],
                     }
                 ],
             }
@@ -1446,7 +1446,7 @@ async def test_session_new_captures_advertised_model() -> None:
 
     ex._rpc = fake_rpc  # type: ignore[assignment]
     assert await ex._ensure_session() == "s1"
-    assert ex._active_model == "system.ai.claude-haiku-4-5"
+    assert ex._active_model == "claude-haiku-4-5"
 
 
 @pytest.mark.asyncio

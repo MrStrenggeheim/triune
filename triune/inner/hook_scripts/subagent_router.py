@@ -40,7 +40,6 @@ from triune.models.claude_model_vocabulary import (
     CLAUDE_MODEL_ALIASES,
     alias_pins,
     claude_model_alias,
-    normalized_model_id,
 )
 
 # Advertisement file written by the runner's subagent-routing endpoint,
@@ -499,7 +498,7 @@ def claude_model_translator(
     :returns: Callable mapping a servable id to an accepted alias.
     """
     # Claude's Agent/Task ``model`` is a closed enum of family aliases, so a
-    # catalog id ("databricks-claude-sonnet-5") fails its schema and the
+    # catalog id ("claude-sonnet-5") fails its schema and the
     # spawn dies. Same vocabulary as ``/model``.
     vocabulary_env = resolve_model_vocabulary_env(bridge_dir)
     return lambda model: claude_model_alias(model, vocabulary_env)
@@ -529,10 +528,8 @@ def claude_requested_model_resolver(
         candidate = model.strip().lower()
         if candidate in CLAUDE_MODEL_ALIASES:
             return pins.get(candidate)
-        # A catalog id already compares; anything else (``inherit``,
-        # ``default``, an unknown label) names no model, and claiming it as an
-        # ask would report a phantom override.
-        return model if normalized_model_id(model) != candidate else None
+        # A provider's model ID is opaque. Only CLI sentinels mean "no selection".
+        return None if candidate in ("", "inherit", "default") else model
 
     return resolve
 
@@ -542,7 +539,7 @@ def claude_requested_model_resolver(
 # is what gets the model to follow through: a terse denial reads as a dead end
 # and the model abandons the spawn instead of retrying (matrix row A-sub).
 _SMART_ROUTING_PREAMBLE = (
-    "Databricks Smart Routing is enabled for this session: the user chose to "
+    "Smart Routing is enabled for this session: the user chose to "
     "have each task run on the model best suited to it, and Smart Routing "
     "picked the model for this one."
 )
@@ -651,7 +648,7 @@ def routed_spawn_instruction(
     ``mcp__triune__sys_session_create``) reported the tool as nonexistent
     and dropped the sub-task.
 
-    :param model: Model Smart Routing selected, e.g. ``"databricks-glm-5-2"``.
+    :param model: Model Smart Routing selected, e.g. ``"glm-5-2"``.
     :param harness: Harness it runs on, when the pick crosses harnesses.
     :param requesting_harness: Harness whose model reads this, which decides
         the tool spelling. ``None`` falls back to bare names.
@@ -689,7 +686,7 @@ def smart_routing_spawn_note(harness: str) -> str:
     create = mcp_tool_name(_SPAWN_TOOL, harness)
     agent_list = mcp_tool_name(_AGENT_LIST_TOOL, harness)
     return (
-        "Databricks Smart Routing is enabled for this session: each sub-task may be "
+        "Smart Routing is enabled for this session: each sub-task may be "
         "placed on a different model than yours. When your built-in spawn tool "
         f"(Agent/Task/spawn_agent) is denied with an instruction naming {create}, "
         "that is an approved re-route, not an error or a permission problem — make "

@@ -298,7 +298,6 @@ def test_harness_update_in_selected_host_header(
             "harness": harness,
             "version": installed["version"],
             "configured_harnesses": {harness: True, "kiro-native": True},
-            "gateway_inference": {},
         }
 
     browser_contract.json(f"/v1/hosts/{host}/harnesses/{harness}/install", update, method="POST")

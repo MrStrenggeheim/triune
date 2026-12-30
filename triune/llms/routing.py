@@ -4,7 +4,7 @@ Provider routing — parse model strings and resolve adapters.
 
 Model strings use ``"provider/model-name"`` format, e.g.
 ``"anthropic/claude-sonnet-4-20250514"``. If no provider prefix
-is given, defaults to ``"openai"``.
+is given, the client requires an explicit OpenAI-compatible connection.
 """
 
 from __future__ import annotations
@@ -16,14 +16,13 @@ from triune.errors import ErrorCode, TriuneError
 # Known providers and their default base URLs.
 # API keys come from connection_params at call time (llm.connection config),
 # not from environment variables. Providers that require connection_params
-# for their base URL (Bedrock, Vertex, Databricks) have None here.
+# for their base URL (Bedrock, Vertex) have None here.
 PROVIDER_CONFIGS: dict[str, str | None] = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "bedrock": None,
     "vertex": None,
-    "databricks": None,
     "groq": "https://api.groq.com/openai/v1",
     "deepseek": "https://api.deepseek.com/v1",
     "xai": "https://api.x.ai/v1",
@@ -49,6 +48,20 @@ class RoutedModel:
     model: str
 
 
+def is_retired_model_route(model: str) -> bool:
+    """Identify obsolete routes before a bare ID can reach a different provider."""
+    return model.strip().lower().startswith(("databricks/", "databricks-", "system.ai."))
+
+
+def validate_model_route(model: str) -> None:
+    """Require an explicit replacement for a retired provider route."""
+    if is_retired_model_route(model):
+        raise TriuneError(
+            "Unsupported model route. Choose a configured provider and its model ID.",
+            code=ErrorCode.INVALID_INPUT,
+        )
+
+
 def parse_model_string(model: str) -> RoutedModel:
     """
     Parse a ``"provider/model-name"`` string into its components.
@@ -61,11 +74,14 @@ def parse_model_string(model: str) -> RoutedModel:
     :returns: A :class:`RoutedModel` with ``provider`` and ``model``.
     :raises TriuneError: If the provider prefix is not recognized.
     """
+    validate_model_route(model)
     if "/" in model:
         provider, model_name = model.split("/", 1)
     else:
         provider = _DEFAULT_PROVIDER
         model_name = model
+    if not model_name.strip():
+        raise TriuneError("A model ID is required", code=ErrorCode.INVALID_INPUT)
 
     if provider not in PROVIDER_CONFIGS:
         raise TriuneError(
@@ -80,9 +96,7 @@ def parse_model_string(model: str) -> RoutedModel:
 # Used by :func:`infer_harness_from_model` when a spec doesn't name
 # a harness explicitly.
 _HARNESS_FOR_MODEL_PREFIX: dict[str, str] = {
-    "databricks-claude-": "claude-sdk",
     "anthropic/claude-": "claude-sdk",
-    "databricks-gpt-": "openai-agents",
     "openai/gpt-": "openai-agents",
     "gpt-": "openai-agents",
     # xAI is OpenAI-compatible; provider prefix required (bare grok- defaults to openai).
@@ -101,8 +115,7 @@ def web_search_native_passthrough_provider(
     Only OpenAI Responses-compatible harnesses (``openai-agents`` / ``codex``)
     can execute the passthrough server-side; every other harness must get the
     function-tool schema or the tool is silently dropped (the schema has no
-    ``name``). ``databricks-*`` models never use the passthrough (Databricks
-    rejects it with HTTP 400). Shared by session-setup advertisement
+    ``name``). Shared by session-setup advertisement
     (``ToolManager._create_web_search``) and runner dispatch
     (``_execute_web_search_tool``) so the two sites cannot drift.
 
@@ -113,7 +126,7 @@ def web_search_native_passthrough_provider(
         ``llm_provider`` (e.g. ``"openai"``), or ``None`` for
         function-tool mode.
     """
-    if not model or model.startswith("databricks-"):
+    if not model:
         return None
     from triune.harness_aliases import canonicalize_harness
     from triune.onboarding.provider_config import _EXECUTOR_TYPE_HARNESS_ALIASES
@@ -138,7 +151,7 @@ def infer_harness_from_model(model: str) -> str:
     validator surface a "harness required" error if one is needed.
 
     :param model: Model string from the spec's ``llm.model`` or
-        ``executor.model`` field, e.g. ``"databricks-claude-sonnet-4"``.
+        ``executor.model`` field, e.g. ``"anthropic/claude-sonnet-4"``.
     :returns: A harness name such as ``"claude-sdk"`` or
         ``"openai-agents"``, or ``""`` when *model* is unrecognised.
     """

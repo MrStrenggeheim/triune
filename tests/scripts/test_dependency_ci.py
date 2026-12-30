@@ -528,7 +528,42 @@ def test_matrix_skip_output_matches_job_guard(tmp_path, script, event, draft, ru
     )
     matrix = output.read_text().strip().removeprefix("matrix=")
     assert (matrix != '{"include":[]}') == selected
-    assert bool(json.loads(matrix)["include"]) == selected
+    rows = json.loads(matrix)["include"]
+    assert bool(rows) == selected
+    if not selected:
+        return
+    if script == "integration-matrix.sh":
+        assert rows == [
+            {
+                "name": "openai-agents",
+                "harness": "openai-agents",
+                "model": "mock-model",
+                "workers": 4,
+            }
+        ]
+    else:
+        assert rows == [{"shard_id": index, "num_shards": 4} for index in range(4)]
+
+
+def test_mock_python_matrix_covers_core_suites_without_live_flags():
+    matrix = json.loads((CI / "python-matrix.json").read_text())
+    groups = {row["group"]: row for row in matrix}
+    assert len(groups) == len(matrix)
+    assert groups["integration-mock"]["paths"] == "tests/integration"
+    assert groups["integration-mock"]["workers"] == "0"
+    assert "tests/server" in groups["server-rest"]["paths"].split()
+    assert "tests/onboarding" in groups["server-rest"]["paths"].split()
+    misc = groups["misc"]["paths"].split()
+    assert "tests" in misc
+    assert "--ignore=tests/db" not in misc
+    assert "--ignore=tests/deploy" not in misc
+    assert groups["slack"]["extra"] == "slack"
+    for row in matrix:
+        assert not row.get("markexpr")
+        for arg in row["paths"].split():
+            path = arg.removeprefix("--ignore=")
+            assert path.startswith(("tests/", "integrations/")) or path == "tests"
+            assert (ROOT / path).exists(), path
 
 
 @pytest.mark.parametrize(

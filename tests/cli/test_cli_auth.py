@@ -209,60 +209,47 @@ def test_multiple_servers(token_dir) -> None:
     assert load_token("https://prod.example.com") == "token-b"
 
 
-# ── Databricks Apps pointer records ────────────────────────────────
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"auth_type": "retired"},
+        {"workspace_host": "https://old.example.test"},
+        {"org_id": "42"},
+        {"expires_at": "never"},
+        {"expires_at": float("inf")},
+    ],
+)
+def test_incompatible_session_requires_fresh_login(token_dir, monkeypatch, caplog, extra) -> None:
+    """Never replay old provider credentials or a workspace-scoped refresh grant."""
+    import json
 
-
-def test_store_and_load_databricks_record(token_dir) -> None:
-    """A stored Databricks pointer record resolves back to its workspace.
-
-    ``triune login <apps-url>`` stores the record; the server-auth
-    chain looks up the workspace host to mint fresh tokens.
-    """
-    from triune.cli_auth import load_databricks_workspace_host, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://myapp-123.aws.databricksapps.com",
-        workspace_host="https://example.databricks.com",
-        user_id="alice@example.com",
+    from triune.cli_auth import (
+        load_token,
+        refresh_stored_token,
+        store_token,
+        stored_token_status,
     )
 
-    host = load_databricks_workspace_host("https://myapp-123.aws.databricksapps.com")
-    assert host == "https://example.databricks.com", (
-        f"Expected the stored workspace host back, got {host!r}. A miss means "
-        "the auth chain would silently fall through to ambient credentials."
-    )
+    server = "https://server.example.test/team"
+    record = {
+        "token": "old-token",
+        "refresh_token": "old-grant",
+        "expires_at": time.time() + 3600,
+        **extra,
+    }
+    path = token_dir / "auth_tokens.json"
+    original = json.dumps({server: record})
+    path.write_text(original)
+    monkeypatch.setattr("httpx.post", lambda *a, **kw: pytest.fail("unexpected refresh"))
+    assert load_token(server) is None
+    assert stored_token_status(server) == "absent"
+    assert refresh_stored_token(server) is None
+    assert path.read_text() == original
+    assert "expired" not in caplog.text
 
-
-def test_pointer_record_reads_as_absent_without_expiry_warning(
-    token_dir, monkeypatch, caplog
-) -> None:
-    """A pointer record is "nothing stored", never an expired login.
-
-    Pointer records hold no session JWT and no ``expires_at``; reading the
-    missing expiry as 0 made every fresh CLI process warn "Stored login
-    session ... expired on 1970-01-01" for a server whose auth chain then
-    authenticated fine via the workspace record.
-    """
-    import logging
-
-    from triune.cli_auth import load_token, store_databricks_auth
-
-    # The once-per-process dedupe must not mask the warning here.
-    monkeypatch.setattr("triune.cli_auth._warned_expired_servers", set())
-
-    store_databricks_auth(
-        server_url="https://myapp-123.aws.databricksapps.com",
-        workspace_host="https://example.databricks.com",
-    )
-
-    with caplog.at_level(logging.WARNING, logger="triune.cli_auth"):
-        assert load_token("https://myapp-123.aws.databricksapps.com") is None
-
-    expiry_warnings = [r for r in caplog.records if "expired" in r.getMessage()]
-    assert not expiry_warnings, (
-        f"Pointer record spuriously warned as an expired login: "
-        f"{[r.getMessage() for r in expiry_warnings]}"
-    )
+    store_token(server, token="new", user_id="person", expires_at=time.time() + 3600)
+    assert load_token(server) == "new"
+    assert set(json.loads(path.read_text())[server]) == {"token", "user_id", "expires_at"}
 
 
 def test_expired_session_token_still_warns(token_dir, monkeypatch, caplog) -> None:
@@ -293,232 +280,33 @@ def test_expired_session_token_still_warns(token_dir, monkeypatch, caplog) -> No
     )
 
 
-def test_databricks_request_headers_org_only(token_dir) -> None:
-    """A recorded ?o= selector surfaces as the workspace-routing header.
+def test_server_request_headers_without_routing(token_dir, monkeypatch) -> None:
+    from triune.cli_auth import server_request_headers
 
-    When the bare host is the account, the request routes by this header
-    (equivalently to ``?o=``). A record with no org id (single-workspace
-    host) yields no header, so those callers are unaffected.
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-        org_id="4000000000000040",
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
+    monkeypatch.setattr(
+        "triune.host.identity.load_host_identity_if_present",
+        lambda: pytest.fail("routing is disabled"),
     )
-    assert databricks_request_headers("https://acme.databricks.com/api/2.0/triune") == {
-        "X-Databricks-Org-Id": "4000000000000040"
+    assert server_request_headers() == {}
+    assert server_request_headers(bearer_token="session", host_id="remote") == {
+        "Authorization": "Bearer session"
     }
-
-    store_databricks_auth(
-        server_url="https://single.databricks.com/api/2.0/triune",
-        workspace_host="https://single.databricks.com",
-    )
-    assert databricks_request_headers("https://single.databricks.com/api/2.0/triune") == {}
-
-
-def test_databricks_request_headers_explicit_org_wins(token_dir) -> None:
-    """The current URL selector overrides a stale stored workspace selector."""
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    server = "https://acme.databricks.com/api/2.0/triune"
-    store_databricks_auth(
-        server_url=server,
-        workspace_host="https://acme.databricks.com",
-        org_id="111",
-    )
-
-    assert databricks_request_headers(server, org_id="222")["X-Databricks-Org-Id"] == "222"
-
-
-def test_store_databricks_org_id_preserves_session_token(token_dir) -> None:
-    """Remembering URL routing must not replace an existing login session."""
-    from triune.cli_auth import (
-        load_databricks_org_id,
-        load_token,
-        store_databricks_org_id,
-        store_token,
-    )
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_token(server, "session-token", "user@example.com", time.time() + 3600)
-
-    store_databricks_org_id(server, "123")
-
-    assert load_token(server) == "session-token"
-    assert load_databricks_org_id(server) == "123"
-
-
-def test_pinned_org_id_wins_over_stored_record(token_dir, monkeypatch) -> None:
-    """A daemon pinned to one workspace ignores later ``?o=`` launches' records."""
-    from triune.cli_auth import (
-        PINNED_DATABRICKS_ORG_ENV_VAR,
-        databricks_request_headers,
-        load_databricks_org_id,
-        pin_databricks_org_id,
-        store_databricks_org_id,
-    )
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_org_id(server, "222")
-    pin_databricks_org_id(server, "111")
-
-    assert load_databricks_org_id(server) == "111"
-    assert load_databricks_org_id(f"{server}/") == "111"
-    assert databricks_request_headers(server)["X-Databricks-Org-Id"] == "111"
-
-    monkeypatch.delenv(PINNED_DATABRICKS_ORG_ENV_VAR)
-    assert load_databricks_org_id(server) == "222"
-
-
-def test_pinned_org_id_never_applies_to_another_server(token_dir, monkeypatch) -> None:
-    """A pin is server-scoped, so another server keeps its own stored selector."""
-    from triune.cli_auth import (
-        PINNED_DATABRICKS_ORG_ENV_VAR,
-        databricks_request_headers,
-        load_databricks_org_id,
-        store_databricks_org_id,
-    )
-
-    other = "https://other.databricks.com/api/2.0/triune"
-    store_databricks_org_id(other, "333")
-    monkeypatch.setenv(
-        PINNED_DATABRICKS_ORG_ENV_VAR, "https://example.databricks.com/api/2.0/triune?o=111"
-    )
-
-    assert load_databricks_org_id(other) == "333"
-    assert databricks_request_headers(other)["X-Databricks-Org-Id"] == "333"
-    assert load_databricks_org_id("https://example.databricks.com/other") is None
-    monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, "https://[?o=111")
-    assert load_databricks_org_id(other) == "333"
-
-
-def test_store_token_preserves_databricks_org_id(token_dir) -> None:
-    """Refreshing a login session must retain remembered routing."""
-    from triune.cli_auth import (
-        load_databricks_org_id,
-        store_databricks_org_id,
-        store_token,
-    )
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_org_id(server, "123")
-
-    store_token(server, "session-token", "user@example.com", time.time() + 3600)
-
-    assert load_databricks_org_id(server) == "123"
-
-
-def test_store_databricks_org_id_preserves_databricks_pointer(token_dir) -> None:
-    """Remembering routing must retain the workspace used to mint credentials."""
-    from triune.cli_auth import (
-        load_databricks_org_id,
-        load_databricks_workspace_host,
-        store_databricks_auth,
-        store_databricks_org_id,
-    )
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    workspace = "https://workspace.example.com"
-    store_databricks_auth(server, workspace, org_id="111")
-
-    store_databricks_org_id(server, "222")
-
-    assert load_databricks_workspace_host(server) == workspace
-    assert load_databricks_org_id(server) == "222"
-
-
-def test_store_databricks_pointer_preserves_org_id_when_unspecified(token_dir) -> None:
-    """Updating a credential pointer must retain remembered routing."""
-    from triune.cli_auth import (
-        load_databricks_org_id,
-        store_databricks_auth,
-        store_databricks_org_id,
-    )
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_org_id(server, "123")
-
-    store_databricks_auth(server, "https://workspace.example.com")
-
-    assert load_databricks_org_id(server) == "123"
-
-
-def test_databricks_request_headers_pairs_bearer_and_org(token_dir) -> None:
-    """The paired minter always emits the bearer and the ?o= header together.
-
-    The static-dict seams (WS handshakes, hook-config replay) call this so a
-    workspace request can never carry ``Authorization`` without the routing
-    header. A missing token or selector is omitted, so single-workspace and
-    local-unauthenticated callers are unaffected.
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-        org_id="4000000000000040",
-    )
-    recorded = "https://acme.databricks.com/api/2.0/triune"
-    # Bearer + org travel together.
-    assert databricks_request_headers(recorded, bearer_token="tok") == {
-        "Authorization": "Bearer tok",
-        "X-Databricks-Org-Id": "4000000000000040",
-    }
-    # Recorded selector but no token (local/unauth): org still rides, no bearer.
-    assert databricks_request_headers(recorded) == {"X-Databricks-Org-Id": "4000000000000040"}
-    # No record (unknown server): bearer only, no routing header.
-    assert databricks_request_headers("https://other.example.com", bearer_token="tok") == {
-        "Authorization": "Bearer tok"
-    }
-
-
-def test_databricks_request_headers_slice_key(token_dir) -> None:
-    """The slice key is emitted only on a host-sharded deployment.
-
-    Callers pass ``host_id=<host_id>`` unconditionally; the builder
-    itself gates on the server being a host-sharded mount, so a new caller
-    never has to reason about the deployment. On an unsharded server the key
-    is dropped. When emitted, it travels alongside the bearer and ?o= header.
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    # Unsharded server: the slice key is DROPPED even though it was passed.
-    assert databricks_request_headers("https://other.example.com", host_id="host_abc123") == {}
-    assert databricks_request_headers("http://127.0.0.1:6767", host_id="host_abc123") == {}
-
-    # Workspace API mount: the key rides, alongside the bearer and ?o= selector.
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-        org_id="4000000000000040",
-    )
-    recorded = "https://acme.databricks.com/api/2.0/triune"
-    assert databricks_request_headers(recorded, bearer_token="tok", host_id="host_abc123") == {
-        "Authorization": "Bearer tok",
-        "X-Databricks-Org-Id": "4000000000000040",
-        "X-Triune-Slice-Key": "host_abc123",
-    }
-
-    # Omitted (default) → no slice-key header even on the workspace mount.
-    assert "X-Triune-Slice-Key" not in databricks_request_headers(recorded)
 
 
 def test_oss_host_routing_opt_in(token_dir, monkeypatch: pytest.MonkeyPatch) -> None:
     """An OSS host and its spawned runner send the same routing key when enabled."""
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
     from triune.host.identity import HostIdentity
     from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
-    server = "http://localhost:8000"
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
-    assert databricks_request_headers(server, host_id="host_explicit") == {
+    assert server_request_headers(host_id="host_explicit") == {
         "X-Triune-Slice-Key": "host_explicit"
     }
     monkeypatch.setenv(RUNNER_SLICE_KEY_ENV_VAR, "host_runner")
-    assert databricks_request_headers(server) == {"X-Triune-Slice-Key": "host_runner"}
-    assert databricks_request_headers(server, host_id="host_explicit") == {
+    assert server_request_headers() == {"X-Triune-Slice-Key": "host_runner"}
+    assert server_request_headers(host_id="host_explicit") == {
         "X-Triune-Slice-Key": "host_explicit"
     }
     monkeypatch.delenv(RUNNER_SLICE_KEY_ENV_VAR)
@@ -526,214 +314,11 @@ def test_oss_host_routing_opt_in(token_dir, monkeypatch: pytest.MonkeyPatch) -> 
         "triune.host.identity.load_host_identity_if_present",
         lambda: HostIdentity(host_id="host_saved", name="saved-host"),
     )
-    assert databricks_request_headers(server) == {"X-Triune-Slice-Key": "host_saved"}
+    assert server_request_headers() == {"X-Triune-Slice-Key": "host_saved"}
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "true")
-    assert databricks_request_headers(server, host_id="host_explicit") == {}
+    assert server_request_headers(host_id="host_explicit") == {}
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "0")
-    assert databricks_request_headers(server, host_id="host_explicit") == {}
-
-
-def test_databricks_request_headers_runner_env_default(
-    token_dir, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Inside a runner, an unspecified host_id defaults to the runner's own.
-
-    A runner process exports its host_id at launch (``TRIUNE_RUNNER_SLICE_KEY``);
-    the builder picks it up when a caller names no host, so the runner's server
-    traffic (transcript posts, uploads, policy checks) keys by host_id and
-    spreads across replicas instead of piling onto the single workspace-key pod.
-    An explicit host_id still wins, the env is honoured only on the workspace
-    mount, and CLI / daemon callers (no such env) are unaffected.
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
-
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-    )
-    mount = "https://acme.databricks.com/api/2.0/triune"
-
-    # No env, no explicit host_id → no key (CLI / daemon unaffected).
-    monkeypatch.delenv(RUNNER_SLICE_KEY_ENV_VAR, raising=False)
-    assert "X-Triune-Slice-Key" not in databricks_request_headers(mount)
-
-    # Runner env set → the key defaults to it.
-    monkeypatch.setenv(RUNNER_SLICE_KEY_ENV_VAR, "host_runner")
-    assert databricks_request_headers(mount)["X-Triune-Slice-Key"] == "host_runner"
-
-    # An explicit host_id still overrides the env.
-    assert (
-        databricks_request_headers(mount, host_id="host_explicit")["X-Triune-Slice-Key"]
-        == "host_explicit"
-    )
-
-    # Gated: even with the env set, an unsharded server emits nothing.
-    assert databricks_request_headers("http://127.0.0.1:6767") == {}
-
-
-def test_databricks_request_headers_slice_key_kill_switch(
-    token_dir, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``TRIUNE_HOST_SLICE_KEY_ENABLED=0`` disables slice-key emission.
-
-    A per-process kill switch: slice-key emission runs in sidecar-less
-    processes that can't evaluate a server-side flag, so this env var lets a bad
-    rollout fall back to the server's default (workspace-id) routing without a
-    redeploy. Emission is ON by default; only the exact value "0" turns it off.
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-    )
-    mount = "https://acme.databricks.com/api/2.0/triune"
-
-    # Default (env unset): the key is emitted on the workspace mount.
-    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
-    assert databricks_request_headers(mount, host_id="host_1")["X-Triune-Slice-Key"] == "host_1"
-
-    # Kill switch flipped to "0": no key, same mount and host_id.
-    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "0")
-    assert "X-Triune-Slice-Key" not in databricks_request_headers(mount, host_id="host_1")
-
-    # Only the exact "0" disables it — any other value leaves emission on.
-    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
-    assert databricks_request_headers(mount, host_id="host_1")["X-Triune-Slice-Key"] == "host_1"
-
-
-def test_databricks_request_headers_folds_extra_headers(token_dir, monkeypatch) -> None:
-    """TRIUNE_DATABRICKS_EXTRA_HEADERS rides every request built via the helper.
-
-    Databricks deployments set it to opaque request-routing selector headers so
-    a request pins to a specific server instance. Because it is folded into this
-    one helper, any caller that routes through it gets the selectors for free; a
-    caller that hand-rolls a bare bearer misses them. Malformed / unset input is
-    a no-op (prod-safe).
-    """
-    from triune.cli_auth import databricks_request_headers, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://acme.databricks.com/api/2.0/triune",
-        workspace_host="https://acme.databricks.com",
-        org_id="4000000000000040",
-    )
-    recorded = "https://acme.databricks.com/api/2.0/triune"
-    monkeypatch.setenv(
-        "TRIUNE_DATABRICKS_EXTRA_HEADERS",
-        '{"x-databricks-route-hint": "instance-abc"}',
-    )
-    # Extra header travels alongside the bearer + ?o= routing header.
-    assert databricks_request_headers(recorded, bearer_token="tok") == {
-        "Authorization": "Bearer tok",
-        "X-Databricks-Org-Id": "4000000000000040",
-        "x-databricks-route-hint": "instance-abc",
-    }
-    # It rides even for an unknown server with no token (routing-only request).
-    assert databricks_request_headers("https://other.example.com") == {
-        "x-databricks-route-hint": "instance-abc",
-    }
-    # Malformed JSON is ignored (no crash) so a bad value can't break requests.
-    monkeypatch.setenv("TRIUNE_DATABRICKS_EXTRA_HEADERS", "not-json")
-    assert databricks_request_headers("https://other.example.com", bearer_token="tok") == {
-        "Authorization": "Bearer tok",
-    }
-    # Unset (prod default) is a no-op.
-    monkeypatch.delenv("TRIUNE_DATABRICKS_EXTRA_HEADERS", raising=False)
-    assert databricks_request_headers("https://other.example.com", bearer_token="tok") == {
-        "Authorization": "Bearer tok",
-    }
-
-
-def test_load_token_returns_none_for_databricks_record(token_dir) -> None:
-    """A Databricks pointer record carries NO bearer — load_token must miss.
-
-    Databricks OAuth tokens expire after ~1h, so the record deliberately
-    stores only the workspace host. If load_token returned anything here,
-    the JWT path would send a garbage Authorization header.
-    """
-    from triune.cli_auth import load_token, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://myapp-123.aws.databricksapps.com",
-        workspace_host="https://example.databricks.com",
-    )
-
-    assert load_token("https://myapp-123.aws.databricksapps.com") is None
-
-
-def test_load_databricks_host_returns_none_for_jwt_record(token_dir) -> None:
-    """A session-JWT record is not a Databricks pointer record.
-
-    The Databricks resolution path must not fire for servers the user
-    logged into via accounts/OIDC — those send the stored JWT instead.
-    """
-    import time
-
-    from triune.cli_auth import load_databricks_workspace_host, store_token
-
-    store_token(
-        server_url="http://localhost:8000",
-        token="jwt-abc",
-        user_id="alice@example.com",
-        expires_at=time.time() + 3600,
-    )
-
-    assert load_databricks_workspace_host("http://localhost:8000") is None
-
-
-def test_databricks_record_normalizes_workspace_trailing_slash(token_dir) -> None:
-    """The stored workspace host is normalized (trailing slash stripped).
-
-    ``Config(host=...)`` treats ``https://ws`` and ``https://ws/`` as
-    distinct cache keys in some SDK paths — store one canonical form.
-    """
-    from triune.cli_auth import load_databricks_workspace_host, store_databricks_auth
-
-    store_databricks_auth(
-        server_url="https://myapp-123.aws.databricksapps.com/",
-        workspace_host="https://example.databricks.com/",
-    )
-
-    # Lookup without the trailing slash hits the same record, and the
-    # stored host comes back canonical.
-    host = load_databricks_workspace_host("https://myapp-123.aws.databricksapps.com")
-    assert host == "https://example.databricks.com"
-
-
-def test_databricks_record_overwrites_jwt_record(token_dir) -> None:
-    """Re-logging into a server replaces its record wholesale.
-
-    A server that switched deployment shape (accounts → Databricks Apps)
-    must not keep serving the stale JWT.
-    """
-    import time
-
-    from triune.cli_auth import (
-        load_databricks_workspace_host,
-        load_token,
-        store_databricks_auth,
-        store_token,
-    )
-
-    store_token(
-        server_url="https://server.example.com",
-        token="old-jwt",
-        user_id="alice@example.com",
-        expires_at=time.time() + 3600,
-    )
-    store_databricks_auth(
-        server_url="https://server.example.com",
-        workspace_host="https://example.databricks.com",
-    )
-
-    # The JWT is gone; the pointer record answers instead.
-    assert load_token("https://server.example.com") is None
-    assert (
-        load_databricks_workspace_host("https://server.example.com")
-        == "https://example.databricks.com"
-    )
+    assert server_request_headers(host_id="host_explicit") == {}
 
 
 # ── Login-issued refresh grants (client side) ─────────────────────
@@ -788,7 +373,9 @@ def test_refresh_stored_token_renews_and_rotates(token_dir, monkeypatch) -> None
 
     posted: dict[str, object] = {}
 
-    def _fake_post(url, *, data=None, timeout=None):
+    def _fake_post(url, *, data=None, timeout=None, trust_env, follow_redirects):
+        assert trust_env is False
+        assert follow_redirects is False
         posted["url"] = url
         posted["data"] = data
         return httpx.Response(
@@ -839,7 +426,7 @@ def test_refresh_stored_token_refused_leaves_entry(token_dir, monkeypatch) -> No
         refresh_token="refresh-1",
     )
 
-    def _fake_post(url, *, data=None, timeout=None):
+    def _fake_post(url, *, data=None, timeout=None, trust_env, follow_redirects):
         return httpx.Response(
             400, json={"error": "invalid_grant"}, request=httpx.Request("POST", url)
         )
@@ -872,7 +459,7 @@ def test_refresh_404_on_loopback_is_quiet(token_dir, monkeypatch, caplog) -> Non
         refresh_token="refresh-1",
     )
 
-    def _fake_post(url, *, data=None, timeout=None):
+    def _fake_post(url, *, data=None, timeout=None, trust_env, follow_redirects):
         return httpx.Response(404, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "post", _fake_post)
@@ -908,7 +495,7 @@ def test_refresh_404_on_remote_warns_without_relogin_advice(
         refresh_token="refresh-1",
     )
 
-    def _fake_post(u, *, data=None, timeout=None):
+    def _fake_post(u, *, data=None, timeout=None, trust_env, follow_redirects):
         return httpx.Response(404, request=httpx.Request("POST", u))
 
     monkeypatch.setattr(httpx, "post", _fake_post)
@@ -926,8 +513,8 @@ def test_safe_log_url_strips_userinfo_and_query() -> None:
     # Userinfo and query (both can carry secrets) are removed; scheme, host,
     # port, and path (the useful, non-secret identity) are kept.
     assert (
-        _safe_log_url("https://user:s3cr3t@ws.example.com/api/2.0/triune?access_token=leak")
-        == "https://ws.example.com/api/2.0/triune"
+        _safe_log_url("https://user:s3cr3t@chat.example.test/team/triune?access_token=leak")
+        == "https://chat.example.test/team/triune"
     )
     assert _safe_log_url("http://127.0.0.1:6767") == "http://127.0.0.1:6767"
     # Unparseable input degrades to a placeholder rather than leaking.
@@ -951,10 +538,7 @@ def test_refresh_refusal_log_redacts_url_credentials(token_dir, monkeypatch, cap
         refresh_token="refresh-1",
     )
 
-    def _fake_post(u, *, data=None, timeout=None):
-        return httpx.Response(403, json={"error": "denied"}, request=httpx.Request("POST", u))
-
-    monkeypatch.setattr(httpx, "post", _fake_post)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: pytest.fail("invalid URL contacted"))
     with caplog.at_level(logging.WARNING, logger="triune.cli_auth"):
         assert refresh_stored_token(url) is None
     messages = " ".join(r.getMessage() for r in caplog.records)
@@ -987,10 +571,7 @@ def test_refresh_stored_token_skips_when_already_fresh(token_dir, monkeypatch) -
 def test_refresh_no_material_does_not_touch_lock_file(token_dir, monkeypatch) -> None:
     """With no refresh material, the refresh must not create a lock file.
 
-    Regression: creating the lock before checking raised OSError on a
-    read-only state directory, which the runner's auth factory caught —
-    skipping its Databricks SDK fallback and leaving valid credentials
-    unused.
+    Creating a lock would fail on a read-only state directory.
     """
     from triune.cli_auth import refresh_stored_token, store_token
 
@@ -1104,6 +685,64 @@ def test_refresh_rejects_unusable_response_fields(token_dir, monkeypatch) -> Non
     assert refresh_stored_token("http://localhost:6767") == "fresh"
     entry = json.loads((token_dir / "auth_tokens.json").read_text())["http://localhost:6767"]
     assert entry["expires_at"] < time.time() + 4000
+
+
+@pytest.mark.parametrize(
+    ("address", "trust_proxy"),
+    [
+        ("http://127.0.0.1:6767/team", False),
+        ("http://localhost:6767/team", False),
+        ("http://[::1]:6767/team", False),
+        ("https://chat.example.test/team", True),
+    ],
+)
+def test_refresh_preserves_destination_and_unrotated_grant(
+    token_dir, monkeypatch, address, trust_proxy
+):
+    import json
+
+    import httpx
+
+    from triune.cli_auth import refresh_stored_token, store_token
+
+    store_token(address, "expired", "user", time.time() - 10, "original")
+
+    def renew(url, *, data, timeout, trust_env, follow_redirects):
+        assert url == address + "/oauth/token"
+        assert trust_env is trust_proxy
+        assert follow_redirects is False
+        assert data["refresh_token"] == "original"
+        return httpx.Response(200, json={"access_token": "fresh"})
+
+    monkeypatch.setattr(httpx, "post", renew)
+    assert refresh_stored_token(address) == "fresh"
+    assert (
+        json.loads((token_dir / "auth_tokens.json").read_text())[address]["refresh_token"]
+        == "original"
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"access_token": "  ", "refresh_token": "new"},
+        {"access_token": "valid", "refresh_token": "  "},
+        {"access_token": "valid", "refresh_token": None},
+        {"access_token": "valid", "refresh_token": 42},
+        {"access_token": "valid", "refresh_token": ""},
+    ],
+)
+def test_malformed_rotation_preserves_the_saved_pair(token_dir, monkeypatch, reply):
+    import httpx
+
+    from triune.cli_auth import refresh_stored_token, store_token
+
+    address = "https://chat.example.test/team"
+    store_token(address, "near-expiry", "user", time.time() + 10, "original")
+    before = (token_dir / "auth_tokens.json").read_bytes()
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, json=reply))
+    assert refresh_stored_token(address) is None
+    assert (token_dir / "auth_tokens.json").read_bytes() == before
 
 
 def _purge_tui_sdk_modules() -> None:

@@ -727,7 +727,6 @@ def test_real_startup_builder_appends_ui_contract_and_preserves_author_config(
         codex_home=home,
         cwd=tmp_path,
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path="/mock/codex",
         session_id="chat-1",

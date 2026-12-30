@@ -32,7 +32,7 @@ export const LongCliCommand: Story = {
   render: () => (
     <div className="w-[620px]">
       <CliCommandBlock
-        command="triune host --server https://workspace.example.com/api/2.0/triune --workspace /Users/example/projects/very-long-repository-name"
+        command="triune host --server https://workspace.example.com/team/triune --workspace /Users/example/projects/very-long-repository-name"
         testIdPrefix="story-cli"
       />
     </div>

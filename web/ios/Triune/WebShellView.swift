@@ -8,7 +8,6 @@ struct WebShellView: View {
   let switchToServer: (URL) -> Void
   let loadFailed: (URL, String?) -> Void
   let loadSucceeded: () -> Void
-  var signedOut: ((DatabricksWebContext, Task<Void, Error>) -> Void)?
   /// The clean server URL behind `initialURL`, which may carry a conversation path.
   var serverURL: URL?
   /// Signed out of a native-OIDC server: the server and the Connect screen message.
@@ -26,18 +25,11 @@ struct WebShellView: View {
   @State private var deferredOpenPath: String?
   @State private var deferredNotificationPath: String?
   @State private var connectionID = UUID()
-  /// Set while recovering; it applies only to the destination it was started for.
-  @State private var recoveryIntent: RecoveryIntent?
   @State private var recoveryPage: RecoveryPage?
-  @State private var recoveryPolicy = DatabricksRecoveryPolicy()
   @State private var needsReauthentication = false
-  /// The "Sign in again?" message; nil uses the workspace wording.
-  @State private var reauthenticationMessage: String?
+  @State private var reauthenticationMessage = ""
   @State private var pageLoaded = false
 
-  private var isWorkspace: Bool {
-    ServerAuthentication(origin: initialURL.triuneOrigin) == .databricksWorkspace
-  }
   func showsServerSwitcher(for model: WebViewModel) -> Bool { !model.serverSwitcherHidden }
 
   var body: some View {
@@ -54,16 +46,7 @@ struct WebShellView: View {
             loadSucceeded()
           },
           openServerSetup: connectToNewServer,
-          connectionIntent: recoveryIntent?.intent(for: initialURL) ?? .connect,
           recoveryPageURL: recoveryPage?.url(for: initialURL),
-          recoverWorkspace: recoverWorkspace,
-          workspaceReady: { recoveryPolicy.markReady() },
-          reauthenticateWorkspace: { page in
-            recoveryPage = RecoveryPage(url: page, initialURL: initialURL)
-            reauthenticationMessage = nil
-            needsReauthentication = true
-          },
-          signedOut: signedOut,
           serverURL: serverURL,
           requireSignIn: { page, message in
             recoveryPage = RecoveryPage(url: page, initialURL: initialURL)
@@ -72,12 +55,12 @@ struct WebShellView: View {
           },
           serverSignedOut: serverSignedOut
         )
-        .id(DatabricksWebContext.viewIdentity(for: initialURL) + connectionID.uuidString)
+        .id(connectionID)
         .ignoresSafeArea()
 
         if model.isAuthenticating {
           VStack(spacing: 16) {
-            ProgressView(isWorkspace ? "Connecting to workspace…" : "Signing in…")
+            ProgressView("Signing in…")
             Button("Cancel") { model.cancelAuthentication?() }
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,7 +79,7 @@ struct WebShellView: View {
           maxWidth: ServerSwitcherMetrics.maxWidth(for: geometry.size.width),
           switchServer: switchServer,
           connectToNewServer: connectToNewServer,
-          reload: reload,
+          reload: model.reload,
           signOut: model.signOut
         )
         .padding(.top, InsetMetrics.serverSwitcherTopPadding)
@@ -131,13 +114,7 @@ struct WebShellView: View {
       .ignoresSafeArea(.keyboard)
       #if DEBUG
         .overlay(alignment: .bottomLeading) {
-          if isWorkspace, !model.isAuthenticating {
-            SessionDebugMenu(inject: { (fault: DatabricksDebugFault) in
-              await model.injectDebugFault?(fault)
-            })
-            .padding(.leading, 12)
-            .padding(.bottom, InsetMetrics.bottomBarFootprint + 10)
-          } else if !isWorkspace, !model.isAuthenticating, model.injectOidcDebugFault != nil {
+          if !model.isAuthenticating, model.injectOidcDebugFault != nil {
             SessionDebugMenu(inject: { (fault: OidcDebugFault) in
               await model.injectOidcDebugFault?(fault)
             })
@@ -149,15 +126,12 @@ struct WebShellView: View {
     }
     .alert("Sign in again?", isPresented: $needsReauthentication) {
       Button("Sign In") {
-        recoveryIntent = nil
         pageLoaded = false
         connectionID = UUID()
       }
       Button("Cancel", role: .cancel) { loadFailed(initialURL, nil) }
     } message: {
-      Text(
-        reauthenticationMessage
-          ?? DatabricksSessionError.reauthenticationRequired.localizedDescription)
+      Text(reauthenticationMessage)
     }
     .onChange(of: router.pendingNotification, initial: true) { _, _ in
       if let path = router.consumeNotificationPath(for: initialURL.triuneOrigin) {
@@ -178,7 +152,6 @@ struct WebShellView: View {
     // A page recorded for another destination must not resurface on a later load.
     .onChange(of: initialURL) { _, _ in
       recoveryPage = nil
-      recoveryIntent = nil
       deferredNotificationPath = nil
       deferredOpenPath = nil
     }
@@ -207,29 +180,6 @@ struct WebShellView: View {
     }
   }
 
-  private func recoverWorkspace(_ pageURL: URL) {
-    guard recoveryPolicy.begin() else {
-      loadFailed(initialURL, DatabricksSessionError.recoveryExhausted.localizedDescription)
-      return
-    }
-    recoveryPage = RecoveryPage(url: pageURL, initialURL: initialURL)
-    recoveryIntent = RecoveryIntent(initialURL: initialURL)
-    pageLoaded = false
-    connectionID = UUID()
-  }
-
-  private func reload() {
-    guard isWorkspace else {
-      model.reload()
-      return
-    }
-    recoveryPage = RecoveryPage(url: model.currentURL ?? initialURL, initialURL: initialURL)
-    recoveryPolicy = DatabricksRecoveryPolicy()
-    recoveryIntent = nil
-    pageLoaded = false
-    connectionID = UUID()
-  }
-
   private func switchServer(_ urlString: String) {
     do {
       switchToServer(try ServerURL.connectionURL(urlString))
@@ -250,16 +200,6 @@ struct RecoveryPage: Equatable {
   }
 }
 
-/// A recovery load started for one destination. Any other destination connects normally, so a
-/// later explicit Connect is never treated as a silent recovery.
-struct RecoveryIntent: Equatable {
-  let initialURL: URL
-
-  func intent(for currentInitialURL: URL) -> DatabricksConnectionIntent {
-    currentInitialURL == initialURL ? .recover : .connect
-  }
-}
-
 private struct ServerSwitcher: View {
   let currentURL: URL
   let recents: [String]
@@ -276,16 +216,12 @@ private struct ServerSwitcher: View {
     Menu {
       Button {
       } label: {
-        Label(DatabricksWebContext.serverLabel(for: currentURL), systemImage: "checkmark")
+        Label(currentURL.triuneHostLabel, systemImage: "checkmark")
       }
       .disabled(true)
 
       let otherServers = recents.filter {
         guard let url = URL(string: $0) else { return false }
-        if ServerAuthentication(origin: currentURL.triuneOrigin) == .databricksWorkspace {
-          return DatabricksWebContext.contextIdentity(for: url)
-            != DatabricksWebContext.contextIdentity(for: currentURL)
-        }
         return url.triuneOrigin != currentURL.triuneOrigin
       }
       if !otherServers.isEmpty {
@@ -294,7 +230,7 @@ private struct ServerSwitcher: View {
           Button {
             switchServer(recent)
           } label: {
-            Text(URL(string: recent).map { DatabricksWebContext.serverLabel(for: $0) } ?? recent)
+            Text(URL(string: recent)?.triuneHostLabel ?? recent)
           }
         }
       }
@@ -313,15 +249,12 @@ private struct ServerSwitcher: View {
       if let signOut {
         Divider()
         Button(role: .destructive, action: signOut) {
-          Label(
-            ServerAuthentication(origin: currentURL.triuneOrigin) == .databricksWorkspace
-              ? "Sign Out of Workspace" : "Sign Out",
-            systemImage: "rectangle.portrait.and.arrow.right")
+          Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
         }
       }
     } label: {
       HStack(spacing: 6) {
-        Text(DatabricksWebContext.serverLabel(for: currentURL))
+        Text(currentURL.triuneHostLabel)
           .fontWeight(.medium)
           .lineLimit(1)
           .truncationMode(.middle)
@@ -360,19 +293,10 @@ private struct ServerSwitcher: View {
 }
 
 #if DEBUG
-  /// A debug-menu fault: what the menu item says and what to expect after injecting it.
-  protocol SessionDebugFault: CaseIterable, Identifiable, Sendable {
-    var title: String { get }
-    var systemImage: String { get }
-  }
-
-  extension DatabricksDebugFault: SessionDebugFault {}
-  extension OidcDebugFault: SessionDebugFault {}
-
   /// Breaks one piece of the live session on demand so recovery, refresh, and the sign-in
   /// prompt can be exercised by hand. Compiled out of release builds.
-  private struct SessionDebugMenu<Fault: SessionDebugFault>: View {
-    let inject: (Fault) async -> String?
+  private struct SessionDebugMenu: View {
+    let inject: (OidcDebugFault) async -> String?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var status: String?
@@ -395,7 +319,7 @@ private struct ServerSwitcher: View {
         }
 
         Menu {
-          ForEach(Array(Fault.allCases)) { fault in
+          ForEach(OidcDebugFault.allCases) { fault in
             Button(role: .destructive) {
               run(fault)
             } label: {
@@ -430,7 +354,7 @@ private struct ServerSwitcher: View {
       }
     }
 
-    private func run(_ fault: Fault) {
+    private func run(_ fault: OidcDebugFault) {
       guard !busy else { return }
       busy = true
       status = nil

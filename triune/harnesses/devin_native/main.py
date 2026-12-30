@@ -677,7 +677,9 @@ def _run_with_remote_server(
     from triune.chat import _bundle_agent, _remote_headers
     from triune.cli import _ensure_host_daemon
     from triune.host.identity import load_or_create_host_identity
+    from triune.util.server_url import ServerUrl
 
+    base_url = ServerUrl(api_base=base_url).api_base
     headers = _remote_headers(server_url=base_url, host_id=None)
     try:
         resolved_session_id = _resolve_session_id_for_resume(

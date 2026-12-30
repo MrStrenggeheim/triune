@@ -76,7 +76,7 @@ export function isEditorLevel(level: number | null): boolean {
  *    navigates between top-level conversations, so it's a fast path before
  *    the single fetch resolves. A row whose level is ``null`` (a deployment
  *    whose session list is owner-only and omits the caller's effective
- *    level, e.g. the Databricks-managed server) carries no conclusion, so we
+ *    level) carries no conclusion, so we
  *    skip it and fall through to the authoritative snapshot / fallback
  *    rather than mistaking the absent level for the permissive ``null``
  *    sentinel.

@@ -88,8 +88,8 @@ config, identity or process-log keys.
 
 For a standalone server, `with isolated_local_server(root, env=server_env) as
 base_url:` owns startup/readiness/cleanup. It defaults to single-user header auth;
-multi-user tests override that setting. Existing profile or compatibility tests
-should retain `start_live_server` or their corresponding fixture.
+multi-user tests override that setting.
+Use the corresponding suite fixture for compatibility tests.
 
 For a server and runner, start the runner explicitly:
 
@@ -101,7 +101,10 @@ with server_runner(tmp_path / "stack", server_env=server_env) as stack:
     # Drive the scenario through stack.base_url and stack.runner_id.
 ```
 
-Environment overrides accept `None` to remove inherited variables. Caller
+The helper filters ambient provider keys, tokens and secrets even when inheriting ordinary settings.
+Pass required synthetic credentials as explicit process overrides.
+Environment overrides accept `None` to remove inherited variables.
+Caller
 provider settings, faults, command entry points and compatibility requirements
 must survive migration. Do not start an extra stack when a nearby fixture already
 provides the required one. Inspect function contracts before extending an API.

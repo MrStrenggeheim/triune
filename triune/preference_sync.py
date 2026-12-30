@@ -92,6 +92,14 @@ class SharedPreferenceKey(ProtocolModel):
         return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def validate_model_preference(value: str | None) -> None:
+    """Reject obsolete destinations on writes while keeping existing snapshots readable."""
+    from triune.llms.routing import is_retired_model_route
+
+    if value is not None and is_retired_model_route(value):
+        raise ValueError("Unsupported model route. Choose a configured provider and its model ID.")
+
+
 class PreferenceMutation(ProtocolModel):
     protocol_version: Literal[1]
     identity: PreferenceNamespace
@@ -114,6 +122,8 @@ class PreferenceMutation(ProtocolModel):
         if len(self.model_dump_json(include={"value"}).encode()) > MAX_VALUE_BYTES:
             raise ValueError("encoded preference value envelope exceeds 8192 bytes")
         if self.value is not None:
+            if self.key.kind == PreferenceKind.MODEL and isinstance(self.value, str):
+                validate_model_preference(self.value)
             value = tuple(self.value) if isinstance(self.value, list) else self.value
             PreferenceLayer(
                 PreferenceScope.SHARED, self.identity.as_identity(), {self.key.as_key(): value}

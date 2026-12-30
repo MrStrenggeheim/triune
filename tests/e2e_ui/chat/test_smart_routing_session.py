@@ -7,11 +7,9 @@ Two user-visible consequences of Smart Routing owning a session:
    chip, and the session's first turn routes again and records the same verdict
    as a ``turn`` chip. Two audit rows, one decision — so the transcript renders
    a single ``routing_decision`` card (the turn chip, paired below the user
-   message it decided), carrying the Databricks mark when the AI-Gateway router
-   answered. Two cards saying the same thing above and below one message was
-   the bug.
+   message it decided). The raw verdict identifies the external router.
 2. **A named Model row.** The router pins its fully-qualified pick
-   (``databricks-claude-opus-4-8``), which the harness catalog carries only
+   (``claude-opus-4-8``), which the harness catalog carries only
    under an alias — or not at all. The gear modal's Model row must still name
    the model the session is on instead of rendering blank (Radix falls back to
    the placeholder for a value no item declares).
@@ -33,7 +31,7 @@ from tests.e2e_ui.conftest import seed_committed_turn
 # The router's pick: an AI-Gateway serving-endpoint id. Deliberately absent
 # from the claude-native alias catalog (opus / sonnet / haiku) — that mismatch
 # is what used to blank the Model row.
-_ROUTED_MODEL = "databricks-claude-opus-4-8"
+_ROUTED_MODEL = "claude-opus-4-8"
 
 
 def _seed_routed_first_turn(session_id: str, *, prompt: str, reply: str) -> None:
@@ -62,7 +60,7 @@ def _seed_routed_first_turn(session_id: str, *, prompt: str, reply: str) -> None
         "rationale": "Multi-file refactor needs deep reasoning.",
         "harness": "claude-native",
         "decision_id": "e2e-decision-1",
-        "router_source": "databricks-aigw",
+        "router_source": "external",
     }
     store = SqlAlchemyConversationStore(str(database_uri))
     store.append(
@@ -87,7 +85,7 @@ def test_routed_session_renders_one_routing_chip(
     page: Page,
     seeded_session: tuple[str, str],
 ) -> None:
-    """The create-time and first-turn picks render as ONE chip, marked Databricks.
+    """The create-time and first-turn picks render as one externally routed chip.
 
     :param page: Playwright page fixture.
     :param seeded_session: ``(base_url, session_id)`` for a real server-backed
@@ -111,7 +109,8 @@ def test_routed_session_renders_one_routing_chip(
     expect(chip).to_contain_text("Smart routing")
     # The pick itself, and who made it.
     expect(chip).to_contain_text("opus")
-    expect(chip.get_by_test_id("routing-decision-source-databricks")).to_be_visible()
+    chip.get_by_test_id("routing-decision-raw-toggle").click()
+    expect(chip).to_contain_text('"router_source": "external"')
     session_harness = chip.get_by_test_id("routing-decision-harness")
     expect(session_harness).to_contain_text("claude")
     expect(session_harness).not_to_contain_text("claude-native")
@@ -153,13 +152,13 @@ def test_spawn_chip_says_the_short_harness_name(
                 data=parse_item_data(
                     "routing_decision",
                     {
-                        "model": "databricks-gpt-5-6-luna",
+                        "model": "gpt-5.4-mini",
                         "applied": True,
                         "rationale": "Trivial task; cheapest arm.",
                         "harness": "codex-native",
                         "scope": "native_subagent",
                         "decision_id": "e2e-decision-spawn",
-                        "router_source": "databricks-aigw",
+                        "router_source": "external",
                         "agent_name": "researcher",
                     },
                 ),

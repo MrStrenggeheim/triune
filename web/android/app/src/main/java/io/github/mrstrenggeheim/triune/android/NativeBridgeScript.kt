@@ -285,16 +285,13 @@ object NativeBridgeScript {
               return () => insetCallbacks.delete(callback);
             },
             getServerPicker() {
-              // Fetch fresh per call (the sidebar picker re-reads on every menu
-              // open so a runtime MDM change appears without a reload); native
-              // answers each request with an emit, resolving every waiter.
+              // The page can ask for the current origin and sign-out capability.
               const pending = new Promise((resolve) => { serverPickerWaiters.add(resolve); });
               post({ method: "requestServerPicker" });
               return pending;
             },
-            switchServer(url) {
-              if (typeof url === "string") post({ method: "switchServer", url });
-              return Promise.resolve();
+            switchServer() {
+              return Promise.reject(new Error("Choose a server in native setup."));
             },
             signOutOfServer() {
               const pending = new Promise((resolve) => { signOutWaiters.add(resolve); });
@@ -307,17 +304,4 @@ object NativeBridgeScript {
           });
         })();
         """.trimIndent()
-
-    fun source(managesWorkspace: Boolean): String {
-        if (!managesWorkspace) return source
-        val marker = "    openServerSetup() {"
-        val signOut =
-            """
-            signOut() {
-              post({ method: "signOut" });
-              return Promise.resolve();
-            },
-            """.trimIndent().prependIndent("    ")
-        return source.replace(marker, "$signOut\n$marker")
-    }
 }

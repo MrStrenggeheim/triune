@@ -1,7 +1,8 @@
+// Modified for Triune.
 // Policy for page-initiated window.open / target=_blank (the
 // setWindowOpenHandler path in main.js). Default: leave the shell — web
 // links open in the user's real browser, non-web schemes need consent.
-// The ONE exception is an OAuth sign-in popup: the workspace's OAuth
+// An OAuth sign-in popup needs a child window when the server's OAuth
 // callback returns the authorization code via window.opener.postMessage
 // plus a nonce in the OPENER's localStorage, both of which exist only in
 // a real same-profile child window — an external browser strands the code
@@ -29,14 +30,13 @@
 const WEB_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
 /**
- * Origins of the OAuth authorization endpoints behind the workspace's
- * managed connections (mirrors what the workspace UI actually opens).
+ * Common HTTPS authorization origins for OAuth popups.
  * Private deployments extend via settings.json `popup_allowed_origins`.
  */
 const OAUTH_POPUP_ORIGINS = new Set([
-  "https://github.com", // GitHub (system.ai.github)
+  "https://github.com",
   "https://accounts.google.com", // Google Drive / Gmail / Calendar / GA4 / Ads
-  "https://slack.com", // Slack (system.ai.slack — MCP authorize lives on slack.com, not mcp.slack.com)
+  "https://slack.com",
   "https://mcp.atlassian.com", // Atlassian MCP (DCR; authorization server IS the MCP host)
   "https://auth.atlassian.com", // Jira / Confluence (classic ingestion connectors)
   "https://login.microsoftonline.com", // SharePoint / OneDrive / Power BI / Azure SQL

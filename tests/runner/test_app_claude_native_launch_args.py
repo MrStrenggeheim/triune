@@ -23,7 +23,7 @@ import pytest
 
 from tests.runner.helpers import NullServerClient
 from triune.harnesses.claude_native.main import (
-    ClaudeNativeUcodeConfig,
+    ClaudeNativeConfig,
     build_native_claude_terminal_env,
 )
 from triune.runner.app import _build_claude_native_base_args, _claude_terminal_env_unset
@@ -403,7 +403,7 @@ def test_build_claude_native_base_args_carries_pinned_permission_mode_into_resum
 
 def test_claude_terminal_env_unset_masks_credentials_with_api_key_helper() -> None:
     """Ambient keys and tokens must not override the selected helper."""
-    config = ClaudeNativeUcodeConfig(
+    config = ClaudeNativeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"},
         api_key_helper="printf %s sk-gateway",
         model="gateway-served-claude",
@@ -411,19 +411,18 @@ def test_claude_terminal_env_unset_masks_credentials_with_api_key_helper() -> No
     env_unset = _claude_terminal_env_unset(config)
     assert "ANTHROPIC_API_KEY" in env_unset
     assert "ANTHROPIC_AUTH_TOKEN" in env_unset
-    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env_unset
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in env_unset
     assert "CLAUDECODE" in env_unset
-    assert "DATABRICKS_CONFIG_PROFILE" in env_unset
 
 
 def test_claude_terminal_env_unset_without_helper_keeps_credentials() -> None:
     """Native login, Bedrock, and token-only gateways keep their credentials."""
-    expected = ["DATABRICKS_CONFIG_PROFILE", "CLAUDECODE"]
+    expected = ["CLAUDECODE"]
     own_login_env_unset = _claude_terminal_env_unset(None)
     assert own_login_env_unset == expected
     assert "ANTHROPIC_API_KEY" not in own_login_env_unset
     assert "ANTHROPIC_AUTH_TOKEN" not in own_login_env_unset
-    bedrock_like = ClaudeNativeUcodeConfig(
+    bedrock_like = ClaudeNativeConfig(
         env={"ANTHROPIC_BEDROCK_BASE_URL": "https://bedrock.example"},
         api_key_helper=None,
         model="us.anthropic.claude-opus-4-5-20251101-v1:0",
@@ -432,7 +431,7 @@ def test_claude_terminal_env_unset_without_helper_keeps_credentials() -> None:
     assert bedrock_env_unset == expected
     assert "ANTHROPIC_API_KEY" not in bedrock_env_unset
     assert "ANTHROPIC_AUTH_TOKEN" not in bedrock_env_unset
-    token_only = ClaudeNativeUcodeConfig(
+    token_only = ClaudeNativeConfig(
         env={"CLAUDE_CODE_USE_GATEWAY": "1", "ANTHROPIC_AUTH_TOKEN": "test-token"},
     )
     assert _claude_terminal_env_unset(token_only) == expected
@@ -451,13 +450,13 @@ def test_native_launch_passes_synthesized_model_as_flag() -> None:
     model resolves to ``--model <id>`` so Claude Code doesn't launch with its
     own default that the gateway rejects.
     """
-    config = ClaudeNativeUcodeConfig(
+    config = ClaudeNativeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"},
         api_key_helper="printf %s sk-gateway",
         model="gateway-served-claude",
     )
     # Mirrors the runner's precedence: session override wins, else the
-    # provider/ucode gateway model becomes the --model default.
+    # configured provider model becomes the --model default.
     args = _build_claude_native_base_args(
         reasoning_effort=None,
         model_override=None or config.model,
@@ -480,15 +479,15 @@ def test_routed_launch_model_reaches_the_terminal_env_as_the_custom_slot() -> No
     from triune.harnesses.claude_native.main import claude_config_with_launch_model_pinned
     from triune.models.claude_model_vocabulary import claude_model_command_arg
 
-    config = ClaudeNativeUcodeConfig(
+    config = ClaudeNativeConfig(
         env={
             "ANTHROPIC_BASE_URL": "https://gateway.example/anthropic",
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5",
         },
         api_key_helper="printf %s sk-gateway",
-        model="databricks-claude-opus-5",
+        model="claude-opus-5",
     )
-    session_model_override = "databricks-claude-opus-4-8"
+    session_model_override = "claude-opus-4-8"
 
     launched = claude_config_with_launch_model_pinned(config, session_model_override)
     assert launched is not None
@@ -499,12 +498,9 @@ def test_routed_launch_model_reaches_the_terminal_env_as_the_custom_slot() -> No
     )
     terminal_env = build_native_claude_terminal_env(launched)
 
-    assert args == ("--model", "databricks-claude-opus-4-8")
-    assert terminal_env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "databricks-claude-opus-4-8"
-    assert (
-        claude_model_command_arg(session_model_override, terminal_env)
-        == "databricks-claude-opus-4-8"
-    )
+    assert args == ("--model", "claude-opus-4-8")
+    assert terminal_env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "claude-opus-4-8"
+    assert claude_model_command_arg(session_model_override, terminal_env) == "claude-opus-4-8"
 
 
 @pytest.mark.parametrize("credential", ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"])
@@ -512,7 +508,7 @@ def test_build_native_claude_terminal_env_rejects_credentials_on_helper_path(
     credential: str,
 ) -> None:
     """Config overrides must not reintroduce credentials that bypass the helper."""
-    leaking = ClaudeNativeUcodeConfig(
+    leaking = ClaudeNativeConfig(
         env={
             "ANTHROPIC_BASE_URL": "https://gateway.example/anthropic",
             credential: "sk-leaked",
@@ -522,54 +518,6 @@ def test_build_native_claude_terminal_env_rejects_credentials_on_helper_path(
     )
     with pytest.raises(RuntimeError, match=credential):
         build_native_claude_terminal_env(leaking)
-
-
-def test_claude_terminal_env_databricks_gateway_helper_path() -> None:
-    """The Databricks ucode/profile gateway session, end to end through the env seams.
-
-    A Databricks-gateway session has an ``apiKeyHelper`` (the Databricks auth
-    command), ``ANTHROPIC_BASE_URL`` at the Databricks endpoint, a ucode model,
-    and NO raw ``ANTHROPIC_API_KEY``; the runner also carries an ambient
-    ``DATABRICKS_CONFIG_PROFILE``. This pins the real-user shape (not just a
-    generic gateway): the terminal child must drop the Databricks profile and
-    the raw key / nested-session marker, while ``apiKeyHelper`` +
-    ``ANTHROPIC_BASE_URL`` + the model override survive so Claude Code still
-    authenticates against Databricks via the helper.
-    """
-    config = ClaudeNativeUcodeConfig(
-        env={"ANTHROPIC_BASE_URL": "https://dbc-example.cloud.databricks.com/anthropic"},
-        api_key_helper="databricks auth token --host https://dbc-example.cloud.databricks.com",
-        model="databricks-claude-opus-4-8",
-    )
-
-    # The terminal child strips the ambient Databricks profile plus the raw
-    # key / nested-session marker on the helper path.
-    env_unset = _claude_terminal_env_unset(config)
-    assert "DATABRICKS_CONFIG_PROFILE" in env_unset
-    assert "ANTHROPIC_API_KEY" in env_unset
-    assert "ANTHROPIC_AUTH_TOKEN" in env_unset
-    assert "CLAUDECODE" in env_unset
-
-    # The built terminal env preserves the gateway endpoint and never emits a
-    # raw key (routing is via ANTHROPIC_BASE_URL + apiKeyHelper); the Databricks
-    # profile is dropped via env_unset, not the built env.
-    terminal_env = build_native_claude_terminal_env(config)
-    assert terminal_env["ANTHROPIC_BASE_URL"] == (
-        "https://dbc-example.cloud.databricks.com/anthropic"
-    )
-    assert "ANTHROPIC_API_KEY" not in terminal_env
-    assert "DATABRICKS_CONFIG_PROFILE" not in terminal_env
-
-    # The gateway model reaches the launch as ``--model`` so Claude Code
-    # doesn't start on an Anthropic-direct default the gateway rejects; the
-    # apiKeyHelper survives on the config for augment_claude_args to register.
-    args = _build_claude_native_base_args(
-        reasoning_effort=None,
-        model_override=config.model,
-        terminal_launch_args=None,
-    )
-    assert args == ("--model", "databricks-claude-opus-4-8")
-    assert config.api_key_helper
 
 
 @pytest.fixture
@@ -597,7 +545,7 @@ def _augmented(bridge_dir: Path, *, auto_harness: bool) -> list[str]:
 
     note, allowed = _routed_spawn_launch_args(auto_harness)
     return augment_claude_args(
-        ("--model", "databricks-claude-sonnet-5"),
+        ("--model", "claude-sonnet-5"),
         bridge_dir=bridge_dir,
         python_executable="/venv/bin/python",
         append_system_prompt=note,
@@ -639,7 +587,7 @@ def test_pinned_harness_launch_argv_is_unchanged(bridge_dir: Path) -> None:
     from triune.runtime.ui_contract import native_ui_contract
 
     baseline = augment_claude_args(
-        ("--model", "databricks-claude-sonnet-5"),
+        ("--model", "claude-sonnet-5"),
         bridge_dir=bridge_dir,
         python_executable="/venv/bin/python",
     )

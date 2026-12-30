@@ -64,7 +64,6 @@ from triune.host.frames import (
     HostTerminalRequestFrame,
     classify_launch_refusal,
     encode_host_frame,
-    optional_str_bool_map,
     workspace_missing_message,
 )
 from triune.onboarding.harness_install import (
@@ -177,7 +176,6 @@ class HostSummary(BaseModel):
     arch: str | None = None
     sandbox_provider: str | None
     configured_harnesses: dict[str, HarnessAvailability] | None
-    gateway_inference: dict[str, bool] | None
     interactive_shells: list[str] | None
     login_harnesses: list[str]
     managed_harnesses: list[str]
@@ -190,8 +188,8 @@ class HostDetail(HostSummary):
     runners: list[dict[str, Any]]
 
 
-# Managed `/hosts/{host_id}` requests are slice-keyed to the host-owning replica;
-# self-hosted servers are single-replica. The database CAS remains the fallback.
+# With slice routing enabled, host requests target the host-owning replica.
+# The database CAS remains the fallback for concurrent launches.
 # custom-lint: disable-next=workspace-scoped-cache -- lock; collision only serializes
 _runner_launch_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
     weakref.WeakValueDictionary()
@@ -430,9 +428,7 @@ async def _proxy_install_harness(
     :returns: Dict with the result fields: ``status`` (``"ok"`` /
         ``"failed"``), ``configured_harnesses`` (the refreshed readiness map or
         ``None``), ``version`` (the installed CLI version or ``None``),
-        ``gateway_inference`` (the refreshed per-harness
-        AI-Gateway-backed inference map or ``None``), ``error`` (string or
-        ``None``).
+        ``error`` (string or ``None``).
     :raises HTTPException: 504 on timeout, 502 on connection drop.
     """
     request_id = secrets.token_hex(8)
@@ -529,7 +525,7 @@ async def _proxy_store_secret(
     :param host_conn: Live host connection.
     :param frame: The store-secret frame to forward (carries the secret).
     :returns: Dict with ``status`` / ``configured_harnesses`` /
-        ``gateway_inference`` / ``error``.
+        ``error``.
     :raises HTTPException: 504 on timeout, 502 on connection drop.
     """
     request_id = frame.request_id
@@ -833,7 +829,6 @@ def create_hosts_router(
             "arch": host.arch,
             "sandbox_provider": host.sandbox_provider,
             "configured_harnesses": host.configured_harnesses,
-            "gateway_inference": host_registry.gateway_inference(host.host_id),
             "interactive_shells": host_registry.interactive_shells(host.host_id),
             "harness_accounts": supports_harness_accounts(host, conn),
             **setup_capabilities(host, conn),
@@ -1026,8 +1021,7 @@ def create_hosts_router(
         :param request: The incoming request (for auth).
         :param host_id: Host identifier, e.g.
             ``"host_a1b2c3d4..."``.
-        :returns: Host details dict — the ``list_hosts`` fields (including
-            ``gateway_inference``, ``None`` when unreported) plus ``runners``.
+        :returns: Host details dict — the ``list_hosts`` fields plus ``runners``.
         :raises HTTPException: 404 if the host does not exist.
         """
         # require_user: with an auth provider configured, an
@@ -2089,13 +2083,7 @@ def create_hosts_router(
                 detail=f"host readiness refresh failed: {result.get('error') or 'unknown error'}",
             )
 
-        refreshed_gateway = optional_str_bool_map(result, "gateway_inference")
-        if refreshed_gateway is not None:
-            host_registry.record_gateway_inference(host.host_id, refreshed_gateway)
-        return {
-            "configured_harnesses": result.get("configured_harnesses") or {},
-            "gateway_inference": refreshed_gateway,
-        }
+        return {"configured_harnesses": result.get("configured_harnesses") or {}}
 
     @router.post("/hosts/{host_id}/harnesses/{harness}/install")
     async def install_host_harness(
@@ -2123,11 +2111,7 @@ def create_hosts_router(
         :param harness: Harness identifier to install, e.g. ``"claude"``.
         :param update: Run the installer even for a compatible installed harness.
         :returns: ``{"object": "harness_install", "harness": ...,
-            "configured_harnesses": {...}, "version": str | None,
-            "gateway_inference": {...} | None}``
-            — the host's refreshed readiness map so the UI can flip the badge
-            without a reconnect, plus its refreshed gateway-inference map
-            (``None`` when the host didn't report one).
+            "configured_harnesses": {...}, "version": str | None}``.
         :raises HTTPException: 404 when the feature is disabled or the host is
             unknown, 400 when the harness is not UI-installable, 403 when the
             caller is not the host owner, 409 when the host is offline or its
@@ -2209,23 +2193,11 @@ def create_hosts_router(
                 detail=f"host install failed: {result.get('error') or 'unknown error'}",
             )
 
-        # An install can flip gateway backing (a freshly installed CLI now
-        # resolves the workspace gateway), so take the map the host just
-        # recomputed instead of waiting for its next readiness push.
-        # Decoded through the same tolerant reader the tunnel path uses: this
-        # is a host-supplied reply body, so a non-mapping is "unknown", not a
-        # 500 out of ``dict(...)``.
-        installed_gateway = optional_str_bool_map(result, "gateway_inference")
-        if installed_gateway is not None:
-            host_registry.record_gateway_inference(host.host_id, installed_gateway)
-
         return {
             "object": "harness_install",
             "harness": harness,
             "configured_harnesses": result.get("configured_harnesses") or {},
             "version": result.get("version"),
-            # Passed through as-is: ``None`` is "unknown", not "none backed".
-            "gateway_inference": installed_gateway,
         }
 
     @router.post("/hosts/{host_id}/harnesses/{harness}/credential")
@@ -2256,10 +2228,7 @@ def create_hosts_router(
         :param harness: Harness being configured, e.g. ``"claude"``.
         :param body: The credential payload (kind + secret / gateway / adopt).
         :returns: ``{"object": "harness_credential", "harness": ...,
-            "configured_harnesses": {...}, "gateway_inference": {...} | None}``
-            — refreshed readiness so the UI can flip the badge without a
-            reconnect, plus the refreshed gateway-inference map (``None`` when
-            the host didn't report one).
+            "configured_harnesses": {...}}`` with refreshed readiness.
         :raises HTTPException: 404 when disabled or host unknown, 400 when the
             harness isn't UI-configurable or the body is invalid, 403 when not
             the owner, 409 when offline or the host daemon is too old to store
@@ -2325,20 +2294,10 @@ def create_hosts_router(
                 detail=f"host credential write failed: {result.get('error') or 'unknown error'}",
             )
 
-        # Pointing a family at the workspace gateway is exactly what this write
-        # does, so record the recomputed map now rather than on the host's next
-        # readiness push.
-        # Same tolerant decode as the install route above.
-        written_gateway = optional_str_bool_map(result, "gateway_inference")
-        if written_gateway is not None:
-            host_registry.record_gateway_inference(host.host_id, written_gateway)
-
         return {
             "object": "harness_credential",
             "harness": harness,
             "configured_harnesses": result.get("configured_harnesses") or {},
-            # Passed through as-is: ``None`` is "unknown", not "none backed".
-            "gateway_inference": written_gateway,
         }
 
     @router.get("/hosts/{host_id}/credentials/detected")

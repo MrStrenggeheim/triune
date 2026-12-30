@@ -62,7 +62,7 @@ export function distinctHosts(hosts: readonly Host[]): Host[] {
 }
 
 function machineSignIn(host: AccountMachine, harness: HarnessAccountHarness) {
-  if (host.status !== "online" || host.gateway_inference?.[harness]) return undefined;
+  if (host.status !== "online") return undefined;
   const { reason } = harnessReadinessOnHost(harness, host);
   if (reason === "ready") return true;
   if (reason === "needs-auth") return false;
@@ -158,7 +158,7 @@ export function useAccountOverview(harness: HarnessAccountHarness, hostId: strin
       const result = await refreshHarnesses(hostId);
       const status = result.configured_harnesses[harness];
       if (status === "needs-auth") return false;
-      if (status === true && !result.gateway_inference?.[harness]) return true;
+      if (status === true) return true;
       throw new Error(`Couldn’t verify sign-in on ${host.name}.`);
     },
   });

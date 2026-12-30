@@ -142,11 +142,9 @@ def repl_env(mock_llm_server_url: str, tmp_path: Path) -> dict[str, str]:
     from tests.e2e.triune._pexpect_harness import ensure_repl_test_theme_env
 
     config_home = tmp_path / "triune-config"
-    config_home.mkdir()
-    (config_home / "config.yaml").write_text(
-        "auth:\n  type: none\n",
-        encoding="utf-8",
-    )
+    from tests.e2e._mock_provider import write_mock_provider
+
+    write_mock_provider(config_home, mock_llm_server_url)
     env = {
         **os.environ,
         "TRIUNE_CONFIG_HOME": str(config_home),
@@ -170,7 +168,7 @@ def repl_env(mock_llm_server_url: str, tmp_path: Path) -> dict[str, str]:
         "ANTHROPIC_BASE_URL": mock_llm_server_url,
     }
     # Strip real credentials that may have been inherited.
-    for var in ("DATABRICKS_TOKEN", "CODEX", "CLAUDE_CODE"):
+    for var in ("CODEX", "CLAUDE_CODE"):
         env.pop(var, None)
     return ensure_repl_test_theme_env(env)
 
@@ -278,9 +276,7 @@ def test_repl_pexpect_dependencies_are_present() -> None:
 
     Acts as a guard rail — if the prior ``importorskip`` at
     module load skipped the whole file, this test would also
-    skip. Useful diagnostic for "the REPL test isn't running"
-    cases on CI: the file collected, this test ran, but the
-    real one was skipped due to ``--profile`` being absent.
+    skip.
     """
     # Trivially true; the load-time import-or-skip is what
     # matters.

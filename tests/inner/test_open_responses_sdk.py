@@ -20,7 +20,6 @@ from triune.inner.open_responses_sdk import (
     OpenResponsesExecutor,
     _convert_messages_to_responses,
     _convert_tools_to_responses,
-    _databricks_openai_base_url,
     _normalize_response_output_items,
 )
 from triune.inner.resume import HistoryPrefix
@@ -365,6 +364,32 @@ class TestNormalizeResponseOutput(unittest.TestCase):
 
 
 class TestOpenResponsesExecutor(unittest.TestCase):
+    def test_explicit_non_streaming_preserves_the_response_cursor(self):
+        from unittest.mock import MagicMock
+
+        client = MagicMock()
+        client.responses.create.return_value = FakeResponse(
+            output=[FakeMessageItem(content=[FakeTextPart("answer")])]
+        )
+        executor = OpenResponsesExecutor(client=client, stream=False)
+        self.assertFalse(executor.supports_streaming())
+
+        async def run():
+            return [
+                event
+                async for event in executor.run_turn(
+                    [{"role": "user", "content": "question"}],
+                    [],
+                    "",
+                    ExecutorConfig(model="custom"),
+                )
+            ]
+
+        events = _run(run())
+        self.assertEqual(events, [TextChunk(text="answer"), TurnComplete(response="answer")])
+        self.assertFalse(client.responses.create.call_args.kwargs["stream"])
+        self.assertEqual(executor._session_states["default"].previous_response_id, "resp_1")
+
     def test_changed_prefix_invalidates_previous_response_and_local_cache(self):
         executor = OpenResponsesExecutor(client=object())
         state = executor._get_or_create_session_state("s1")
@@ -830,7 +855,7 @@ class TestOpenResponsesExecutor(unittest.TestCase):
                 client.responses.calls.append(kwargs)
                 if "previous_response_id" in kwargs:
                     raise RuntimeError(
-                        "BAD_REQUEST: Databricks does not support the "
+                        "BAD_REQUEST: This endpoint does not support the "
                         "`previous_response_id` parameter"
                     )
                 return [
@@ -1034,7 +1059,7 @@ class TestOpenAIClientConfig(unittest.TestCase):
             patch.dict(
                 "os.environ",
                 {
-                    "OPENAI_BASE_URL": "https://example.com/serving-endpoints",
+                    "OPENAI_BASE_URL": "https://example.com/custom/v1",
                     "OPENAI_API_KEY": "test-key",
                 },
                 clear=True,
@@ -1043,44 +1068,16 @@ class TestOpenAIClientConfig(unittest.TestCase):
         ):
             _get_openai_client()
             openai_cls.assert_called_once_with(
-                base_url="https://example.com/serving-endpoints",
+                base_url="https://example.com/custom/v1",
                 api_key="test-key",
                 **RetryPolicy().openai.kwargs(),
             )
 
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-7e4b3c4b046e84"
-    )
-    def test_client_uses_databricks_config(self):
-        from triune.inner.databricks_executor import DatabricksCredentials
+    def test_missing_credentials_fails_before_client_creation(self):
         from triune.inner.open_responses_sdk import _get_openai_client
-        from triune.spec.types import RetryPolicy
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test",
-                ),
-            ),
-            patch("openai.OpenAI") as openai_cls,
+            self.assertRaisesRegex(OSError, "OPENAI_API_KEY"),
         ):
             _get_openai_client()
-            openai_cls.assert_called_once_with(
-                base_url="https://example.cloud.databricks.com/ai-gateway/openai/v1",
-                api_key="dapi_test",
-                **RetryPolicy().openai.kwargs(),
-            )
-
-
-class TestDatabricksBaseUrl(unittest.TestCase):
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fc70f48bcf89d1"
-    )
-    def test_databricks_openai_base_url_normalizes_trailing_slash(self):
-        self.assertEqual(
-            _databricks_openai_base_url("https://example.cloud.databricks.com/"),
-            "https://example.cloud.databricks.com/ai-gateway/openai/v1",
-        )

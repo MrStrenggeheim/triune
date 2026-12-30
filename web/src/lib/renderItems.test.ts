@@ -3223,7 +3223,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
     expect(bubbles.map((b) => b.kind)).toEqual(["routing_decision", "assistant"]);
     const chip = bubbles[0] as Extract<Bubble, { kind: "routing_decision" }>;
     expect(chip.itemId).toBe("rd_1");
-    expect(chip.model).toBe("databricks-claude-opus-4-8");
+    expect(chip.model).toBe("claude-opus-4-8");
     expect(chip.applied).toBe(true);
     expect(chip.rationale).toBe("multi-file refactor needs deep reasoning");
   });
@@ -3232,7 +3232,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
   it.skip("carries applied=false for a shadow verdict (would-have-picked)", () => {
     const blocks: AnyBlock[] = [
       routingDecisionBlock(ctx({ itemId: "rd_shadow", responseId: "routing_2" }), {
-        model: "databricks-claude-haiku-4-5",
+        model: "claude-haiku-4-5",
         applied: false,
         rationale: "trivial question",
       }),
@@ -3241,7 +3241,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
     // applied=false drives the "would have picked" copy — a flip to true
     // would falsely claim the brain ran on the router's pick.
     expect(chip.applied).toBe(false);
-    expect(chip.model).toBe("databricks-claude-haiku-4-5");
+    expect(chip.model).toBe("claude-haiku-4-5");
   });
 
   // TRIUNE-FULL-AUDIT-7eec05c9521cd4
@@ -3250,7 +3250,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
       routingDecisionItem({
         id: "rd_reload",
         response_id: "routing_3",
-        model: "databricks-claude-sonnet-4-6",
+        model: "claude-sonnet-4-6",
         rationale: "moderate knowledge work",
       }),
     ];
@@ -3262,7 +3262,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
     // from the persisted item so both funnels dedup by ctx.itemId.
     expect(chip.kind).toBe("routing_decision");
     expect(chip.itemId).toBe("rd_reload");
-    expect(chip.model).toBe("databricks-claude-sonnet-4-6");
+    expect(chip.model).toBe("claude-sonnet-4-6");
   });
 
   // TRIUNE-FULL-AUDIT-f01203742733f6
@@ -3270,7 +3270,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
     const events: StreamEvent[] = [
       {
         type: "routing_decision",
-        model: "databricks-claude-opus-4-8",
+        model: "claude-opus-4-8",
         applied: true,
         rationale: "hard turn",
         itemId: "rd_live",
@@ -3286,7 +3286,7 @@ describe("buildBubbles — routing_decision (intelligent model router) chip", ()
     expect(chip.kind).toBe("routing_decision");
     expect(chip.itemId).toBe("rd_live");
     expect(chip.applied).toBe(true);
-    expect(chip.model).toBe("databricks-claude-opus-4-8");
+    expect(chip.model).toBe("claude-opus-4-8");
   });
 });
 
@@ -3561,7 +3561,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
     // TRIUNE-FULL-AUDIT-480307fbd47493
     it.skip("keeps both when the turn changes the model, harness, or applied flag", () => {
       const differing: Record<string, unknown>[] = [
-        { model: "databricks-claude-sonnet-5" },
+        { model: "claude-sonnet-5" },
         { routing: { scope: "turn", harness: "codex-native" } },
         { applied: false },
       ];
@@ -3621,7 +3621,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_create",
           response_id: "routing_create",
-          model: "databricks-claude-opus-4-8",
+          model: "claude-opus-4-8",
           rationale: "Routed to claude-opus-4-8 because [prompt_short] holds.",
           harness: "claude-native",
           scope: "session",
@@ -3630,7 +3630,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_turn",
           response_id: "routing_turn",
-          model: "databricks-claude-opus-4-8",
+          model: "claude-opus-4-8",
           rationale: "Routed to claude-opus-4-8 because [low_ambiguity] holds.",
           harness: "claude-native",
           scope: "turn",
@@ -3648,7 +3648,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_spawn",
           response_id: "routing_spawn",
-          model: "databricks-gpt-5-6-sol",
+          model: "gpt-5-6-sol",
           rationale: "Routed to gpt-5-6-sol.",
           agent: "Explore",
           harness: "codex-native",
@@ -3666,7 +3666,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
     // so one chip — the resource_event between them changes nothing.
     // TRIUNE-FULL-AUDIT-534bffa5260a5b
     it.skip("static reload: a resource_event between the two does not split them", () => {
-      const luna = "databricks-gpt-5-6-luna";
+      const luna = "gpt-5-6-luna";
       const items: ConversationItem[] = [
         routingDecisionItem({
           id: "rd_create",
@@ -3747,7 +3747,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       return routingDecisionItem({
         id: "rd_gate",
         response_id: "routing_gate",
-        model: "databricks-claude-opus-4-8",
+        model: "claude-opus-4-8",
         rationale: ESCALATE,
         harness: "claude-native",
         scope: "native_subagent",
@@ -3762,7 +3762,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         response_id: "routing_child",
         // The gate's own arm is not servable here, so the child ran the best
         // model of that tier and the pick is preserved as ``raw_model``.
-        model: "databricks-claude-opus-5",
+        model: "claude-opus-5",
         raw_model: "claude-opus-4-8",
         rationale: ESCALATE,
         agent: "claude-native-ui",
@@ -3781,7 +3781,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_create",
           response_id: "routing_create",
-          model: "databricks-gpt-5-6-sol",
+          model: "gpt-5-6-sol",
           rationale:
             "Routed to gpt-5-6-sol because [not_crosscutting AND prompt_short AND " +
             "low_ambiguity] not all hold -> default gpt-5-6-sol.",
@@ -3791,7 +3791,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_turn",
           response_id: "routing_turn",
-          model: "databricks-gpt-5-6-sol",
+          model: "gpt-5-6-sol",
           rationale:
             "Routed to gpt-5-6-sol because [not_crosscutting AND prompt_short] " +
             "not all hold -> default gpt-5-6-sol.",
@@ -3809,7 +3809,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_gate_trivial",
           response_id: "routing_gate_trivial",
-          model: "databricks-gpt-5-6-luna",
+          model: "gpt-5-6-luna",
           rationale: TRIVIAL,
           harness: "codex-native",
           scope: "native_subagent",
@@ -3828,7 +3828,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       // The surviving row names the spawned agent and the arm that ran, with
       // the gate's pick still visible as the router's raw verdict.
       expect(kept.agent).toBe("claude-native-ui");
-      expect(kept.model).toBe("databricks-claude-opus-5");
+      expect(kept.model).toBe("claude-opus-5");
       expect(kept.routing?.rawModel).toBe("claude-opus-4-8");
     });
 
@@ -3871,7 +3871,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_gate_trivial",
           response_id: "routing_gate_trivial",
-          model: "databricks-gpt-5-6-luna",
+          model: "gpt-5-6-luna",
           rationale: TRIVIAL,
           harness: "codex-native",
           scope: "native_subagent",
@@ -3887,7 +3887,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       // Same spawn shape, different outcomes: a child that ran another arm, and
       // a child whose decision was about another task, are both real news.
       const differing: RoutingDecisionWire[] = [
-        { model: "databricks-claude-sonnet-5", raw_model: "claude-sonnet-5" },
+        { model: "claude-sonnet-5", raw_model: "claude-sonnet-5" },
         { rationale: TRIVIAL },
       ];
       for (const override of differing) {
@@ -3986,7 +3986,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_create",
           response_id: "routing_d55b96265e01448a8c8cbfdb404b8ac1",
-          model: "databricks-gpt-5-6-luna",
+          model: "gpt-5-6-luna",
           rationale: RATIONALE,
           harness: "codex-native",
           scope: "session",
@@ -3997,7 +3997,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
         routingDecisionItem({
           id: "rd_turn",
           response_id: "routing_52d9826e05be482785570c6e86ff41ec",
-          model: "databricks-gpt-5-6-luna",
+          model: "gpt-5-6-luna",
           rationale: RATIONALE,
           harness: "codex-native",
           scope: "turn",
@@ -4014,7 +4014,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       // The turn scored the task differently, so the create pick is real news
       // and survives the collapse — and it is still a verdict on this message,
       // not a preamble to it.
-      const blocks = itemsToBlocks(autoItems({ model: "databricks-gpt-5-6-sol" }));
+      const blocks = itemsToBlocks(autoItems({ model: "gpt-5-6-sol" }));
       const bubbles = buildBubbles(blocks, null);
       expect(kinds(bubbles)).toEqual(["user", "routing_decision", "routing_decision", "assistant"]);
       expect(chipIds(bubbles)).toEqual(["rd_create", "rd_turn"]);
@@ -4029,7 +4029,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
 
     // TRIUNE-FULL-AUDIT-a31203c11c5586
     it.skip("stays stable frame by frame as the auto-harness transcript streams in", () => {
-      expectFrameByFrameStable(itemsToBlocks(autoItems({ model: "databricks-gpt-5-6-sol" })), [
+      expectFrameByFrameStable(itemsToBlocks(autoItems({ model: "gpt-5-6-sol" })), [
         "user",
         "routing_decision",
         "routing_decision",
@@ -4044,7 +4044,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       const items = [
         routingDecisionItem({
           id: "rd_create",
-          model: "databricks-gpt-5-6-sol",
+          model: "gpt-5-6-sol",
           harness: "codex-native",
           scope: "session",
         }),
@@ -4068,7 +4068,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       return routingDecisionItem({
         id: "rd_create",
         response_id: "routing_0181ee7e17fa4fa8aa8b18c2d41555e1",
-        model: "databricks-claude-sonnet-5",
+        model: "claude-sonnet-5",
         applied,
         rationale: "Routed to claude-sonnet-5 because trivial task -> cheapest arm.",
         harness: "claude-native",
@@ -4124,7 +4124,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
       routingDecisionItem({
         id: "rd_reload",
         response_id: "resp_1",
-        model: "databricks-claude-sonnet-4-6",
+        model: "claude-sonnet-4-6",
         rationale: "moderate knowledge work",
         scope: "turn",
       }),
@@ -4287,7 +4287,7 @@ describe("buildBubbles — routing chip rendered below its user message", () => 
     const items: ConversationItem[] = [
       routingDecisionItem({
         id: "rd_reload",
-        model: "databricks-claude-sonnet-5",
+        model: "claude-sonnet-5",
         rationale: "trivial task",
         scope: "turn",
       }),

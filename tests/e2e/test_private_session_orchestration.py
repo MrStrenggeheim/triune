@@ -39,7 +39,7 @@ def test_private_manager_launch_send_read_and_sharing(
             "TRIUNE_CODEX_NATIVE_STATE_DIR": native_state,
             "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
             "TRIUNE_NO_UPDATE_CHECK": "1",
-            "TRIUNE_AUTH_PROVIDER": "header",
+            "TRIUNE_AUTH_ENABLED": "0",
             "TRIUNE_LOCAL_SINGLE_USER": "1",
         }
         with server_runner(

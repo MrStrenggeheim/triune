@@ -4,8 +4,8 @@
 Boots a real ``triune server`` + ``triune host`` from a chosen checkout —
 ``TRIUNE_E2E_MODEL_FLOWS_REPO`` selects which, so the identical tests can run
 against unmodified main (the red-on-main matrix) and against this branch — with
-the developer's real ``$HOME`` (the claude/codex logins cannot be relocated) but
-an isolated ``TRIUNE_CONFIG_HOME`` / ``TRIUNE_DATA_DIR``. Provider *shapes*
+an isolated ``TRIUNE_CONFIG_HOME`` / ``TRIUNE_DATA_DIR``. Gateway cases use a
+temporary home. Only opt-in subscription cases use native logins. Provider *shapes*
 (which provider entry is the default for each model family) are rewritten into
 the sandbox config per test group, mirroring how ``triune setup`` flips the
 ``default:`` claims.
@@ -101,95 +101,35 @@ def _rig_python(repo: Path) -> str:
     return str(venv_python) if venv_python.exists() else sys.executable
 
 
-def developer_providers() -> dict[str, Any]:
-    """Read the developer's real ``providers:`` block.
-
-    The live CUJs exercise the machine's actual provider entries (subscription
-    logins, the gateway entry, the databricks profile); the sandbox copies the
-    block and only flips ``default:`` claims per shape.
-
-    :returns: The ``providers`` mapping from ``~/.triune/config.yaml``.
-    """
-    path = Path.home() / ".triune" / "config.yaml"
-    if not path.is_file():
-        pytest.skip("no ~/.triune/config.yaml; the live model-flow CUJs need real providers")
-    parsed = yaml.safe_load(path.read_text()) or {}
-    providers = parsed.get("providers")
-    if not isinstance(providers, dict) or not providers:
-        pytest.skip("~/.triune/config.yaml has no providers block")
-    return {name: dict(body) for name, body in providers.items() if isinstance(body, dict)}
-
-
-def _entry_of_kind(providers: dict[str, Any], kind: str, *, cli: str | None = None) -> str | None:
-    """Find a provider entry name by ``kind`` (and optional ``cli``).
-
-    :param providers: The providers mapping.
-    :param kind: e.g. ``"subscription"``, ``"gateway"``, ``"databricks"``.
-    :param cli: Restrict subscription entries to this CLI, e.g. ``"claude"``.
-    :returns: The entry name, or ``None``.
-    """
-    for name, body in providers.items():
-        if body.get("kind") != kind:
-            continue
-        if cli is not None and body.get("cli") != cli:
-            continue
-        return name
-    return None
-
-
-def shape_providers(shape: str) -> dict[str, Any]:
-    """Return a providers block with ``default:`` claims flipped for *shape*.
-
-    Shapes mirror the analysis doc's live matrix:
-
-    - ``claude-subscription`` — claude's subscription entry claims anthropic.
-    - ``claude-gateway`` — a ``kind: gateway`` entry with an anthropic family
-      claims anthropic (the isaac-style hand-written gateway entry).
-    - ``codex-databricks`` — the ``kind: databricks`` entry claims openai.
-    - ``codex-subscription`` — codex's subscription entry claims openai.
-
-    Skips when the developer's config lacks the entry a shape needs.
-
-    :param shape: One of the four shape names above.
-    :returns: A deep-copied providers mapping with defaults rewritten.
-    """
-    providers = developer_providers()
-    # Strip every existing default claim; each shape sets exactly what it needs.
-    for body in providers.values():
-        body.pop("default", None)
-
-    def _need(name: str | None, what: str) -> str:
-        if name is None:
-            pytest.skip(f"developer config has no {what}; shape {shape!r} cannot run")
-        return name
-
-    if shape == "claude-subscription":
-        name = _need(
-            _entry_of_kind(providers, "subscription", cli="claude"), "claude subscription entry"
+def shape_providers(shape: str, endpoint: str) -> dict[str, Any]:
+    """Bind the harness to a local model endpoint or its explicit native subscription."""
+    family, kind = shape.split("-", 1)
+    if family not in {"claude", "codex"}:
+        raise ValueError(f"Unknown harness: {family}")
+    api = "anthropic" if family == "claude" else "openai"
+    if kind == "subscription":
+        return {"native": {"kind": "subscription", "cli": family, "default": [api]}}
+    if kind == "gateway":
+        settings = (
+            {
+                "base_url": endpoint,
+                "models": {"default": "claude-sonnet-4-6", "quality": "claude-opus-4-6"},
+            }
+            if family == "claude"
+            else {
+                "base_url": f"{endpoint}/v1",
+                "wire_api": "responses",
+                "models": {"default": "gpt-5.4", "fast": "gpt-5.4-mini"},
+            }
         )
-        providers[name]["default"] = True
-    elif shape == "claude-gateway":
-        gateway = next(
-            (
-                n
-                for n, b in providers.items()
-                if b.get("kind") == "gateway" and isinstance(b.get("anthropic"), dict)
-            ),
-            None,
-        )
-        name = _need(gateway, "anthropic-family gateway entry")
-        providers[name]["default"] = True
-    elif shape == "codex-databricks":
-        name = _need(_entry_of_kind(providers, "databricks"), "databricks entry")
-        providers[name]["default"] = "openai"
-    elif shape == "codex-subscription":
-        name = _need(
-            _entry_of_kind(providers, "subscription", cli="codex"), "codex subscription entry"
-        )
-        providers[name]["default"] = "openai"
-    else:  # pragma: no cover - test-authoring error
-        raise ValueError(f"unknown shape {shape!r}")
-    return providers
+        return {
+            "fixture": {
+                "kind": "gateway",
+                "default": [api],
+                api: {"api_key": "mock-key", **settings},
+            }
+        }
+    raise ValueError(f"Unknown shape: {shape}")
 
 
 @dataclass
@@ -203,6 +143,11 @@ class ModelFlowsRig:
     _host: subprocess.Popen[bytes] | None = None
     _logs: list[Any] = field(default_factory=list)
     host_id: str = ""
+    _subscription: bool = False
+
+    @property
+    def host_home(self) -> Path:
+        return Path.home() if self._subscription else self.root / "host-home"
 
     @property
     def server_log(self) -> Path:
@@ -236,12 +181,20 @@ class ModelFlowsRig:
         env.pop("TRIUNE", None)
         for key in [k for k in env if k.startswith(("TRIUNE_RUNNER", "TRIUNE_PROCESS"))]:
             env.pop(key, None)
-        # tests/conftest.py exports TRIUNE_DISABLE_CATALOG_LOOKUP=1 for the
-        # whole pytest process (hermetic suites must not hit the network). This
-        # suite is the OPPOSITE: a live rig whose databricks shapes need the
-        # real provider catalog, and the spawned server/host inherit our env —
-        # so drop the kill switch for them.
-        env.pop("TRIUNE_DISABLE_CATALOG_LOOKUP", None)
+        env["TRIUNE_DISABLE_CATALOG_LOOKUP"] = "1"
+        env["TRIUNE_DISABLE_TELEMETRY"] = "1"
+        if not self._subscription:
+            self.host_home.mkdir(exist_ok=True)
+            for name in tuple(env):
+                if name.startswith(("OPENAI_", "ANTHROPIC_", "CLAUDE_", "CODEX_")):
+                    del env[name]
+            env.update(
+                HOME=str(self.host_home),
+                CLAUDE_CONFIG_DIR=str(self.host_home / ".claude"),
+                CODEX_HOME=str(self.host_home / ".codex"),
+                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+                DISABLE_AUTOUPDATER="1",
+            )
         spa_dist = os.environ.get(SPA_DIST_ENV)
         if spa_dist:
             env["TRIUNE_WEB_UI_DIST"] = spa_dist
@@ -299,6 +252,7 @@ class ModelFlowsRig:
         :returns: The registered host id.
         """
         self.stop_host()
+        self._subscription = any(p["kind"] == "subscription" for p in providers.values())
         config_home = self.root / "config-home"
         config_home.mkdir(parents=True, exist_ok=True)
         (config_home / "config.yaml").write_text(
@@ -542,10 +496,10 @@ def kill_pane(pane: PaneWatcher) -> None:
     )
 
 
-def codex_config_copy_model(session_id: str) -> str | None:
+def codex_config_copy_model(session_id: str, host_home: Path) -> str | None:
     """Return the ``model =`` line of a codex session's private config copy.
 
-    The per-session ``CODEX_HOME`` lives under the real home dir regardless of
+    The per-session ``CODEX_HOME`` lives under the host home dir regardless of
     ``TRIUNE_DATA_DIR`` (it is harness state, not triune state) — but its
     directory is named by a runner-GENERATED bridge id, recorded only in the
     bridge's own ``state.json`` (as ``session_id``). Resolve by scanning.
@@ -553,7 +507,7 @@ def codex_config_copy_model(session_id: str) -> str | None:
     :param session_id: The session/conversation id.
     :returns: The pinned model string, or ``None``.
     """
-    root = Path.home() / ".triune" / "codex-native"
+    root = host_home / ".triune" / "codex-native"
     for state_path in root.glob("*/state.json"):
         try:
             state = json.loads(state_path.read_text())

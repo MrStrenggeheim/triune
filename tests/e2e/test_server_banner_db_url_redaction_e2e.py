@@ -57,7 +57,7 @@ _DB_PASSWORD = "s3cretpw-hunter2"
 # Ambient config/credential vars would leak the harness's own setup into the
 # server under test or break HOME isolation; clearing whole prefixes keeps the
 # subprocess hermetic even for vars this file doesn't know about.
-_ENV_PREFIXES_TO_CLEAR = ("DATABRICKS_", "ANTHROPIC_", "OPENAI_", "TRIUNE_")
+_ENV_PREFIXES_TO_CLEAR = ("ANTHROPIC_", "OPENAI_", "TRIUNE_")
 
 _TXN_KEYWORDS = {"BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"}
 

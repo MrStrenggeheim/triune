@@ -722,7 +722,8 @@ def create_auth_router(
                 created_at=now,
                 expires_at=now + _OIDC_INVITE_TTL_SECONDS,
             )
-            invite_url = f"{config.base_url}/auth/login?invite={token_id}"
+            base_path = getattr(request.app.state, "base_path", "")
+            invite_url = f"{config.base_url}{base_path}/auth/login?invite={token_id}"
             return JSONResponse(
                 status_code=200,
                 content={

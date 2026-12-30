@@ -12,31 +12,24 @@ const { describe, it, mock, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 
 const cli = require("../src/triune_cli");
-const { ensureServerAuth } = require("../src/server_manager");
+const { ensureServerAuth, ensureHostConnected } = require("../src/server_manager");
 
 const SERVER = "https://app.example.com";
 const CLI_PATH = "/bin/triune";
 
 describe("ensureServerAuth", () => {
-  it("prepares managed-host credentials even when a legacy token passes the probe", async () => {
-    mock.method(cli, "probeServerAuth", async () => ({ authed: true, reachable: true }));
-    const login = mock.method(cli, "loginServer", async () => ({ ok: false, output: "SECRET" }));
-    const command = {
-      executable: "/bin/isaac",
-      prefixArgs: ["triune"],
-      displayName: "Custom label",
-    };
-    const result = await ensureServerAuth(command, "https://account.databricks.com/triune?o=123");
-    assert.equal(result.authError, true);
-    assert.equal(login.mock.callCount(), 1);
-    assert.doesNotMatch(result.error, /SECRET/);
-  });
-  it("does not infer managed-host auth from a cosmetic label", async () => {
-    mock.method(cli, "probeServerAuth", async () => ({ authed: true, reachable: true }));
-    const login = mock.method(cli, "loginServer", async () => ({ ok: true }));
-    const command = { executable: CLI_PATH, displayName: "isaac triune" };
-    assert.deepEqual(await ensureServerAuth(command, SERVER), { ok: true });
-    assert.equal(login.mock.callCount(), 0);
+  it("rejects ambiguous targets before probing credentials or adopting a host", async () => {
+    const probe = mock.method(cli, "probeServerAuth", async () => ({ authed: true }));
+    const adopt = mock.method(cli, "getHostConnectionFast", async () => ({ connected: true }));
+    const invalid = [SERVER + "/c/chat", SERVER + "?o=selector", SERVER + "/../other"];
+    await Promise.all(
+      invalid.map(async (target) => {
+        await assert.rejects(ensureServerAuth(CLI_PATH, target));
+        await assert.rejects(ensureHostConnected(CLI_PATH, target));
+      }),
+    );
+    assert.equal(probe.mock.callCount(), 0);
+    assert.equal(adopt.mock.callCount(), 0);
   });
   afterEach(() => {
     mock.restoreAll();
@@ -93,24 +86,6 @@ describe("ensureServerAuth", () => {
     assert.equal(login.mock.callCount(), 1);
     assert.equal(onLogin.mock.callCount(), 1);
     assert.deepEqual(login.mock.calls[0].arguments, [CLI_PATH, SERVER]);
-  });
-
-  it("passes an isaac triune descriptor through login and names it in the safe error", async () => {
-    mock.method(cli, "isLoopbackServer", () => false);
-    mock.method(cli, "probeServerAuth", async () => ({ authed: false, reachable: true }));
-    const login = mock.method(cli, "loginServer", async () => ({ ok: false, output: "SECRET" }));
-    const command = {
-      executable: "/usr/local/bin/isaac",
-      prefixArgs: ["triune"],
-      displayName: "isaac triune",
-    };
-
-    const res = await ensureServerAuth(command, SERVER);
-
-    assert.deepEqual(login.mock.calls[0].arguments, [command, SERVER]);
-    assert.equal(res.authError, true);
-    assert.match(res.error, /isaac triune login https:\/\/app\.example\.com/);
-    assert.doesNotMatch(res.error, /SECRET/);
   });
 
   it("returns an authError with a generic message and does NOT surface raw login output", async () => {

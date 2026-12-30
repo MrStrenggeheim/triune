@@ -48,7 +48,7 @@ _LAUNCH_TIMEOUT_S = 180.0
 # mimicking the reporter's UltraEdit process. It must not contain
 # "app-server" or a bridge state dir so a fixed reaper never targets it.
 _RAW_NON_UTF8_PS_LINE = (
-    b"  99999 99999 /Applications/UltraEdit.app/Contents/MacOS/UltraEdit --profile\xff\xfe\n"
+    b"  99999 99999 /Applications/UltraEdit.app/Contents/MacOS/UltraEdit --window\xff\xfe\n"
 )
 
 

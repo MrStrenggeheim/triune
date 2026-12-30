@@ -813,7 +813,7 @@ def test_route_turn_declines_visibly_when_the_pane_cannot_serve_the_pick(
         "_post_json",
         lambda *args, **kwargs: {
             "action": "route",
-            "model": "databricks-claude-opus-5",
+            "model": "proxy-claude-opus-5",
             "rationale": "deep refactor",
             "terminal": True,
         },
@@ -821,7 +821,7 @@ def test_route_turn_declines_visibly_when_the_pane_cannot_serve_the_pick(
     monkeypatch.setattr(
         codex_native_hook,
         "_apply_thread_model",
-        lambda *args: "routed model not in this pane's catalog (databricks-claude-opus-5)",
+        lambda *args: "routed model not in this pane's catalog (proxy-claude-opus-5)",
     )
 
     exit_code = _run_route_turn(bridge_dir, {"prompt": "hello"}, monkeypatch)
@@ -1068,11 +1068,12 @@ def _install_fake_client(
     return client
 
 
-# A live databricks-gateway ``model/list`` response.
+# Synthetic CLI catalog with a custom model namespace.
 _LIVE_CATALOG: list[dict[str, object]] = [
     {"id": "gpt-5.6-sol", "model": "gpt-5.6-sol", "isDefault": True},
     {"id": "gpt-5.6-luna", "model": "gpt-5.6-luna"},
-    {"id": "system.ai.glm-5-2", "model": "system.ai.glm-5-2"},
+    {"id": "glm-5-2", "model": "glm-5-2"},
+    {"id": "proxy.glm-5-2", "model": "proxy.glm-5-2"},
 ]
 
 
@@ -1081,10 +1082,10 @@ _LIVE_CATALOG: list[dict[str, object]] = [
     [
         # The routed arm arrives as a catalog id; codex only has metadata for
         # its own dotted slug, and ``/model`` only highlights that one.
-        ("databricks-gpt-5-6-luna", "gpt-5.6-luna", None),
-        # Extended-catalog rows are listed under the catalog spelling, which
-        # IS codex's id for them — translating must not mangle it.
-        ("system.ai.glm-5-2", "system.ai.glm-5-2", "medium"),
+        ("gpt-5-6-luna", "gpt-5.6-luna", None),
+        ("glm-5-2", "glm-5-2", "medium"),
+        # A custom ID retains the exact catalog namespace.
+        ("proxy.glm-5-2", "proxy.glm-5-2", None),
     ],
 )
 @pytest.mark.skipif(
@@ -1150,7 +1151,7 @@ def test_routed_model_switch_checks_inherited_effort(
     client = _FakeAppServerClient(catalog)
     _install_fake_client(monkeypatch, client)
 
-    assert codex_native_hook._apply_thread_model(bridge_dir, "databricks-gpt-5-4") is None
+    assert codex_native_hook._apply_thread_model(bridge_dir, "gpt-5.4") is None
 
     update: dict[str, object] = {
         "threadId": "thread_abc",
@@ -1196,7 +1197,7 @@ def test_routed_model_switch_keeps_an_effort_whose_config_write_failed(
     client = _FakeAppServerClient(catalog)
     _install_fake_client(monkeypatch, client)
 
-    assert codex_native_hook._apply_thread_model(bridge_dir, "databricks-gpt-5-4") is None
+    assert codex_native_hook._apply_thread_model(bridge_dir, "gpt-5.4") is None
 
     assert client.requests[-1] == (
         "thread/settings/update",
@@ -1228,7 +1229,7 @@ def test_routed_model_switch_records_an_effort_it_could_not_mirror(
     _install_fake_client(monkeypatch, _FakeAppServerClient(catalog))
     monkeypatch.setattr(codex_native_bridge, "write_codex_config_effort", lambda *_: False)
 
-    assert codex_native_hook._apply_thread_model(bridge_dir, "databricks-gpt-5-4") is None
+    assert codex_native_hook._apply_thread_model(bridge_dir, "gpt-5.4") is None
 
     assert codex_native_bridge.read_unmirrored_codex_settings(bridge_dir) == {"effort": "xhigh"}
 
@@ -1252,11 +1253,11 @@ def test_apply_thread_model_declines_a_model_this_pane_cannot_serve(
     codex_home_for_bridge_dir(bridge_dir).mkdir(parents=True, exist_ok=True)
     client = _install_fake_client(monkeypatch, _FakeAppServerClient(_LIVE_CATALOG))
 
-    declined = codex_native_hook._apply_thread_model(bridge_dir, "databricks-claude-opus-5")
+    declined = codex_native_hook._apply_thread_model(bridge_dir, "proxy-claude-opus-5")
 
     assert declined is not None
     assert "not in this pane's catalog" in declined
-    assert "databricks-claude-opus-5" in declined
+    assert "proxy-claude-opus-5" in declined
     # The catalog was read, and nothing was switched or mirrored.
     assert client.requests == [("model/list", {"includeHidden": True})]
     assert client.closed is True
@@ -1276,7 +1277,7 @@ def test_apply_thread_model_declines_when_the_catalog_cannot_be_read(
     codex_home_for_bridge_dir(bridge_dir).mkdir(parents=True, exist_ok=True)
     client = _install_fake_client(monkeypatch, _FakeAppServerClient(None))
 
-    declined = codex_native_hook._apply_thread_model(bridge_dir, "databricks-gpt-5-6-luna")
+    declined = codex_native_hook._apply_thread_model(bridge_dir, "gpt-5-6-luna")
 
     assert declined is not None
     assert "could not read this pane's model catalog" in declined
@@ -1313,7 +1314,7 @@ def test_apply_thread_model_pages_the_catalog(
     codex_home_for_bridge_dir(bridge_dir).mkdir(parents=True, exist_ok=True)
     client = _install_fake_client(monkeypatch, _PagedClient(None))
 
-    assert codex_native_hook._apply_thread_model(bridge_dir, "databricks-gpt-5-6-luna") is None
+    assert codex_native_hook._apply_thread_model(bridge_dir, "gpt-5-6-luna") is None
 
     assert client.requests[-1] == (
         "thread/settings/update",

@@ -129,7 +129,7 @@ async def test_post_session_event_dead_letters_usage_on_permanent_failure(
     monkeypatch.setattr(fwd, "_post_session_event_inner", _failing_inner)
     token = fwd._dead_letter_dir.set(tmp_path)
     try:
-        data = {"context_tokens": 1234, "model": "databricks-claude-opus-4-7"}
+        data = {"context_tokens": 1234, "model": "proxy-claude-opus-4-7"}
         await fwd._post_session_event(
             MagicMock(),
             "conv_codex_usage",

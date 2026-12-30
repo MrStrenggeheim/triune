@@ -40,11 +40,11 @@ harness state). The sandbox isolates every write three ways:
   writing into the real home. The driver does this for you.
 - `--strip-path` reduces `PATH` so `node`/`tmux`/`claude`/`codex` read as "not
   installed" → the true fresh-machine cold start.
-- Ambient model keys (`ANTHROPIC_API_KEY`, …) are stripped from the child env
-  unless you pass `--keep-env-creds`.
+- Cold runs inherit only basic process settings such as the path and locale.
+  `--keep-env-creds` passes the parent environment through, including any credentials.
 
 **`--inherit-home` opts out** of `HOME` isolation — use it only to reach a real
-credentialed REPL via ambient `~/.claude` / `~/.databrickscfg` auth. It is
+credentialed REPL via an existing `~/.claude` login. It is
 **less safe**: a non-help command then writes `cli-*.log` into the real
 `~/.triune/logs`.
 

@@ -225,7 +225,7 @@ export function HarnessSetupDialog({
             showToast(
               `${name} is available on ${host.name}. The host can’t verify provider sign-in.`,
             );
-          } else if (!result.gateway_inference?.[harness]) {
+          } else {
             void saveName?.();
           }
         },

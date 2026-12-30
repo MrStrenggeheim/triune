@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E journey test: skill loading and execution (mock LLM).
 
 Verifies that load_skill is dispatched correctly end-to-end with a mock
@@ -55,7 +56,6 @@ def test_skill_loading_journey(
         name=f"skill-journey-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=("You are a research assistant. When asked, call load_skill to load skills."),
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

@@ -109,12 +109,12 @@ export const NonNativeAgentTurnError: Story = {
 export const ProviderAuthRequired: Story = {
   render: () => (
     <ErrorBanner
-      message="Your Databricks model credential is unavailable or expired."
+      message="Your model credential is unavailable or expired."
       source="execution"
       code="PROVIDER_AUTH_REQUIRED"
       title="Sign in to continue"
       cause="Triune could not obtain a model credential for this session."
-      remediation="ucode configure"
+      remediation="triune setup"
     />
   ),
   play: async ({ canvasElement }) => {
@@ -154,7 +154,7 @@ export const Reconnecting: Story = {
 export const RoutingApplied: Story = {
   render: () => (
     <RoutingDecisionCard
-      model="databricks-claude-opus-4-8"
+      model="claude-opus-4-8"
       applied
       rationale="The multi-file refactor needs deeper reasoning."
     />
@@ -164,10 +164,10 @@ export const RoutingApplied: Story = {
 export const RoutingAdvisoryFromGateway: Story = {
   render: () => (
     <RoutingDecisionCard
-      model="databricks-claude-haiku-4-5"
+      model="claude-haiku-4-5"
       applied={false}
       rationale="A mechanical scan can use the smaller model."
-      routing={{ routerSource: "databricks-aigw" }}
+      routing={{ routerSource: "external" }}
     />
   ),
 };
@@ -175,7 +175,7 @@ export const RoutingAdvisoryFromGateway: Story = {
 export const ChildRoutingRawResponse: Story = {
   render: () => (
     <RoutingDecisionCard
-      model="databricks-claude-sonnet-5"
+      model="claude-sonnet-5"
       applied
       rationale="The child task benefits from a balanced model."
       agent="researcher"
@@ -184,7 +184,7 @@ export const ChildRoutingRawResponse: Story = {
         scope: "child_session",
         decisionId: "decision-story",
         rawModel: "gpt-5-6-sol",
-        attemptedOverride: "databricks-claude-opus-4-8",
+        attemptedOverride: "claude-opus-4-8",
       }}
     />
   ),

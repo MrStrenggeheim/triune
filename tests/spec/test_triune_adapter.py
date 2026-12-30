@@ -65,15 +65,14 @@ def hello_world_yaml(tmp_path: Path) -> Path:
 def executor_block_yaml(tmp_path: Path) -> Path:
     """
     Triune YAML with an ``executor:`` block declaring
-    model, harness, and profile.
+    model and harness.
     """
     config = {
         "name": "executor_example",
         "prompt": "Assistant with a fixed executor.",
         "executor": {
-            "model": "databricks-claude-sonnet-4",
+            "model": "anthropic/claude-sonnet-4",
             "harness": "claude-sdk",
-            "profile": "test-profile",
         },
     }
     path = tmp_path / "executor.yaml"
@@ -93,7 +92,7 @@ def function_tools_yaml(tmp_path: Path) -> Path:
     config = {
         "name": "tool_user",
         "prompt": "Use tools when helpful.",
-        "executor": {"model": "databricks-claude-sonnet-4"},
+        "executor": {"model": "anthropic/claude-sonnet-4"},
         "tools": {
             "get_current_time": {
                 "type": "function",
@@ -122,7 +121,7 @@ def policies_yaml(tmp_path: Path) -> Path:
         "name": "policy_example",
         "prompt": "I have policies.",
         "executor": {
-            "model": "databricks-gpt-5-mini",
+            "model": "openai/gpt-5-mini",
             "harness": "openai-agents",
         },
         "policies": {
@@ -154,7 +153,7 @@ def os_env_yaml(tmp_path: Path) -> Path:
         "name": "os_env_example",
         "prompt": "I touch the filesystem.",
         "executor": {
-            "model": "databricks-claude-sonnet-4",
+            "model": "anthropic/claude-sonnet-4",
             "harness": "claude-sdk",
         },
         "os_env": {
@@ -185,12 +184,12 @@ def mcp_tool_yaml(tmp_path: Path) -> Path:
     config = {
         "name": "mcp_example",
         "prompt": "I use MCP.",
-        "executor": {"harness": "claude-sdk", "model": "databricks-claude-sonnet-4"},
+        "executor": {"harness": "claude-sdk", "model": "anthropic/claude-sonnet-4"},
         "tools": {
             "glean": {
                 "type": "mcp",
                 "command": ".venv/bin/python",
-                "args": ["-m", "triune.inner.databricks_mcps.glean"],
+                "args": ["-m", "example_search_server"],
             },
         },
     }
@@ -227,19 +226,15 @@ def mcp_http_tool_yaml(tmp_path: Path) -> Path:
 
 @pytest.fixture()
 def mcp_databricks_server_yaml(tmp_path: Path) -> Path:
-    """
-    Triune YAML with the ``databricks_server`` MCP shape —
-    triune has no resolver for it, so the adapter rejects.
-    """
+    """A retired named MCP reference cannot be opened anonymously."""
     config = {
         "name": "mcp_db_example",
-        "prompt": "I use a named Databricks MCP.",
+        "prompt": "Search.",
         "executor": {"harness": "claude-sdk"},
         "tools": {
             "uc": {
                 "type": "mcp",
                 "databricks_server": "unity-catalog",
-                "profile": "test-profile",
             },
         },
     }
@@ -260,7 +255,7 @@ def cancellable_tool_yaml(tmp_path: Path) -> Path:
         "name": "cancellable_example",
         "prompt": "I can sleep.",
         "executor": {
-            "model": "databricks-claude-sonnet-4",
+            "model": "anthropic/claude-sonnet-4",
             "harness": "claude-sdk",
         },
         "tools": {
@@ -341,7 +336,7 @@ def test_agent_def_to_agent_spec_accepts_claude_harness_alias(tmp_path: Path) ->
                 "name": "alias_agent",
                 "prompt": "hi",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4",
+                    "model": "anthropic/claude-sonnet-4",
                     "harness": "claude",
                 },
             }
@@ -357,34 +352,16 @@ def test_agent_def_to_agent_spec_accepts_claude_harness_alias(tmp_path: Path) ->
 def test_agent_def_to_agent_spec_executor_block(
     executor_block_yaml: Path,
 ) -> None:
-    """
-    An ``executor:`` block with model + harness + profile
-    populates :attr:`LLMConfig.model` and the harness/profile
-    entries in :attr:`ExecutorSpec.config` (the shared
-    round-trip contract with phase 1's
-    ``agent_spec_to_agent_def``).
-
-    What breaks if this fails: the TriuneExecutor cannot
-    pick a harness or workspace profile at instantiation time,
-    so every non-trivial triune YAML routes to the wrong
-    harness (or fails).
-    """
+    """The declared model and harness both survive translation."""
     from triune.inner.loader import load_agent_def
 
     agent_def = load_agent_def(executor_block_yaml)
     spec = agent_def_to_agent_spec(agent_def)
 
     assert spec.llm is not None
-    assert spec.llm.model == "databricks-claude-sonnet-4"
+    assert spec.llm.model == "anthropic/claude-sonnet-4"
     assert spec.executor.type == TRIUNE_EXECUTOR_TYPE
-    # harness / profile land in executor.config (typed dict),
-    # NOT setattr-added attributes. This is the shared wire
-    # contract with phase 1's agent_spec_to_agent_def.
     assert spec.executor.config["harness"] == "claude-sdk"
-    assert spec.executor.config["profile"] == "test-profile"
-    # Mirrored to top-level too: supervisor spawn-env reads
-    # spec.executor.profile, not config["profile"].
-    assert spec.executor.profile == "test-profile"
 
 
 def test_agent_def_to_agent_spec_unknown_model_raises(
@@ -402,7 +379,7 @@ def test_agent_def_to_agent_spec_unknown_model_raises(
             {
                 "name": "kimi",
                 "prompt": "You are Kimi.",
-                "executor": {"model": "databricks/databricks-kimi-k2-6"},
+                "executor": {"model": "moonshot/kimi-k2-6"},
             }
         )
     )
@@ -441,56 +418,6 @@ def test_agent_def_to_agent_spec_function_tool(
     # from a triune YAML and must be re-resolved via
     # importlib.import_module rather than read off disk.
     assert tool.language == TRIUNE_TOOL_LANGUAGE
-
-
-def test_agent_def_to_agent_spec_translates_catalog_path_tool(tmp_path: Path) -> None:
-    """
-    ``catalog_path`` Unity Catalog tools translate into
-    ``LocalToolInfo`` with ``runtime=UC_FUNCTION``.
-
-    Failure meaning: UC tools are silently dropped or rejected
-    instead of being carried through to the runner for execution
-    via the SQL Statement Execution API.
-
-    :param tmp_path: Pytest temporary directory for the YAML fixture.
-    """
-    from triune.inner.loader import load_agent_def
-    from triune.spec.types import ToolRuntime
-
-    yaml_path = tmp_path / "uc.yaml"
-    yaml_path.write_text(
-        yaml.dump(
-            {
-                "name": "uc_agent",
-                "prompt": "Use UC functions.",
-                "executor": {"model": "databricks-claude-sonnet-4"},
-                "tools": {
-                    "classify": {
-                        "type": "function",
-                        "catalog_path": "main.default.classify",
-                        "warehouse_id": "wh-abc",
-                    },
-                },
-            },
-        ),
-    )
-
-    agent_def = load_agent_def(yaml_path)
-    spec = agent_def_to_agent_spec(agent_def)
-
-    # UC tool translated into a LocalToolInfo with UC_FUNCTION runtime.
-    uc_tools = [t for t in spec.local_tools if t.catalog_path is not None]
-    assert len(uc_tools) == 1, (
-        f"Expected exactly 1 UC tool, got {len(uc_tools)}. "
-        f"If 0, the UC tool was silently dropped during translation."
-    )
-    tool = uc_tools[0]
-    assert tool.name == "classify"
-    assert tool.catalog_path == "main.default.classify"
-    assert tool.warehouse_id == "wh-abc"
-    assert tool.runtime == ToolRuntime.UC_FUNCTION
-    # path is None for UC tools (no server-side callable).
-    assert tool.path is None
 
 
 def test_function_tool_parameters_derived_from_callable_signature(
@@ -701,11 +628,6 @@ def test_load_mcp_stdio_yaml_translates_to_mcp_server(mcp_tool_yaml: Path) -> No
     ``AgentSpec.mcp_servers``. At runtime
     :class:`~triune.tools.mcp.McpServerConnection` spawns the
     subprocess, srt-wrapped when available.
-
-    What breaks if this fails: the adapter regresses to the
-    old fail-loud rejection, making agents with MCPs
-    (e.g. databricks_coding_agent's glean/google) unusable
-    under the Triune integration path.
     """
     spec = load(mcp_tool_yaml)
     assert len(spec.mcp_servers) == 1
@@ -716,7 +638,7 @@ def test_load_mcp_stdio_yaml_translates_to_mcp_server(mcp_tool_yaml: Path) -> No
     # Command + args carry through verbatim so the subprocess
     # spawn matches what legacy triune ran.
     assert mcp.command == ".venv/bin/python"
-    assert mcp.args == ["-m", "triune.inner.databricks_mcps.glean"]
+    assert mcp.args == ["-m", "example_search_server"]
     # HTTP fields must stay None / empty on the stdio branch.
     assert mcp.url is None
     assert mcp.headers == {}
@@ -779,24 +701,27 @@ def test_mcp_stdio_yaml_reverse_trip_recovers_mcp_tool(mcp_tool_yaml: Path) -> N
     # Transport fields round-trip: command + args must match the
     # originally-declared subprocess, not some lossy approximation.
     assert tool.command == ".venv/bin/python"
-    assert tool.args == ["-m", "triune.inner.databricks_mcps.glean"]
+    assert tool.args == ["-m", "example_search_server"]
 
 
 def test_load_mcp_databricks_server_yaml_raises(mcp_databricks_server_yaml: Path) -> None:
-    """
-    Triune MCP tools using the ``databricks_server=<name>``
-    shape fail loud — Triune' MCPServerConfig doesn't
-    resolve named Databricks servers. The translator needs a
-    concrete ``url`` or ``command`` to emit a functional config.
-
-    What breaks if this fails: specs with
-    ``databricks_server: unity-catalog`` would silently translate
-    to an MCPServerConfig with neither url nor command — the
-    validator would then reject the spec at load, but with a
-    less-helpful message than the pinpoint fail here.
-    """
     with pytest.raises(TriuneError, match="databricks_server"):
         load(mcp_databricks_server_yaml)
+
+
+@pytest.mark.parametrize(
+    "tool, message",
+    [
+        ({"type": "agent", "executor": {"profile": "dev"}}, "executor.profile"),
+        ({"type": "function", "catalog_path": "a.b.c", "warehouse_id": "w"}, "catalog functions"),
+        ({"type": "mcp", "url": "https://example.test/mcp", "profile": "dev"}, "profile"),
+    ],
+)
+def test_compat_rejects_retired_tool_routes(tmp_path: Path, tool: dict, message: str) -> None:
+    path = tmp_path / "agent.yaml"
+    path.write_text(yaml.dump({"name": "agent", "prompt": "Run.", "tools": {"work": tool}}))
+    with pytest.raises((TriuneError, ValueError), match=message):
+        load(path)
 
 
 def test_load_cancellable_function_yaml_rejected_post_step_c(
@@ -939,7 +864,7 @@ def test_cancellable_function_parameters_forward_trip_preserves_input_schema() -
         name="round_tripper",
         prompt="p",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         tools={
@@ -993,7 +918,7 @@ def test_function_tool_parameters_round_trip_preserves_input_schema(
         name="round_tripper",
         prompt="p",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         tools={
@@ -1089,9 +1014,8 @@ def test_os_env_round_trips_through_translator() -> None:
         prompt="p",
         tools={},
         executor=TriuneExecutorSpec(
-            model="databricks-claude-sonnet-4",
+            model="anthropic/claude-sonnet-4",
             harness="claude-sdk",
-            profile="test-profile",
         ),
         os_env=original_os_env,
     )
@@ -1122,7 +1046,7 @@ def test_inline_agent_tool_preserves_launch_settings_across_translation(
                 "prompt": "Validate agent-tool history settings.",
                 "executor": {
                     "harness": "claude-sdk",
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                 },
                 "tools": {
                     "reviewer": {
@@ -1130,7 +1054,7 @@ def test_inline_agent_tool_preserves_launch_settings_across_translation(
                         "prompt": "Review the current changes.",
                         "executor": {
                             "harness": "claude-sdk",
-                            "model": "databricks-claude-sonnet-4-6",
+                            "model": "anthropic/claude-sonnet-4-6",
                         },
                         "pass_history": True,
                         "pass_histories": ["research"],
@@ -1179,9 +1103,8 @@ def test_inline_agent_tool_inherit_resolves_to_parent_os_env() -> None:
         name="supervisor",
         prompt="",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
-            profile="test-profile",
         ),
         os_env=parent_os_env,
         tools={
@@ -1189,7 +1112,7 @@ def test_inline_agent_tool_inherit_resolves_to_parent_os_env() -> None:
                 name="worker",
                 prompt="",
                 executor=TriuneExecutorSpec(
-                    model="databricks-claude-opus-4",
+                    model="anthropic/claude-opus-4",
                     harness="claude-sdk",
                 ),
                 # The sentinel the loader produces for
@@ -1218,7 +1141,7 @@ def test_inline_agent_tool_concrete_os_env_not_overridden_by_parent() -> None:
     An inline AgentTool that declares its own concrete
     :class:`OSEnvSpec` is preserved — the ``inherit`` fallback
     only fires when the tool uses the string sentinel. Explicit
-    always wins, same as the ``profile`` propagation rule.
+    always wins.
     """
     from triune.inner.datamodel import (
         AgentDef,
@@ -1236,7 +1159,7 @@ def test_inline_agent_tool_concrete_os_env_not_overridden_by_parent() -> None:
         name="supervisor",
         prompt="",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         os_env=parent_os_env,
@@ -1282,7 +1205,7 @@ def test_inline_agent_tool_inherit_with_no_parent_os_env_yields_none() -> None:
         name="supervisor",
         prompt="",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         # No os_env on the parent.
@@ -1420,7 +1343,7 @@ def test_terminals_thread_through_translator() -> None:
         prompt="p",
         tools={},
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         terminals={
@@ -1463,7 +1386,7 @@ def test_terminals_none_when_parent_has_no_terminals() -> None:
         prompt="p",
         tools={},
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         # No terminals.
@@ -1517,7 +1440,7 @@ def test_inline_agent_tool_inherits_parent_terminals() -> None:
         name="supervisor",
         prompt="p",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         terminals={"bash": TerminalEnvSpec(command="bash")},
@@ -1555,11 +1478,11 @@ def test_inline_agent_tool_inherits_parent_terminals() -> None:
 @pytest.mark.parametrize(
     "model,expected_harness",
     [
-        ("databricks-claude-sonnet-4", "claude-sdk"),
-        ("databricks-claude-opus-4-7", "claude-sdk"),
+        ("anthropic/claude-sonnet-4", "claude-sdk"),
+        ("anthropic/claude-opus-4-7", "claude-sdk"),
         ("anthropic/claude-sonnet-4-20250514", "claude-sdk"),
-        ("databricks-gpt-5-4", "openai-agents"),
-        ("databricks-gpt-5-mini", "openai-agents"),
+        ("openai/gpt-5.4", "openai-agents"),
+        ("openai/gpt-5-mini", "openai-agents"),
         ("openai/gpt-4o", "openai-agents"),
         ("gpt-4-turbo", "openai-agents"),
     ],
@@ -1606,7 +1529,7 @@ def test_harness_auto_pick_doesnt_override_explicit_declaration() -> None:
     """
     When the YAML explicitly declares a harness, auto-pick must
     NOT override it. Explicit always wins — same precedence
-    rule as the profile and os_env fallbacks.
+    rule as the os_env fallback.
     """
     from triune.inner.datamodel import AgentDef
     from triune.inner.datamodel import ExecutorSpec as TriuneExecutorSpec
@@ -1617,7 +1540,7 @@ def test_harness_auto_pick_doesnt_override_explicit_declaration() -> None:
         prompt="",
         tools={},
         executor=TriuneExecutorSpec(
-            model="databricks-claude-sonnet-4",
+            model="anthropic/claude-sonnet-4",
             harness="openai-agents",
         ),
     )
@@ -1680,9 +1603,8 @@ def test_inline_agent_tool_without_executor_inherits_parent_harness() -> None:
         name="supervisor",
         prompt="",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
-            profile="test-profile",
         ),
         tools={
             "worker": AgentTool(
@@ -1715,7 +1637,7 @@ def test_inline_agent_tool_explicit_harness_wins_over_parent() -> None:
         name="supervisor",
         prompt="",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
         tools={
@@ -1723,7 +1645,7 @@ def test_inline_agent_tool_explicit_harness_wins_over_parent() -> None:
                 name="worker",
                 prompt="",
                 executor=TriuneExecutorSpec(
-                    model="databricks-claude-opus-4-7",
+                    model="anthropic/claude-opus-4-7",
                     harness="claude-sdk",
                 ),
             ),
@@ -1749,13 +1671,13 @@ def test_inline_agent_tool_falls_through_to_model_auto_pick() -> None:
     parent = AgentDef(
         name="supervisor",
         prompt="",
-        executor=TriuneExecutorSpec(model="databricks-gpt-5-mini"),
+        executor=TriuneExecutorSpec(model="openai/gpt-5-mini"),
         tools={
             "worker": AgentTool(
                 name="worker",
                 prompt="",
                 executor=TriuneExecutorSpec(
-                    model="databricks-claude-opus-4-7",
+                    model="anthropic/claude-opus-4-7",
                 ),
             ),
         },
@@ -1837,7 +1759,7 @@ def _build_agent_def_with_raw_yaml(
         name="polled",
         prompt="p",
         executor=TriuneExecutorSpec(
-            model="databricks-gpt-5-mini",
+            model="openai/gpt-5-mini",
             harness="openai-agents",
         ),
     )
@@ -2023,36 +1945,6 @@ def test_function_policy_callable_alias_with_factory_params() -> None:
     }
 
 
-def test_databricks_slash_model_without_profile_leaves_connection_none() -> None:
-    """
-    When no profile is declared, the translator leaves
-    :attr:`LLMConfig.connection` as ``None`` and the
-    :class:`DatabricksAdapter` performs its own auto-resolution from
-    ``~/.databrickscfg`` at call time.
-
-    **What breaks if this fails**: users who rely on ambient
-    ``DATABRICKS_HOST`` / ``DATABRICKS_TOKEN`` or the default profile
-    (no ``--profile`` flag) suddenly get a spec-load error because the
-    translator tries to resolve a profile that was never set.
-    """
-    from triune.inner.datamodel import AgentDef
-    from triune.inner.datamodel import ExecutorSpec as TriuneExecutorSpec
-
-    agent_def = AgentDef(
-        name="slash_model_no_profile",
-        prompt="You are helpful.",
-        executor=TriuneExecutorSpec(
-            model="databricks/databricks-gpt-5-mini",
-            harness="openai-agents",
-            profile=None,
-        ),
-    )
-    spec = agent_def_to_agent_spec(agent_def, raw_yaml=None)
-    assert spec.llm is not None
-    # No profile → no connection injection; adapter auto-resolves at call time.
-    assert spec.llm.connection is None
-
-
 def test_labels_and_schema_merge() -> None:
     """
     Top-level ``labels:`` (initial values) and ``label_schema:``
@@ -2141,7 +2033,7 @@ def test_executor_extra_field_propagates_to_llm_config() -> None:
     """
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-gpt-5-mini",
+        "model": "openai/gpt-5-mini",
         "harness": "openai-agents",
         "extra": {"max_turns": 3, "temperature": 0.1},
     }
@@ -2177,12 +2069,11 @@ def test_use_responses_false_propagates_to_executor_config() -> None:
     What breaks if this fails: ``_build_openai_agents_sdk_spawn_env`` finds
     ``spec.executor.config.get("use_responses")`` is ``None``, so it skips
     setting ``HARNESS_OPENAI_AGENTS_USE_RESPONSES``. The harness subprocess
-    then defaults to ``use_responses=True`` (Responses API), which Databricks
-    does not support for models like Kimi K2 — the REPL shows no response.
+    defaults to the Responses API even for Chat Completions only servers.
     """
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-kimi-k2-6",
+        "model": "kimi-k2-6",
         "harness": "openai-agents",
         "use_responses": False,
     }
@@ -2199,7 +2090,7 @@ def test_use_responses_true_propagates_to_executor_config() -> None:
     """
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-gpt-5-4-mini",
+        "model": "openai/gpt-5.4-mini",
         "harness": "openai-agents",
         "use_responses": True,
     }
@@ -2218,7 +2109,7 @@ def test_use_responses_absent_omits_key_from_executor_config() -> None:
     """
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-gpt-5-4-mini",
+        "model": "openai/gpt-5.4-mini",
         "harness": "openai-agents",
     }
     spec = agent_def_to_agent_spec(agent_def, raw_yaml=raw_yaml)
@@ -2228,7 +2119,7 @@ def test_use_responses_absent_omits_key_from_executor_config() -> None:
 def test_reasoning_item_id_policy_propagates_to_executor_config() -> None:
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-gpt-5-4-mini",
+        "model": "openai/gpt-5.4-mini",
         "harness": "openai-agents",
         "reasoning_item_id_policy": "preserve",
     }
@@ -2239,7 +2130,7 @@ def test_reasoning_item_id_policy_propagates_to_executor_config() -> None:
 def test_reasoning_item_id_policy_absent_omits_key_from_executor_config() -> None:
     agent_def, raw_yaml = _build_agent_def_with_raw_yaml()
     raw_yaml["executor"] = {
-        "model": "databricks-gpt-5-4-mini",
+        "model": "openai/gpt-5.4-mini",
         "harness": "openai-agents",
     }
     spec = agent_def_to_agent_spec(agent_def, raw_yaml=raw_yaml)
@@ -2306,7 +2197,7 @@ def test_self_clone_string_shorthand_loader_produces_selfagent_tool(
                 "name": "code_assistant",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
                 },
                 "tools": {
@@ -2344,7 +2235,7 @@ def test_self_clone_dict_form_loader_produces_selfagent_tool(
                 "name": "code_assistant",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
                 },
                 "tools": {
@@ -2387,7 +2278,7 @@ def test_self_clone_dict_form_rejects_conflicting_overrides(
                 "name": "code_assistant",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
                 },
                 "tools": {
@@ -2436,7 +2327,7 @@ def test_agent_def_to_agent_spec_self_clone_propagates_parent_config(
                 "name": "code_assistant",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
                 },
                 "tools": {
@@ -2465,7 +2356,7 @@ def test_agent_def_to_agent_spec_self_clone_propagates_parent_config(
     assert sub.instructions == "You are a coding assistant."
     # Parent's model + harness propagate.
     assert sub.llm is not None
-    assert sub.llm.model == "databricks-claude-sonnet-4-6"
+    assert sub.llm.model == "anthropic/claude-sonnet-4-6"
     assert sub.executor.type == TRIUNE_EXECUTOR_TYPE
     assert sub.executor.config["harness"] == "claude-sdk"
 
@@ -2498,7 +2389,7 @@ def test_agent_def_to_agent_spec_self_clone_recursion_guard(
                 "name": "code_assistant",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
                 },
                 "tools": {
@@ -2520,31 +2411,21 @@ def test_compat_yaml_executor_auth_is_not_dropped(tmp_path: Path) -> None:
     ``executor.auth:`` declared in a triune-compat YAML is preserved
     on the resulting :class:`ExecutorSpec`, not silently dropped.
 
-    Regression target: ``_translate_executor_from_def`` previously never
-    called ``_parse_executor_auth``, so a YAML with
-    ``executor.auth: {type: databricks, profile: oss}`` produced a spec
-    with ``executor.auth = None``, causing it to fall through to the
-    global config default (wrong credentials silently).
-
-    Uses ``load_triune_yaml`` — the real production entry point — so
-    the ``raw_yaml`` dict is passed through correctly (same as the real
-    CLI path does).
-
     :param tmp_path: Temporary directory for the test YAML.
     """
     from triune.spec._triune_compat import load_triune_yaml
-    from triune.spec.types import DatabricksAuth
+    from triune.spec.types import ProviderAuth
 
     yaml_path = tmp_path / "agent_with_auth.yaml"
     yaml_path.write_text(
         yaml.dump(
             {
-                "name": "databricks_agent",
+                "name": "local_agent",
                 "prompt": "You are a coding assistant.",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4-6",
+                    "model": "anthropic/claude-sonnet-4-6",
                     "harness": "claude-sdk",
-                    "auth": {"type": "databricks", "profile": "oss"},
+                    "auth": {"type": "provider", "name": "local"},
                 },
             }
         )
@@ -2553,11 +2434,7 @@ def test_compat_yaml_executor_auth_is_not_dropped(tmp_path: Path) -> None:
     spec = load_triune_yaml(yaml_path)
 
     # auth must survive the compat translation — not silently dropped.
-    assert isinstance(spec.executor.auth, DatabricksAuth), (
-        "executor.auth was not parsed from the compat YAML; "
-        "the agent would silently fall through to global config credentials."
-    )
-    assert spec.executor.auth.profile == "oss"
+    assert spec.executor.auth == ProviderAuth(name="local")
 
 
 def test_compat_yaml_executor_api_key_auth_is_not_dropped(tmp_path: Path) -> None:

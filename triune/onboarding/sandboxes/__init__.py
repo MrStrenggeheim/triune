@@ -23,12 +23,9 @@ from triune.onboarding.sandboxes.base import (
 )
 from triune.onboarding.sandboxes.bootstrap import (
     DEFAULT_SANDBOX_NAME,
-    DerivedWorkspace,
     bootstrap_sandbox_host,
     build_wheels,
     connect_sandbox_host,
-    derive_workspace,
-    login_app_oauth_in_sandbox,
     set_sandbox_host_name,
     ship_wheels,
 )
@@ -59,7 +56,6 @@ from triune.onboarding.sandboxes.types import (
 __all__ = [
     "COMMUNITY_MODULE_PREFIX",
     "DEFAULT_SANDBOX_NAME",
-    "DerivedWorkspace",
     "GitCloneOptions",
     "HostContext",
     "OwnerCredentialMissingError",
@@ -84,10 +80,8 @@ __all__ = [
     "bootstrap_sandbox_host",
     "build_wheels",
     "connect_sandbox_host",
-    "derive_workspace",
     "get_launcher",
     "get_provider_metadata",
-    "login_app_oauth_in_sandbox",
     "plugin_state",
     "reset_plugin_state_for_tests",
     "set_sandbox_host_name",

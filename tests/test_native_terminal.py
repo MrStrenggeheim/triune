@@ -151,7 +151,7 @@ async def test_bind_session_runner_patches_encoded_session_path() -> None:
         return httpx.Response(200, json={})
 
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         await native_terminal.bind_session_runner(client, "conv/a b", "runner_abc")
@@ -184,7 +184,7 @@ async def test_bind_session_runner_retries_429_with_backoff(
 
     monkeypatch.setattr(native_terminal, "_sleep", _fake_sleep)
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         await native_terminal.bind_session_runner(client, "conv_abc", "runner_abc")
@@ -216,7 +216,7 @@ async def test_bind_session_runner_surfaces_429_after_retries(
 
     monkeypatch.setattr(native_terminal, "_sleep", _fake_sleep)
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         with pytest.raises(click.ClickException, match="RESOURCE_EXHAUSTED"):
@@ -254,7 +254,7 @@ async def test_bind_session_runner_raises_click_exception_on_http_error() -> Non
         )
 
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         with pytest.raises(click.ClickException, match="runner already bound"):
@@ -284,7 +284,7 @@ async def test_bind_session_runner_raises_click_exception_on_timeout() -> None:
         raise httpx.ReadTimeout("read timed out", request=request)
 
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         with pytest.raises(click.ClickException, match="responding too slowly"):
@@ -312,7 +312,7 @@ async def test_bind_session_runner_raises_click_exception_on_connect_error() -> 
         raise httpx.ConnectError("connection refused", request=request)
 
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         with pytest.raises(click.ClickException, match="Couldn't reach the Triune server"):
@@ -340,7 +340,7 @@ async def test_bind_session_runner_treats_connect_timeout_as_unreachable() -> No
         raise httpx.ConnectTimeout("connect timed out", request=request)
 
     async with httpx.AsyncClient(
-        base_url="https://example.databricks.com",
+        base_url="https://proxy.example.test",
         transport=httpx.MockTransport(_handler),
     ) as client:
         with pytest.raises(click.ClickException, match="Couldn't reach the Triune server"):
@@ -356,15 +356,21 @@ def test_terminal_attach_url_encodes_path_components_and_switches_scheme() -> No
     terminal attach paths.
     """
     url = native_terminal.terminal_attach_url(
-        "https://example.databricks.com/base/",
+        "https://proxy.example.test/base/",
         "conv/a b",
         "terminal/main",
     )
 
     assert (
-        url == "wss://example.databricks.com/base/v1/sessions/conv%2Fa%20b"
+        url == "wss://proxy.example.test/base/v1/sessions/conv%2Fa%20b"
         "/resources/terminals/terminal%2Fmain/attach"
     )
+
+
+@pytest.mark.parametrize("base_url", ["https://user:pass@server.test", "https://server.test/?o=x"])
+def test_terminal_attach_rejects_ambiguous_server_urls(base_url: str) -> None:
+    with pytest.raises(ValueError):
+        native_terminal.terminal_attach_url(base_url, "conv", "term")
 
 
 def test_normalize_extra_args_prefers_extra_args() -> None:

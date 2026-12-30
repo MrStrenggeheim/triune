@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -24,25 +23,34 @@ from tests.server.helpers import (
     create_test_agent,
     echo_runner_client,
 )
-from triune.runner import subagent_routing
 from triune.runner.subagent_routing import (
     AUTO_HARNESS_LABEL_KEY,
     ROUTING_DECISION_LABEL_KEY,
 )
 from triune.server.routes._sessions import orchestration as orchestration_module
-from triune.server.routes._sessions.common import get_server_host_registry
+from triune.server.routing_backend import RoutingBackends
 from triune.server.schemas import SessionEventInput
-from triune.server.smart_routing import RoutingResult
+from triune.server.smart_routing import (
+    ExternalRoutingClient,
+    RoutingClient,
+    RoutingResult,
+    RoutingSettings,
+)
 from triune.stores.conversation_store.sqlalchemy_store import SqlAlchemyConversationStore
 
-ROUTED_MODEL = "databricks-claude-opus-4-8"
-LLM_PICKED_MODEL = "databricks-claude-sonnet-4-6"
-GPT_MODEL = "databricks-gpt-5-5"
-GLM_MODEL = "databricks-glm-5-2"
-# The spelling the gateway serves GLM under; see ``_SERVABLE_ALIASES``.
-GLM_SERVABLE = "system.ai.glm-5-2"
-# Uuid-shaped so the host registry's canonical keying accepts it.
-_GATEWAY_HOST_ID = "bb22cc33dd44ee55ff66778899001122"
+ROUTED_MODEL = "claude-opus-4-8"
+LLM_PICKED_MODEL = "claude-sonnet-4-6"
+GPT_MODEL = "gpt-5-5"
+GLM_MODEL = "glm-5-2"
+GLM_SERVABLE = "team/glm-5-2"
+
+_ROUTING_SETTINGS = RoutingSettings(
+    current_generation_models={
+        "claude": [LLM_PICKED_MODEL, ROUTED_MODEL],
+        "gpt": [GPT_MODEL],
+        "pi": [ROUTED_MODEL],
+    },
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -73,20 +81,18 @@ async def _parent_and_child(
     return parent, child, conv_store
 
 
-def _host_reporting_gateway(gateway: dict[str, bool]) -> Any:  # type: ignore[explicit-any]
-    """A host row whose gateway-backing map is already reported to the server.
-
-    Gateway backing never reaches the database: the host delivers it on its
-    connect handshake and ``create_app`` publishes the receiving registry, so a
-    test stands a host up by recording into that registry.
-
-    :param gateway: Harness spelling → gateway-backed flag to report.
-    :returns: A host-row stand-in carrying the id the map was recorded under.
-    """
-    registry = get_server_host_registry()
-    assert registry is not None, "create_app publishes the host registry"
-    registry.record_gateway_inference(_GATEWAY_HOST_ID, gateway)
-    return SimpleNamespace(host_id=_GATEWAY_HOST_ID)
+def _routing_caps(
+    routing_client: RoutingClient,
+    *,
+    routing_backends: RoutingBackends | None = None,
+    settings: RoutingSettings = _ROUTING_SETTINGS,
+) -> FakeCaps:
+    """Supply explicit candidates for sessions without a live runner catalog."""
+    return FakeCaps(
+        routing_client=routing_client,
+        routing_backends=routing_backends,
+        routing_settings=settings,
+    )
 
 
 def _routing_decisions(conv_store: SqlAlchemyConversationStore, session_id: str) -> list[Any]:
@@ -110,7 +116,7 @@ async def test_router_overrides_llm_supplied_child_model(
         agent_name="routing-precedence",
         child_model_override=LLM_PICKED_MODEL,
     )
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(
             RoutingResult(model=ROUTED_MODEL, rationale="deep refactor", harness="claude_code")
         )
@@ -144,24 +150,22 @@ async def test_router_overrides_llm_supplied_child_model(
     assert refreshed.labels.get(ROUTING_DECISION_LABEL_KEY) == data.decision_id
 
 
-async def test_another_spelling_of_the_routed_model_is_no_override(
+@pytest.mark.parametrize("requested", [ROUTED_MODEL, f"team/{ROUTED_MODEL}"])
+async def test_only_the_exact_routed_model_is_no_override(
     client: httpx.AsyncClient,
     db_uri: str,
+    requested: str,
 ) -> None:
-    """``sys_session_send`` and the router can spell one arm two ways.
-
-    The child path used to compare raw strings, so a GLM ask that routing
-    landed exactly was still reported as an overridden attempt.
-    """
+    """Two namespaces may serve distinct models under the same short ID."""
     _parent, child, conv_store = await _parent_and_child(
         client,
         db_uri,
         agent_name="routing-spelling",
-        child_model_override=GLM_SERVABLE,
+        child_model_override=requested,
     )
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(
-            RoutingResult(model=GLM_MODEL, rationale="delegate down", harness="claude_code")
+            RoutingResult(model=ROUTED_MODEL, rationale="delegate down", harness="claude_code")
         )
     )
     body = SessionEventInput(
@@ -180,8 +184,9 @@ async def test_another_spelling_of_the_routed_model_is_no_override(
 
     decisions = _routing_decisions(conv_store, child.id)
     assert len(decisions) == 1
-    assert decisions[0].data.model == GLM_MODEL
-    assert decisions[0].data.attempted_override is None
+    assert decisions[0].data.model == ROUTED_MODEL
+    expected = None if requested == ROUTED_MODEL else requested
+    assert decisions[0].data.attempted_override == expected
 
 
 async def test_routed_model_publishes_session_model_event(
@@ -200,7 +205,7 @@ async def test_routed_model_publishes_session_model_event(
         agent_name="routing-sse",
         child_model_override=LLM_PICKED_MODEL,
     )
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(
             RoutingResult(model=ROUTED_MODEL, rationale="deep refactor", harness="claude_code")
         )
@@ -236,25 +241,36 @@ async def test_routed_model_publishes_session_model_event(
     assert model_events[0]["model"] == ROUTED_MODEL
 
 
+@pytest.mark.parametrize(
+    ("selected", "source", "expected"),
+    [
+        (ROUTED_MODEL, "external", ROUTED_MODEL),
+        ("claude-unavailable", "oss-llm", LLM_PICKED_MODEL),
+    ],
+)
 async def test_the_router_source_reaches_the_transcript_item_and_the_sse(
     client: httpx.AsyncClient,
     db_uri: str,
+    selected: str,
+    source: str,
+    expected: str,
 ) -> None:
     """The chip needs to know which router answered, live and on reload."""
-    from triune.server.routing_backend import RoutingBackends
-    from triune.server.smart_routing import ExternalRoutingClient
-
     _parent, child, conv_store = await _parent_and_child(
         client, db_uri, agent_name="routing-source"
     )
-    routing_client = FakeRoutingClient(
-        RoutingResult(model=ROUTED_MODEL, rationale="deep refactor", harness="claude_code")
+    external = ExternalRoutingClient(
+        base_url="https://router.example.invalid/api/selection", router_name="review"
     )
-    # Classified as the external client by type, so a gateway-backed route is
-    # stamped "databricks-aigw" rather than the judge's source.
-    external = ExternalRoutingClient(base_url="https://ws.example.invalid", router_name="task_v1")
-    external.route = routing_client.route  # type: ignore[method-assign]
-    caps = FakeCaps(routing_client=external, routing_backends=RoutingBackends(external=external))
+    judge = FakeRoutingClient(
+        RoutingResult(model=LLM_PICKED_MODEL, rationale="local", harness="claude-sdk")
+    )
+    caps = _routing_caps(
+        external, routing_backends=RoutingBackends(external=external, local=judge)
+    )
+    response = httpx.Response(
+        200, json={"route_selection": [{"route_option": {"model": selected}}]}
+    )
     body = SessionEventInput(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": "refactor auth"}]},
@@ -262,6 +278,9 @@ async def test_the_router_source_reaches_the_transcript_item_and_the_sse(
     published: list[tuple[str, dict[str, Any]]] = []
     with (
         patch("triune.runtime._globals._caps", new=caps),
+        patch.object(
+            httpx.AsyncHTTPTransport, "handle_async_request", return_value=response
+        ) as send,
         patch.object(
             orchestration_module.session_stream,
             "publish",
@@ -279,54 +298,49 @@ async def test_the_router_source_reaches_the_transcript_item_and_the_sse(
 
     decisions = _routing_decisions(conv_store, child.id)
     assert len(decisions) == 1
-    assert decisions[0].data.router_source == "databricks-aigw"
+    send.assert_awaited_once()
+    request = send.await_args.args[0]
+    assert str(request.url) == "https://router.example.invalid/api/selection/routes:select"
+    payload = json.loads(request.content)
+    assert payload["route_selector"]["router_name"] == "review"
+    assert {row["model"] for row in payload["route_options"]} == {LLM_PICKED_MODEL, ROUTED_MODEL}
+    assert len(judge.calls) == (1 if source == "oss-llm" else 0)
+    assert decisions[0].data.router_source == source
+    assert decisions[0].data.model == expected
+    assert conv_store.get_conversation(child.id).model_override == expected
     chips = [
         payload
         for sid, payload in published
         if sid == child.id and payload.get("item", {}).get("type") == "routing_decision"
     ]
-    assert chips and chips[0]["item"]["router_source"] == "databricks-aigw"
+    assert len(chips) == 1
+    assert chips[0]["item"]["router_source"] == source
+    assert chips[0]["item"]["model"] == expected
 
 
 # ── 2. Native-subagent relay: transcript item + child join ──────────
 
 
-async def test_the_subagent_relay_falls_back_to_the_judge_off_the_gateway(
+@pytest.mark.parametrize("fallback", [False, True], ids=["external", "judge-fallback"])
+async def test_subagent_relay_records_the_backend_that_answered(
     client: httpx.AsyncClient,
     db_uri: str,
+    fallback: bool,
 ) -> None:
-    """An ungatewayed parent still routes its spawns, with the built-in judge."""
-    from triune.server.routing_backend import RoutingBackends
-
     parent, _child, conv_store = await _parent_and_child(
         client, db_uri, agent_name="routing-subagent-source"
     )
-    external = FakeRoutingClient(RoutingResult(model=ROUTED_MODEL, rationale="external"))
+    external = FakeRoutingClient(
+        None if fallback else RoutingResult(model=ROUTED_MODEL, rationale="external")
+    )
     local = FakeRoutingClient(
         RoutingResult(model=ROUTED_MODEL, rationale="local", harness="claude_code")
     )
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=external,
         routing_backends=RoutingBackends(external=external, local=local),
     )
-    # Gateway backing is read from the live registry, filled by the host's
-    # connect handshake — stand in for a host that reported claude off-gateway.
-    ungatewayed = _host_reporting_gateway({"claude-native": False})
-    # No runner is bound here, so stand in for the pane's live catalog — the only
-    # provider-accurate candidate source once the static table is off the table.
-    with (
-        patch("triune.runtime._globals._caps", new=caps),
-        patch.object(
-            orchestration_module,
-            "_session_routing_host",
-            AsyncMock(return_value=ungatewayed),
-        ),
-        patch.object(
-            subagent_routing,
-            "candidate_models",
-            lambda harness, **kwargs: {harness: [ROUTED_MODEL]},
-        ),
-    ):
+    with patch("triune.runtime._globals._caps", new=caps):
         resp = await client.post(
             f"/v1/sessions/{parent['id']}/hooks/route-subagent",
             json={
@@ -338,11 +352,12 @@ async def test_the_subagent_relay_falls_back_to_the_judge_off_the_gateway(
         )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["router_source"] == "oss-llm"
-    # The workspace router's picks are unreachable from this pane; never asked.
-    assert external.calls == []
+    source = "oss-llm" if fallback else "external"
+    assert resp.json()["router_source"] == source
+    assert external.offered == [{"claude-native": [LLM_PICKED_MODEL, ROUTED_MODEL]}]
+    assert local.calls == (external.calls if fallback else [])
     decisions = _routing_decisions(conv_store, parent["id"])
-    assert decisions[-1].data.router_source == "oss-llm"
+    assert decisions[-1].data.router_source == source
 
 
 async def test_native_subagent_relay_persists_decision_and_joins_child_row(
@@ -352,7 +367,7 @@ async def test_native_subagent_relay_persists_decision_and_joins_child_row(
     parent, child, conv_store = await _parent_and_child(
         client, db_uri, agent_name="routing-native-subagent"
     )
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(
             RoutingResult(model=ROUTED_MODEL, rationale="deep reasoning", harness="claude_code")
         )
@@ -419,7 +434,7 @@ async def test_dead_router_allows_the_spawn_unchanged(
     )
     assert resp.status_code == 201, resp.text
     session_id = resp.json()["id"]
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(None, error=RuntimeError("router down")),
     )
     with patch("triune.runtime._globals._caps", new=caps):
@@ -499,7 +514,7 @@ async def test_subagent_gate_follows_the_session_setting(
     routing_client = FakeRoutingClient(
         RoutingResult(model=ROUTED_MODEL, rationale="deep reasoning", harness="claude_code")
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         resp = await client.post(
             f"/v1/sessions/{session_id}/hooks/route-subagent",
             json=SPAWN_PAYLOAD,
@@ -586,7 +601,7 @@ async def test_flipping_the_setting_mid_session_takes_effect_on_the_next_spawn(
         RoutingResult(model=ROUTED_MODEL, rationale="deep reasoning", harness="claude_code")
     )
     routes_before = 1 if start == "on" else 0
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         before = await client.post(
             f"/v1/sessions/{session_id}/hooks/route-subagent",
             json=SPAWN_PAYLOAD,
@@ -616,18 +631,13 @@ async def test_flipping_the_setting_mid_session_takes_effect_on_the_next_spawn(
 # ── 6. Harness-family constraint on the candidate set ──────────────
 
 
+@pytest.mark.parametrize("alias", [False, True], ids=["exact", "configured-alias"])
 async def test_codex_session_keeps_glm_candidates_and_applies_a_glm_pick(
     client: httpx.AsyncClient,
     db_uri: str,
+    alias: bool,
 ) -> None:
-    """A codex session's GLM endpoint survives filtering and a GLM pick applies.
-
-    GLM serves on the same Responses wire codex speaks, so the live catalog
-    row must reach the router and the resulting pick must pass the dispatch
-    family gate a real spawn goes through. The row is offered — and the pick
-    applied — under the gateway's own ``system.ai.glm-5-2`` model route, which
-    is the only name that serves.
-    """
+    """A live Responses catalog wins over configured candidates and honors explicit aliases."""
     from triune.models.model_override import model_family_mismatch
     from triune.server import smart_routing as smart_routing_module
     from triune.server.routes import sessions as sessions_facade
@@ -637,10 +647,15 @@ async def test_codex_session_keeps_glm_candidates_and_applies_a_glm_pick(
         agent_name="routing-codex-glm",
         subagent_routing="on",
     )
+    pick = GLM_SERVABLE if alias else GLM_MODEL
     routing_client = FakeRoutingClient(
-        RoutingResult(model=GLM_SERVABLE, rationale="delegate arm", harness="codex")
+        RoutingResult(model=pick, rationale="delegate arm", harness="codex")
     )
-    live_catalog = {"self": [GPT_MODEL, GLM_MODEL]}
+    settings = RoutingSettings(
+        current_generation_models={"gpt": ["gpt-fallback"]},
+        servable_aliases={GLM_MODEL: GLM_SERVABLE} if alias else None,
+    )
+    live_catalog = {"self": [GPT_MODEL, GLM_MODEL, ROUTED_MODEL]}
 
     async def _fake_runner_client(*_args: Any, **_kwargs: Any) -> Any:
         return object()
@@ -649,7 +664,9 @@ async def test_codex_session_keeps_glm_candidates_and_applies_a_glm_pick(
         return live_catalog
 
     with (
-        patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)),
+        patch(
+            "triune.runtime._globals._caps", new=_routing_caps(routing_client, settings=settings)
+        ),
         patch.object(sessions_facade, "_get_runner_client", _fake_runner_client),
         patch.object(smart_routing_module, "fetch_runner_models", _fake_fetch),
     ):
@@ -660,12 +677,11 @@ async def test_codex_session_keeps_glm_candidates_and_applies_a_glm_pick(
 
     assert resp.status_code == 200, resp.text
     # The GLM row reached the router as a codex candidate.
-    assert routing_client.offered[0] == {"codex-native": [GPT_MODEL, GLM_SERVABLE]}
+    assert routing_client.offered == [{"codex-native": [GPT_MODEL, pick]}]
     body = resp.json()
     assert body["action"] == "rewrite"
-    assert body["model"] == GLM_SERVABLE
-    # And the applied pick is one the dispatch gate accepts on codex.
-    assert model_family_mismatch("codex-native", GLM_SERVABLE) is None
+    assert body["model"] == pick
+    assert model_family_mismatch("codex-native", pick) is None
 
 
 @pytest.mark.parametrize("labelled", [True, False], ids=["labelled", "sentinel-only"])
@@ -717,7 +733,7 @@ async def test_auto_session_and_its_children_keep_cross_harness_picks(
     routing_client = FakeRoutingClient(
         RoutingResult(model=GPT_MODEL, rationale="narrow change", harness="codex")
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         resp = await client.post(
             f"/v1/sessions/{session_id}/hooks/route-subagent",
             json=SPAWN_PAYLOAD,
@@ -813,7 +829,7 @@ async def test_child_of_a_pinned_parent_is_routed_in_the_parents_family(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": "audit routing"}]},
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         async with echo_runner_client() as runner_client:
             await orchestration_module._forward_event_to_runner(
                 child.id,
@@ -904,7 +920,7 @@ async def test_child_of_an_auto_parent_keeps_cross_harness_candidates(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": prompt}]},
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         async with echo_runner_client() as runner_client:
             await orchestration_module._forward_event_to_runner(
                 child_conv.id,
@@ -984,7 +1000,7 @@ async def test_named_worker_child_of_an_auto_parent_stays_on_its_own_harness(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": "tell me a joke"}]},
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         async with echo_runner_client() as runner_client:
             await orchestration_module._forward_event_to_runner(
                 child_conv.id,
@@ -1109,7 +1125,7 @@ async def test_child_spawn_gate_follows_the_parents_subagent_switch(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": "rewrite the router"}]},
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         async with echo_runner_client() as runner_client:
             await orchestration_module._forward_event_to_runner(
                 child.id,
@@ -1313,7 +1329,7 @@ async def _claude_native_session(
 
 
 async def _route_one_turn(conv: Any, conv_store: SqlAlchemyConversationStore) -> Any:
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=FakeRoutingClient(
             RoutingResult(model=ROUTED_MODEL, rationale="deep refactor", harness="claude_code")
         )
@@ -1347,8 +1363,8 @@ async def test_turn_decision_is_not_applied_when_the_pane_cannot_speak_the_model
     # The workspace moved ``opus`` on to the next generation, so ``/model``
     # would land on opus-5 while the record claimed opus-4-8.
     orchestration_module._model_options_cache[conv.id] = [
-        {"id": "opus", "model": "databricks-claude-opus-5"},
-        {"id": "sonnet", "model": "databricks-claude-sonnet-5"},
+        {"id": "opus", "model": "claude-opus-5"},
+        {"id": "sonnet", "model": "claude-sonnet-5"},
     ]
     try:
         data = await _route_one_turn(conv, conv_store)
@@ -1375,8 +1391,8 @@ async def test_turn_decision_stays_applied_when_the_pane_can_speak_the_model(
         client, db_uri, agent_name="routing-honest-record-ok"
     )
     orchestration_module._model_options_cache[conv.id] = [
-        {"id": "opus", "model": "databricks-claude-opus-5"},
-        {"id": "sonnet_5", "model": ROUTED_MODEL},
+        {"id": "opus", "model": "claude-opus-5"},
+        {"id": "custom", "model": ROUTED_MODEL},
     ]
     try:
         data = await _route_one_turn(conv, conv_store)
@@ -1469,7 +1485,7 @@ async def _dispatch_native_turn(
             forwarded.append(json.loads(request.content))
         return httpx.Response(202, json={"queued": True})
 
-    caps = FakeCaps(
+    caps = _routing_caps(
         routing_client=routing_client
         if routing_client is not None
         else FakeRoutingClient(
@@ -1747,8 +1763,8 @@ async def test_turn_candidates_come_from_the_panes_own_vocabulary(
         client, db_uri, agent_name="routing-turn-vocabulary"
     )
     orchestration_module._model_options_cache[conv.id] = [
-        {"id": "opus", "model": "databricks-claude-opus-5"},
-        {"id": "sonnet_5", "model": ROUTED_MODEL},
+        {"id": "opus", "model": "claude-opus-5"},
+        {"id": "custom", "model": ROUTED_MODEL},
         {"id": "haiku"},
     ]
     routing_client = FakeRoutingClient(
@@ -1761,7 +1777,7 @@ async def test_turn_candidates_come_from_the_panes_own_vocabulary(
     try:
         with patch(
             "triune.runtime._globals._caps",
-            new=FakeCaps(routing_client=routing_client),
+            new=_routing_caps(routing_client=routing_client),
         ):
             async with echo_runner_client() as runner_client:
                 await orchestration_module._forward_event_to_runner(
@@ -1775,7 +1791,7 @@ async def test_turn_candidates_come_from_the_panes_own_vocabulary(
         orchestration_module._model_options_cache.pop(conv.id, None)
 
     assert [sorted(offer.values()) for offer in routing_client.offered] == [
-        [["databricks-claude-opus-5", ROUTED_MODEL]]
+        [["claude-opus-5", ROUTED_MODEL]]
     ]
 
 
@@ -1814,7 +1830,7 @@ async def _send_child_message(
         type="message",
         data={"role": "user", "content": [{"type": "input_text", "text": text}]},
     )
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=routing_client)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=routing_client)):
         async with echo_runner_client() as runner_client:
             await orchestration_module._forward_event_to_runner(
                 child.id,
@@ -1894,7 +1910,7 @@ def _outage_caps(exc: Exception) -> Any:  # type: ignore[explicit-any]
     :param exc: The failure to raise, e.g. ``httpx.ReadTimeout("...")``.
     :returns: A ``FakeCaps`` carrying the raising client.
     """
-    return FakeCaps(routing_client=FakeRoutingClient(None, error=exc))
+    return _routing_caps(routing_client=FakeRoutingClient(None, error=exc))
 
 
 #: The five failure modes a routing call can present. A gateway 500 and a 401
@@ -2225,7 +2241,7 @@ async def test_an_auto_harness_outage_leaves_the_route_once_label_unclaimed(
 
     # So the session's first in-harness prompt still routes.
     healthy = FakeRoutingClient(RoutingResult(model=GPT_MODEL, rationale="sized task"))
-    with patch("triune.runtime._globals._caps", new=FakeCaps(routing_client=healthy)):
+    with patch("triune.runtime._globals._caps", new=_routing_caps(routing_client=healthy)):
         route = await client.post(
             f"/v1/sessions/{session_id}/hooks/route-turn",
             json={"harness": "codex-native", "prompt": "refactor auth"},

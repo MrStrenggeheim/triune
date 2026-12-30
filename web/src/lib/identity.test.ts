@@ -423,7 +423,6 @@ describe("authenticatedFetch", () => {
         vi.doMock("./host", () => ({
           getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
           hostFetch: fetchMock,
-          isDatabricksWorkspace: vi.fn(() => true),
           isHostRoutingEnabled: vi.fn(() => true),
         }));
         const { authenticatedFetch, setSessionHostResolver } = await import("./identity");
@@ -432,7 +431,7 @@ describe("authenticatedFetch", () => {
         });
         setSessionHostResolver(resolve);
         fetchMock.mockResolvedValueOnce(mockJsonResponse({ skills: [] }));
-        await authenticatedFetch(`/api/2.0/triune/v1/skills?${query}`);
+        await authenticatedFetch(`/team/triune/v1/skills?${query}`);
         const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
         expect(headers.get("X-Triune-Slice-Key")).toBe(expected);
         if (mode === "resolve" || mode === "unknown") {
@@ -458,7 +457,6 @@ describe("authenticatedFetch", () => {
       vi.doMock("./host", () => ({
         getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
-        isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
       }));
 
@@ -472,12 +470,7 @@ describe("authenticatedFetch", () => {
       expect(headers.get("X-Triune-Slice-Key")).toBe("host_123");
     });
 
-    it("stamps the slice-key header in standalone dev against a workspace", async () => {
-      // `npm run dev` pointed at a workspace URL installs no fetcher, but it's
-      // still a Databricks workspace (sharded) — the VITE_DATABRICKS_WORKSPACE
-      // build flag drives the key so dev traffic reaches the right replica (no
-      // manual step).
-      vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
+    it("stamps the slice key when standalone routing is enabled", async () => {
       vi.doMock("./sessionHost", () => ({
         getSessionHost: vi.fn(() => null),
         setSessionHost: vi.fn(),
@@ -491,7 +484,6 @@ describe("authenticatedFetch", () => {
       vi.doMock("./host", () => ({
         getTriuneHostConfig: vi.fn(() => ({})),
         hostFetch: fetchMock,
-        isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
       }));
 
@@ -518,7 +510,6 @@ describe("authenticatedFetch", () => {
       vi.doMock("./host", () => ({
         getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
-        isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
       }));
 
@@ -561,7 +552,6 @@ describe("authenticatedFetch", () => {
         vi.doMock("./host", () => ({
           getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
           hostFetch: fetchMock,
-          isDatabricksWorkspace: vi.fn(() => true),
           isHostRoutingEnabled: vi.fn(() => true),
         }));
         const { authenticatedFetch } = await import("./identity");
@@ -622,7 +612,6 @@ describe("authenticatedFetch", () => {
       vi.doMock("./host", () => ({
         getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
-        isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
       }));
 
@@ -660,7 +649,6 @@ describe("authenticatedFetch", () => {
       vi.doMock("./host", () => ({
         getTriuneHostConfig: vi.fn(() => ({ fetcher: () => fetch })),
         hostFetch: fetchMock,
-        isDatabricksWorkspace: vi.fn(() => true),
         isHostRoutingEnabled: vi.fn(() => true),
       }));
 
@@ -686,10 +674,8 @@ describe("guarded host resolution", () => {
     { name: "standalone child without a guard", unguarded: true, resolves: false },
     { name: "standalone child with a stale guard", stale: true, resolves: false },
     { name: "standalone child with an inherited host", knownHost: true, resolves: false },
-    { name: "Databricks without an embedded fetcher", databricks: true, resolves: false },
   ])("resolves only eligible lookups for $name", async (scenario) => {
-    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "false");
-    vi.stubEnv("VITE_DATABRICKS_WORKSPACE", scenario.databricks ? "true" : "false");
+    vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "0");
     const { getSessionHost, setSessionHost, setSessionParent } = await import("./sessionHost");
     const { resolveSessionHost, setSessionHostResolver } = await import("./identity");
     if (!scenario.root) setSessionParent("session", "parent");
@@ -716,7 +702,7 @@ describe("guarded host resolution", () => {
 
 describe("OSS host routing", () => {
   beforeEach(() => {
-    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
+    vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
   });
 
   it("resolves a cold session's host before sending a runner request", async () => {

@@ -15,15 +15,9 @@ import pytest
 import yaml
 
 from triune.errors import TriuneError
+from triune.harnesses.claude_native.bridge import ClaudeStaticKey
 from triune.harnesses.claude_native.main import resolve_native_claude_config
 from triune.harnesses.codex_native.app_server import resolve_native_codex_launch
-from triune.harnesses.opencode_native.provider import resolve_bound_opencode_gateway
-from triune.harnesses.pi_native.credentials import (
-    _live_family_model_entries,
-    pi_native_model_options,
-    resolve_pi_native_provider,
-)
-from triune.host.connect import _build_runner_env, _write_runner_inference_config
 from triune.inference_config import inference_config_scope, validate_inference_credentials
 from triune.models.model_catalog import (
     _acp_launch_model,
@@ -47,12 +41,12 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path / "harness"))
     monkeypatch.delenv("TRIUNE_INFERENCE_CONFIG", raising=False)
     monkeypatch.setenv("BIFROST_TEST_KEY", "test-bifrost-token")
-    monkeypatch.setenv("UNITY_TEST_KEY", "test-unity-token")
+    monkeypatch.setenv("SECOND_TEST_KEY", "test-second-token")
 
 
 def _profile() -> dict[str, object]:
     providers = {}
-    for name in ("bifrost", "unity"):
+    for name in ("bifrost", "second"):
         providers[name] = {
             "kind": "gateway",
             "anthropic": {
@@ -68,9 +62,9 @@ def _profile() -> dict[str, object]:
         }
     harnesses = {
         harness: {
-            "provider": "unity" if harness == "claude-native" else "bifrost",
+            "provider": "second" if harness == "claude-native" else "bifrost",
             "default_model": "model-a",
-            "model_allowlist": ["model-a", "databricks-literal/model-b"],
+            "model_allowlist": ["model-a", "private/model-b"],
         }
         for harness in (
             "claude-native",
@@ -105,12 +99,14 @@ def test_native_and_sdk_claude_keep_distinct_bindings() -> None:
         native = resolve_native_claude_config(spec=_spec("claude-native"))
         sdk = _build_claude_sdk_spawn_env(_spec("claude-sdk"))
     assert native is not None
-    assert native.env["ANTHROPIC_BASE_URL"] == "https://unity.example/anthropic"
-    assert native.routable_models == ("model-a", "databricks-literal/model-b")
+    assert native.env["ANTHROPIC_BASE_URL"] == "https://second.example/anthropic"
+    assert native.routable_models == ("model-a", "private/model-b")
     assert sdk["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://bifrost.example/anthropic"
 
 
 def test_pi_legacy_config_error_keeps_native_login_fallback(monkeypatch) -> None:
+    from triune.harnesses.pi_native.credentials import resolve_pi_native_provider
+
     monkeypatch.setattr(
         "triune.onboarding.provider_config._load_config", Mock(side_effect=OSError("unreadable"))
     )
@@ -120,6 +116,8 @@ def test_pi_legacy_config_error_keeps_native_login_fallback(monkeypatch) -> None
 def test_pi_invalid_saved_profile_does_not_fall_back_to_native_login(
     monkeypatch, tmp_path
 ) -> None:
+    from triune.harnesses.pi_native.credentials import resolve_pi_native_provider
+
     monkeypatch.setenv("TRIUNE_INFERENCE_CONFIG", str(tmp_path / "missing-profile.json"))
     with pytest.raises(TriuneError, match="saved inference configuration"):
         resolve_pi_native_provider()
@@ -220,7 +218,6 @@ async def test_bound_pi_sdk_preserves_literal_suffix_through_executor_factory(
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr("triune.inner.pi_harness.resolve_harness_path", lambda _: "/fake/pi")
-    monkeypatch.setattr("triune.inner.pi_executor._fetch_shell_command_token", lambda _: "token")
     executor = _build_pi_executor()
     assert await executor._resolve_model(None) == "private/model[large]"
     assert env["HARNESS_PI_GATEWAY_OPENAI_WIRE_API"] == "responses"
@@ -259,11 +256,10 @@ async def test_bound_claude_launch_never_falls_back_to_cli_login() -> None:
 def test_codex_binding_routes_without_spec_auth_or_family_default() -> None:
     with inference_config_scope(_profile()):
         native = resolve_native_codex_launch(model=None, spec=_spec("codex-native"))
-        sdk = _build_codex_spawn_env(_spec("codex", "databricks-literal/model-b"))
+        sdk = _build_codex_spawn_env(_spec("codex", "private/model-b"))
     assert native.model == "model-a"
     assert "https://bifrost.example/v1" in " ".join(native.config_overrides)
-    assert native.profile is None
-    assert sdk["HARNESS_CODEX_MODEL"] == "databricks-literal/model-b"
+    assert sdk["HARNESS_CODEX_MODEL"] == "private/model-b"
     assert sdk["HARNESS_CODEX_GATEWAY_BASE_URL"] == "https://bifrost.example/v1"
 
 
@@ -279,11 +275,11 @@ def test_bound_codex_does_not_fallback_when_credential_disappears(
 ) -> None:
     monkeypatch.delenv("BIFROST_TEST_KEY")
     monkeypatch.delenv("TRIUNE_BIFROST_TEST_KEY", raising=False)
-    with inference_config_scope(_profile()), pytest.raises(ValueError, match="cannot route Codex"):
+    with inference_config_scope(_profile()), pytest.raises(TriuneError, match="BIFROST_TEST_KEY"):
         resolve_native_codex_launch(model=None)
 
 
-@pytest.mark.parametrize("model", ["databricks-literal/model-b", "triune/model-a"])
+@pytest.mark.parametrize("model", ["private/model-b", "triune/model-a"])
 @pytest.mark.parametrize("selection", ["default", "literal", "picker"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-19068c931548a2"
@@ -291,6 +287,12 @@ def test_bound_codex_does_not_fallback_when_credential_disappears(
 def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
     model: str, selection: str
 ) -> None:
+    from triune.harnesses.pi_native.credentials import (
+        _live_family_model_entries,
+        pi_native_model_options,
+        resolve_pi_native_provider,
+    )
+
     profile = _profile()
     profile["inference"] = {
         "harnesses": {
@@ -323,6 +325,11 @@ def test_pi_single_model_policy_preserves_literal_ids_and_stays_curated(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9b2b11db25cf04"
 )
 def test_pi_picker_preserves_models_with_colliding_ids() -> None:
+    from triune.harnesses.pi_native.credentials import (
+        pi_native_model_options,
+        resolve_pi_native_provider,
+    )
+
     models = ["model-a", "triune-openai/model-a"]
     profile = _profile()
     profile["inference"] = {
@@ -347,15 +354,15 @@ def test_acp_slug_binding_preserves_one_model_restriction() -> None:
         "harnesses": {
             "acp:custom": {
                 "provider": "bifrost",
-                "default_model": "databricks-literal/model-b",
-                "model_allowlist": ["databricks-literal/model-b"],
+                "default_model": "private/model-b",
+                "model_allowlist": ["private/model-b"],
             }
         }
     }
     spec = _spec("acp:custom")
     with inference_config_scope(profile):
-        assert _acp_launch_model(spec) == "databricks-literal/model-b"
-        assert acp_curated_models(spec) == ("databricks-literal/model-b",)
+        assert _acp_launch_model(spec) == "private/model-b"
+        assert acp_curated_models(spec) == ("private/model-b",)
         validate_acp_model(spec, None)
         with pytest.raises(TriuneError, match="configured model list"):
             validate_acp_model(spec, "model-a")
@@ -363,12 +370,14 @@ def test_acp_slug_binding_preserves_one_model_restriction() -> None:
 
 
 def test_opencode_uses_bound_gateway_and_exact_model() -> None:
+    from triune.harnesses.opencode_native.provider import resolve_bound_opencode_gateway
+
     with inference_config_scope(_profile()):
-        gateway = resolve_bound_opencode_gateway(model="databricks-literal/model-b")
+        gateway = resolve_bound_opencode_gateway(model="private/model-b")
     assert gateway is not None
     assert gateway.base_url == "https://bifrost.example/v1"
-    assert gateway.model_id == "databricks-literal/model-b"
-    assert gateway.model_ids == ("model-a", "databricks-literal/model-b")
+    assert gateway.model_id == "private/model-b"
+    assert gateway.model_ids == ("model-a", "private/model-b")
 
 
 @pytest.mark.skipif(
@@ -395,29 +404,28 @@ def test_bound_qwen_rejects_a_responses_only_endpoint() -> None:
         _build_qwen_spawn_env(_spec("qwen"))
 
 
-def test_jcode_binding_avoids_connect_and_isolates_session_config(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    broker = Mock(side_effect=AssertionError("Bifrost must not activate the Databricks broker"))
-    monkeypatch.setattr("triune.host.jcode_databricks.connect_jcode_gateway_env", broker)
+def test_jcode_binding_isolates_session_config() -> None:
     with inference_config_scope(_profile()):
         first = _build_acp_cli_spawn_env(_spec("jcode"), harness="jcode", session_id="first")
         second = _build_acp_cli_spawn_env(
-            _spec("jcode", "databricks-literal/model-b"), harness="jcode", session_id="second"
+            _spec("jcode", "private/model-b"), harness="jcode", session_id="second"
         )
     assert first["JCODE_HOME"] != second["JCODE_HOME"]
     config = tomllib.loads((Path(first["JCODE_HOME"]) / "config.toml").read_text())
     assert config["providers"]["triune"]["base_url"] == "https://bifrost.example/v1"
     assert config["provider"]["default_model"] == "model-a"
-    assert second["HARNESS_ACP_MODEL"] == "databricks-literal/model-b"
+    assert second["HARNESS_ACP_MODEL"] == "private/model-b"
     assert "test-bifrost-token" not in (Path(first["JCODE_HOME"]) / "config.toml").read_text()
-    broker.assert_not_called()
+    assert first["TRIUNE_JCODE_GATEWAY_KEY"] == "test-bifrost-token"
+    assert "TRIUNE_JCODE_GATEWAY_KEY" in first["HARNESS_ACP_ENV_PASSTHROUGH"].split(",")
 
 
 def test_saved_runner_config_keeps_old_route_after_host_profile_edit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from triune.host.connect import _write_runner_inference_config
+
     original = _profile()
     saved = _write_runner_inference_config("old-session", original)
     edited = copy.deepcopy(original)
@@ -436,7 +444,7 @@ def test_saved_runner_config_keeps_old_route_after_host_profile_edit(
     resumed = resolve_native_claude_config(spec=_spec("claude-native"))
     assert current is not None and resumed is not None
     assert current.env["ANTHROPIC_BASE_URL"] == "https://bifrost.example/anthropic"
-    assert resumed.env["ANTHROPIC_BASE_URL"] == "https://unity.example/anthropic"
+    assert resumed.env["ANTHROPIC_BASE_URL"] == "https://second.example/anthropic"
     assert json.loads(saved.read_text()) == original
     assert saved.stat().st_mode & 0o777 == 0o600
 
@@ -448,6 +456,9 @@ def test_saved_runner_config_keeps_old_route_after_host_profile_edit(
 def test_saved_credential_references_survive_runner_launch(
     reference, host_config_unreadable, tmp_path, monkeypatch
 ) -> None:
+    from triune.harnesses.opencode_native.provider import resolve_bound_opencode_gateway
+    from triune.host.connect import _build_runner_env
+
     profile = _profile()
     for provider in profile["providers"].values():
         for family in ("anthropic", "openai"):
@@ -480,18 +491,22 @@ def test_saved_credential_references_survive_runner_launch(
         claude = resolve_native_claude_config(spec=_spec("claude-native"))
         codex = resolve_native_codex_launch(model=None, spec=_spec("codex-native"))
         opencode = resolve_bound_opencode_gateway(model=None)
-    assert claude is not None and "saved-test-token" in claude.api_key_helper
+    assert claude is not None and isinstance(claude.api_key_helper, ClaudeStaticKey)
+    assert claude.api_key_helper.value == "saved-test-token"
+    assert "saved-test-token" not in repr(claude.api_key_helper)
     assert "saved-test-token" in " ".join(codex.config_overrides)
     assert opencode is not None and opencode.api_key == "saved-test-token"
 
 
 def test_ordinary_host_keeps_legacy_credential_forwarding(monkeypatch) -> None:
+    from triune.host.connect import _build_runner_env
+
     config = _profile()
     config.pop("inference")
     config["providers"]["bifrost"]["openai"]["api_key_ref"] = "$CUSTOM_GATEWAY_KEY"
     monkeypatch.setattr("triune.onboarding.provider_config.load_config", lambda: config)
     env = _build_runner_env(
-        {"CUSTOM_GATEWAY_KEY": "private", "UNITY_TEST_KEY": "legacy-token"},
+        {"CUSTOM_GATEWAY_KEY": "private", "SECOND_TEST_KEY": "legacy-token"},
         server_url="https://triune.example",
         runner_id="runner",
         binding_token="binding",
@@ -499,44 +514,7 @@ def test_ordinary_host_keeps_legacy_credential_forwarding(monkeypatch) -> None:
         parent_pid=1,
     )
     assert "CUSTOM_GATEWAY_KEY" not in env
-    assert env["UNITY_TEST_KEY"] == "legacy-token"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-917846da612ab5"
-)
-def test_host_ucode_configures_only_connected_harness_bindings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from triune.host.connect import _generate_ucode_configs
-
-    profile = _profile()
-    providers = profile["providers"]
-    assert isinstance(providers, dict)
-    providers["unity"] = {"kind": "databricks", "connection": "databricks"}
-    inference = profile["inference"]
-    assert isinstance(inference, dict)
-    harnesses = inference["harnesses"]
-    assert isinstance(harnesses, dict)
-    harnesses["pi"] = {"provider": "bifrost"}
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._read_databrickscfg_host",
-        lambda profile: "https://unity.example",
-    )
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.broker_token_command", lambda host: "broker-token"
-    )
-    configure = Mock()
-    monkeypatch.setattr("triune.onboarding.ucode_setup.configure_ucode_for_sandbox", configure)
-    with inference_config_scope(profile):
-        _generate_ucode_configs()
-    assert configure.call_args.kwargs["agents"] == ("claude",)
-
-    harnesses["claude-native"] = {"provider": "bifrost"}
-    configure.reset_mock()
-    with inference_config_scope(profile):
-        _generate_ucode_configs()
-    configure.assert_not_called()
+    assert env["SECOND_TEST_KEY"] == "legacy-token"
 
 
 @pytest.mark.skipif(
@@ -552,7 +530,7 @@ def test_worker_catalog_intersects_live_inventory_without_rejecting_private_alia
             json={
                 "data": [
                     {"id": "unlisted"},
-                    {"id": "databricks-literal/model-b"},
+                    {"id": "private/model-b"},
                     {"id": "model-a"},
                 ]
             },
@@ -561,28 +539,25 @@ def test_worker_catalog_intersects_live_inventory_without_rejecting_private_alia
     with inference_config_scope(_profile()):
         listing = list_models_for_worker(_spec("claude-sdk"), "claude-sdk", transport=transport)
     assert listing.verified
-    assert [row.id for row in listing.models] == ["model-a", "databricks-literal/model-b"]
+    assert [row.id for row in listing.models] == ["model-a", "private/model-b"]
 
 
 def test_child_dispatch_keeps_bound_provider_model_ids_literal() -> None:
-    from triune.runner.tool_dispatch import _dispatch_model_mismatch, _normalize_subagent_model
+    from triune.runner.tool_dispatch import _dispatch_model_mismatch, _subagent_model_from_args
 
     with inference_config_scope(_profile()):
         assert _dispatch_model_mismatch("codex-native", "model-a") is None
         assert _dispatch_model_mismatch("codex-native", "unlisted") is not None
-        assert (
-            _normalize_subagent_model(
-                "databricks-literal/model-b",
-                sub_agent_name="child",
-                agent_spec=None,
-                harness="codex-native",
-            )
-            == "databricks-literal/model-b"
+        selected = _subagent_model_from_args(
+            {"args": {"input": "test", "model": "private/model-b"}}
         )
+        assert selected == "private/model-b"
+        assert _dispatch_model_mismatch("codex-native", selected) is None
 
 
 def _pi_mixed_shortlist_profile() -> dict[str, object]:
     profile = _profile()
+    profile["providers"]["bifrost"]["openai"]["api_key_ref"] = "env:SECOND_TEST_KEY"
     profile["inference"] = {
         "harnesses": {
             "pi-native": {
@@ -599,14 +574,29 @@ def _pi_mixed_shortlist_profile() -> dict[str, object]:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff097b6e5b8b1c"
 )
 def test_pi_mixed_shortlist_registers_each_models_wire() -> None:
+    from triune.harnesses.pi_native.credentials import (
+        pi_native_model_options,
+        resolve_pi_native_provider,
+    )
+
+    launches = {
+        "triune": ("claude-primary", "anthropic-messages", "anthropic", "test-bifrost-token"),
+        "triune-openai": ("gpt-primary", "openai-responses", "v1", "test-second-token"),
+    }
     with inference_config_scope(_pi_mixed_shortlist_profile()):
-        provider = resolve_pi_native_provider()
-    assert provider is not None
-    rendered = provider.to_models_config()["providers"]
-    assert rendered["triune"]["api"] == "anthropic-messages"
-    assert [row["id"] for row in rendered["triune"]["models"]] == ["claude-primary"]
-    assert rendered["triune-openai"]["api"] == "openai-responses"
-    assert [row["id"] for row in rendered["triune-openai"]["models"]] == ["gpt-primary"]
+        assert {row["model"] for row in pi_native_model_options()} == {
+            "triune/claude-primary",
+            "triune-openai/gpt-primary",
+        }
+        for name, (model, api, path, key) in launches.items():
+            provider = resolve_pi_native_provider(model=f"{name}/{model}")
+            assert provider is not None
+            rendered = provider.to_models_config()["providers"]
+            assert set(rendered) == {name}
+            assert rendered[name]["api"] == api
+            assert rendered[name]["baseUrl"] == f"https://bifrost.example/{path}"
+            assert rendered[name]["apiKey"] == key
+            assert [row["id"] for row in rendered[name]["models"]] == [model]
 
 
 @pytest.mark.parametrize(
@@ -625,6 +615,8 @@ def test_pi_bound_accepts_managed_picker_selection(
     selection: str | None, model: str, api: str
 ) -> None:
     """A persisted picker value (``triune/<model>``) resumes against the allowlist."""
+    from triune.harnesses.pi_native.credentials import resolve_pi_native_provider
+
     with inference_config_scope(_pi_mixed_shortlist_profile()):
         provider = resolve_pi_native_provider(model=selection)
     assert provider is not None
@@ -637,6 +629,8 @@ def test_pi_bound_accepts_managed_picker_selection(
     "selection", ["triune/unlisted", "triune-openai/unlisted", "other/claude-primary"]
 )
 def test_pi_bound_rejects_unlisted_or_unmanaged_picker_selection(selection: str) -> None:
+    from triune.harnesses.pi_native.credentials import resolve_pi_native_provider
+
     with (
         inference_config_scope(_pi_mixed_shortlist_profile()),
         pytest.raises(TriuneError, match="configured model list"),
@@ -670,7 +664,7 @@ def test_acp_override_uses_selected_agents_inference_binding(tmp_path: Path) -> 
         assert env["HARNESS_ACP_MODEL"] == "model-a"
         assert env["HARNESS_ACP_MODEL_LIST"].split(",") == [
             "model-a",
-            "databricks-literal/model-b",
+            "private/model-b",
         ]
         with pytest.raises(TriuneError, match="configured model list"):
             _build_spawn_env_from_spec(spec, "acp:custom", model_override="unlisted")

@@ -110,7 +110,7 @@ def test_rewrite_allows_with_routed_model(tmp_path: Path, monkeypatch: pytest.Mo
         _payload(),
         {
             "action": "rewrite",
-            "model": "databricks-claude-haiku-4-5",
+            "model": "custom-claude-haiku-4-5",
             "raw_model": "router-vocab-model",
             "rationale": "cheapest arm",
             "decision_id": "dec-1",
@@ -168,15 +168,15 @@ def test_a_spawn_without_a_description_sends_no_label(
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        ("databricks-claude-sonnet-5", "sonnet"),
-        ("databricks-claude-sonnet-4-6", "sonnet"),
-        ("databricks-claude-haiku-4-5", "haiku"),
-        ("databricks-claude-opus-4-8", "opus"),
-        ("databricks-claude-fable-5", "fable"),
-        ("system.ai.claude-sonnet-5", "sonnet"),
+        ("custom-claude-sonnet-5", "sonnet"),
+        ("custom-claude-sonnet-4-6", "sonnet"),
+        ("custom-claude-haiku-4-5", "haiku"),
+        ("custom-claude-opus-4-8", "opus"),
+        ("custom-claude-fable-5", "fable"),
+        ("custom/claude-sonnet-5", "sonnet"),
         ("claude-opus-4-8[1m]", "opus"),
         ("sonnet", "sonnet"),
-        ("databricks-gpt-5-5", None),
+        ("gpt-5-5", None),
         ("mystery-model", None),
         ("", None),
     ],
@@ -194,8 +194,8 @@ def test_agent_tool_model_translation(model: str, expected: str | None) -> None:
 def test_agent_tool_model_prefers_workspace_alias_pinning() -> None:
     # The workspace pins "sonnet" to a model whose own name says otherwise;
     # the env mapping is authoritative over the name heuristic.
-    env = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-mystery-9"}
-    assert claude_model_alias("databricks-claude-mystery-9", env) == "sonnet"
+    env = {"ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-mystery-9"}
+    assert claude_model_alias("custom-claude-mystery-9", env) == "sonnet"
 
 
 def test_untranslatable_model_allows_spawn_unchanged(
@@ -226,20 +226,20 @@ def test_bridge_recorded_pinning_gates_the_translation(
                 # Only opus is pinned to a gateway id, so a routed sonnet has
                 # no accepted spelling — "sonnet" would resolve to a vendor id
                 # the gateway rejects.
-                "model_env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8"},
+                "model_env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8"},
             }
         )
     )
     decision = {
         "action": "rewrite",
-        "model": "databricks-claude-sonnet-5",
+        "model": "custom-claude-sonnet-5",
         "rationale": "r",
         "decision_id": "d",
     }
     out, _requests = _run_hook(monkeypatch, router_dir, _payload(), decision)
     assert out is None
 
-    decision["model"] = "databricks-claude-opus-4-8"
+    decision["model"] = "custom-claude-opus-4-8"
     out, _requests = _run_hook(monkeypatch, router_dir, _payload(), decision)
     assert out is not None
     assert out["hookSpecificOutput"]["updatedInput"]["model"] == "opus"
@@ -250,12 +250,12 @@ def test_bridge_recorded_pinning_gates_the_translation(
 )
 def test_codex_style_output_keeps_the_catalog_id() -> None:
     """Without a translator the servable id is injected verbatim (codex)."""
-    decision = {"action": "rewrite", "model": "databricks-gpt-5-5", "rationale": "r"}
+    decision = {"action": "rewrite", "model": "gpt-5-5", "rationale": "r"}
     output = subagent_router.decision_to_hook_output(decision, {"task_name": "t"})
     assert output is not None
     assert output["hookSpecificOutput"]["updatedInput"] == {
         "task_name": "t",
-        "model": "databricks-gpt-5-5",
+        "model": "gpt-5-5",
     }
 
 
@@ -411,11 +411,11 @@ def test_fork_typed_spawn_routes_like_any_other(
         # Claude's Agent tool spells the ask as a family alias, so forwarding it
         # verbatim would compare "opus" against a catalog id and report every
         # honored ask as overridden.
-        ("opus", "databricks-claude-opus-4-8"),
-        ("OPUS", "databricks-claude-opus-4-8"),
+        ("opus", "custom-claude-opus-4-8"),
+        ("OPUS", "custom-claude-opus-4-8"),
         # Already a catalog id, which compares as-is: passed through.
-        ("databricks-claude-opus-4-8", "databricks-claude-opus-4-8"),
-        ("system.ai.claude-sonnet-5", "system.ai.claude-sonnet-5"),
+        ("custom-claude-opus-4-8", "custom-claude-opus-4-8"),
+        ("custom/claude-sonnet-5", "custom/claude-sonnet-5"),
         # An alias this session pins nothing to resolves to a vendor id we
         # cannot name, so the body claims no ask at all.
         ("sonnet", None),
@@ -438,7 +438,7 @@ def test_an_alias_ask_is_resolved_to_the_pinned_catalog_id(
         json.dumps(
             {
                 "active_session_id": "conv_abc",
-                "model_env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8"},
+                "model_env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8"},
             }
         )
     )
@@ -555,7 +555,7 @@ def test_legacy_task_tool_name_is_routed(tmp_path: Path, monkeypatch: pytest.Mon
         _payload(tool_name="Task"),
         {
             "action": "rewrite",
-            "model": "databricks-claude-sonnet-5",
+            "model": "custom-claude-sonnet-5",
             "rationale": "",
             "decision_id": "d",
         },
@@ -669,7 +669,7 @@ async def test_sdk_callback_maps_rewrite(tmp_path: Path, monkeypatch: pytest.Mon
         timeout: float = 0.0,
     ) -> dict[str, Any]:
         bodies.append(body)
-        return {"action": "rewrite", "model": "databricks-claude-sonnet-5", "rationale": "r"}
+        return {"action": "rewrite", "model": "custom-claude-sonnet-5", "rationale": "r"}
 
     monkeypatch.setattr(subagent_router, "request_decision", fake_request)
     options = _install()

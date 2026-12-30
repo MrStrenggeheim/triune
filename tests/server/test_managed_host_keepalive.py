@@ -321,10 +321,10 @@ def test_keepalive_interval_caches_the_runners_provider(monkeypatch: pytest.Monk
 def test_owner_identity_launcher_is_bound_to_the_hosts_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # An owner-identity launcher (e.g. Databricks Sandboxes run as their owner)
+    # An owner-identity launcher
     # refreshes with the host owner's credential, never a server identity.
     class _OwnerLauncher(_Launcher):
-        owner_credential_provider = "databricks"
+        owner_credential_provider = "owner-test"
 
         def __init__(self) -> None:
             super().__init__()
@@ -338,10 +338,10 @@ def test_owner_identity_launcher_is_bound_to_the_hosts_owner(
     _wire(
         monkeypatch,
         launcher=launcher,
-        host=SimpleNamespace(user_id="alice", sandbox_id="sbx1", sandbox_provider="databricks"),
+        host=SimpleNamespace(user_id="alice", sandbox_id="sbx1", sandbox_provider="owner-test"),
     )
     managed_host_keepalive._sandbox_config.owner_credentials = {  # type: ignore[union-attr]
-        "databricks": lambda user: seen.append(user)
+        "owner-test": lambda user: seen.append(user)
     }
 
     managed_host_keepalive._keep_alive_for_runner("r1")

@@ -18,8 +18,10 @@ from xml.parsers.expat import ExpatError
 
 if __package__:
     from .mobile_site import read_site, verify_public_site
+    from .verify_mobile_binaries import FIXED_OAUTH, check_android_callback
 else:
     from mobile_site import read_site, verify_public_site
+    from verify_mobile_binaries import FIXED_OAUTH, check_android_callback
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "io.github.mrstrenggeheim.triune"
@@ -125,19 +127,12 @@ def android_build(text: str) -> None:
     for variant, flag in (("debug", "false"), ("release", "true")):
         field = f'buildConfigField("boolean", "STORE_RELEASE", "{flag}")'
         require(field in blocks.get(variant, ""), f"{variant} must set STORE_RELEASE to {flag}")
-    declarations(
-        blocks["release"],
-        'manifestPlaceholders["workspaceEnabled"] = "false"',
-        '"DATABRICKS_OAUTH_CLIENT_ID", quotedBuildConfig("")',
-        '"DATABRICKS_OAUTH_REDIRECT_URL", quotedBuildConfig("")',
-    )
+    require(not FIXED_OAUTH.search(text), "remove fixed Android sign-in configuration")
     declarations(
         text,
         'include("LICENSE", "NOTICE", "LICENSING.md", "MODIFICATIONS.md", "LICENSES/**")',
         "dependsOn(stageDistributionLicenses)",
         ".assets.directories += distributionAssets.get().asFile.absolutePath",
-        'buildProperty("databricksOAuthClientId").orEmpty()',
-        'buildProperty("databricksOAuthRedirectUrl").orEmpty()',
     )
     require(
         "libs.plugins.play.publisher" not in text and "com.github.triplet.play" not in text,
@@ -157,28 +152,13 @@ def android_manifest(text: str) -> None:
         "networkSecurityConfig": "@xml/network_security_config",
     }.items():
         require(app.get(android + key) == value, f"set android:{key} to {value}")
-    activity = app.find(f"activity[@{android}name='.OAuthCallbackActivity']")
-    if activity is None or activity.get(android + "exported") != "true":
-        raise ValueError("export .OAuthCallbackActivity for native sign-in")
-    filters = activity.findall("intent-filter")
-    require(len(filters) == 1, "register one OIDC intent filter")
-    intent = filters[0]
-    for kind, name in (("action", "VIEW"), ("category", "BROWSABLE"), ("category", "DEFAULT")):
-        expected = f"android.intent.{kind}.{name}"
-        require(intent.find(f"{kind}[@{android}name='{expected}']") is not None, f"add {expected}")
-    data = intent.findall("data")
-    expected_data = {android + "scheme": "${applicationId}", android + "sspPrefix": CALLBACK}
-    require(len(data) == 1 and data[0].attrib == expected_data, f"register {ANDROID}:{CALLBACK}")
-    workspace = app.find(f"activity[@{android}name='.WorkspaceCallbackActivity']")
-    require(
-        workspace is not None and workspace.get(android + "enabled") == "${workspaceEnabled}",
-        "gate workspace callback on workspaceEnabled",
-    )
+    check_android_callback(app, "${applicationId}")
 
 
 def ios_project(text: str) -> None:
     team = r'\b(?:DEVELOPMENT_TEAM|DevelopmentTeam)(?:\[.*?\])?"?\s*=\s*"?\w'
     require(not re.search(team, text), "remove hardcoded Apple signing team")
+    require(not FIXED_OAUTH.search(text), "remove fixed iOS sign-in configuration")
     variants = []
     config = r"buildSettings\s*=\s*\{(.*?)\};\s*name\s*=\s*(\w+);"
     for body, variant in re.findall(config, text, re.S):
@@ -188,8 +168,6 @@ def ios_project(text: str) -> None:
                 "DEBUG" not in settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", ""),
                 "remove DEBUG from Release",
             )
-        for key in ("DATABRICKS_OAUTH_CLIENT_ID", "DATABRICKS_OAUTH_REDIRECT_URL"):
-            require(not settings.get(key), f"remove {variant} default for {key}")
         if "INFOPLIST_FILE" not in settings:
             continue
         variants.append(variant)
@@ -227,10 +205,9 @@ def ios_plist(text: str, variant: str) -> None:
     require(schemes == ["triune"], "register only the triune deep link")
     if variant == "Release":
         require(not info.get("NSAppTransportSecurity"), "remove release transport exceptions")
-        require(
-            not any(k.startswith("DatabricksOAuth") for k in info),
-            "remove workspace OAuth from release plist",
-        )
+    require(
+        not any(FIXED_OAUTH.search(key) for key in info), "remove fixed iOS sign-in configuration"
+    )
 
 
 def ios_flags(text: str) -> None:

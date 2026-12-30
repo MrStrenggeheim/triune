@@ -93,7 +93,7 @@ COPY web/ ./web/
 # Vite emits these checkout files under legal/ in the SPA.
 COPY LICENSE LICENSING.md NOTICE MODIFICATIONS.md ./
 COPY LICENSES/ ./LICENSES/
-ARG VITE_TRIUNE_HOST_ROUTING=false
+ARG TRIUNE_HOST_SLICE_KEY_ENABLED=0
 RUN pnpm --filter web run build
 
 # ── Python builder (shared: server + host) ──────────────
@@ -161,8 +161,7 @@ COPY --from=web-builder /web/triune/server/static/web-ui ./triune/server/static/
 RUN test -f ./triune/server/static/web-ui/index.html \
     || (echo "ERROR: SPA bundle missing after web-builder stage — check the web build." && exit 1)
 
-# psycopg[binary] is not a baseline dep — pulled in by the
-# [databricks] extra in pyproject — so add it explicitly here.
+# Install the same driver as the postgres extra for database-backed deployments.
 RUN uv pip install --no-cache-dir --index-url ${PYPI_INDEX_URL} 'psycopg[binary]>=3.1,<4'
 
 # Optional managed-sandbox provider extras for the SERVER (the launcher imports

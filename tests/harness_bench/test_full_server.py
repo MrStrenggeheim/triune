@@ -1,6 +1,7 @@
+# Modified for Triune.
 """Gated live test for the full-server transport foundation.
 
-Skips without ``--profile`` (and without a workspace host / runnable CLI).
+Requires ``--integration`` and an explicit OpenAI endpoint and API key.
 When creds are present it spins up a real server + runner via
 :class:`FullServerDriver` and asserts a basic turn round-trips — the
 foundation the tool/policy/streaming follow-ups build on.
@@ -18,20 +19,18 @@ from tests.harness_bench.profile import resolve_profile
 
 
 @pytest.fixture
-def databricks_profile(request: pytest.FixtureRequest) -> str:
-    profile = request.config.getoption("--profile")
-    if not profile:
-        pytest.skip("full-server live test requires --profile <name>")
-    return str(profile)
+def live_bench(request: pytest.FixtureRequest) -> None:
+    if not request.config.getoption("--integration"):
+        pytest.skip("live bench requires --integration")
 
 
-async def test_full_server_basic_turn(databricks_profile: str) -> None:
+async def test_full_server_basic_turn(live_bench: None) -> None:
     profile = resolve_profile("openai-agents")
-    reason = FullServerDriver.unavailable(profile, databricks_profile=databricks_profile)
+    reason = FullServerDriver.unavailable(profile)
     if reason is not None:
         pytest.skip(f"full-server unavailable: {reason}")
 
-    with FullServerDriver(profile, databricks_profile=databricks_profile) as driver:
+    with FullServerDriver(profile) as driver:
         result = driver.run_turn(
             f"Reply with exactly the literal string {profile.marker} and nothing else.",
             timeout=180,
@@ -42,13 +41,13 @@ async def test_full_server_basic_turn(databricks_profile: str) -> None:
     assert result.text, "basic turn completed but produced no assistant text"
 
 
-async def test_full_server_tool_call_and_policy_deny(databricks_profile: str) -> None:
+async def test_full_server_tool_call_and_policy_deny(live_bench: None) -> None:
     profile = resolve_profile("openai-agents")
-    reason = FullServerDriver.unavailable(profile, databricks_profile=databricks_profile)
+    reason = FullServerDriver.unavailable(profile)
     if reason is not None:
         pytest.skip(f"full-server unavailable: {reason}")
 
-    with FullServerDriver(profile, databricks_profile=databricks_profile) as driver:
+    with FullServerDriver(profile) as driver:
         allowed = driver.tool_probe_turn(deny=False, timeout=180)
         denied = driver.tool_probe_turn(deny=True, timeout=180)
 
@@ -62,26 +61,26 @@ async def test_full_server_tool_call_and_policy_deny(databricks_profile: str) ->
     )
 
 
-async def test_full_server_interrupt(databricks_profile: str) -> None:
+async def test_full_server_interrupt(live_bench: None) -> None:
     profile = resolve_profile("openai-agents")
-    reason = FullServerDriver.unavailable(profile, databricks_profile=databricks_profile)
+    reason = FullServerDriver.unavailable(profile)
     if reason is not None:
         pytest.skip(f"full-server unavailable: {reason}")
 
-    with FullServerDriver(profile, databricks_profile=databricks_profile) as driver:
+    with FullServerDriver(profile) as driver:
         result = driver.interrupt_probe_turn(timeout=120)
 
     assert not result.timed_out, "interrupt turn never settled"
     assert result.cancelled, "interrupt did not produce a cancellation marker"
 
 
-async def test_full_server_streaming(databricks_profile: str) -> None:
+async def test_full_server_streaming(live_bench: None) -> None:
     profile = resolve_profile("openai-agents")
-    reason = FullServerDriver.unavailable(profile, databricks_profile=databricks_profile)
+    reason = FullServerDriver.unavailable(profile)
     if reason is not None:
         pytest.skip(f"full-server unavailable: {reason}")
 
-    with FullServerDriver(profile, databricks_profile=databricks_profile) as driver:
+    with FullServerDriver(profile) as driver:
         result = driver.streaming_probe_turn(timeout=120)
 
     assert not result.timed_out, f"streaming turn never reached a terminal event ({result.error})"

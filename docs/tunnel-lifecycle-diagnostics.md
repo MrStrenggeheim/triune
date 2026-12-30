@@ -3,10 +3,10 @@
 
 Structured fields that explain a host or runner tunnel drop end to end: what closed
 the socket, how long the runner was gone, whether the server failed the turn,
-and whether the reconnect restarted a turn. They ride the existing debug-log
-sink as `event_name` plus string `attributes`; booleans appear as `True` or
-`False`. Deploy both the server and the runner before expecting the fields on
-both ends. Host diagnostics likewise require the updated host and server.
+and whether the reconnect restarted a turn.
+[DebugLogHandler](../triune/debug_logging.py) sends redacted events only to an explicitly supplied callback.
+The payload includes `event_name` and string `attributes`.
+Update both ends of a tunnel before expecting matching diagnostics.
 
 ## Host connections
 
@@ -136,25 +136,16 @@ monitored. If the watchdog thread cannot start, the server continues serving
 and emits `server_event_loop_watchdog_failed` at ERROR.
 
 The warning includes `pid`, `stalled_s`, `threshold_s`, `loop_thread_id`, and
-`report_interval_s` attributes. The message stays on one line; the sampled stack
-is stored once in the debug-log table's `stack_trace` column, carried by the log
-record's `captured_stack_trace` field. It contains at most 64 frames and 8,192
+`report_interval_s` attributes. The message stays on one line.
+The log record carries the sampled stack in `captured_stack_trace`.
+It contains at most 64 frames and 8,192
 UTF-8 bytes including the header and omission marker. Frames are innermost first,
 and truncation preserves whole lines and ends with `... older frames omitted ...`.
 Source lines and local variables are not collected. This is a process-level
 event, so correlate by `hostname` and `client_time`, not by session ID.
 
-Set `debug_logs_table` to the configured, fully qualified debug-log table name:
-
-```sql
-SELECT client_time, hostname, attributes['stalled_s'] AS stalled_s, stack_trace
-FROM IDENTIFIER(:debug_logs_table)
-WHERE client_time BETWEEN :start_time AND :end_time
-  AND source = 'server'
-  AND event_name = 'server_event_loop_stalled'
-ORDER BY client_time
-LIMIT 100;
-```
+Filter collected records for `source=server` and `event_name=server_event_loop_stalled`.
+Order by `client_time` and compare `hostname`, `stalled_s` and `stack_trace`.
 
 The watchdog is diagnostic only: it neither closes tunnels nor restarts tasks.
 Context exit waits at most 0.1 seconds for its thread. A logging handler stuck
@@ -380,11 +371,8 @@ failed renewal attempt, not the cause of the preceding socket close. Check
 the exception type and subsequent handshake result: a rejected old bearer
 can keep the runner disconnected even after network connectivity returns.
 
-Delegated runner credentials and stored or refreshed OIDC logins do not
-require the Databricks executor to import. The SDK path loads only when
-those providers do not supply a token; an import failure there still permits
-the existing managed-mint fallback. This does not repair an inconsistent
-installation or provide a credential when every configured provider fails.
+Check the runner’s delegated credential or [stored server login](../feature-map/login-and-host-auth.md).
+A refused renewal requires a new sign-in.
 
 ## Heartbeat and send diagnostics
 
@@ -444,14 +432,8 @@ failure decisions.
 
 ## Build identity
 
-Databricks App deploys append the checked-out commit to the stamped version
-(`0.16.0.post1790000000+g1a2b3c4`, with `.dirty` when the tree has
-uncommitted or untracked non-ignored files, which only `--allow-dirty`
-permits). The stamp is written to the pyprojects and to
-`triune/version.py`, the constant the runtime imports, so `app_version` on
-every row and `version` on the server's `runner_tunnel` connected row name
-the build. The generated version is itself valid for
-`--skip-build --version <version>`.
+Compare the event’s `app_version` with the deployed server and runner versions.
+Record the checkout revision separately when comparing builds.
 
 ## Verification
 
@@ -481,8 +463,7 @@ uv run --no-sync pytest -q tests/runner/transports/ws_tunnel/test_serve.py \
   tests/server/integration/test_sessions_tunnel_three_layer.py \
   tests/server/routes/test_subagent_status.py \
   tests/server/test_runner_session_init.py \
-  tests/runner/test_suppress_recovery_turn.py \
-  tests/deploy/test_databricks_deploy_version.py
+  tests/runner/test_suppress_recovery_turn.py
 ```
 
 Against a live server and runner with the debug sink configured: drop the

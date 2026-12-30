@@ -96,7 +96,6 @@ def _stub_harnesses(chat: ChatSessionContract) -> None:
             "harness": "qwen-native",
             "version": qwen_version["version"],
             "configured_harnesses": configured,
-            "gateway_inference": {},
         }
 
     contract.json(f"{host}/harnesses/qwen-native/install", update_qwen, method="POST")
@@ -256,7 +255,6 @@ def test_managed_harness_install(
             "harness": item.harness,
             "version": "2.0.0",
             "configured_harnesses": {item.harness: "needs-auth" if item.tracks_auth else True},
-            "gateway_inference": {},
         }
 
     chat.contract.json(path, install, method="POST")

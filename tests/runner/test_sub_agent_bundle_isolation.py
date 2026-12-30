@@ -74,6 +74,9 @@ def _write_agent(
         "name": name,
         "executor": {"type": "triune", "config": {"harness": harness}},
     }
+    if harness in {"codex", "pi"}:
+        # Keep each bundle's model distinct without consulting a provider catalog.
+        config["executor"]["model"] = f"mock-{name}"
     config.update(extra or {})
     (directory / "config.yaml").write_text(yaml.dump(config))
     return directory
@@ -125,6 +128,8 @@ async def test_spawn_env_bundle_dir_is_the_child_bundle(tmp_path: Path, harness:
     assert resolved_harness == harness
     assert spawn_env is not None
     assert spawn_env[_BUNDLE_DIR_ENV[harness]] == str(child)
+    if harness in {"codex", "pi"}:
+        assert spawn_env[f"HARNESS_{harness.upper()}_MODEL"] == "mock-worker"
 
 
 @pytest.mark.asyncio
@@ -152,6 +157,8 @@ async def test_spawn_env_omits_bundle_dir_when_child_has_none(
 
     assert spawn_env is not None
     assert _BUNDLE_DIR_ENV[harness] not in spawn_env
+    if harness in {"codex", "pi"}:
+        assert spawn_env[f"HARNESS_{harness.upper()}_MODEL"] == "mock-worker"
     assert str(root) not in str(spawn_env)
 
 
@@ -203,6 +210,7 @@ async def test_child_harness_still_wins_over_the_parents(tmp_path: Path) -> None
     assert harness == "codex"
     assert spawn_env is not None
     assert spawn_env["HARNESS_CODEX_BUNDLE_DIR"] == str(root / "agents" / "worker")
+    assert spawn_env["HARNESS_CODEX_MODEL"] == "mock-worker"
 
 
 # ── Native harnesses: launch-time bundle root ─────────────────

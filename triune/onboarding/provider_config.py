@@ -1,11 +1,8 @@
 # Modified for Triune.
 """Read/write the kind-typed model-provider config in ``~/.triune/config.yaml``.
 
-For open-source users who route coding agents through a non-Databricks
-endpoint (a vendor API key, a subscription CLI login, a gateway like
-OpenRouter, a local Ollama, or a Databricks profile), the ``providers:``
-block in ``~/.triune/config.yaml`` is the source of truth for the
-active model selection. Defaults are **per family**: a provider marked
+The ``providers:`` block in ``~/.triune/config.yaml`` controls model selection.
+Defaults are **per family**: a provider marked
 **``default: true``** is the default for the family/families it serves
 (gateway/local Gemini routing requires an explicit ``default: gemini`` scope),
 so a Claude (``anthropic``) default and a Codex (``openai``) default
@@ -20,7 +17,7 @@ This module is the data layer of the model-selection feature (chunk 1a of
 family-based provider shape with:
 
 - an explicit **kind** per provider entry — one of ``key`` /
-  ``subscription`` / ``gateway`` / ``local`` / ``databricks`` — so the
+  ``subscription`` / ``gateway`` / ``local`` / ``cli-config`` / ``bedrock`` — so the
   readout and routing can describe *how* a provider authenticates;
 - a **secret reference** (``api_key_ref: env:<VAR>`` or
   ``keychain:<name>``) as an alternative to an inline ``api_key: $VAR``;
@@ -49,11 +46,16 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
+
+import yaml
 
 from triune.cli_invocation import cli_invocation
 from triune.errors import ErrorCode, TriuneError
 from triune.harness_aliases import canonicalize_harness
+from triune.llms.routing import validate_model_route
 from triune.spec.parser import check_unresolved_env_vars
 from triune.util.env_credentials import (
     _ENV_REF_RE,
@@ -86,16 +88,9 @@ _PI_FALLBACK_FAMILIES = (ANTHROPIC_FAMILY, OPENAI_FAMILY)
 # entry never carries a ``pi:`` block — but defaults are scoped per harness
 # surface, and pi consumes both families, so it gets its own scope name a
 # ``default:`` value may reference (``default: ["anthropic", "pi"]``).
-# An inline key/gateway/local (with an anthropic/openai family) and a
-# databricks profile drive pi directly; a ``cli-config`` may claim the scope
-# too (a Databricks Unity Gateway is pi-consumable — Pi speaks its Anthropic
-# surface), with the actual gateway capability validated at resolution time.
-# A ``subscription`` (CLI login, unusable outside its own CLI) and ``bedrock``
-# (native-``triune claude`` only) can never drive pi — EXCEPT for a pi
-# subscription (``kind="subscription", cli="pi"``), which explicitly opts into
-# Pi's own native auth and may default the pi surface. Resolution: an explicit
-# pi default wins; otherwise pi falls back to the anthropic then openai family
-# default, skipping the non-pi kinds (see :func:`default_provider_for_harness`).
+# Inline Anthropic or OpenAI credentials and Pi's own login can drive Pi.
+# Codex config, other CLI logins and native Bedrock settings stay CLI-specific.
+# Pi uses its explicit default first, then eligible Anthropic and OpenAI defaults.
 PI_SURFACE = "pi"
 
 # Accepted ``wire_api`` values. ``responses`` is the OpenAI Responses API;
@@ -111,17 +106,13 @@ _VALID_WIRE_API = (RESPONSES_WIRE_API, CHAT_WIRE_API)
 #   no base_url; the CLI carries its own auth.
 # - ``gateway``: an OpenAI/Anthropic-compatible proxy (OpenRouter, LiteLLM).
 # - ``local``: a self-hosted endpoint (Ollama, vLLM) reached via families.
-# - ``databricks``: a Databricks profile from ``~/.databrickscfg``.
 # - ``cli-config``: a custom model provider the harness CLI's own config
 #   file defines and authenticates (today: a ``[model_providers.X]`` table
-#   in ``~/.codex/config.toml`` with self-contained auth, e.g. written by
-#   ``isaac configure codex``). The entry pins the provider *by name*; the
-#   provider definition and credential stay in the CLI's config file.
+#   in ``~/.codex/config.toml``). The launch pins the provider by name.
 KEY_KIND = "key"
 SUBSCRIPTION_KIND = "subscription"
 GATEWAY_KIND = "gateway"
 LOCAL_KIND = "local"
-DATABRICKS_KIND: Literal["databricks"] = "databricks"
 CLI_CONFIG_KIND = "cli-config"
 BEDROCK_KIND = "bedrock"
 
@@ -137,25 +128,15 @@ _VALID_KINDS = (
     SUBSCRIPTION_KIND,
     GATEWAY_KIND,
     LOCAL_KIND,
-    DATABRICKS_KIND,
     CLI_CONFIG_KIND,
     BEDROCK_KIND,
 )
 
-# Provider kinds that resolve their model/credentials from inline families
-# (``key`` / ``gateway`` / ``local``) — as opposed to ``subscription`` (a
-# CLI login) and ``databricks`` (a profile), neither of which carries
-# families. _parse_provider dispatches subscription/databricks first, then
-# treats every remaining kind as a family kind.
+ProviderKind = Literal["key", "subscription", "gateway", "local", "cli-config", "bedrock"]
 
-ProviderKind = Literal[
-    "key", "subscription", "gateway", "local", "databricks", "cli-config", "bedrock"
-]
-
-# Maps a canonical harness name to the provider family it consumes. The
-# ``pi`` harness consumes both families and so is absent here — callers
-# needing a single family for ``pi`` fall back to whichever family the
-# active provider configures (see :func:`_family_for_harness`).
+# Named provider routing also drives the readiness layer's CLI install checks.
+# The Antigravity SDK has no named provider or CLI prerequisite. Its model
+# family is resolved separately by harness_family. Pi spans two families.
 _HARNESS_FAMILY: dict[str, str] = {
     "claude-sdk": ANTHROPIC_FAMILY,
     # Native CLI harnesses. Specs (and the triune-compat translator)
@@ -174,10 +155,6 @@ _HARNESS_FAMILY: dict[str, str] = {
     # normally maps it down via _provider_harness_name; accept both spellings
     # here so callers that pass the spec/CLI spelling directly resolve too.
     "openai-agents-sdk": OPENAI_FAMILY,
-    # Antigravity is Gemini-native but routes generic-provider traffic over
-    # the OpenAI-compatible wire, so it consumes the ``openai`` family.
-    "antigravity": OPENAI_FAMILY,
-    "agy": OPENAI_FAMILY,
     # NB: ``kimi`` is intentionally absent. Upstream Kimi Code CLI has no
     # per-spawn provider override flag, so Triune cannot thread a generic
     # provider through. Provider routing for kimi lives in ``~/.kimi-code/config.toml``
@@ -210,7 +187,7 @@ _EXECUTOR_TYPE_HARNESS_ALIASES: dict[str, str] = {
 def provider_family_for_harness(harness: str | None) -> str | None:
     """Return the provider family a harness consumes, or ``None``.
 
-    Maps a harness identifier to ``"anthropic"`` / ``"openai"``. Accepts both
+    Maps a harness identifier to its model family. Accepts both
     the canonical ids keyed in :data:`_HARNESS_FAMILY` and the executor-type
     spellings :attr:`AgentSpec.harness_kind` returns for SDK harnesses
     (``"claude_sdk"`` → ``"claude-sdk"``, ``"agents_sdk"`` →
@@ -223,8 +200,7 @@ def provider_family_for_harness(harness: str | None) -> str | None:
 
     :param harness: A harness id, e.g. ``"claude-native"`` or
         ``"claude_sdk"``; ``None`` returns ``None``.
-    :returns: ``"anthropic"`` / ``"openai"``, else ``None`` when the harness
-        is unknown.
+    :returns: ``"anthropic"``, ``"openai"``, ``"gemini"`` or ``None``.
     """
     if harness is None:
         return None
@@ -376,12 +352,9 @@ class ProviderEntry:
 
     The :attr:`kind` discriminates how the provider authenticates:
 
-    - ``key`` / ``gateway`` / ``local`` carry :attr:`families` (and no
-      :attr:`cli` / :attr:`profile`).
+    - ``key`` / ``gateway`` / ``local`` carry :attr:`families`.
     - ``subscription`` carries :attr:`cli` (``"claude"`` / ``"codex"``)
       and no families/base_url — the CLI's own login supplies auth.
-    - ``databricks`` carries :attr:`profile` and no families — auth is
-      resolved from ``~/.databrickscfg`` + ucode state by the runtime.
     - ``cli-config`` carries :attr:`cli` (``"codex"`` only today) and
       :attr:`model_provider` — the provider definition and credential live
       in the CLI's own config file (``~/.codex/config.toml``); the entry
@@ -389,12 +362,11 @@ class ProviderEntry:
 
     :param name: The provider name as keyed under ``providers:``, e.g.
         ``"anthropic"`` or ``"openrouter"``.
-    :param kind: The provider kind, one of ``"key"`` / ``"subscription"``
-        / ``"gateway"`` / ``"local"`` / ``"databricks"``.
+    :param kind: The credential type.
     :param families: Parsed families keyed by family name
         (``"anthropic"`` / ``"openai"``), e.g.
         ``{"openai": FamilyConfig(...)}``. Empty for ``subscription`` /
-        ``databricks`` kinds. The ``base_url`` / ``api_key`` values stored
+        ``cli-config`` kinds. The ``base_url`` / ``api_key`` values stored
         here may still hold raw ``$VAR`` references — they are expanded
         lazily by :meth:`family`, so consumers should go through
         :meth:`family` rather than indexing :attr:`families` directly.
@@ -402,24 +374,18 @@ class ProviderEntry:
         CLI whose login / config file carries auth, ``"claude"`` or
         ``"codex"`` (``cli-config`` supports only ``"codex"`` today).
         ``None`` otherwise.
-    :param profile: For ``kind="databricks"`` only: the Databricks profile
-        name from ``~/.databrickscfg``, e.g. ``"oss"``. ``None`` otherwise.
-    :param connection: For managed ``kind="databricks"`` providers, ``"databricks"``
-        selects the session owner's connection. Mutually exclusive with ``profile``.
     :param model_provider: For ``kind="cli-config"`` only: the custom
         provider id in the CLI's config file that the launch pins, i.e. the
-        ``X`` in ``[model_providers.X]``, e.g. ``"Databricks"``. ``None``
-        otherwise.
+        ``X`` in ``[model_providers.X]``.
     :param display_name: For ``kind="cli-config"`` only: the provider's
         human display name (the table's ``name`` field, snapshotted at
-        adoption), e.g. ``"Databricks Unity Gateway"``. ``None`` otherwise and
-        when the table named none.
+        adoption), if supplied.
     :param default_families: The set of model families this provider is
         the **default** for. Sourced from the entry's ``default:`` flag:
         ``true`` → every family it serves (:func:`provider_families`); a
         family name (``default: openai``) or list (``default: [anthropic]``)
         → just those. Empty when not a default. Per-family scoping lets a
-        shared provider (gateway / OpenRouter / Databricks) be the default
+        shared provider be the default
         for one harness's surface without claiming the other. At most one
         default may serve a given family (enforced in
         :func:`get_default_provider`). See
@@ -430,13 +396,9 @@ class ProviderEntry:
     kind: ProviderKind
     families: dict[str, FamilyConfig] = field(default_factory=dict)
     cli: str | None = None
-    profile: str | None = None
-    connection: str | None = None
     model_provider: str | None = None
     display_name: str | None = None
     default_families: frozenset[str] = frozenset()
-    # Databricks Gemini routing is opt-in and has a separate default scope.
-    native_gemini: bool = False
 
     @property
     def default(self) -> bool:
@@ -502,17 +464,17 @@ class ResolvedCredential:
     :param kind: The provider's kind, e.g. ``"key"`` or ``"subscription"``.
     :param family: The family selected for the harness (``"anthropic"`` /
         ``"openai"``), or ``None`` for kinds without families
-        (``subscription`` / ``databricks``).
+        (``subscription`` / ``cli-config``).
     :param model: The resolved model id (override > family default), e.g.
         ``"claude-sonnet-4-6"``, or ``None`` when no model is determinable
         (e.g. a subscription whose model the CLI picks).
     :param source: A non-secret descriptor of where the credential comes
         from, suitable for display, e.g. ``"$ANTHROPIC_API_KEY"``,
         ``"env:ANTHROPIC_API_KEY"``, ``"keychain:anthropic"``,
-        ``"claude CLI login"``, or ``"profile: oss"``.
+        or ``"claude CLI login"``.
     :param base_url: The endpoint base URL for inline-family kinds, e.g.
         ``"https://openrouter.ai/api/v1"``, or ``None`` for
-        ``subscription`` / ``databricks`` kinds (no inline base URL).
+        ``subscription`` / ``cli-config`` kinds (no inline base URL).
     """
 
     provider_name: str
@@ -599,8 +561,6 @@ def _load_config() -> dict[str, object]:
     :returns: The parsed YAML mapping, or ``{}`` when the file is missing,
         empty, or unreadable.
     """
-    import yaml
-
     path = _config_path()
     if not os.path.exists(path):
         return {}
@@ -610,6 +570,115 @@ def _load_config() -> dict[str, object]:
     except (OSError, yaml.YAMLError):
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+class _SetupLoader(yaml.SafeLoader):
+    """Prevent a rewrite from silently discarding duplicate YAML keys."""
+
+    def construct_mapping(
+        self, node: yaml.MappingNode, deep: bool = False
+    ) -> dict[object, object]:
+        keys: set[object] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(key_node)
+            if key in keys:
+                raise yaml.YAMLError("Duplicate configuration key.")
+            keys.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def load_setup_config(path: Path) -> dict[str, object]:
+    """Read only the on-disk user config, without runtime overlays or recovery."""
+    try:
+        contents = path.read_bytes()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise TriuneError("Broken configuration link.", code=ErrorCode.INVALID_INPUT) from None
+        return {}
+    except OSError:
+        raise TriuneError("Cannot read configuration.", code=ErrorCode.INVALID_INPUT) from None
+    try:
+        raw = yaml.load(contents, Loader=_SetupLoader)
+    except (ValueError, TypeError, RecursionError, yaml.YAMLError):
+        raise TriuneError("Invalid configuration YAML.", code=ErrorCode.INVALID_INPUT) from None
+    if not isinstance(raw, dict) or not isinstance(raw.get("providers", {}), dict):
+        raise TriuneError(
+            "The configuration and providers must be mappings.", code=ErrorCode.INVALID_INPUT
+        )
+    if any(not isinstance(key, str) or not key.strip() for key in raw.get("providers", {})):
+        raise TriuneError("Invalid provider name.", code=ErrorCode.INVALID_INPUT)
+    return raw
+
+
+def validate_provider_defaults(config: dict[str, object]) -> None:
+    """Validate all scopes, including explicit Pi defaults, before any mutation."""
+    claimed: set[str] = set()
+    for provider in load_providers(config).values():
+        if claimed.intersection(provider.default_families):
+            raise TriuneError(
+                "Multiple providers claim the same default. Run triune setup to choose one.",
+                code=ErrorCode.INVALID_INPUT,
+            )
+        claimed.update(provider.default_families)
+
+
+def valid_setup_endpoint(value: str) -> bool:
+    """Only save unambiguous API roots, without inline credentials."""
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme in {"http", "https"}
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and not parsed.query
+        and not parsed.fragment
+        and "\\" not in value
+        and not any(char.isspace() or ord(char) < 32 for char in value)
+    )
+
+
+def setup_provider_settings(
+    config: dict[str, object],
+    name: str,
+    entry: dict[str, object],
+    *,
+    replace_subscriptions: tuple[str, ...] = (),
+) -> tuple[dict[str, object], list[str]]:
+    """Plan one provider update and all default changes without writing anything."""
+    validate_provider_defaults(config)
+    providers = config.get("providers", {})
+    if not isinstance(providers, dict):
+        raise TriuneError("Expected a providers mapping.", code=ErrorCode.INVALID_INPUT)
+    block = {k: v for k, v in providers.items() if k not in replace_subscriptions}
+    previous = load_providers(config).get(name)
+    parsed = _parse_provider(name, entry)
+    for family in parsed.families.values():
+        if not valid_setup_endpoint(family.base_url):
+            raise TriuneError("Invalid API endpoint.", code=ErrorCode.INVALID_INPUT)
+    served = provider_families(parsed)
+    # Keep explicit defaults (especially Pi) across credential rotation.
+    body = dict(entry)
+    if previous and previous.default_families:
+        retained = previous.default_families & served
+        if retained:
+            compact = set(served)
+            if parsed.kind in {GATEWAY_KIND, LOCAL_KIND}:
+                compact.discard(GEMINI_FAMILY)
+            body["default"] = _default_raw_value(retained, compact)
+    block[name] = body
+    added: list[str] = []
+    for scope in sorted(served):
+        if surface_default_provider({"providers": block}, scope) is None:
+            block = set_default_provider(block, name, scope)
+            added.append(scope)
+    settings: dict[str, object] = {"providers": block}
+    validate_provider_defaults(settings)
+    return settings, added
 
 
 def _expand(key: str, value: str) -> str:
@@ -741,6 +810,8 @@ def _parse_family(provider_name: str, family_name: str, raw: dict[str, object]) 
     models = (
         {str(k): str(v) for k, v in models_raw.items()} if isinstance(models_raw, dict) else {}
     )
+    for model in models.values():
+        validate_model_route(model)
 
     # Parse optional custom pricing for self-hosted models
     pricing_raw = raw.get("pricing")
@@ -838,8 +909,7 @@ def _parse_default_families(
     :param served: The model families this provider actually serves; a
         default may only name these (plus ``"pi"`` when *pi_capable*).
     :param pi_capable: Whether this provider's kind can drive the pi
-        harness (every kind except ``subscription``), allowing an explicit
-        ``"pi"`` in the default scope.
+        harness, allowing an explicit ``"pi"`` in the default scope.
     :returns: The (validated) scopes the provider is the default for.
     :raises TriuneError: If ``default`` is an unsupported type, or names
         a scope the provider does not serve.
@@ -911,10 +981,6 @@ def _default_raw_value(default_families: frozenset[str], served: set[str]) -> ob
 def _parse_provider(name: str, raw: dict[str, object]) -> ProviderEntry:
     """Parse one entry under ``providers:`` into a :class:`ProviderEntry`.
 
-    Dispatches on the entry's ``kind:``. ``key`` / ``gateway`` / ``local``
-    require at least one family; ``subscription`` requires a ``cli``;
-    ``databricks`` requires a ``profile``.
-
     :param name: The provider name keyed under ``providers:``, e.g.
         ``"anthropic"``.
     :param raw: The raw provider mapping, e.g.
@@ -923,11 +989,18 @@ def _parse_provider(name: str, raw: dict[str, object]) -> ProviderEntry:
     :raises TriuneError: If ``kind`` is missing/invalid or the
         kind-specific required fields are absent.
     """
+    if any(field in raw for field in ("profile", "connection", "native_gemini")):
+        raise TriuneError(
+            f"provider {name!r}: profile, connection and native_gemini are unsupported. "
+            "Remove this entry and run 'triune setup' to configure new credentials.",
+            code=ErrorCode.INVALID_INPUT,
+        )
     kind_raw = raw.get("kind")
     if not isinstance(kind_raw, str) or kind_raw not in _VALID_KINDS:
         raise TriuneError(
             f"provider {name!r}: 'kind' is required and must be one of "
-            f"{_VALID_KINDS}, got {kind_raw!r}.",
+            f"{_VALID_KINDS}, got {kind_raw!r}. Remove this entry and run "
+            "'triune setup' to configure a supported provider with its own credentials.",
             code=ErrorCode.INVALID_INPUT,
         )
     kind: ProviderKind = kind_raw  # type: ignore[assignment]  # validated against _VALID_KINDS above
@@ -973,9 +1046,6 @@ def _parse_provider(name: str, raw: dict[str, object]) -> ProviderEntry:
 
     if kind == CLI_CONFIG_KIND:
         cli_raw = raw.get("cli")
-        # Only codex has a model_provider concept; a claude analog (e.g. an
-        # isaac-written settings.json) would be a different mechanism and a
-        # deliberate extension, not a value to silently accept here.
         if cli_raw != "codex":
             raise TriuneError(
                 f"provider {name!r}: kind 'cli-config' requires cli: 'codex' "
@@ -986,7 +1056,7 @@ def _parse_provider(name: str, raw: dict[str, object]) -> ProviderEntry:
         if not isinstance(model_provider_raw, str) or not model_provider_raw:
             raise TriuneError(
                 f"provider {name!r}: a 'model_provider' (the [model_providers.X] "
-                "id in ~/.codex/config.toml, e.g. 'Databricks') is required when "
+                "id in ~/.codex/config.toml) is required when "
                 "kind is 'cli-config'.",
                 code=ErrorCode.INVALID_INPUT,
             )
@@ -997,57 +1067,7 @@ def _parse_provider(name: str, raw: dict[str, object]) -> ProviderEntry:
             cli=cli_raw,
             model_provider=model_provider_raw,
             display_name=display_name_raw if isinstance(display_name_raw, str) else None,
-            # A codex cli-config provider serves the openai surface, like a codex
-            # subscription. It may ALSO claim the pi scope (``default: [openai,
-            # pi]``) because a Databricks Unity Gateway is pi-consumable (Pi speaks
-            # its Anthropic surface natively). This is allowed structurally —
-            # without reading the ambient ~/.codex/config.toml at parse — so a
-            # user can pin pi→Databricks; whether the pinned provider is a *real*
-            # Databricks gateway is validated at pi launch, which falls back to
-            # Pi's own login when it is not (see :func:`_cli_config_serves_pi`
-            # and ``resolve_pi_native_provider``). A codex subscription stays
-            # pi-incapable (its ``default: pi`` is still rejected at parse).
-            default_families=_parse_default_families(
-                name, default_raw, {OPENAI_FAMILY}, pi_capable=True
-            ),
-        )
-
-    if kind == DATABRICKS_KIND:
-        profile_raw = raw.get("profile")
-        connection_raw = raw.get("connection")
-        if connection_raw is not None and (
-            connection_raw != "databricks" or profile_raw is not None
-        ):
-            raise TriuneError(
-                f"provider {name!r}: use exactly one of profile or connection: databricks.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        if connection_raw is None and (not isinstance(profile_raw, str) or not profile_raw):
-            raise TriuneError(
-                f"provider {name!r}: a profile or connection: databricks is required.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        native_gemini = raw.get("native_gemini", False)
-        if not isinstance(native_gemini, bool):
-            raise TriuneError(
-                f"provider {name!r}: native_gemini must be a boolean", code=ErrorCode.INVALID_INPUT
-            )
-        if native_gemini and connection_raw is not None:
-            raise TriuneError(
-                f"provider {name!r}: native Gemini requires a local Databricks profile; "
-                "connection: databricks is not supported. Use triune setup on the host.",
-                code=ErrorCode.INVALID_INPUT,
-            )
-        served = {GEMINI_FAMILY} if native_gemini else set(_PI_FALLBACK_FAMILIES)
-        return ProviderEntry(
-            name=name,
-            kind=kind,
-            profile=profile_raw if isinstance(profile_raw, str) else None,
-            connection=connection_raw,
-            native_gemini=native_gemini,
-            default_families=_parse_default_families(
-                name, default_raw, served, pi_capable=not native_gemini
-            ),
+            default_families=_parse_default_families(name, default_raw, {OPENAI_FAMILY}),
         )
 
     # Inline-family kinds: key / gateway / local.
@@ -1128,13 +1148,7 @@ def load_providers(config: dict[str, object]) -> dict[str, ProviderEntry]:
             raw.get("kind") == CLI_CONFIG_KIND
             and raw.get("cli") not in _CLI_CONFIG_RECOGNIZED_CLIS
         ):
-            _logger.warning(
-                "provider %r: ignoring cli-config entry for unrecognized cli %r "
-                "(a newer build may understand it; this build drives %s).",
-                str(name),
-                raw.get("cli"),
-                sorted(_CLI_CONFIG_RECOGNIZED_CLIS),
-            )
+            _logger.warning("Ignoring a cli-config entry for an unrecognized CLI.")
             continue
         result[str(name)] = _parse_provider(str(name), raw)
     return result
@@ -1206,38 +1220,12 @@ def harness_family(harness: str) -> str | None:
     filtering by surface should treat ``None`` as "both / no single family".
 
     :param harness: The canonical harness name, e.g. ``"codex"`` or ``"pi"``.
-    :returns: ``"anthropic"`` / ``"openai"`` for a single-family harness, or
-        ``None`` for an unmapped / both-family harness.
+    :returns: ``"anthropic"``, ``"openai"`` or ``"gemini"`` for a single-family
+        harness, otherwise ``None``.
     """
+    if canonicalize_harness(harness) == "antigravity":
+        return GEMINI_FAMILY
     return _HARNESS_FAMILY.get(harness)
-
-
-def _cli_config_serves_pi(entry: ProviderEntry) -> bool:
-    """Return whether a ``cli-config`` *entry* can drive the ``pi`` harness.
-
-    Most ``cli-config`` providers (a custom codex ``[model_providers.X]``) are
-    unusable outside their own CLI, so they never serve pi. The exception is a
-    Databricks Unity Gateway: it exposes an Anthropic Messages surface Pi speaks
-    natively, and :func:`triune.harnesses.pi_native.credentials._cli_config_pi_provider`
-    translates it into a Pi gateway config (and the gateway-harness pi path
-    routes it too — see ``configure_agent_harness_with_provider``). So a
-    cli-config provider serves pi *iff* it is a pi-consumable Databricks gateway.
-
-    The capability check lives in :mod:`triune.harnesses.pi_native.credentials` (the
-    single source of truth, alongside the gateway-URL allowlist and the codex
-    transport reader). It is imported **lazily** here: ``pi_native_credentials``
-    imports this module at top level, so a top-level import back would cycle;
-    by call time both modules are fully loaded, so the lazy import is safe.
-
-    :param entry: The provider entry to classify.
-    :returns: ``True`` iff *entry* is a ``cli-config`` Databricks Unity Gateway
-        Pi can route through.
-    """
-    if entry.kind != CLI_CONFIG_KIND:
-        return False
-    from triune.harnesses.pi_native.credentials import cli_config_pi_provider_capable
-
-    return cli_config_pi_provider_capable(entry)
 
 
 def provider_families(entry: ProviderEntry) -> frozenset[str]:
@@ -1255,15 +1243,11 @@ def provider_families(entry: ProviderEntry) -> frozenset[str]:
       serves the ``anthropic`` surface, ``codex`` serves the ``openai``
       surface, ``pi`` serves only the :data:`PI_SURFACE` scope (signals
       "use Pi's own native auth"). Other CLIs serve nothing.
-    - ``databricks``: Gemini only when ``native_gemini`` is enabled;
-      otherwise both families plus pi — ucode routes the Claude,
-      Codex, and pi surfaces.
 
     :param entry: The provider entry to classify.
     :returns: The scope names this provider can be the default for, e.g.
         ``frozenset({"anthropic"})`` for a Claude subscription, or
-        ``frozenset({"anthropic", "openai", "pi"})`` for a Databricks
-        profile.
+        ``frozenset({"anthropic", "openai", "pi"})`` for a dual-family gateway.
     """
     if entry.kind == BEDROCK_KIND:
         # Bedrock mode is native-``triune claude`` only — the in-process /
@@ -1290,26 +1274,8 @@ def provider_families(entry: ProviderEntry) -> frozenset[str]:
             # only the pi scope (no model family directly).
             return frozenset({PI_SURFACE})
         if entry.cli == "codex":
-            # A codex *cli-config* provider may ALSO serve pi: a Databricks AI
-            # Gateway exposes an Anthropic Messages surface Pi speaks natively
-            # (pi-native translates it via ``_cli_config_pi_provider``; the
-            # gateway-harness pi path routes it via
-            # ``configure_agent_harness_with_provider``). This is reported at the
-            # KIND level — structurally, without reading the ambient
-            # ~/.codex/config.toml — so ``provider_families`` stays pure (the
-            # setup menus / ``set_default_provider`` may offer/accept the pi
-            # scope for a codex cli-config). Whether the pinned provider is a
-            # *real* Databricks gateway is validated at resolution time
-            # (``default_provider_for_harness`` fallback + the pi launch), which
-            # falls back gracefully when it is not. A codex *subscription* never
-            # serves pi — a CLI login is unusable outside its own CLI.
-            if entry.kind == CLI_CONFIG_KIND:
-                return frozenset({OPENAI_FAMILY, PI_SURFACE})
             return frozenset({OPENAI_FAMILY})
         return frozenset()
-    if entry.kind == DATABRICKS_KIND:
-        served = frozenset(_PI_FALLBACK_FAMILIES) | {PI_SURFACE}
-        return frozenset({GEMINI_FAMILY}) if entry.native_gemini else served
     return frozenset()
 
 
@@ -1376,15 +1342,7 @@ def default_provider_for_harness(config: dict[str, object], harness: str) -> Pro
     default. The ``pi`` harness (and any unmapped harness) consumes both
     families: an explicit :data:`PI_SURFACE` default wins; otherwise it
     falls back to the ``anthropic`` then ``openai`` family default,
-    skipping ``subscription`` and ``bedrock`` defaults (a CLI login is
-    unusable outside its own CLI, and ``bedrock`` is native-``triune
-    claude`` only — routing pi to either fails). A ``cli-config`` default is
-    skipped UNLESS it is a pi-consumable Databricks Unity Gateway (see
-    :func:`_cli_config_serves_pi`): such a gateway exposes an Anthropic
-    surface Pi speaks natively, so pi-native translates it
-    (``_cli_config_pi_provider``) and the gateway-harness pi path routes it
-    (``configure_agent_harness_with_provider``). A non-Databricks cli-config
-    still falls through (it can't serve pi).
+    skipping CLI-specific settings and native Bedrock credentials.
 
     :param config: The parsed config mapping (``providers:`` block).
     :param harness: The canonical harness name, e.g. ``"claude-sdk"`` or
@@ -1394,6 +1352,10 @@ def default_provider_for_harness(config: dict[str, object], harness: str) -> Pro
     :raises TriuneError: If a provider is malformed, or more than one
         default serves the resolved family.
     """
+    if canonicalize_harness(harness) == "antigravity":
+        # The fixed-endpoint SDK uses its dedicated key, environment or Vertex.
+        # A named Gemini provider (including a gateway) is for native agy only.
+        return None
     family = _HARNESS_FAMILY.get(harness)
     if family is not None:
         return get_default_provider(config, family)
@@ -1408,24 +1370,8 @@ def default_provider_for_harness(config: dict[str, object], harness: str) -> Pro
         provider = get_default_provider(config, fam)
         if provider is None:
             continue
-        # Subscription logins live in the claude/codex CLI's own login, which
-        # an unmapped harness doesn't wrap; a bedrock provider is
-        # native-``triune claude`` only (configure_agent_harness_with_provider
-        # raises for it). Neither can serve pi, so skip them and fall through —
-        # otherwise a bedrock Claude default would turn a working pi run (own
-        # login) into a hard error.
-        if provider.kind in (SUBSCRIPTION_KIND, BEDROCK_KIND):
-            continue
-        # A cli-config provider pins a model_provider in the codex CLI's own
-        # config.toml. Most such pins are unusable outside codex, BUT a
-        # Databricks Unity Gateway exposes an Anthropic surface Pi speaks natively
-        # (translated by ``_cli_config_pi_provider`` for pi-native, and routed
-        # by ``configure_agent_harness_with_provider`` for the gateway-harness
-        # pi path). Route pi to it rather than skipping; a non-Databricks
-        # cli-config still falls through (it can't serve pi).
-        if provider.kind == CLI_CONFIG_KIND and not _cli_config_serves_pi(provider):
-            continue
-        return provider
+        if PI_SURFACE in provider_families(provider):
+            return provider
     return None
 
 
@@ -1463,9 +1409,7 @@ def surface_default_model(entry: ProviderEntry, surface: str) -> str | None:
     :param entry: The provider entry whose model is displayed.
     :param surface: ``"anthropic"``, ``"openai"``, or ``"pi"``.
     :returns: The default model id, e.g. ``"claude-sonnet-4-6"``, or
-        ``None`` when the relevant family declares no default (or, for
-        ``subscription`` / ``databricks`` kinds, always — the CLI /
-        profile picks the model).
+        ``None`` when the relevant family declares no default.
     """
     if surface != PI_SURFACE:
         return entry.family_default_model(surface)
@@ -1488,7 +1432,7 @@ def _family_for_harness(provider: ProviderEntry, harness: str) -> str | None:
     :returns: ``"anthropic"`` / ``"openai"`` when the provider configures a
         matching family, else ``None``.
     """
-    preferred = _HARNESS_FAMILY.get(harness)
+    preferred = harness_family(harness)
     if preferred is not None and preferred in provider.families:
         return preferred
     if preferred is not None:
@@ -1533,10 +1477,8 @@ def harness_owns_its_credential(harness: str) -> bool:
     the external agent authenticates itself, so describing a Triune
     provider for one would name a credential the session never uses.
 
-    A harness mapped in :data:`_HARNESS_FAMILY` is provider-routed at spawn
-    (e.g. qwen consumes the openai family via its gateway env) even when its
-    capability record declares own-auth for the unconfigured fallback, so it
-    is never declined here — its family default is genuinely what it runs on.
+    Mapped harnesses are outside the ACP-only check, including Qwen,
+    which can consume OpenAI credentials through its gateway environment.
 
     :param harness: The harness name, canonical or ``acp:<slug>``.
     :returns: ``True`` when the harness owns its own credential.
@@ -1599,18 +1541,6 @@ def describe_active_credential(
             base_url=None,
         )
 
-    if provider.kind == DATABRICKS_KIND:
-        # Auth + model resolve from the Databricks profile / ucode state at
-        # the harness boundary; the readout reports the profile pointer.
-        return ResolvedCredential(
-            provider_name=provider.name,
-            kind=provider.kind,
-            family=None,
-            model=model_override,
-            source=f"profile: {provider.profile}",
-            base_url=None,
-        )
-
     if provider.kind == CLI_CONFIG_KIND:
         # The provider definition + credential live in the CLI's own config
         # file; the launch pins it by name. The CLI picks the model unless
@@ -1650,7 +1580,7 @@ def set_default_provider(
     only that family/those families from every other provider's default —
     so a Claude (``anthropic``) default and a Codex (``openai``) default
     coexist untouched (Zed's "don't disturb the other slot"). When a shared
-    provider (gateway / Databricks) loses one family it keeps the other:
+    provider loses one family it keeps the other:
     its ``default: true`` is rewritten to the remaining family. Defaults are
     marked **inline**, so this is a read-modify-write of the whole
     ``providers:`` block — the caller writes the return value back wholesale.
@@ -1737,4 +1667,5 @@ def provider_entry_settings(
     body = {k: v for k, v in entry.items() if k != "default"}
     if make_default:
         body["default"] = True
+    _parse_provider(name, body)
     return {"providers": {name: body}}

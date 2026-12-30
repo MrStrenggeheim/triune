@@ -14,21 +14,15 @@ disposable cloud machines for running Triune hosts, two ways:
 The launcher wraps the official
 [`cwsandbox`](https://github.com/coreweave/cwsandbox-client) Python SDK, gated
 behind the `cwsandbox` extra and imported lazily — same posture as the Modal and
-Daytona launchers. Sandboxes boot from the official prebaked host image, so
-startup is seconds.
+Daytona launchers.
+Configure a host image before launch.
 
-Two traits shape the rest of this guide:
-
-- **No local port forward.** CoreWeave Sandbox can't forward a sandbox→laptop
-  callback port, so the interactive in-sandbox `triune login` / App OAuth step
-  is skipped automatically (as on Modal and Daytona) — fine for token/OIDC-auth
-  servers.
 - **No egress by default.** CW Sandbox blocks outbound traffic unless asked; the
   launcher requests `egress_mode: internet` so the host can reach your server and
   the agent can reach its model endpoint.
 
 ```bash
-pip install 'triune[cwsandbox]'
+pip install ./sdks/python-client ./sdks/ui '.[cwsandbox]'  # from the repository root
 ```
 
 ## Prerequisites
@@ -44,20 +38,14 @@ export CWSANDBOX_BASE_URL=https://api.cwsandbox.com   # optional (this is the de
 
 ## The host image
 
-Sandboxes boot from `ghcr.io/mrstrenggeheim/triune-host:latest`, built
-from the `host` target of [`deploy/docker/Dockerfile`](../docker/Dockerfile)
-with Triune and its dependencies preinstalled — including the coding-harness
-CLIs (`claude`, `codex`, `pi`, `kiro-cli`), so agents on any harness run without an
-in-sandbox install.
-
-To use a different image (a fork, or extra tooling baked in), build the same
-target and push it anywhere CoreWeave can pull from:
+Build the `host` target from the repository root and push it to a registry CoreWeave can access.
+Replace the example image reference throughout this guide.
 
 ```bash
 docker build -f deploy/docker/Dockerfile --target host \
   --platform linux/amd64 \
-  -t docker.io/<you>/triune-host:latest .
-docker push docker.io/<you>/triune-host:latest
+  -t registry.example.com/team/triune-host:your-version .
+docker push registry.example.com/team/triune-host:your-version
 ```
 
 Then point Triune at it — `TRIUNE_CWSANDBOX_HOST_IMAGE` for the CLI flow, or
@@ -69,20 +57,21 @@ Then point Triune at it — `TRIUNE_CWSANDBOX_HOST_IMAGE` for the CLI flow, or
 
 ## CLI-launched sandboxes
 
-Provision a sandbox and ship your local checkout into it:
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider cwsandbox --server https://your-host
+export TRIUNE_CWSANDBOX_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider cwsandbox --server https://triune.example.com/team
 ```
 
-This pulls the host image, builds wheels from your local checkout, and overlays
-them on top — so the sandbox runs *your* code, not whatever the image was built
-from. Then register it as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider cwsandbox \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox and holds the connection open
@@ -105,26 +94,12 @@ sandbox).
 
 ### Connecting to an authenticated server
 
-`connect` runs `triune host` inside the sandbox, and that host must present
-credentials when it dials back to a server that requires authentication. The
-interactive `triune login` browser flow can't run inside a sandbox (no callback
-port forward), so inject the keys for the relevant server instead — name them in
-`TRIUNE_CWSANDBOX_SANDBOX_ENV` before `create`:
-
-```bash
-export TRIUNE_CWSANDBOX_SANDBOX_ENV=DATABRICKS_HOST,DATABRICKS_TOKEN
-triune sandbox create --provider cwsandbox --server https://your-host
-```
-
-The in-sandbox host mints a fresh bearer token from those credentials on every
-connect and reconnect. For a Databricks-fronted server, inject `DATABRICKS_HOST`
-plus either `DATABRICKS_TOKEN` (a PAT) or `DATABRICKS_CLIENT_ID` /
-`DATABRICKS_CLIENT_SECRET` (an OAuth service principal — re-minting keeps a
-long-lived sandbox connected past any single token's expiry).
-
-A server with no authentication on the host tunnel needs none of this, and
-neither do [server-managed sandboxes](#server-managed-sandboxes) — those
-authenticate with a server-minted per-launch token automatically.
+A host running inside a sandbox needs its own credentials for an authenticated server.
+Use a server-managed sandbox when interactive login inside the sandbox is unavailable.
+The server issues a per-launch token to the managed host.
+Account login prompts for credentials in the sandbox.
+OIDC requires a working browser in the login environment while the CLI polls the server.
+Keep host credentials separate from model keys and provider control credentials.
 
 ## Server-managed sandboxes
 
@@ -135,6 +110,8 @@ or `<data_dir>/config.yaml`):
 sandbox:
   provider: cwsandbox
   server_url: https://your-host    # public URL sandboxes dial back to
+  cwsandbox:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
 A top-level `sandbox.host_config:` (provider-agnostic) holds verbatim
@@ -178,7 +155,7 @@ sandbox:
   provider: cwsandbox
   server_url: https://your-host
   cwsandbox:
-    image: docker.io/<you>/triune-host:latest        # default: official image
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, ANTHROPIC_API_KEY, GIT_TOKEN]  # server env var NAMES to inject
 ```
 
@@ -226,6 +203,7 @@ sandbox:
   provider: cwsandbox
   server_url: https://your-host
   cwsandbox:
+    image: registry.example.com/team/triune-host:your-version
     env: [ANTHROPIC_API_KEY]
 ```
 

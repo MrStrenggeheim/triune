@@ -89,11 +89,11 @@ execution.
 
 | Pattern | Description |
 |---|---|
-| API key / Databricks gateway | Direct API key or routed through a Databricks gateway |
+| API key / gateway | Use a direct API key or an explicitly configured compatible endpoint. |
 | Vendor API key (direct) | Vendor-specific API key (e.g. Cursor, Gemini) |
 | Vendor CLI login / config file | Credentials stored in a vendor config file or managed via vendor CLI login |
 | OAuth / GitHub token | OAuth flow or platform token (e.g. GitHub PAT) |
-| Gateway + fallback | Primary gateway with fallback to vendor-native auth |
+| Gateway error | Report failures without switching credentials or endpoints. |
 
 ### Checklist for a new SDK/subprocess harness
 

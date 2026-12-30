@@ -5,8 +5,7 @@ The copilot harness drives the GitHub Copilot SDK (``github-copilot-sdk``,
 imported as ``copilot``). The SDK is replaced with an injected fake module (so
 no real backing CLI, GitHub token, or network is needed), letting us exercise
 the ``SessionEvent`` → ExecutorEvent mapping, the tool bridge into
-``_tool_executor``, persistent-session reuse across turns, the ``databricks-*``
-model fallback, usage accumulation, and the failure/lifecycle paths. Live
+``_tool_executor``, persistent-session reuse, usage and lifecycle paths. Live
 end-to-end coverage (a real Copilot model invoking a bridged tool) lives in the
 gated e2e test.
 """
@@ -249,10 +248,13 @@ def _perm_request(kind: str = "shell", tool_name: str | None = None, **data: Any
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-00f0af876e6fb0"
 )
-def test_resolve_model_passthrough_and_databricks_drop() -> None:
+def test_resolve_model_passthrough_and_auto_select() -> None:
+    from triune.errors import TriuneError
+
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        _resolve_model("databricks/old")
     assert _resolve_model(None) is None
     assert _resolve_model("claude-haiku-4.5") == "claude-haiku-4.5"
-    assert _resolve_model("databricks-claude-opus-4-8") is None
 
 
 @pytest.mark.skipif(
@@ -831,11 +833,10 @@ async def test_session_restart_on_system_prompt_change(
 @pytest.mark.asyncio
 async def test_system_message_and_model_threaded(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _install_fake_copilot(monkeypatch, [[_ev("ASSISTANT_MESSAGE", content="ok")]])
-    ex = CopilotExecutor(github_token="gho_x", model="databricks-claude-opus-4-8")
+    ex = CopilotExecutor(github_token="gho_x", model="gpt-5-mini")
     _ = [e async for e in ex.run_turn([_user("hi")], [], "SYS")]
     kwargs = state["create_kwargs"][0]
-    # databricks-* model dropped to None (auto-select).
-    assert kwargs["model"] is None
+    assert kwargs["model"] == "gpt-5-mini"
     # system prompt delivered as an append-mode system_message.
     assert kwargs["system_message"] == {"mode": "append", "content": "SYS"}
     # native-tool permission requests route through the policy-gating handler.
@@ -932,11 +933,12 @@ async def test_relative_cwd_resolved_to_absolute(monkeypatch: pytest.MonkeyPatch
 async def test_ensure_session_failure_surfaces_executor_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_fake_copilot(monkeypatch, [], create_exc=RuntimeError("bad token"))
+    _install_fake_copilot(monkeypatch, [], create_exc=RuntimeError("bad token gho_x"))
     ex = CopilotExecutor(github_token="gho_x")
     events = [e async for e in ex.run_turn([_user("hi")], [], "SYS")]
     errors = [e for e in events if isinstance(e, ExecutorError)]
     assert errors and "bad token" in errors[0].message
+    assert "gho_x" not in errors[0].message
 
 
 @pytest.mark.asyncio

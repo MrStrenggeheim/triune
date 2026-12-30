@@ -26,7 +26,7 @@ from triune.server.smart_routing import RoutingResult
 class Router:
     async def route(self, message, available_models):
         Path(os.environ['KPI3_ROUTING_OFFER_FILE']).write_text(json.dumps(available_models))
-        return RoutingResult(model='databricks-gpt-5-4-nano', rationale='short task')
+        return RoutingResult(model='gpt-5.4-nano', rationale='short task')
 
 backend.backends_from_caps = lambda caps: backend.RoutingBackends(local=Router())
 from triune.cli import main

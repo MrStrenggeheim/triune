@@ -9,8 +9,8 @@ const {
   registerServerAwayWatch,
 } = require("../src/away_banner");
 
-const ORIGIN = "https://ws.cloud.databricks.com";
-const FOREIGN = "https://company.okta.com";
+const ORIGIN = "https://team.example";
+const FOREIGN = "https://id.example";
 
 class FakeWebContents extends EventEmitter {
   constructor(url = "") {
@@ -65,9 +65,9 @@ describe("registerServerAwayWatch", () => {
   it.skip("notifies after the delay with the last on-server subpage URL", () => {
     const { webContents, timers, events } = makeWatch();
 
-    // On-server navigation (a Databricks /triune mount subpage with args)
+    // On-server navigation to a mounted subpage with query state.
     // is remembered as the return target.
-    webContents.emit("did-navigate", {}, `${ORIGIN}/triune/c/abc123?o=456`);
+    webContents.emit("did-navigate", {}, `${ORIGIN}/triune/c/abc123?view=456`);
     // SSO redirect away starts the countdown.
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
@@ -75,7 +75,7 @@ describe("registerServerAwayWatch", () => {
     assert.deepEqual(events.away, []);
 
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/abc123?o=456`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/abc123?view=456`]);
   });
 
   // TRIUNE-FULL-AUDIT-1ba4dd7a21bae2
@@ -187,11 +187,11 @@ describe("registerServerAwayWatch", () => {
   it.skip("tracks in-page navigations on the server as return targets", () => {
     const { webContents, timers, events } = makeWatch();
     webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
-    webContents.emit("did-navigate-in-page", {}, `${ORIGIN}/triune/c/new-chat?o=7`, true);
+    webContents.emit("did-navigate-in-page", {}, `${ORIGIN}/triune/c/new-chat?view=7`, true);
     webContents.url = `${FOREIGN}/login`;
     webContents.emit("did-navigate", {}, `${FOREIGN}/login`);
     timers.run();
-    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/new-chat?o=7`]);
+    assert.deepEqual(events.away, [`${ORIGIN}/triune/c/new-chat?view=7`]);
   });
 
   // TRIUNE-FULL-AUDIT-879ca360761914
@@ -237,7 +237,7 @@ describe("registerServerAwayWatch", () => {
     const { webContents, timers, events } = makeWatch();
     webContents.emit("did-navigate", {}, `${ORIGIN}/triune`);
 
-    // Session expired: the workspace redirects to its login page ON THE SAME
+    // Session expired: the server redirects to its login page ON THE SAME
     // ORIGIN. It must not count as "back", and must not replace the return
     // target (the regression: the banner offered to "return" to login.html).
     webContents.url = `${ORIGIN}/login.html?next_url=%2Ftriune&o=1`;

@@ -10,12 +10,12 @@ Translation logic is ported from MLflow AI Gateway adapters (master + TomeHirata
 ## Public API
 
 ```python
-from llms import Client
+from triune.llms import Client
 
 client = Client()
 
 # Non-streaming
-resp = client.responses.create(
+resp = await client.responses.create(
     input=[{"role": "user", "content": "Hello"}],
     instructions="You are a helpful assistant.",
     model="anthropic/claude-sonnet-4-20250514",
@@ -27,14 +27,16 @@ resp = client.responses.create(
 # resp.usage -> Usage
 
 # Streaming
-for event in client.responses.create(..., stream=True):
+async for event in await client.responses.create(..., stream=True):
     if event.type == "response.output_text.delta":
         print(event.delta, end="")
     elif event.type == "response.completed":
         final = event.response
 ```
 
-Model strings use `"provider/model-name"` format. If no provider prefix is given, defaults to `"openai"`.
+Use `provider/model-name` to select a provider explicitly.
+For a bare model ID, supply an OpenAI-compatible connection through `connection_params`, for example `{"base_url": "http://localhost:11434/v1"}`.
+An empty model or retired provider route fails before the client makes a request.
 
 ---
 
@@ -55,7 +57,6 @@ llms/
     gemini.py              # Gemini generateContent API
     bedrock.py             # AWS Bedrock Converse API
     vertex.py              # Vertex AI (Gemini format + GCP auth)
-    databricks.py          # Databricks (OpenAI-compat + OAuth)
 ```
 
 ### Request Flow
@@ -152,7 +153,7 @@ class RoutedModel:
 def parse_model_string(model: str) -> RoutedModel:
     """
     Parse "provider/model-name" -> RoutedModel.
-    No "/" defaults provider to "openai".
+    A bare ID names an OpenAI-compatible model on a configured connection.
     """
 ```
 
@@ -295,12 +296,6 @@ Inherits Gemini translation logic. Different auth and endpoint:
 - Endpoint: `https://{location}-aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent`
 - Config from env: `VERTEX_PROJECT`, `VERTEX_LOCATION`
 
-### Databricks — `adapters/databricks.py`
-
-Extends OpenAI-compatible adapter with Databricks auth:
-- Auth: `DATABRICKS_HOST` + `DATABRICKS_TOKEN` from env. Bearer token.
-- Base URL: `{DATABRICKS_HOST}/serving-endpoints`
-
 ---
 
 ## Integration with workflow.py
@@ -321,10 +316,10 @@ resp = _openai_client.responses.create(
 )
 
 # After
-from llms import Client
+from triune.llms import Client
 
 _llm_client = Client()
-resp = _llm_client.responses.create(
+resp = await _llm_client.responses.create(
     input=input_items,
     instructions=instructions,
     model="openai/gpt-5.4",
@@ -335,7 +330,7 @@ resp = _llm_client.responses.create(
 
 `_response_to_dict()` and `_accumulate_stream()` work unchanged — they access `.type`, `.output`, `.delta`, `.response`, `.content`, `.text`, `.call_id`, `.name`, `.arguments` attributes which the `llms.types` dataclasses provide.
 
-Model strings without a provider prefix default to `"openai"` for backward compatibility.
+Bare model IDs select the OpenAI-compatible adapter and require an explicit connection.
 
 ---
 
@@ -353,4 +348,4 @@ Model strings without a provider prefix default to `"openai"` for backward compa
 2. **Phase 2 — OpenAI adapter + workflow swap**: adapters/openai.py, update workflow.py
 3. **Phase 3 — Anthropic adapter**: adapters/anthropic.py
 4. **Phase 4 — Gemini adapter**: adapters/gemini.py
-5. **Phase 5 — Remaining**: adapters/bedrock.py, adapters/vertex.py, adapters/databricks.py
+5. **Phase 5 — Remaining**: adapters/bedrock.py, adapters/vertex.py

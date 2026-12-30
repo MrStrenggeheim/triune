@@ -3,7 +3,7 @@
 
 ``StreamHooks`` declares ``on_sub_agent_spawned`` / ``on_sub_agent_completed``
 as part of the SDK's public hook surface (``triune_client._tool_handler``).
-An observability adapter (e.g. an MLflow tracer) registers them to open a
+An observability adapter (e.g. a tracer) registers them to open a
 per-sub-agent span when the orchestrator delegates work.
 
 This test drives the real journey such an adapter takes, against a live
@@ -81,7 +81,6 @@ def test_sub_agent_lifecycle_hooks_fire_on_live_subagent_run(
         name=f"subagent-hooks-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a research assistant. You have a summarizer sub-agent. "
             "Call sys_session_send(agent='summarizer', title='photosynthesis', "

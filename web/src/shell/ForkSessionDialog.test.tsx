@@ -510,19 +510,19 @@ describe("ForkSessionDialog", () => {
     // A fork-of-a-fork: the source's bound agent is a session-scoped clone
     // named "<builtin> (fork ag_…)". The dedup must strip that suffix so the
     // built-in it derives from is still hidden (no duplicate of "Same as
-    // source"). Source here is databricks_coding_agent (openai-agents).
+    // source"). Source here is sample_coding_agent (openai-agents).
     const agents = [
       ...AVAILABLE_AGENTS,
-      testAgent("ag_dbx", "databricks_coding_agent", {
-        display_name: "databricks_coding_agent",
+      testAgent("ag_sample", "sample_coding_agent", {
+        display_name: "sample_coding_agent",
         harness: "openai-agents",
       }),
     ];
     setAgents(agents, "openai-agents");
     useSessionAgentMock.mockReturnValue({
       data: {
-        id: "ag_dbx_fork",
-        name: "databricks_coding_agent (fork ag_5c78e6a)",
+        id: "ag_sample_fork",
+        name: "sample_coding_agent (fork ag_5c78e6a)",
         harness: "openai-agents",
       },
     } as unknown as ReturnType<typeof useSessionAgent>);
@@ -530,7 +530,7 @@ describe("ForkSessionDialog", () => {
     openAgentSelect();
 
     // The built-in the source forked from is hidden despite the name suffix.
-    expect(screen.queryByTestId("fork-session-agent-option-ag_dbx")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("fork-session-agent-option-ag_sample")).not.toBeInTheDocument();
     // A same-family SDK target (openai gpt) is still offered.
     expect(screen.getByTestId("fork-session-agent-option-ag_openai")).toBeInTheDocument();
     // Cross-family claude-native is offered for an openai source — the

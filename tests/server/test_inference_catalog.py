@@ -8,7 +8,6 @@ import copy
 import json
 import os
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -70,8 +69,6 @@ def _state(
     )
     return SimpleNamespace(
         sandbox_config=ManagedSandboxDeployment.single(target),
-        databricks_store=None,
-        databricks_client=None,
     )
 
 
@@ -102,10 +99,8 @@ async def test_unconfigured_sandboxes_preserve_legacy_credentials(provider, infe
         {"provider": provider, "server_url": "https://server.example", "host_config": config}
     )
     service = SandboxInferenceService(SimpleNamespace(sandbox_config=deployment))
-    service._connection = AsyncMock(side_effect=AssertionError("Unexpected OAuth lookup"))
     assert await service.prepare(provider, "codex-native", "alice") is None
     assert deployment.default.host_config == config
-    service._connection.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -392,18 +387,18 @@ async def test_pod_references_are_validated_without_resolution(reference):
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-10c15a092b13ad"
 )
-async def test_exact_acp_binding_and_literal_databricks_prefix_are_preserved():
+async def test_exact_acp_binding_and_literal_model_namespace_are_preserved():
     state = _state(
-        allowed=("databricks-custom/model",),
-        default="databricks-custom/model",
+        allowed=("username/model",),
+        default="username/model",
         harness="acp:custom",
     )
     snapshot = await SandboxInferenceService(
-        state, transport=_transport(("databricks-custom/model",))
+        state, transport=_transport(("username/model",))
     ).prepare("agent_sandbox", "acp:custom", "alice")
     assert snapshot is not None
     assert snapshot["harness"] == "acp:custom"
-    assert snapshot["catalog"]["models"][0]["id"] == "databricks-custom/model"
+    assert snapshot["catalog"]["models"][0]["id"] == "username/model"
 
 
 @pytest.mark.asyncio
@@ -573,71 +568,19 @@ async def test_metadata_filters_wrong_wire_but_preserves_unknown_private_aliases
     ]
 
 
-def _unity_state():
-    state = _state(
-        allowed=("system.ai.private",), default="system.ai.private", harness="claude-native"
-    )
-    config = state.sandbox_config.default.host_config
-    config["providers"]["unity"] = {"kind": "databricks", "connection": "databricks"}
-    config["inference"]["harnesses"]["claude-native"]["provider"] = "unity"
-    state.databricks_store = object()
-    state.databricks_client = object()
-    return state
-
-
 @pytest.mark.asyncio
-async def test_unity_uses_owner_connection_and_pins_workspace_without_token(monkeypatch):
-    resolver = AsyncMock(return_value=("owner-token", "https://workspace.example"))
-    monkeypatch.setattr("triune.server.inference_catalog.resolve_databricks_token", resolver)
+async def test_saved_connection_is_declined_before_discovery():
     requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "model_services": [
-                    {"name": "system.ai.private", "supported_api_types": ["anthropic/v1/messages"]}
-                ]
-            },
-        )
-
-    service = SandboxInferenceService(_unity_state(), transport=httpx.MockTransport(respond))
-    snapshot = await service.prepare("agent_sandbox", "claude-native", "alice")
+    service = SandboxInferenceService(_state(), transport=_transport(requests=requests))
+    snapshot = await service.prepare("agent_sandbox", "codex-native", "alice")
     assert snapshot is not None
-    assert snapshot["catalog"]["status"] == "ready"
-    assert all(call.args[0] == "alice" for call in resolver.call_args_list)
-    assert requests[0].headers["authorization"] == "Bearer owner-token"
-    assert snapshot["connections"] == {"unity": "https://workspace.example"}
-    assert "owner-token" not in json.dumps(snapshot)
-    command = snapshot["runtime_config"]["providers"]["unity"]["anthropic"]["auth_command"]
-    assert "--workspace https://workspace.example" in command
-    resolver.return_value = ("new-token", "https://other.example")
-    preview = await service.catalog(snapshot)
-    assert preview["status"] == "unavailable"
-    assert "workspace changed" in preview["error"]
-    assert len(requests) == 1
-    resolver.return_value = None
-    assert (await service.catalog(snapshot))["status"] == "unavailable"
-
-
-@pytest.mark.asyncio
-async def test_bifrost_does_not_require_unrelated_unity_connection(monkeypatch):
-    state = _state()
-    state.sandbox_config.default.host_config["providers"]["unity"] = {
-        "kind": "databricks",
-        "connection": "databricks",
-    }
-    state.databricks_store = object()
-    state.databricks_client = object()
-    resolver = AsyncMock(return_value=None)
-    monkeypatch.setattr("triune.server.inference_catalog.resolve_databricks_token", resolver)
-    snapshot = await SandboxInferenceService(state, transport=_transport()).prepare(
-        "agent_sandbox", "codex-native", "alice"
-    )
-    assert snapshot is not None
-    assert snapshot["catalog"]["status"] == "ready"
-    assert snapshot["connections"] == {}
+    assert "connections" not in snapshot
+    snapshot["connections"] = {"bifrost": "https://retired.example"}
+    requests.clear()
+    result = await service.catalog(snapshot)
+    assert result["status"] == "unavailable"
+    assert "no longer supported" in result["error"]
+    assert requests == []
 
 
 @pytest.mark.asyncio
@@ -738,37 +681,17 @@ async def test_all_child_bindings_are_normalized_in_saved_profile():
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b44c1cb963c318"
 )
-async def test_unity_materialization_retains_operator_models_and_label(monkeypatch):
-    state = _unity_state()
-    unity = state.sandbox_config.default.host_config["providers"]["unity"]
-    unity.update(
-        display_name="Caffeine Unity",
-        default="anthropic",
-        anthropic={"models": {"default": "system.ai.private", "fast": "system.ai.fast"}},
-    )
-    monkeypatch.setattr(
-        "triune.server.inference_catalog.resolve_databricks_token",
-        AsyncMock(return_value=("owner-token", "https://workspace.example")),
-    )
-    monkeypatch.setattr(
-        model_catalog,
-        "fetch_databricks_model_service_entries",
-        lambda *_args, **_kwargs: (
-            ModelEntry(
-                "system.ai.private",
-                "other",
-                ModelMetadata(wire_apis=frozenset({ModelWireAPI.ANTHROPIC_MESSAGES})),
-            ),
-        ),
-    )
-    snapshot = await SandboxInferenceService(state).prepare(
-        "agent_sandbox", "claude-native", "alice"
+async def test_saved_provider_retains_operator_models_and_label():
+    state = _state()
+    provider = state.sandbox_config.default.host_config["providers"]["bifrost"]
+    provider.update(display_name="Private models")
+    provider["openai"]["models"] = {"fast": "gateway/fast"}
+    snapshot = await SandboxInferenceService(state, transport=_transport()).prepare(
+        "agent_sandbox", "codex-native", "alice"
     )
     assert snapshot is not None
-    saved = snapshot["runtime_config"]["providers"]["unity"]
-    assert saved["default"] == "anthropic"
-    assert saved["anthropic"]["models"] == unity["anthropic"]["models"]
-    assert snapshot["catalog"]["provider_label"] == "Caffeine Unity"
+    assert snapshot["runtime_config"]["providers"]["bifrost"] == provider
+    assert snapshot["catalog"]["provider_label"] == "Private models"
 
 
 @pytest.mark.asyncio
@@ -824,8 +747,6 @@ def _unbound_state(*, discovery=True, wire="responses"):
     )
     return SimpleNamespace(
         sandbox_config=ManagedSandboxDeployment.single(target),
-        databricks_store=None,
-        databricks_client=None,
     )
 
 
@@ -850,7 +771,6 @@ async def test_unbound_gateway_preview_lists_discovery_without_binding_or_pod_ke
     state = _unbound_state()
     requests = []
     service = SandboxInferenceService(state, transport=_transport(requests=requests))
-    service._connection = AsyncMock(side_effect=AssertionError("Unexpected OAuth lookup"))
     assert await service.prepare("islo", "codex-native", "alice") is None
     preview = await service.ambient_catalog("islo", "codex-native", "alice")
     assert preview is not None
@@ -869,7 +789,6 @@ async def test_unbound_gateway_preview_lists_discovery_without_binding_or_pod_ke
     assert "catalog-test-secret" not in json.dumps(preview)
     pod_family = state.sandbox_config.default.host_config["providers"]["team_gateway"]["openai"]
     assert pod_family["api_key_ref"] == "env:POD_INFERENCE_KEY"
-    service._connection.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -438,17 +438,17 @@ async def test_handle_model_options_serves_the_claude_catalog(
     """
     from triune.harnesses.claude_native import main as claude_native
 
-    config = claude_native.ClaudeNativeUcodeConfig(
+    config = claude_native.ClaudeNativeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gw.example"},
         routable_models=(
-            "system.ai.claude-sonnet-5",
-            "system.ai.claude-sonnet-5[1m]",
+            "claude-sonnet-5",
+            "claude-sonnet-5[1m]",
         ),
     )
     monkeypatch.setattr(
         claude_native,
         "resolve_native_claude_config",
-        lambda *, spec, refresh_models=True: config,
+        lambda *, spec: config,
     )
     probe_calls: list[int] = []
 
@@ -458,11 +458,11 @@ async def test_handle_model_options_serves_the_claude_catalog(
             alias_rows=[
                 {
                     "id": "sonnet",
-                    "model": "system.ai.claude-sonnet-5",
+                    "model": "claude-sonnet-5",
                     "displayName": "Sonnet 5",
                 }
             ],
-            default_model="system.ai.claude-sonnet-5",
+            default_model="claude-sonnet-5",
             default_label="Sonnet 5",
         )
 
@@ -482,14 +482,14 @@ async def test_handle_model_options_serves_the_claude_catalog(
         models=[
             {
                 "id": "sonnet",
-                "model": "system.ai.claude-sonnet-5",
+                "model": "claude-sonnet-5",
                 "displayName": "Sonnet 5",
                 "isDefault": True,
             }
         ],
         routable_models=[
-            "system.ai.claude-sonnet-5",
-            "system.ai.claude-sonnet-5[1m]",
+            "claude-sonnet-5",
+            "claude-sonnet-5[1m]",
         ],
     )
     assert second.models == first.models
@@ -510,7 +510,7 @@ async def test_handle_model_options_claude_probe_failure_is_failed(
     monkeypatch.setattr(
         claude_native,
         "resolve_native_claude_config",
-        lambda *, spec, refresh_models=True: None,
+        lambda *, spec: None,
     )
 
     async def _failed_probe(_config: object) -> None:
@@ -542,8 +542,8 @@ async def test_handle_model_options_uses_host_pi_configuration(
         "pi_native_model_options",
         lambda: [
             {
-                "id": "triune-openai/system.ai.gpt-5-6-sol",
-                "model": "triune-openai/system.ai.gpt-5-6-sol",
+                "id": "triune-openai/gpt-5-6-sol",
+                "model": "triune-openai/gpt-5-6-sol",
                 "displayName": "triune-openai/GPT 5.6 Sol",
             }
         ],
@@ -562,8 +562,8 @@ async def test_handle_model_options_uses_host_pi_configuration(
         status="ok",
         models=[
             {
-                "id": "triune-openai/system.ai.gpt-5-6-sol",
-                "model": "triune-openai/system.ai.gpt-5-6-sol",
+                "id": "triune-openai/gpt-5-6-sol",
+                "model": "triune-openai/gpt-5-6-sol",
                 "displayName": "triune-openai/GPT 5.6 Sol",
             }
         ],
@@ -801,17 +801,17 @@ async def test_handle_model_options_reports_the_endpoints_wider_catalog(
     monkeypatch.setattr(
         claude_native,
         "resolve_native_claude_config",
-        lambda *, spec, refresh_models=True: claude_native.ClaudeNativeUcodeConfig(
-            env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-5"},
-            model="system.ai.claude-opus-5",
-            routable_models=("system.ai.claude-opus-5", "system.ai.claude-opus-4-8"),
+        lambda *, spec: claude_native.ClaudeNativeConfig(
+            env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5"},
+            model="claude-opus-5",
+            routable_models=("claude-opus-5", "claude-opus-4-8"),
         ),
     )
 
     async def _fake_probe(_config: object) -> claude_native.ClaudeModelProbe:
         return claude_native.ClaudeModelProbe(
-            alias_rows=[{"id": "opus", "model": "system.ai.claude-opus-5"}],
-            default_model="system.ai.claude-opus-5",
+            alias_rows=[{"id": "opus", "model": "claude-opus-5"}],
+            default_model="claude-opus-5",
             default_label="Opus",
         )
 
@@ -823,8 +823,8 @@ async def test_handle_model_options_reports_the_endpoints_wider_catalog(
     )
 
     assert result.routable_models == [
-        "system.ai.claude-opus-5",
-        "system.ai.claude-opus-4-8",
+        "claude-opus-5",
+        "claude-opus-4-8",
     ]
     _cleanup_host(host)
 
@@ -996,27 +996,6 @@ async def test_handle_launch_fails_for_bad_workspace(
     assert "Runner launch failed" in output
     assert "session_missing_workspace" in output
     assert "/nonexistent/path/that/does/not/exist" in output
-
-
-async def test_host_boot_skips_managed_gateway_with_malformed_profile(
-    tmp_path, monkeypatch, caplog
-):
-    from triune.host.connect import _generate_ucode_configs
-
-    profile = tmp_path / "databrickscfg"
-    profile.write_text("token = private-malformed-secret\n")
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(profile))
-
-    def unexpected_configure(*args, **kwargs):
-        pytest.fail("Malformed profiles must not reach managed gateway setup")
-
-    monkeypatch.setattr(
-        "triune.onboarding.ucode_setup.configure_ucode_for_sandbox", unexpected_configure
-    )
-    _generate_ucode_configs()
-    assert "repair the Databricks profile file" in caplog.text
-    assert "private-malformed-secret" not in caplog.text
-    assert not any(record.exc_info for record in caplog.records)
 
 
 async def test_handle_launch_attributes_spawn_failure_to_host(
@@ -1275,7 +1254,6 @@ async def test_handle_launch_configured_harness_proceeds_to_spawn(
             assert host._capability_init_task is not None
             assert not host._capability_init_task.done()
             assert host._configured_harnesses is None
-            assert host._gateway_inference is None
     finally:
         _cleanup_host(host)
         if host._capability_init_task is not None:
@@ -1554,7 +1532,6 @@ async def test_live_host_refreshes_harness_readiness_without_reconnect(
     receive loop, so a slow probe can never stall the tunnel keepalive.
     """
     readiness = iter(({"pi": True},))
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
         "triune.host.connect.configured_harness_map",
         lambda: next(readiness),
@@ -1569,7 +1546,6 @@ async def test_live_host_refreshes_harness_readiness_without_reconnect(
     )
     host = _make_host_process()
     host._configured_harnesses = {"pi": False}
-    host._gateway_inference = {"codex": True}
     ws = _RecordingWS()
 
     task = asyncio.create_task(host._harness_readiness_loop(ws))
@@ -1590,7 +1566,6 @@ async def test_live_host_full_refresh_detects_auth_completion(
 ) -> None:
     """The full-refresh fallback catches readiness changes beyond binary installs."""
     readiness = iter(({"codex": True},))
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
         "triune.host.connect.configured_harness_map",
         lambda: next(readiness),
@@ -1601,7 +1576,6 @@ async def test_live_host_full_refresh_detects_auth_completion(
     )
     host = _make_host_process()
     host._configured_harnesses = {"codex": "needs-auth"}
-    host._gateway_inference = {"codex": True}
     ws = _RecordingWS()
 
     task = asyncio.create_task(host._harness_readiness_loop(ws))
@@ -1628,14 +1602,12 @@ async def test_live_host_does_not_repeat_unchanged_readiness(
         return {"codex": "needs-auth"}
 
     monkeypatch.setattr("triune.host.connect.configured_harness_map", _unchanged_map)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", lambda: {"codex": True})
     monkeypatch.setattr(
         "triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
         0.01,
     )
     host = _make_host_process()
     host._configured_harnesses = {"codex": "needs-auth"}
-    host._gateway_inference = {"codex": True}
     ws = _RecordingWS()
 
     task = asyncio.create_task(host._harness_readiness_loop(ws))
@@ -1650,45 +1622,6 @@ async def test_live_host_does_not_repeat_unchanged_readiness(
 
     assert calls["n"] >= 2
     assert ws.sent == []
-    _cleanup_host(host)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ea22bd9cae1b5e"
-)
-async def test_live_host_repushes_when_only_gateway_inference_changes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A gateway-inference flip alone must reach the server, readiness unchanged."""
-    gateway = iter(({"codex": False}, {"codex": True}))
-    monkeypatch.setattr(
-        "triune.host.connect.configured_harness_map",
-        lambda: {"codex": True},
-    )
-    monkeypatch.setattr(
-        "triune.host.connect.gateway_inference_map",
-        lambda: next(gateway, {"codex": True}),
-    )
-    monkeypatch.setattr(
-        "triune.host.connect.HARNESS_READINESS_FULL_REFRESH_INTERVAL_S",
-        0.01,
-    )
-    host = _make_host_process()
-    host._configured_harnesses = {"codex": True}
-    host._gateway_inference = {"codex": False}
-    ws = _RecordingWS()
-
-    task = asyncio.create_task(host._harness_readiness_loop(ws))
-    try:
-        await asyncio.wait_for(ws.first_send.wait(), timeout=2.0)
-    finally:
-        await _cancel(task)
-
-    assert len(ws.sent) == 1
-    refresh = decode_host_frame(ws.sent[0])
-    assert isinstance(refresh, HostHarnessReadinessFrame)
-    assert refresh.configured_harnesses == {"codex": True}
-    assert refresh.gateway_inference == {"codex": True}
     _cleanup_host(host)
 
 
@@ -2466,7 +2399,6 @@ async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
         await never.wait()
 
     monkeypatch.setattr(host, "_probe_configured_harnesses", _blocked)
-    monkeypatch.setattr(host, "_probe_gateway_inference", _blocked)
     monkeypatch.setattr("triune.host.connect._HOST_CAPABILITY_INIT_TIMEOUT_S", 0.01)
 
     tunnel = _FakeTunnel()
@@ -2476,11 +2408,30 @@ async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
     hello = decode_host_frame(tunnel.sent[0])
     assert isinstance(hello, HostHelloFrame)
     assert hello.configured_harnesses is None
-    assert hello.gateway_inference is None
     assert host._capabilities_initialized
     assert host._configured_harnesses is None
-    assert host._gateway_inference is None
     assert "capability discovery timed out" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("lookup_failed", [True, False])
+async def test_host_opt_out_suppresses_installation_identifier(
+    monkeypatch: pytest.MonkeyPatch, lookup_failed: bool
+) -> None:
+    disabled = (
+        Mock(side_effect=OSError("unavailable")) if lookup_failed else Mock(return_value=True)
+    )
+    identifier = Mock(return_value="unexpected")
+    monkeypatch.setattr("triune.telemetry.client.is_disabled", disabled)
+    monkeypatch.setattr("triune.telemetry.installation_id.get_installation_id", identifier)
+    host = _make_host_process()
+    host._capabilities_initialized = True
+    tunnel = _FakeTunnel()
+    with pytest.raises(ConnectionError, match="test disconnect"):
+        await host._serve_frames(tunnel)  # type: ignore[arg-type]
+    hello = decode_host_frame(tunnel.sent[0])
+    assert isinstance(hello, HostHelloFrame)
+    assert hello.telemetry_opt_out and hello.installation_id is None
+    identifier.assert_not_called()
 
 
 @pytest.mark.skipif(
@@ -2489,12 +2440,11 @@ async def test_capability_probe_timeout_preserves_unknown_registration_fallback(
 async def test_fast_capability_discovery_is_included_in_hello(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The first hello carries both readiness and gateway backing."""
+    """The first hello carries harness readiness."""
     host = _make_host_process()
 
     async def _discover() -> None:
         host._configured_harnesses = {"codex-native": True}
-        host._gateway_inference = {"codex-native": True}
         host._capabilities_initialized = True
 
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
@@ -2509,7 +2459,6 @@ async def test_fast_capability_discovery_is_included_in_hello(
     assert isinstance(hello, HostHelloFrame)
     assert len(tunnel.sent) == 1
     assert hello.configured_harnesses == {"codex-native": True}
-    assert hello.gateway_inference == {"codex-native": True}
 
 
 @pytest.mark.skipif(
@@ -2527,7 +2476,6 @@ async def test_slow_capability_discovery_blocks_registration_and_frame_dispatch(
         discovery_started.set()
         await discovery_release.wait()
         host._configured_harnesses = {"claude-native": True}
-        host._gateway_inference = {"claude-native": True}
         host._capabilities_initialized = True
 
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
@@ -2550,7 +2498,6 @@ async def test_slow_capability_discovery_blocks_registration_and_frame_dispatch(
     hello = decode_host_frame(tunnel.sent[0])
     assert isinstance(hello, HostHelloFrame)
     assert hello.configured_harnesses == {"claude-native": True}
-    assert hello.gateway_inference == {"claude-native": True}
 
 
 async def test_connection_auth_overlaps_capability_discovery(
@@ -2578,7 +2525,7 @@ async def test_connection_auth_overlaps_capability_discovery(
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
     monkeypatch.setattr(host, "_build_connect_headers", _headers)
     monkeypatch.setattr(
-        "triune.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect._HostTunnelConnect",
         lambda *args, **kwargs: _RejectedConnection(),
     )
     host._start_capability_discovery()
@@ -2666,7 +2613,7 @@ async def test_owner_lookup_overlaps_capability_discovery_after_websocket_upgrad
     monkeypatch.setattr(host, "_build_connect_headers", lambda: {"Authorization": "Bearer test"})
     monkeypatch.setattr(host, "_ensure_owner_user_id", _owner)
     monkeypatch.setattr(
-        "triune.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect._HostTunnelConnect",
         lambda *args, **kwargs: _Connect(),
     )
     host._start_capability_discovery()
@@ -2708,7 +2655,7 @@ async def test_rejected_websocket_upgrade_skips_owner_lookup(
     monkeypatch.setattr(host, "_ensure_owner_user_id", _owner)
     monkeypatch.setattr(host, "_build_connect_headers", dict)
     monkeypatch.setattr(
-        "triune.host.connect.websockets.asyncio.client.connect",
+        "triune.host.connect._HostTunnelConnect",
         lambda *args, **kwargs: _RejectedConnection(),
     )
 
@@ -2716,23 +2663,13 @@ async def test_rejected_websocket_upgrade_skips_owner_lookup(
         await host._connect_and_serve()
 
 
-@pytest.mark.parametrize(
-    ("configured", "gateway"),
-    [
-        ({}, {}),
-        (None, {"codex-native": False}),
-        ({"codex-native": True}, None),
-        ({"codex-native": True}, {}),
-        ({"claude-native": True}, {"codex-native": True}),
-    ],
-)
+@pytest.mark.parametrize("configured", [{}, None, {"codex-native": True}])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9da9d3e0836fe0"
 )
 async def test_incomplete_startup_capabilities_preserve_registration_fallback(
     monkeypatch: pytest.MonkeyPatch,
     configured: dict[str, bool] | None,
-    gateway: dict[str, bool] | None,
 ) -> None:
     """Missing advisory fields do not introduce a new registration rejection."""
     host = _make_host_process()
@@ -2740,11 +2677,6 @@ async def test_incomplete_startup_capabilities_preserve_registration_fallback(
         host,
         "_probe_configured_harnesses",
         lambda *, startup: asyncio.sleep(0, result=configured),
-    )
-    monkeypatch.setattr(
-        host,
-        "_probe_gateway_inference",
-        lambda *, startup: asyncio.sleep(0, result=gateway),
     )
     tunnel = _FakeTunnel()
 
@@ -2754,10 +2686,8 @@ async def test_incomplete_startup_capabilities_preserve_registration_fallback(
     hello = decode_host_frame(tunnel.sent[0])
     assert isinstance(hello, HostHelloFrame)
     assert hello.configured_harnesses == configured
-    assert hello.gateway_inference == gateway
     assert host._capabilities_initialized
     assert host._configured_harnesses == configured
-    assert host._gateway_inference == gateway
 
 
 @pytest.mark.skipif(
@@ -2768,35 +2698,28 @@ async def test_incomplete_startup_discovery_is_reused_across_reconnects(
 ) -> None:
     """Handled probe failures keep periodic recovery rather than startup retries."""
     host = _make_host_process()
-    gateway_calls = 0
+    calls = 0
 
-    async def _gateway(*, startup: bool) -> dict[str, bool] | None:
-        nonlocal gateway_calls
-        gateway_calls += 1
-        return None if gateway_calls == 1 else {"codex-native": True}
+    async def probe(*, startup: bool) -> dict[str, bool] | None:
+        nonlocal calls
+        calls += 1
+        return None if calls == 1 else {"codex-native": True}
 
-    monkeypatch.setattr(
-        host,
-        "_probe_configured_harnesses",
-        lambda *, startup: asyncio.sleep(0, result={"codex-native": True}),
-    )
-    monkeypatch.setattr(host, "_probe_gateway_inference", _gateway)
+    monkeypatch.setattr(host, "_probe_configured_harnesses", probe)
     first = _FakeTunnel()
     with pytest.raises(ConnectionError, match="test disconnect"):
         await host._serve_frames(first)  # type: ignore[arg-type]
     first_hello = decode_host_frame(first.sent[0])
     assert isinstance(first_hello, HostHelloFrame)
-    assert first_hello.configured_harnesses == {"codex-native": True}
-    assert first_hello.gateway_inference is None
+    assert first_hello.configured_harnesses is None
 
     second = _FakeTunnel()
     with pytest.raises(ConnectionError, match="test disconnect"):
         await host._serve_frames(second)  # type: ignore[arg-type]
     hello = decode_host_frame(second.sent[0])
     assert isinstance(hello, HostHelloFrame)
-    assert hello.configured_harnesses == {"codex-native": True}
-    assert hello.gateway_inference is None
-    assert gateway_calls == 1
+    assert hello.configured_harnesses is None
+    assert calls == 1
 
 
 @pytest.mark.parametrize(
@@ -2813,7 +2736,6 @@ async def test_incomplete_startup_discovery_is_reused_across_reconnects(
                 request_id="req_fresh_credential",
                 status="ok",
                 configured_harnesses={"codex-native": True},
-                gateway_inference={"codex-native": True},
             ),
             id="credential",
         ),
@@ -2826,7 +2748,6 @@ async def test_incomplete_startup_discovery_is_reused_across_reconnects(
                 request_id="req_fresh_install",
                 status="ok",
                 configured_harnesses={"codex-native": True},
-                gateway_inference={"codex-native": True},
             ),
             id="install",
         ),
@@ -2848,13 +2769,7 @@ async def test_startup_discovery_cannot_publish_after_newer_capability_result(
         await discovery_release.wait()
         return {"codex-native": False}
 
-    async def _stale_gateway(*, startup: bool) -> dict[str, bool]:
-        assert startup is True
-        await discovery_release.wait()
-        return {"codex-native": False}
-
     monkeypatch.setattr(host, "_probe_configured_harnesses", _stale_configured)
-    monkeypatch.setattr(host, "_probe_gateway_inference", _stale_gateway)
     if isinstance(request_frame, HostStoreSecretFrame):
         monkeypatch.setattr(host, "_handle_store_secret", lambda frame: fresh_result)
     else:
@@ -2878,9 +2793,7 @@ async def test_startup_discovery_cannot_publish_after_newer_capability_result(
     update = decode_host_frame(tunnel.sent[1])
     assert isinstance(update, HostHelloFrame)
     assert update.configured_harnesses == {"codex-native": True}
-    assert update.gateway_inference == {"codex-native": True}
     assert host._configured_harnesses == {"codex-native": True}
-    assert host._gateway_inference == {"codex-native": True}
 
 
 @pytest.mark.parametrize(
@@ -2888,7 +2801,6 @@ async def test_startup_discovery_cannot_publish_after_newer_capability_result(
     [
         pytest.param("install", False, id="install"),
         pytest.param("credential", "needs-auth", id="credential"),
-        pytest.param("credential", True, id="gateway-only"),
     ],
 )
 async def test_capability_result_publishes_without_full_refresh(
@@ -2899,18 +2811,12 @@ async def test_capability_result_publishes_without_full_refresh(
     """Known capability changes publish after startup without another full probe."""
     host = _make_host_process()
     configured_probes: list[bool] = []
-    gateway_probes: list[bool] = []
 
     async def _configured(*, startup: bool) -> dict[str, bool | str]:
         configured_probes.append(startup)
         return {"codex-native": initial_readiness}
 
-    async def _gateway(*, startup: bool) -> dict[str, bool]:
-        gateway_probes.append(startup)
-        return {"codex-native": False}
-
     monkeypatch.setattr(host, "_probe_configured_harnesses", _configured)
-    monkeypatch.setattr(host, "_probe_gateway_inference", _gateway)
     monkeypatch.setattr(
         "triune.host.connect._unavailable_harness_became_ready", lambda configured: False
     )
@@ -2924,7 +2830,6 @@ async def test_capability_result_publishes_without_full_refresh(
             request_id=request.request_id,
             status="ok",
             configured_harnesses={"codex-native": True},
-            gateway_inference={"codex-native": True},
         )
         monkeypatch.setattr(host, "_handle_install_harness", lambda frame: result)
     else:
@@ -2938,7 +2843,6 @@ async def test_capability_result_publishes_without_full_refresh(
             request_id=request.request_id,
             status="ok",
             configured_harnesses={"codex-native": True},
-            gateway_inference={"codex-native": True},
         )
         monkeypatch.setattr(host, "_handle_store_secret", lambda frame: result)
     ws = _RecordingWS()
@@ -2959,11 +2863,9 @@ async def test_capability_result_publishes_without_full_refresh(
             result,
             HostHarnessReadinessFrame(
                 configured_harnesses={"codex-native": True},
-                gateway_inference={"codex-native": True},
             ),
         ]
         assert configured_probes == [True]
-        assert gateway_probes == [True]
     finally:
         await _cancel(readiness_task)
         if host._capability_init_task is not None:
@@ -2986,7 +2888,6 @@ async def test_failed_startup_discovery_can_retry_before_registration(
         if calls == 1:
             raise RuntimeError("probe exploded")
         host._configured_harnesses = {"codex-native": True}
-        host._gateway_inference = {"codex-native": True}
         host._capabilities_initialized = True
 
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
@@ -3053,7 +2954,6 @@ async def test_reconnect_does_not_cancel_or_repeat_startup_capability_discovery(
         started.set()
         await release.wait()
         host._configured_harnesses = {"codex-native": True}
-        host._gateway_inference = {"codex-native": True}
         host._capabilities_initialized = True
 
     monkeypatch.setattr(host, "_initialize_capabilities", _discover)
@@ -3449,10 +3349,6 @@ async def test_capability_probe_failure_does_not_block_registration(
         raise PermissionError(13, "Permission denied", "/usr/local/bin/codex")
 
     monkeypatch.setattr("triune.host.connect.configured_harness_map", _denied)
-    monkeypatch.setattr(
-        "triune.host.connect.gateway_inference_map",
-        lambda: {"codex": False},
-    )
     host = _make_host_process()
     await host._initialize_capabilities()
     tunnel = _FakeTunnel()
@@ -3463,7 +3359,6 @@ async def test_capability_probe_failure_does_not_block_registration(
     hello = decode_host_frame(tunnel.sent[0])
     assert isinstance(hello, HostHelloFrame)
     assert hello.configured_harnesses is None
-    assert hello.gateway_inference == {"codex": False}
     assert host._capabilities_initialized
     assert "Permission denied: '/usr/local/bin/codex'" in capsys.readouterr().err
 
@@ -4135,12 +4030,9 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
         "HOME": "/home/alice",
         "LANG": "en_US.UTF-8",
         "LC_CTYPE": "UTF-8",
-        "DATABRICKS_CONFIG_PROFILE": "ambient",
-        "DATABRICKS_CONFIG_FILE": "/tmp/databrickscfg",
-        "DATABRICKS_AUTH_STORAGE": "plaintext",
         "ANTHROPIC_API_KEY": "sk-harness",
         "IS_SANDBOX": "1",
-        "DATABRICKS_TOKEN": "dapi-secret",
+        "TRIUNE_HOST_TOKEN": "synthetic-launch-token",
         "AWS_SECRET_ACCESS_KEY": "aws-secret",
         "SOME_RANDOM_VAR": "x",
         "TRIUNE_CLAUDE_SDK_NO_SANDBOX": "1",
@@ -4150,11 +4042,11 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
         "BROWSER": "www-browser",
         "CLAUDE_CODE_SKIP_BEDROCK_AUTH": "1",
         "TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL": "sonnet",
-        "TRIUNE_DATABRICKS_EXTRA_HEADERS": '{"x-databricks-route-hint": "instance-abc"}',
+        "DO_NOT_TRACK": "1",
         "TRIUNE_LOG_LEVEL": "DEBUG",
         "TRIUNE_LOG_TO_STDERR": "1",
         "TRIUNE_LOG_TTY_FD": "9",
-        "TRIUNE_WRAPPER_COMMAND": "isaac triune",
+        "TRIUNE_WRAPPER_COMMAND": "wrapper triune",
         "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND": "credential-helper --format raw",
     }
 
@@ -4178,15 +4070,7 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     assert env["HOME"] == "/home/alice"
     assert env["LANG"] == "en_US.UTF-8"
     assert env["LC_CTYPE"] == "UTF-8"
-    # Databricks config selectors are allowlisted ambient passthrough —
-    # the ambient value reaches the runner unmodified (no flag override).
-    assert env["DATABRICKS_CONFIG_PROFILE"] == "ambient"
-    assert env["DATABRICKS_CONFIG_FILE"] == "/tmp/databrickscfg"
-    # The token-storage backend selector forwards too — without it the runner
-    # falls back to the ~/.databrickscfg default and can read a different token
-    # store than the host/daemon, failing to mint a token (runner tunnel 401).
-    assert env["DATABRICKS_AUTH_STORAGE"] == "plaintext"
-    assert env["TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND"] == "credential-helper --format raw"
+    assert "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND" not in env
     # Harness credentials forward — they exist FOR the runner's
     # harnesses (laptop: exported keys; managed sandbox: the
     # deployment's injected provider secrets).
@@ -4217,19 +4101,16 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     assert env["CLAUDE_CODE_SKIP_BEDROCK_AUTH"] == "1"
     # The runner's background-title service reads this model override.
     assert env["TRIUNE_BACKGROUND_TITLE_CLAUDE_MODEL"] == "sonnet"
-    # Opaque request-routing headers forward host→runner so the runner's tunnel
-    # and server callbacks reach the same server instance the host registered on
-    # (without the operator also listing it in TRIUNE_RUNNER_ENV_PASSTHROUGH).
-    assert env["TRIUNE_DATABRICKS_EXTRA_HEADERS"] == '{"x-databricks-route-hint": "instance-abc"}'
+    assert env["DO_NOT_TRACK"] == "1"
     # Process logging controls forward so host-spawned runners honor --debug
     # and --log-to-stderr.
     assert env["TRIUNE_LOG_LEVEL"] == "DEBUG"
     assert env["TRIUNE_LOG_TO_STDERR"] == "1"
     assert env["TRIUNE_LOG_TTY_FD"] == "9"
     # Runner-side CLI hints name the wrapper the user runs.
-    assert env["TRIUNE_WRAPPER_COMMAND"] == "isaac triune"
+    assert env["TRIUNE_WRAPPER_COMMAND"] == "wrapper triune"
     # Non-harness secrets are stripped — the point of the allowlist.
-    assert "DATABRICKS_TOKEN" not in env
+    assert "TRIUNE_HOST_TOKEN" not in env
     assert "AWS_SECRET_ACCESS_KEY" not in env
     # Non-allowlisted vars are dropped (allowlist, not denylist).
     assert "SOME_RANDOM_VAR" not in env
@@ -4243,6 +4124,24 @@ def test_build_runner_env_allowlists_host_env_and_strips_secrets(tmp_path: Path)
     assert env[RUNNER_PARENT_PID_ENV_VAR] == "42"
     assert env[HARNESS_TMP_PARENT_ENV_VAR] == str((tmp_path / "harness-sockets").resolve())
     assert env[RUNNER_HOST_OWNS_GLOBAL_CLEANUP_ENV_VAR] == "1"
+
+
+def test_runner_passthrough_cannot_copy_host_or_stale_session_credentials() -> None:
+    credentials = {
+        "TRIUNE_HOST_TOKEN": "synthetic-launch-token",
+        RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR: "stale-bearer",
+        "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND": "synthetic-secret",
+    }
+    env = _build_runner_env(
+        {**credentials, "TRIUNE_RUNNER_ENV_PASSTHROUGH": ",".join(credentials)},
+        server_url="https://server.example/team",
+        runner_id="runner",
+        binding_token="new-binding",
+        workspace="/ws",
+        parent_pid=42,
+    )
+    assert credentials.keys().isdisjoint(env)
+    assert env[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] == "new-binding"
 
 
 def test_build_runner_env_omits_cleanup_owner_without_active_janitor() -> None:
@@ -4432,7 +4331,7 @@ def test_dispatch_trace_context_reaches_runner_but_not_daemon(
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setenv(DISPATCH_TRACEPARENT_ENV_VAR, traceparent)
     monkeypatch.setenv(DISPATCH_TRACESTATE_ENV_VAR, "vendor=abc")
-    for server_url in (None, "https://example.databricksapps.com"):
+    for server_url in (None, "https://server.example.test/team"):
         daemon_env = _build_host_daemon_env(server_url=server_url)
         assert DISPATCH_TRACEPARENT_ENV_VAR not in daemon_env
         assert DISPATCH_TRACESTATE_ENV_VAR not in daemon_env
@@ -4446,21 +4345,19 @@ def test_build_runner_env_passthrough_survives_remote_daemon_hop(
     In ``--server`` mode the env crosses two strips: CLI→daemon
     (``_build_host_daemon_env``) then daemon→runner (``_build_runner_env``). The
     control var must survive the first hop or the second never sees the names it
-    lists. A named var travels via the ``DATABRICKS_`` prefix on the first hop and
-    the passthrough on the second, so it must reach the runner; an unnamed secret
-    must not.
+    lists. Only named variables should reach the runner.
     """
     from triune.cli import _build_host_daemon_env
 
     monkeypatch.setenv("PATH", "/usr/bin")
-    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "DATABRICKS_LINEAR_API_KEY")
-    monkeypatch.setenv("DATABRICKS_LINEAR_API_KEY", "lin-secret")
-    monkeypatch.setenv("DATABRICKS_UNNAMED", "should-not-forward")
+    monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "LINEAR_API_KEY")
+    monkeypatch.setenv("LINEAR_API_KEY", "lin-secret")
+    monkeypatch.setenv("UNNAMED_SECRET", "should-not-forward")
 
-    server = "https://example.databricksapps.com"
+    server = "https://server.example.test/team"
     daemon_env = _build_host_daemon_env(server_url=server)
     # The first hop must keep the control var (regression guard for the remote no-op).
-    assert daemon_env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
+    assert daemon_env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "LINEAR_API_KEY"
 
     runner_env = _build_runner_env(
         daemon_env,
@@ -4472,11 +4369,11 @@ def test_build_runner_env_passthrough_survives_remote_daemon_hop(
     )
 
     # The named var reaches the runner; an unnamed one does not.
-    assert runner_env["DATABRICKS_LINEAR_API_KEY"] == "lin-secret"
-    assert "DATABRICKS_UNNAMED" not in runner_env
+    assert runner_env["LINEAR_API_KEY"] == "lin-secret"
+    assert "UNNAMED_SECRET" not in runner_env
 
 
-@pytest.mark.parametrize("server_url", [None, "https://example.databricksapps.com"])
+@pytest.mark.parametrize("server_url", [None, "https://server.example.test/team"])
 def test_host_settings_survive_daemon_and_runner_hops(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server_url: str | None
 ) -> None:
@@ -4511,7 +4408,7 @@ def test_host_settings_survive_daemon_and_runner_hops(
             assert name not in env
 
 
-@pytest.mark.parametrize("server_url", [None, "https://example.databricksapps.com"])
+@pytest.mark.parametrize("server_url", [None, "https://server.example.test/team"])
 @pytest.mark.parametrize("setting", [None, "1", "0"])
 async def test_harness_stderr_opt_in_survives_daemon_and_runner_hops(
     monkeypatch: pytest.MonkeyPatch,
@@ -4546,32 +4443,6 @@ async def test_harness_stderr_opt_in_survives_daemon_and_runner_hops(
         else:
             assert env[flag_name] == setting
     assert sibling_name not in runner_env
-
-
-def test_build_runner_env_preserves_ambient_databricks_profile() -> None:
-    """
-    Ambient Databricks profile/config-file selectors reach host runners.
-
-    Databricks SDK resolution honors ``DATABRICKS_CONFIG_PROFILE`` and
-    ``DATABRICKS_CONFIG_FILE``. If the host strips either selector, a
-    native Codex runner can fail to resolve a profile that works in the
-    user's shell.
-    """
-    env = _build_runner_env(
-        {
-            "PATH": "/usr/bin:/bin",
-            "DATABRICKS_CONFIG_PROFILE": "oss",
-            "DATABRICKS_CONFIG_FILE": "/tmp/databrickscfg",
-        },
-        server_url="http://server",
-        runner_id="runner_abc",
-        binding_token="tok",
-        workspace="/ws",
-        parent_pid=42,
-    )
-
-    assert env["DATABRICKS_CONFIG_PROFILE"] == "oss"
-    assert env["DATABRICKS_CONFIG_FILE"] == "/tmp/databrickscfg"
 
 
 def test_build_runner_env_propagates_data_dir_paths_not_db_uri() -> None:
@@ -5027,13 +4898,8 @@ async def test_handle_refresh_harnesses_bypasses_cache_and_returns_fresh_maps(
         calls.append("configured")
         return {"codex-native": True}
 
-    def _gateway() -> dict[str, bool]:
-        calls.append("gateway")
-        return {"codex-native": False}
-
     monkeypatch.setattr(connect, "invalidate_harness_probe_caches", _invalidate)
     monkeypatch.setattr(connect, "configured_harness_map", _configured)
-    monkeypatch.setattr(connect, "gateway_inference_map", _gateway)
 
     result = _make_host_process()._handle_refresh_harnesses(
         HostRefreshHarnessesFrame(request_id="refresh-1")
@@ -5042,8 +4908,7 @@ async def test_handle_refresh_harnesses_bypasses_cache_and_returns_fresh_maps(
     assert isinstance(result, HostRefreshHarnessesResultFrame)
     assert result.status == "ok"
     assert result.configured_harnesses == {"codex-native": True}
-    assert result.gateway_inference == {"codex-native": False}
-    assert calls == ["invalidate", "configured", "gateway"]
+    assert calls == ["invalidate", "configured"]
 
 
 @pytest.mark.skipif(
@@ -5059,7 +4924,6 @@ async def test_dispatch_refresh_harnesses_uses_guard_and_updates_capabilities(
         request_id=request.request_id,
         status="ok",
         configured_harnesses={"codex-native": True},
-        gateway_inference={"codex-native": False},
     )
     guarded: list[Callable[[], HostRefreshHarnessesResultFrame]] = []
 
@@ -5078,7 +4942,6 @@ async def test_dispatch_refresh_harnesses_uses_guard_and_updates_capabilities(
     assert len(guarded) == 1
     assert decode_host_frame(tunnel.sent[0]) == result
     assert host._configured_harnesses == {"codex-native": True}
-    assert host._gateway_inference == {"codex-native": False}
 
 
 def test_handle_install_harness_success_returns_refreshed_readiness(
@@ -5262,7 +5125,6 @@ async def test_managed_harness_install_rechecks_readiness(monkeypatch, state):
     monkeypatch.setattr(connect, "install_managed_harness", installer)
     readiness = {"agy-native": state} if state is not None else {}
     monkeypatch.setattr(connect, "configured_harness_map", lambda: readiness)
-    monkeypatch.setattr(connect, "gateway_inference_map", dict)
     host = _make_host_process()
     result = host._handle_install_harness(
         HostInstallHarnessFrame(request_id="managed", harness="agy-native", update=True)
@@ -5537,7 +5399,7 @@ def test_handle_detect_credentials_returns_non_secret_descriptors(
 
 
 class _HandshakeFailingConnect:
-    """Async-CM stand-in for ``websockets.asyncio.client.connect`` whose
+    """Async-CM stand-in for ``_HostTunnelConnect`` whose
     handshake raises a preset exception.
 
     Models the real library: ``connect(...)`` returns an async context
@@ -5638,7 +5500,7 @@ class _AcceptingConnect:
 
 
 class _ConnectSpy:
-    """Stub for ``websockets.asyncio.client.connect`` that records calls
+    """Stub for ``_HostTunnelConnect`` that records calls
     and scripts each handshake with the next queued entry.
 
     An exception entry fails that handshake; a ``None`` entry accepts it
@@ -5701,58 +5563,113 @@ def _invalid_status(status_code: int, body: bytes = b"") -> InvalidStatus:
 def _patch_connect(monkeypatch: pytest.MonkeyPatch, spy: _ConnectSpy) -> None:
     """Stub the WS connect and silence the auth-token factory.
 
-    Patches ``websockets.asyncio.client.connect`` (the module attribute
+    Patches ``_HostTunnelConnect`` (the module attribute
     production resolves at call time) with *spy*, and forces
-    ``_make_auth_token_factory`` to return ``None`` so no real Databricks
-    credentials/network are touched.
+    ``_make_auth_token_factory`` to return ``None`` to avoid reading credentials.
 
     :param monkeypatch: The pytest monkeypatch fixture.
     :param spy: Connect stub to install.
     :returns: None.
     """
-    import websockets.asyncio.client as ws_client
-
     import triune.runner._entry as entry_mod
 
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
-    monkeypatch.setattr(ws_client, "connect", spy)
+    monkeypatch.setattr("triune.host.connect._HostTunnelConnect", spy)
     monkeypatch.delenv("TRIUNE_WRAPPER_COMMAND", raising=False)
 
 
 def _host(
-    server_url: str = "https://app.example.databricks.com",
+    server_url: str = "https://server.example.test/team",
 ) -> HostProcess:
     """Build a HostProcess for the fail-loud tests.
 
     :param server_url: Server URL the host connects to, e.g.
-        ``"https://app.example.databricks.com"``.
+        ``"https://server.example.test/team"``.
     :returns: A configured :class:`HostProcess`.
     """
     identity = HostIdentity(host_id="host_test_connect", name="test-laptop")
     return HostProcess(identity, server_url)
 
 
-def test_build_connect_headers_adds_org_header(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A recorded ?o= selector rides the tunnel handshake.
+def test_host_login_refresh_stays_on_its_server_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
 
-    The WS upgrade must name the workspace via ``X-Databricks-Org-Id`` or it
-    routes to the account. The header rides alongside the Origin sentinel,
-    independent of the bearer/managed-token branch.
+    from triune import cli_auth
 
-    :param monkeypatch: The pytest monkeypatch fixture.
-    :returns: None.
-    """
-    import triune.runner._entry as entry_mod
-
-    # No managed token + no real Databricks creds: isolate the bearer
-    # branch so only the routing header is under test.
     monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
-    monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: "4000000000000040")
+    monkeypatch.setattr(cli_auth, "_token_file_path", lambda: tmp_path / "tokens.json")
+    first = "https://server.example/a"
+    second = "https://server.example/b"
+    cli_auth.store_token(first, "old", "owner", time.time() + 3600, "grant")
+    cli_auth.store_token(second, "other", "other-owner", time.time() + 3600)
+    host = _host(first + "/")
+    assert host._build_connect_headers()["Authorization"] == "Bearer old"
+    cli_auth.store_token(first, "old", "owner", time.time() - 1, "grant")
+    renew = Mock(
+        return_value=httpx.Response(200, json={"access_token": "new", "expires_in": 3600})
+    )
+    monkeypatch.setattr(httpx, "post", renew)
+    assert host._build_connect_headers()["Authorization"] == "Bearer new"
+    assert host._current_auth_token(initialize=False) == "new"
+    assert _host(second)._build_connect_headers()["Authorization"] == "Bearer other"
+    renew.assert_called_once()
+    assert renew.call_args.args == (first + "/oauth/token",)
+    assert renew.call_args.kwargs["data"]["refresh_token"] == "grant"
+    cli_auth.store_token(first, "old", "owner", time.time() - 1, "grant")
+    renew.return_value = httpx.Response(401)
+    with pytest.raises(HostConnectError, match=r"login https://server\.example/a"):
+        host._build_connect_headers()
+    host._ever_connected = True
+    with pytest.raises(HostRetryableConnectionError, match="Could not renew"):
+        host._build_connect_headers()
+    cli_auth.store_token(first, "repaired", "owner", time.time() + 3600)
+    assert host._build_connect_headers()["Authorization"] == "Bearer repaired"
 
-    headers = _host("https://acme.databricks.com/api/2.0/triune")._build_connect_headers()
 
-    assert headers["X-Databricks-Org-Id"] == "4000000000000040"
+@pytest.mark.parametrize("target", ["wss://other.example/team", "/another/tunnel"])
+async def test_tunnel_does_not_replay_headers_on_redirect(target: str) -> None:
+    from triune.host.connect import _HostTunnelConnect
+
+    url = _host("https://server.example/team/")._tunnel_url()
+    assert url == "wss://server.example/team/v1/hosts/host_test_connect/tunnel"
+    connection = _HostTunnelConnect(url)
+    redirect = _invalid_status(307)
+    redirect.response.headers["Location"] = target
+    assert isinstance(connection.process_redirect(redirect), InvalidURI)
+    rejection = _invalid_status(401)
+    assert connection.process_redirect(rejection) is rejection
+
+
+def test_failed_login_lookup_does_not_connect_anonymously(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
+    host = _host()
+    host._auth_token_factory = Mock(side_effect=OSError("private credential details"))
+    host._auth_token_factory_resolved = True
+    with pytest.raises(ConnectionError, match="Could not read") as failure:
+        host._build_connect_headers()
+    assert "private" not in str(failure.value)
+
+
+def test_managed_host_uses_only_its_server_bound_proxy_bearer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
+
+    token_file = tmp_path / "proxy"
+    token_file.write_text("first")
+    monkeypatch.setenv("TRIUNE_HOST_TOKEN", "synthetic-launch-token")
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_FILE", str(token_file))
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_SERVER_URL", "https://server.example/team/")
+    host = _host("https://server.example/team")
+    headers = host._build_connect_headers()
+    assert headers[MANAGED_HOST_TOKEN_HEADER] == "synthetic-launch-token"
+    assert headers["Authorization"] == "Bearer first"
+    token_file.write_text("renewed")
+    assert host._build_connect_headers()["Authorization"] == "Bearer renewed"
+    for other in ("https://server.example/other", "https://other.example/team"):
+        assert "Authorization" not in _host(other)._build_connect_headers()
 
 
 def test_build_connect_headers_retains_auth_factory(
@@ -5775,7 +5692,7 @@ def test_build_connect_headers_retains_auth_factory(
     monkeypatch.delenv("TRIUNE_HOST_TOKEN", raising=False)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", _make_factory)
 
-    host = _host("https://app.example.databricksapps.com")
+    host = _host("https://server.example.test/team")
     first = host._build_connect_headers()
     second = host._build_connect_headers()
     launch_token = host._current_auth_token(initialize=False)
@@ -5783,7 +5700,7 @@ def test_build_connect_headers_retains_auth_factory(
     assert first["Authorization"] == "Bearer warm-host-token"
     assert second["Authorization"] == "Bearer warm-host-token"
     assert launch_token == "warm-host-token"
-    assert factory_builds == ["https://app.example.databricksapps.com"]
+    assert factory_builds == ["https://server.example.test/team"]
     assert token_calls == [1, 1, 1]
 
 
@@ -5834,17 +5751,15 @@ async def test_rejected_host_bearer_rediscovers_repaired_credentials(
 
 
 @pytest.mark.parametrize(
-    ("setting", "workspace_keyed", "self_hosted_keyed"),
-    [(None, True, False), ("0", False, False), ("1", True, True)],
-    ids=["default", "disabled", "opt-in"],
+    ("setting", "keyed"),
+    [(None, False), ("0", False), ("true", False), ("1", True)],
 )
 def test_build_connect_headers_slice_key_for_sharded_hosts(
     monkeypatch: pytest.MonkeyPatch,
     setting: str | None,
-    workspace_keyed: bool,
-    self_hosted_keyed: bool,
+    keyed: bool,
 ) -> None:
-    """Workspace mounts default to sharding, while self-hosted ingress opts in."""
+    """Only explicit opt-in enables routing on any server."""
     import triune.runner._entry as entry_mod
 
     # Isolate the slice-key branch from the bearer/managed-token paths.
@@ -5855,10 +5770,7 @@ def test_build_connect_headers_slice_key_for_sharded_hosts(
         monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", setting)
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
 
-    for url, keyed in (
-        ("https://acme.databricks.com/api/2.0/triune", workspace_keyed),
-        ("http://127.0.0.1:6767", self_hosted_keyed),
-    ):
+    for url in ("https://server.example/team", "http://127.0.0.1:6767"):
         headers = _host(url)._build_connect_headers()
         assert not any(k.endswith("-Slice-Key") and k != "X-Triune-Slice-Key" for k in headers)
         if keyed:
@@ -5870,11 +5782,8 @@ def test_build_connect_headers_slice_key_for_sharded_hosts(
 def test_build_runner_env_carries_host_id() -> None:
     """The runner is told its host id so its tunnel co-locates with the host's.
 
-    The env var carries the host_id whenever one is present, regardless of the
-    server — the runner forwards it to ``databricks_request_headers``, which
-    emits the routing header only on a host-sharded deployment (see
-    ``test_cli_auth.test_databricks_request_headers_slice_key``). With no
-    host_id (a CLI-local runner), the env var is omitted.
+    The header builder gates replica routing on explicit opt-in.
+    A CLI-local runner has no host ID.
     """
     from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
@@ -5891,14 +5800,14 @@ def test_build_runner_env_carries_host_id() -> None:
 
     # Set from host_id on any server (gating lives in the header builder).
     for server_url in (
-        "https://acme.databricks.com/api/2.0/triune",
+        "https://server.example/team",
         "http://127.0.0.1:6767",
     ):
         assert _env(server_url=server_url, host_id="host_x")[RUNNER_SLICE_KEY_ENV_VAR] == "host_x"
 
     # No host (CLI-local runner) → omitted.
     assert RUNNER_SLICE_KEY_ENV_VAR not in _env(
-        server_url="https://acme.databricks.com/api/2.0/triune", host_id=None
+        server_url="https://server.example/team", host_id=None
     )
 
 
@@ -5932,7 +5841,7 @@ async def test_run_retries_on_login_redirect(
 ) -> None:
     """A login-redirect upgrade failure retries with a warning.
 
-    The Databricks Apps OAuth proxy bounces an unauthenticated ``wss://``
+    The reverse proxy bounces an unauthenticated ``wss://``
     upgrade to an ``https://.../authorize`` URL; ``websockets`` then raises
     ``InvalidURI`` because the redirect scheme isn't ws/wss. This can
     happen transiently during server restarts, so the host must retry
@@ -5959,7 +5868,7 @@ async def test_run_retries_on_login_redirect(
     # the single remediation message recommending `triune login <url>`.
     assert any("login page" in r.message for r in caplog.records)
     assert any(
-        "triune login https://app.example.databricks.com" in r.message for r in caplog.records
+        "triune login https://server.example.test/team" in r.message for r in caplog.records
     )
 
 
@@ -5992,7 +5901,7 @@ async def test_login_redirect_prints_warning_to_terminal(
     # regression is back (warning only in the log file).
     assert "login page" in err
     # The exact remedy command, URL included, so the user can copy-paste.
-    assert "triune login https://app.example.databricks.com" in err
+    assert "triune login https://server.example.test/team" in err
 
 
 async def test_fresh_host_fails_loud_after_persistent_login_redirects(
@@ -6019,7 +5928,7 @@ async def test_fresh_host_fails_loud_after_persistent_login_redirects(
     message = str(excinfo.value)
     # The fatal message identifies the auth cause and the exact remedy.
     assert "login page" in message
-    assert "triune login https://app.example.databricks.com" in message
+    assert "triune login https://server.example.test/team" in message
     # 3 = _LOGIN_REDIRECT_FATAL_ATTEMPTS: enough retries to absorb a
     # one-off proxy blip, then fail. 1 would mean the blip
     # tolerance regressed; more (or no raise at all) would mean the
@@ -6061,7 +5970,7 @@ async def test_connected_host_retries_login_redirects_indefinitely(
     """Login redirects after a successful connect never turn fatal.
 
     A host that already authenticated and then gets login redirects is
-    watching a server restart behind the Apps OAuth proxy —
+    watching a server restart behind the login proxy —
     killing it would drop its live runners. It must keep retrying past
     the fresh-host fatal threshold.
     """
@@ -6151,7 +6060,7 @@ async def test_fresh_host_retries_auth_rejection_before_failing_loud(
 ) -> None:
     """A never-connected host retries auth errors before failing loud.
 
-    Databricks OAuth can refresh after daemon start but before a later
+    A stored login can refresh after daemon start but before a later
     tunnel upgrade. The host gets a few attempts, then still raises a
     clear credential failure instead of looping forever.
     """
@@ -6389,12 +6298,11 @@ async def test_auth_rejection_suggests_triune_login(
     """401/403 rejections point the user at ``triune login``.
 
     Both statuses are auth failures the user can resolve by logging in to
-    an accounts/OIDC-mode server (a Databricks profile token may
-    authenticate at the proxy yet be rejected by the server itself). The
+    an accounts/OIDC-mode server. The
     fatal message must name the exact remedy command, including the
     server URL, so the user can copy-paste it.
     """
-    server_url = "https://app.example.databricks.com"
+    server_url = "https://server.example.test/team"
     monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     spy = _ConnectSpy([_invalid_status(status)])
     _patch_connect(monkeypatch, spy)
@@ -6486,7 +6394,6 @@ async def test_reconnect_uses_shorter_handshake_timeout(
     """Only reconnects use the shorter open timeout; cold startup stays tolerant."""
     monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -6505,7 +6412,6 @@ async def test_host_records_accepted_connection_and_disconnect(
     """The host reports lifecycle metrics only after an accepted upgrade."""
     monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
     monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     caplog.set_level(logging.INFO, logger="triune.host.connect")
@@ -6565,7 +6471,6 @@ async def test_host_diagnostics_correlate_real_socket_closes_and_reset_on_reconn
     )
 
     monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     caplog.set_level(logging.INFO, logger="triune.host.connect")
     hellos: list[HostHelloFrame] = []
 
@@ -6755,7 +6660,7 @@ def test_run_host_process_exits_nonzero_on_fatal(
 
     with pytest.raises(SystemExit) as excinfo:
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6786,7 +6691,7 @@ def test_run_host_process_logs_fatal_exit_event(
 
     with pytest.raises(SystemExit):
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6801,7 +6706,7 @@ def test_run_host_process_logs_clean_exit_event(
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
 
     run_host_process(
-        server_url="https://app.example.databricks.com",
+        server_url="https://server.example.test/team",
         config_path=tmp_path / "config.yaml",
     )
 
@@ -6821,7 +6726,7 @@ def test_run_host_process_logs_crash_during_setup(
 
     with pytest.raises(RuntimeError, match="setup exploded"):
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6837,7 +6742,7 @@ async def test_run_host_process_invalid_host_id_exits_actionably(
 
     with pytest.raises(SystemExit) as excinfo:
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6861,7 +6766,7 @@ def test_run_host_process_mirrors_structured_logs_on_foreground_tty(
         return_value=tmp_path / "host.log",
     ) as configure_logging:
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6921,7 +6826,7 @@ def test_run_host_process_prints_to_its_terminal_through_a_writer_thread(
         expected_error = pytest.raises(RuntimeError, match="signal handler restore failed")
     with configure_logging, expected_error:
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -6978,7 +6883,7 @@ def test_run_host_process_announces_session_log_dir_on_start(
     _patch_connect(monkeypatch, _ConnectSpy([asyncio.CancelledError()]))
 
     run_host_process(
-        server_url="https://app.example.databricks.com",
+        server_url="https://server.example.test/team",
         config_path=tmp_path / "config.yaml",
     )
 
@@ -7143,7 +7048,7 @@ async def test_drain_runner_stop_tasks_removes_completed_tasks_before_callbacks(
 async def test_handle_model_options_serves_codex_probe_rows_and_caches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Databricks-routed Codex request is answered by the harness probe.
+    """A Codex request is answered by the harness probe.
 
     The probe rows pass through verbatim with their ids as the routable
     set, and the second request is served from the fingerprint cache —
@@ -7156,8 +7061,7 @@ async def test_handle_model_options_serves_codex_probe_rows_and_caches(
         "resolve_native_codex_launch",
         lambda *, model: codex_native_app_server.NativeCodexLaunch(
             config_overrides=[],
-            model="databricks-gpt-5-4",
-            profile="oss",
+            model="gpt-5.4",
         ),
     )
     probe_calls: list[int] = []
@@ -7212,8 +7116,8 @@ async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
             source="gateway",
             verified=True,
             models=(
-                ModelEntry(id="databricks-claude-sonnet-5", family="claude"),
-                ModelEntry(id="databricks-claude-opus-4-8", family="claude"),
+                ModelEntry(id="custom-claude-sonnet-5", family="claude"),
+                ModelEntry(id="custom-claude-opus-4-8", family="claude"),
             ),
             note="test catalog",
         )
@@ -7229,10 +7133,10 @@ async def test_handle_model_options_serves_claude_sdk_endpoint_listing(
         request_id="req_sdk",
         status="ok",
         models=[
-            {"id": "databricks-claude-sonnet-5", "displayName": "databricks-claude-sonnet-5"},
-            {"id": "databricks-claude-opus-4-8", "displayName": "databricks-claude-opus-4-8"},
+            {"id": "custom-claude-sonnet-5", "displayName": "custom-claude-sonnet-5"},
+            {"id": "custom-claude-opus-4-8", "displayName": "custom-claude-opus-4-8"},
         ],
-        routable_models=["databricks-claude-sonnet-5", "databricks-claude-opus-4-8"],
+        routable_models=["custom-claude-sonnet-5", "custom-claude-opus-4-8"],
     )
     _cleanup_host(host)
 
@@ -7305,7 +7209,6 @@ async def test_model_options_frame_replies_off_the_receive_loop(
         lambda *, model: codex_native_app_server.NativeCodexLaunch(
             config_overrides=[],
             model=None,
-            profile="oss",
         ),
     )
     release_probe = asyncio.Event()
@@ -7435,7 +7338,6 @@ async def test_silent_connect_streak_escalates_and_slows_reconnects(
     monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
     monkeypatch.setattr("triune.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
     monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, None, None, None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -7464,7 +7366,6 @@ async def test_inbound_frame_resets_silent_connect_streak(
     monkeypatch.setattr("triune.host.connect._RECONNECT_CAP_S", 0.0)
     monkeypatch.setattr("triune.host.connect._SILENT_CONNECT_ESCALATE_ATTEMPTS", 3)
     monkeypatch.setattr("triune.host.connect.configured_harness_map", dict)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", dict)
     spy = _ConnectSpy([None, None, 1, None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -7517,18 +7418,14 @@ async def test_capabilities_are_initialized_once_across_reconnects(
 ) -> None:
     """Reconnect handshakes reuse startup metadata instead of rerunning probes."""
     monkeypatch.setattr("triune.host.connect._RECONNECT_BASE_S", 0.0)
-    calls = {"readiness": 0, "gateway": 0}
+    calls = 0
 
     def _readiness() -> dict[str, bool]:
-        calls["readiness"] += 1
+        nonlocal calls
+        calls += 1
         return {"pi": True}
 
-    def _gateway() -> dict[str, bool]:
-        calls["gateway"] += 1
-        return {"codex": True}
-
     monkeypatch.setattr("triune.host.connect.configured_harness_map", _readiness)
-    monkeypatch.setattr("triune.host.connect.gateway_inference_map", _gateway)
     spy = _ConnectSpy([None, None, asyncio.CancelledError()])
     _patch_connect(monkeypatch, spy)
     host = _host()
@@ -7536,7 +7433,7 @@ async def test_capabilities_are_initialized_once_across_reconnects(
     await host.run()
 
     assert spy.call_count == 3
-    assert calls == {"readiness": 1, "gateway": 1}
+    assert calls == 1
 
 
 class _FakeZygote:
@@ -8476,12 +8373,10 @@ async def test_run_reconnects_promptly_after_suspend(
         on_resume(3600.0)  # type: ignore[operator]
         await asyncio.Event().wait()
 
-    import websockets.asyncio.client as ws_client
-
     import triune.runner._entry as entry_mod
 
     monkeypatch.setattr(entry_mod, "_make_auth_token_factory", lambda *, server_url=None: None)
-    monkeypatch.setattr(ws_client, "connect", _connect)
+    monkeypatch.setattr("triune.host.connect._HostTunnelConnect", _connect)
     monkeypatch.setattr("triune.host.connect.watch_for_resume", _fake_watch)
 
     with caplog.at_level(logging.WARNING, logger="triune.host.connect"):
@@ -8586,7 +8481,7 @@ async def test_fatal_upgrade_error_surfaces_server_refusal_body() -> None:
     """
     host = _make_host_process()
     server_reason = (
-        "Invalid host id 'superagent-databricks-host': host ids must be UUIDs. "
+        "Invalid host id 'invalid-host-name': host ids must be UUIDs. "
         "Set TRIUNE_HOST_ID to a UUID (or unset it to have one generated) and reconnect."
     )
     err = host._fatal_upgrade_error(_invalid_status(400, server_reason.encode()))
@@ -10103,7 +9998,7 @@ def test_run_host_process_classifies_how_the_host_ended(
 
     with contextlib.suppress(SystemExit, KeyboardInterrupt):
         run_host_process(
-            server_url="https://app.example.databricks.com",
+            server_url="https://server.example.test/team",
             config_path=tmp_path / "config.yaml",
         )
 
@@ -10145,22 +10040,6 @@ async def test_runner_status_only_exposes_pending_sign_in_for_its_live_launch(
     assert (result.status == "sign_in_pending") is (state == "pending")
     proc.terminate.assert_not_called()
     proc.kill.assert_not_called()
-
-
-async def test_host_publishes_stored_workspace_at_startup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A host's rows carry the recorded workspace id before it ever connects."""
-    from triune.cli_auth import store_databricks_org_id
-
-    server_url = "https://example.databricks.com/api/2.0/triune"
-    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
-    store_databricks_org_id(server_url, "3000000000000003")
-
-    host = _host(server_url)
-
-    assert host._origin_workspace_id == "3000000000000003"
-    assert os.environ[debug_logging.ORIGIN_WORKSPACE_ID_ENV_VAR] == "3000000000000003"
 
 
 async def test_idle_explorer_operations_frames_preserve_grants_and_recovery(

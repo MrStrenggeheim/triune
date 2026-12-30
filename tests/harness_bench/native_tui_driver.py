@@ -35,7 +35,6 @@ from tests.harness_bench.full_server import spawn_triune_server
 from tests.harness_bench.mcp_tools import is_target_triune_mcp_tool
 from tests.harness_bench.profile import BenchProfile
 from tests.harness_bench.runtime_env import (
-    BenchRuntimeEnv,
     bench_creds_skip_reason,
     resolve_bench_env,
 )
@@ -199,7 +198,7 @@ def requires_gateway(profile: BenchProfile) -> bool:
     An own_auth vendor logs its own model in through its CLI, so the resolved
     creds are never consumed — ``_provision`` only routes a model through the
     gateway ``when not vendor.own_auth``. Requiring them anyway skips every
-    own_auth native for a contributor with no Databricks or OpenAI account.
+    own_auth native for a contributor with no gateway credentials.
 
     Callers outside this module use it too, so the rule lives in one place: a
     second copy is a second thing to update when a vendor's auth model changes.
@@ -229,10 +228,8 @@ class NativeTuiDriver:
     transport = "native-tui"
     applied_model_override = False
 
-    def __init__(self, profile: BenchProfile, *, databricks_profile: str | None) -> None:
+    def __init__(self, profile: BenchProfile) -> None:
         self._profile = profile
-        self._db_profile = databricks_profile
-        self._resolved_env: BenchRuntimeEnv | None = None
         self._vendor = native_vendor(profile.harness)
         self._proc: subprocess.Popen[bytes] | None = None
         self._daemon: subprocess.Popen[bytes] | None = None
@@ -244,14 +241,12 @@ class NativeTuiDriver:
         self._policy_hook_disabled_reason: str | None = None
 
     @staticmethod
-    def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+    def unavailable(profile: BenchProfile) -> str | None:
         """Return a skip reason if this driver cannot run *profile*, else None."""
         vendor = native_vendor(profile.harness)
         if vendor is None:
             return f"{profile.harness!r} is not a native-tui harness"
-        creds_skip = bench_creds_skip_reason(
-            databricks_profile, require_gateway=requires_gateway(profile)
-        )
+        creds_skip = bench_creds_skip_reason(profile, require_gateway=requires_gateway(profile))
         if creds_skip is not None:
             return creds_skip
         binary = profile.cli_binary
@@ -303,16 +298,14 @@ class NativeTuiDriver:
         self._base_url = f"http://localhost:{port}"
         binding_token = uuid.uuid4().hex
 
-        self._resolved_env = resolve_bench_env(
-            self._db_profile, require_gateway=not self._vendor.own_auth
-        )
+        resolved = resolve_bench_env(self._profile, require_gateway=not self._vendor.own_auth)
         base_env = {
-            **self._resolved_env.base_env,
+            **resolved.base_env,
             "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token,
         }
         # Triune-credential natives resolve their provider from global config.
         if not self._vendor.own_auth:
-            base_env["TRIUNE_CONFIG_HOME"] = str(self._write_provider_config())
+            base_env["TRIUNE_CONFIG_HOME"] = str(resolved.write_provider_config(self._tmp))
         self._proc = spawn_triune_server(self._tmp, port, base_env, binding_token)
         self._wait_health()
         self._daemon = self._spawn_host_daemon(base_env)
@@ -333,15 +326,6 @@ class NativeTuiDriver:
         created.raise_for_status()
         self._session_id = str(created.json()["id"])
         self._wire_native_forwarder(host_id, workspace)
-
-    def _write_provider_config(self) -> Path:
-        """Write config routing the native vendor through the resolved profile."""
-        config_home = self._tmp / "triune-config"
-        config_home.mkdir(exist_ok=True)
-        profile = self._resolved_env.db_profile if self._resolved_env is not None else None
-        body = f"auth:\n  type: databricks\n  profile: {profile}\n" if profile else "auth: {}\n"
-        (config_home / "config.yaml").write_text(body, encoding="utf-8")
-        return config_home
 
     def _wire_native_forwarder(self, host_id: str, workspace: Path) -> None:
         """Launch the runner and wait for the native forwarder."""

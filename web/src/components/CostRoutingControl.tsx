@@ -85,7 +85,7 @@ export function isSubagentRoutingSession(
   );
 }
 
-// The tier-defining token of Claude model ids ("databricks-claude-haiku-4-5" → "haiku").
+// The tier-defining token of Claude model ids ("claude-haiku-4-5" → "haiku").
 const MODEL_FAMILY_HINTS = ["haiku", "sonnet", "opus"] as const;
 
 /**
@@ -94,7 +94,7 @@ const MODEL_FAMILY_HINTS = ["haiku", "sonnet", "opus"] as const;
  *
  * Lossy is fine — these are glance surfaces, not an audit log.
  *
- * @param model Model id, e.g. `"databricks-claude-haiku-4-5"`.
+ * @param model Model id, e.g. `"claude-haiku-4-5"`.
  * @returns The short display name, e.g. `"haiku"`.
  */
 export function shortModelName(model: string): string {
@@ -102,5 +102,5 @@ export function shortModelName(model: string): string {
   for (const family of MODEL_FAMILY_HINTS) {
     if (lower.includes(family)) return family;
   }
-  return lower.startsWith("databricks-") ? model.slice("databricks-".length) : model;
+  return model;
 }

@@ -11,13 +11,9 @@ from triune.models.model_catalog import ModelEntry
 from triune.models.model_metadata import (
     ModelCapability,
     ModelMetadata,
-    ModelReasoningMetadata,
     ModelWireAPI,
 )
-from triune.models.pi_model_compatibility import (
-    enrich_databricks_model_catalog,
-    pi_model_json_entry,
-)
+from triune.models.pi_model_compatibility import pi_generic_model_json_entry, pi_model_json_entry
 from triune.onboarding.providers import ModelInfo
 
 _REASONING = frozenset({ModelCapability.REASONING})
@@ -39,12 +35,12 @@ def _entry(model_id: str, *, reasoning: bool | None, wire: ModelWireAPI) -> Mode
 @pytest.mark.parametrize(
     ("model_id", "wire"),
     [
-        ("system.ai.gpt-6-luna", ModelWireAPI.OPENAI_RESPONSES),
-        ("system.ai.gemini-3-8-flash", ModelWireAPI.OPENAI_CHAT),
-        ("system.ai.glm-5-3", ModelWireAPI.OPENAI_RESPONSES),
-        ("system.ai.kimi-k3", ModelWireAPI.OPENAI_RESPONSES),
-        ("system.ai.qwen3-next", ModelWireAPI.OPENAI_RESPONSES),
-        ("system.ai.grok-5", ModelWireAPI.OPENAI_CHAT),
+        ("gpt-6-luna", ModelWireAPI.OPENAI_RESPONSES),
+        ("gemini-3-8-flash", ModelWireAPI.OPENAI_CHAT),
+        ("glm-5-3", ModelWireAPI.OPENAI_RESPONSES),
+        ("kimi-k3", ModelWireAPI.OPENAI_RESPONSES),
+        ("qwen3-next", ModelWireAPI.OPENAI_RESPONSES),
+        ("grok-5", ModelWireAPI.OPENAI_CHAT),
     ],
 )
 def test_catalog_reasoning_capability_sets_pi_reasoning_flag(
@@ -59,13 +55,13 @@ def test_catalog_reasoning_capability_sets_pi_reasoning_flag(
 def test_unknown_capability_keeps_vendor_fallbacks() -> None:
     """Without catalog capability data, only DeepSeek and Claude get the flag."""
     deepseek = pi_model_json_entry(
-        _entry("system.ai.deepseek-v4", reasoning=None, wire=ModelWireAPI.OPENAI_CHAT)
+        _entry("deepseek-v4", reasoning=None, wire=ModelWireAPI.OPENAI_CHAT)
     )
     claude = pi_model_json_entry(
-        _entry("system.ai.claude-fable-5-1", reasoning=None, wire=ModelWireAPI.ANTHROPIC_MESSAGES)
+        _entry("claude-fable-5-1", reasoning=None, wire=ModelWireAPI.ANTHROPIC_MESSAGES)
     )
     llama = pi_model_json_entry(
-        _entry("system.ai.llama-4-maverick", reasoning=None, wire=ModelWireAPI.OPENAI_CHAT)
+        _entry("llama-4-maverick", reasoning=None, wire=ModelWireAPI.OPENAI_CHAT)
     )
 
     assert deepseek.get("reasoning") is True
@@ -79,7 +75,7 @@ def test_unknown_capability_keeps_vendor_fallbacks() -> None:
 def test_catalog_unsupported_reasoning_leaves_flag_unset() -> None:
     """A model the catalog marks non-reasoning is written without the flag."""
     entry = pi_model_json_entry(
-        _entry("system.ai.llama-4-maverick", reasoning=False, wire=ModelWireAPI.OPENAI_CHAT)
+        _entry("llama-4-maverick", reasoning=False, wire=ModelWireAPI.OPENAI_CHAT)
     )
 
     assert "reasoning" not in entry
@@ -88,8 +84,8 @@ def test_catalog_unsupported_reasoning_leaves_flag_unset() -> None:
 @pytest.mark.parametrize(
     ("model_id", "wire"),
     [
-        ("databricks-deepseek-v4", ModelWireAPI.OPENAI_CHAT),
-        ("databricks-claude-fable-5-1", ModelWireAPI.ANTHROPIC_MESSAGES),
+        ("deepseek-v4", ModelWireAPI.OPENAI_CHAT),
+        ("claude-fable-5-1", ModelWireAPI.ANTHROPIC_MESSAGES),
     ],
 )
 def test_vendor_floor_keeps_reasoning_flag_despite_catalog(
@@ -106,77 +102,31 @@ def test_vendor_floor_keeps_reasoning_flag_despite_catalog(
     assert entry.get("reasoning") is True
 
 
-@pytest.mark.parametrize("live_efforts", [None, frozenset({"high"})])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d895ee67ddbf4"
+@pytest.mark.parametrize(
+    ("family", "wire", "provider", "expected_api"),
+    [
+        ("claude", None, "triune", "anthropic-messages"),
+        ("openai", "chat", "triune-completions", "openai-completions"),
+        ("openai", "responses", "triune-openai", "openai-responses"),
+    ],
 )
-def test_enriched_live_entry_carries_catalog_reasoning(live_efforts) -> None:
-    """Live capabilities and reasoning details survive catalog enrichment."""
-    live_reasoning = ModelReasoningMetadata(efforts=live_efforts) if live_efforts else None
-    catalog_reasoning = ModelReasoningMetadata(efforts=frozenset({"low"}))
-    live = ModelEntry(
-        id="system.ai.gpt-6-luna",
-        family="openai",
-        metadata=ModelMetadata(
-            supported_capabilities=frozenset({ModelCapability.TOOL_USE}),
-            wire_apis=frozenset({ModelWireAPI.OPENAI_RESPONSES}),
-            reasoning=live_reasoning,
-        ),
-    )
-    catalog = ModelEntry(
-        id="databricks-gpt-6-luna",
-        family="openai",
-        metadata=ModelMetadata(
-            supported_capabilities=_REASONING,
-            context_window=400_000,
-            reasoning=catalog_reasoning,
-        ),
-    )
+def test_sdk_uses_only_the_configured_endpoint(
+    monkeypatch, family, wire, provider, expected_api
+) -> None:
+    from triune.inner.pi_executor import _build_models_json
 
-    (enriched,) = enrich_databricks_model_catalog((live,), (catalog,))
-
-    assert enriched.metadata.supports(ModelCapability.REASONING) is True
-    assert enriched.metadata.supports(ModelCapability.TOOL_USE) is True
-    assert enriched.metadata.reasoning == (live_reasoning or catalog_reasoning)
-    assert enriched.metadata.wire_apis == frozenset({ModelWireAPI.OPENAI_RESPONSES})
-    assert pi_model_json_entry(enriched) == {
-        "id": "system.ai.gpt-6-luna",
-        "input": ["text", "image"],
-        "contextWindow": 400_000,
-        "reasoning": True,
-    }
-
-
-@pytest.mark.parametrize("live_reasoning", [None, False, True])
-@pytest.mark.parametrize("catalog_reasoning", [False, True])
-def test_gateway_catalog_falls_back_to_vendor_metadata(
-    monkeypatch, live_reasoning, catalog_reasoning
-):
-    monkeypatch.setattr(
-        "triune.onboarding.providers.get_models",
-        lambda provider: (
-            [
-                ModelInfo(
-                    name="gpt-6-luna",
-                    provider="openai",
-                    supports_reasoning=catalog_reasoning,
-                    max_input_tokens=400_000,
-                    max_output_tokens=128_000,
-                )
-            ]
-            if provider == "openai"
-            else []
-        ),
+    model = "team/Claude-Sonnet-4-6"
+    endpoint = "https://models.example.test/v1"
+    monkeypatch.setattr("triune.onboarding.providers.find_catalog_models", lambda _: [])
+    config = _build_models_json(
+        token="synthetic", base_urls={family: endpoint}, model=model, openai_wire_api=wire
     )
-    live = _entry(
-        "system.ai.gpt-6-luna", reasoning=live_reasoning, wire=ModelWireAPI.OPENAI_RESPONSES
-    )
-    expected = catalog_reasoning if live_reasoning is None else live_reasoning
-    (enriched,) = enrich_databricks_model_catalog((live,), ())
-    assert enriched.metadata.supports(ModelCapability.REASONING) is expected
-    assert enriched.metadata.context_window == 400_000
-    assert enriched.metadata.wire_apis == live.metadata.wire_apis
-    assert (pi_model_json_entry(enriched).get("reasoning") is True) is expected
+    assert list(config["providers"]) == [provider]
+    selected = config["providers"][provider]
+    assert selected["api"] == expected_api
+    assert selected["baseUrl"] == endpoint
+    assert [entry["id"] for entry in selected["models"]] == [model]
+    assert "thinkingLevelMap" not in selected["models"][0]
 
 
 @pytest.mark.parametrize("reasoning", [True, False, None])
@@ -184,8 +134,6 @@ def test_gateway_catalog_falls_back_to_vendor_metadata(
 def test_generic_model_metadata_preserves_capability_and_limit_precedence(
     monkeypatch: pytest.MonkeyPatch, reasoning: bool | None, configured_limits: bool
 ) -> None:
-    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
-
     catalog = ModelInfo(
         name="custom-reasoning-model",
         provider="openai",
@@ -208,8 +156,6 @@ def test_generic_model_metadata_preserves_capability_and_limit_precedence(
 def test_generic_model_catalog_outage_keeps_existing_fallbacks(
     monkeypatch: pytest.MonkeyPatch, model: str
 ) -> None:
-    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
-
     def unavailable(_):
         raise OSError("catalog unavailable")
 
@@ -221,8 +167,6 @@ def test_generic_model_catalog_outage_keeps_existing_fallbacks(
 
 
 def test_generic_catalog_programming_errors_surface(monkeypatch):
-    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
-
     def invalid(_):
         raise TypeError("invalid catalog implementation")
 
@@ -233,8 +177,6 @@ def test_generic_catalog_programming_errors_surface(monkeypatch):
 
 @pytest.mark.parametrize("other_reasoning", [False, None])
 def test_generic_model_ambiguous_catalog_does_not_guess_capability(monkeypatch, other_reasoning):
-    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
-
     monkeypatch.setattr(
         "triune.onboarding.providers.find_catalog_models",
         lambda _: [
@@ -257,36 +199,40 @@ def test_generic_model_ambiguous_catalog_does_not_guess_capability(monkeypatch, 
 
 
 @pytest.mark.parametrize(
-    ("model", "requires_thinking", "adaptive"),
+    ("model", "adaptive"),
     [
-        ("system.ai.claude-opus-5-5", True, True),
-        ("databricks-claude-sonnet-5-5", True, True),
-        ("claude-fable-5-1", True, True),
-        ("anthropic/claude-opus-5-5", True, True),
-        ("system.ai.claude-opus-5-5[1m]", True, True),
-        ("anthropic/Claude-Sonnet-5-5[1M]", True, True),
-        ("claude-opus-5-5-20261001", True, True),
-        ("us.anthropic.claude-opus-5-5", True, True),
-        ("us.anthropic.claude-opus-5-5-20261001-v1:0", True, True),
-        ("claude-sonnet-4-6", False, True),
-        ("system.ai.claude-opus-5", False, True),
-        ("claude-haiku-4-5", False, False),
-        ("us.anthropic.claude-haiku-4-5-20251001-v1:0", False, False),
-        ("databricks-claude-opus-4-5", False, False),
-        ("claude-sonnet-4-5[1m]", False, False),
-        ("system.ai.claude-haiku-5-5", False, None),
-        ("system.ai.claude-opus-5-50", False, None),
-        ("claude-opus-5-5-custom", False, None),
+        ("claude-opus-5-5", True),
+        ("claude-sonnet-5-5", True),
+        ("claude-fable-5-1", True),
+        ("anthropic/claude-opus-5-5", True),
+        ("claude-opus-5-5[1m]", True),
+        ("anthropic/Claude-Sonnet-5-5[1M]", True),
+        ("claude-opus-5-5-20261001", True),
+        ("us.anthropic.claude-opus-5-5", True),
+        ("us.anthropic.claude-opus-5-5-20261001-v1:0", True),
+        ("claude-sonnet-4-6", True),
+        ("claude-opus-5", True),
+        ("claude-haiku-4-5", False),
+        ("us.anthropic.claude-haiku-4-5-20251001-v1:0", False),
+        ("claude-opus-4-5", False),
+        ("claude-sonnet-4-5[1m]", False),
+        ("claude-haiku-5-5", None),
+        ("claude-opus-5-50", None),
+        ("claude-opus-5-5-custom", None),
     ],
 )
 @pytest.mark.parametrize("catalog_available", [False, True])
 def test_native_and_sdk_agree_on_anthropic_thinking(
-    model, requires_thinking, adaptive, catalog_available
+    monkeypatch, model, adaptive, catalog_available
 ):
     from triune.harnesses.pi_native.credentials import PiProviderConfig
     from triune.inner.pi_executor import _build_models_json
 
-    catalog = ModelEntry(id=model, family="claude", metadata=ModelMetadata(context_window=1000000))
+    catalog = ModelInfo(name=model, provider="anthropic", max_input_tokens=1_000_000)
+    monkeypatch.setattr(
+        "triune.onboarding.providers.find_catalog_models",
+        lambda _: [catalog] if catalog_available else [],
+    )
     native = PiProviderConfig(
         provider_id="triune",
         api="anthropic-messages",
@@ -294,35 +240,32 @@ def test_native_and_sdk_agree_on_anthropic_thinking(
         api_key="synthetic",
         auth_header=True,
         model=model,
-        extra_models=[pi_model_json_entry(catalog)] if catalog_available else [],
+        extra_models=[pi_generic_model_json_entry(model)],
     ).to_models_config()["providers"]["triune"]
     sdk = _build_models_json(
-        "https://gateway.example",
-        "synthetic",
-        {"claude": "https://gateway.example/anthropic"},
+        token="synthetic",
+        base_urls={"claude": "https://gateway.example/anthropic"},
         model=model,
-        catalog_models=[catalog] if catalog_available else [],
-    )["providers"]["databricks-anthropic"]
+    )["providers"]["triune"]
     assert native["compat"]["forceAdaptiveThinking"] is True
     assert "forceAdaptiveThinking" not in sdk.get("compat", {})
     for provider in (native, sdk):
         entry = next(row for row in provider["models"] if row["id"] == model)
         assert entry.get("compat", {}).get("forceAdaptiveThinking") is adaptive
-        assert entry.get("thinkingLevelMap") == ({"off": None} if requires_thinking else None)
-        if requires_thinking:
-            assert entry["reasoning"] is True
-        if catalog_available:
-            assert entry["contextWindow"] == 1000000
+        assert "thinkingLevelMap" not in entry
+        assert entry["reasoning"] is True
+        assert entry.get("contextWindow") == (1_000_000 if catalog_available else None)
 
 
 @pytest.mark.parametrize(
     ("wire_api", "provider_name"),
-    [("chat", "databricks-completions"), ("responses", "databricks-openai")],
+    [("chat", "triune-completions"), ("responses", "triune-openai")],
 )
-def test_openai_compatible_claude_keeps_off_available(wire_api, provider_name):
+def test_openai_compatible_claude_keeps_off_available(monkeypatch, wire_api, provider_name):
     from triune.harnesses.pi_native.credentials import PiProviderConfig
     from triune.inner.pi_executor import _build_models_json
-    from triune.models.pi_model_compatibility import pi_generic_model_json_entry
+
+    monkeypatch.setattr("triune.onboarding.providers.find_catalog_models", lambda _: [])
 
     model = "claude-opus-5-5"
     native = PiProviderConfig(
@@ -335,9 +278,8 @@ def test_openai_compatible_claude_keeps_off_available(wire_api, provider_name):
         extra_models=[pi_generic_model_json_entry(model)],
     ).to_models_config()["providers"]["triune"]
     sdk = _build_models_json(
-        "https://gateway.example",
-        "synthetic",
-        {"openai": "https://gateway.example/v1"},
+        token="synthetic",
+        base_urls={"openai": "https://gateway.example/v1"},
         model=model,
         openai_wire_api=wire_api,
     )["providers"][provider_name]

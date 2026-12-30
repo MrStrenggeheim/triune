@@ -19,9 +19,9 @@ from tests.e2e_ui.start_session.test_start_session import (
     _run_in_fresh_loop,
 )
 
-_MODEL_ID = "astra-catalog-entry"
-_WIRE_MODEL = "system.ai.gpt-6-astra"
-_DISPLAY_NAME = "GPT-6 Astra"
+_MODEL_ID = "mini-catalog-entry"
+_WIRE_MODEL = "gpt-5.4-mini"
+_DISPLAY_NAME = "GPT-5.4 Mini"
 _MODEL_OPTIONS = [
     {"id": "gpt-default", "model": "gpt-default", "displayName": "GPT Default", "isDefault": True},
     {"id": _MODEL_ID, "model": _WIRE_MODEL, "displayName": _DISPLAY_NAME},

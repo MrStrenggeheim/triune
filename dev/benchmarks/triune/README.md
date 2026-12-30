@@ -18,9 +18,8 @@ work, with a same-runner base-versus-PR gate and nightly JSON artifacts.
 
 By default the server boots a fresh, empty SQLite DB, which gives best-case
 numbers that don't move with load. For meaningful results, point it at a
-**pre-seeded corpus** (`seed.py`) and, ideally, at **Postgres** — production
-runs on Databricks Lakebase (Postgres), whose per-query round-trip + pooling
-cost SQLite doesn't have. See *Seeding* and *Backends* below.
+**pre-seeded corpus** (`seed.py`) and use the same database backend as the deployment you want to measure.
+See *Seeding* and *Backends* below.
 
 ## Run it
 
@@ -266,10 +265,8 @@ that a schema change hasn't broken seeding.
 backend.
 
 - **SQLite** (default) — in-process; fast, but not prod-representative.
-- **Postgres** — `postgresql+psycopg://user@host:5432/db` (the fully-qualified
-  `+psycopg` form; the server CLI does not normalize a bare `postgresql://`).
-  Requires `psycopg[binary]` (the `databricks` extra). Matches prod's
-  round-trip/pooling profile. Stand up a local one with
+- **PostgreSQL** — Use `postgresql+psycopg://user@host:5432/db` with the `postgres` extra.
+  Start an isolated instance with
   `docker run -e POSTGRES_PASSWORD=… -p 5432:5432 postgres:16`.
 - **MySQL** — `mysql+mysqldb://user@host:3306/db`. Requires the `mysqlclient`
   driver (`pip install mysqlclient`, which needs the `libmysqlclient-dev`
@@ -277,21 +274,11 @@ backend.
   runs on Postgres. Stand up a local one with
   `docker run -e MYSQL_ROOT_PASSWORD=… -e MYSQL_DATABASE=benchdb -p 3306:3306 mysql:8.0`.
 
-## Output → Databricks → dashboard
+## Benchmark output
 
-The harness writes JSON only. Storage and charting live in Databricks:
-
-```
-run.py --output bench.json   →   GitHub Actions artifact   →   Databricks notebook (ETL)   →   Delta table   →   AI/BI dashboard
-        (this repo)                    (CI, follow-up)              (workspace, yours)
-```
-
-The repo's contract is the **JSON schema** below. A workspace notebook (owned
-outside this repo, modeled on MLflow's gateway ETL) pulls the CI artifacts via
-the GitHub API, flattens each run's `summary` + `runs` + metadata, and
-`saveAsTable`s into a Delta table the dashboard reads. `sample_output.json` is a
-committed, faithful example so the notebook can be written against a real
-document without running the harness.
+Use `--output bench.json` to save summary statistics, individual runs and metadata.
+The workflow stores the JSON as a GitHub Actions artifact.
+Use `sample_output.json` to test a report reader locally.
 
 ### JSON schema (`schema.py`, `SCHEMA_VERSION`)
 

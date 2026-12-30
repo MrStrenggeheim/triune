@@ -108,11 +108,10 @@ def ensure_repl_test_theme_env(env: Mapping[str, str]) -> dict[str, str]:
     The helper writes to ``TRIUNE_CONFIG_HOME`` when provided, matching the
     application resolver, and otherwise uses the isolated ``HOME``. Existing
     config such as mock auth settings is preserved. When the caller inherits
-    the developer's real ``HOME``, the helper creates a temporary home and
-    symlinks Databricks auth files back so profile-based harnesses authenticate.
+    the developer's real HOME, the helper creates an isolated home.
 
     :param env: Base subprocess environment, e.g. the
-        ``triune_credentials_env`` fixture.
+        ``mock_credentials_env`` fixture.
     :returns: A copy of *env* whose effective config contains ``tui.theme``.
     """
     prepared = dict(env)
@@ -121,9 +120,6 @@ def ensure_repl_test_theme_env(env: Mapping[str, str]) -> dict[str, str]:
     if requested_home == real_home:
         home = Path(mkdtemp(prefix="triune-e2e-home-"))
         atexit.register(shutil.rmtree, home, ignore_errors=True)
-        _link_if_exists(real_home / ".databrickscfg", home / ".databrickscfg")
-        _link_if_exists(real_home / ".databricks", home / ".databricks")
-        _link_if_exists(real_home / ".config" / "databricks", home / ".config" / "databricks")
         prepared["HOME"] = str(home)
     else:
         home = requested_home
@@ -135,24 +131,6 @@ def ensure_repl_test_theme_env(env: Mapping[str, str]) -> dict[str, str]:
     ) / "config.yaml"
     save_user_config(UserConfig(theme="light"), config_path)
     return prepared
-
-
-def _link_if_exists(source: Path, dest: Path) -> None:
-    """
-    Symlink an auth file or directory into an isolated test HOME.
-
-    :param source: Source path under the developer's real home,
-        e.g. ``Path.home() / ".databrickscfg"``.
-    :param dest: Destination path under the temporary test home.
-    :returns: None.
-    """
-    if not source.exists():
-        return
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        dest.symlink_to(source, target_is_directory=source.is_dir())
-    except FileExistsError:
-        return
 
 
 def spawn_triune_run(
@@ -180,12 +158,11 @@ def spawn_triune_run(
         ``triune run --harness ...`` without an explicit
         agent argument.
     :param model: Model override passed via ``--model``, e.g.
-        ``"databricks-gpt-5-mini"``.
+        ``"gpt-5-mini"``.
     :param harness: Harness override passed via ``--harness``,
         e.g. ``"openai-agents"``.
     :param env: Environment dict for the subprocess — supplied
-        by the ``triune_credentials_env`` fixture so PAT
-        and base URL propagate.
+        by the ``mock_credentials_env`` fixture for local model runs.
     :param cwd: Working directory for the subprocess. Must be
         the Triune repo root so YAML ``callable:`` entries
         like ``tests.resources.examples._shared.tool_functions.get_current_time``
@@ -248,9 +225,6 @@ def spawn_triune_run(
         args.extend(["--system-prompt", system_prompt])
     if initial_prompt is not None:
         args.extend(["-p", initial_prompt])
-    # NOTE: the triune CLI no longer accepts ``--profile``; Databricks
-    # routing for spawned CLIs comes from the ``auth:`` block written into
-    # the isolated ``TRIUNE_CONFIG_HOME`` by ``triune_credentials_env``.
     spawn_env = ensure_repl_test_theme_env(env)
     return pexpect.spawn(
         command,

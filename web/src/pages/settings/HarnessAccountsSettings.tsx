@@ -48,13 +48,12 @@ export function canAddProfile(
   return host.status === "online" && !needsSetup(host, harness) && !error && !loading;
 }
 
-function accountStatus(source: LocalAccount, harness: HarnessAccountHarness, setup: boolean) {
+function accountStatus(source: LocalAccount, setup: boolean) {
   const { host, account, accountId, signedIn } = source;
   if (host.status !== "online") return host.status === "offline" ? "Offline" : "Unavailable";
   if (setup) return "Setup required";
   if (accountId !== null && !account && !source.loading && !source.error)
     return "Profile unavailable";
-  if (accountId === null && host.gateway_inference?.[harness]) return "Gateway configured";
   if (signedIn === null) return "Sign-in unknown";
   return signedIn ? "Signed in" : "Not signed in";
 }
@@ -90,7 +89,7 @@ export function AccountLine({
   const canCheck =
     accountId === null ? source.machineSignedIn !== undefined : !!account && canPromote;
   const setup = needsSetup(host, harness) && !canCheck;
-  const status = removed ? "Machine removed" : accountStatus(source, harness, setup);
+  const status = removed ? "Machine removed" : accountStatus(source, setup);
   const verified = status === "Signed in";
 
   async function star() {

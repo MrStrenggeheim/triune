@@ -65,6 +65,99 @@ async function probe(body: unknown) {
   return resolveServerInfo();
 }
 
+describe("shared server discovery", () => {
+  it.each(["network", "503"])("shares one retry after a transient %s failure", async (failure) => {
+    const api = await import("./capabilities");
+    if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    else fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    fetchMock.mockResolvedValueOnce(Response.json({ durable_message_queue: true }));
+    const first = api.resolveServerInfo();
+    const concurrent = api.resolveServerInfo();
+    expect(api.getCachedServerInfo()).toBeNull();
+    const pending = api.pendingServerInfoProbe();
+    const result = await first;
+    expect(result.durable_message_queue).toBe(true);
+    expect(await concurrent).toBe(result);
+    expect(await pending).toBe(result);
+    expect(await api.resolveServerInfo()).toBe(result);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].signal).toBeDefined();
+  });
+
+  it.each([301, 302, 307, 401, 403, 404, 429, 501])("does not retry HTTP %i", async (status) => {
+    const api = await import("./capabilities");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status }));
+    expect(await api.resolveServerInfo()).toBe(api.FALLBACK_SERVER_INFO);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/v1/info", { redirect: "manual" });
+  });
+
+  it.each(["bad JSON", "old server", "offline", "abort", "mobile redirect"])(
+    "does not retry %s",
+    async (scenario) => {
+      const api = await import("./capabilities");
+      if (scenario === "bad JSON") fetchMock.mockResolvedValueOnce(new Response("{"));
+      if (scenario === "old server") fetchMock.mockResolvedValueOnce(Response.json({}));
+      if (scenario === "offline") {
+        vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+        fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+      }
+      if (scenario === "abort") fetchMock.mockRejectedValueOnce(new DOMException("", "AbortError"));
+      if (scenario === "mobile redirect") {
+        vi.spyOn(await import("./nativeBridge"), "isMobileStoreRelease").mockReturnValue(true);
+        fetchMock.mockRejectedValueOnce(new TypeError("redirect blocked"));
+      }
+      expect((await api.resolveServerInfo()).durable_message_queue).toBeFalsy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not retry a transient status reached through a host redirect", async () => {
+    const api = await import("./capabilities");
+    const redirected = new Response(null, { status: 503 });
+    Object.defineProperty(redirected, "redirected", { value: true });
+    fetchMock.mockResolvedValueOnce(redirected);
+    expect(await api.resolveServerInfo()).toBe(api.FALLBACK_SERVER_INFO);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("caches the fallback after two failures", async () => {
+    const api = await import("./capabilities");
+    fetchMock.mockResolvedValue(new Response(null, { status: 502 }));
+    expect(await api.resolveServerInfo()).toBe(api.FALLBACK_SERVER_INFO);
+    expect(await api.resolveServerInfo()).toBe(api.FALLBACK_SERVER_INFO);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders on the original boot deadline while the shared probe is pending", async () => {
+    const api = await import("./capabilities");
+    const { createBootServerInfo, SERVER_INFO_OFFLINE_FALLBACK } =
+      await import("./bootCapabilities");
+    vi.useFakeTimers();
+    try {
+      let finish!: (response: Response) => void;
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          setTimeout(resolve, 1200, new Response(null, { status: 504 }));
+        }),
+      );
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const boot = createBootServerInfo(api.resolveServerInfo());
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await boot.initial).toBe(SERVER_INFO_OFFLINE_FALLBACK);
+      expect(api.getCachedServerInfo()).toBeNull();
+      finish(Response.json({ durable_message_queue: true }));
+      expect((await boot.settled).durable_message_queue).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("sandboxProviderOptions", () => {
   it("yields one entry per configured provider, in order", () => {
     // The order the operator configured is the order the user sees.

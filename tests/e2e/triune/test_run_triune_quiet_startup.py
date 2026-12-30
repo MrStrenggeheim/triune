@@ -7,7 +7,7 @@ responses, so mock credentials suffice.
 
 **What breaks if this fails:**
 - ``_quiet_triune_server_logging`` stops suppressing DBOS /
-  alembic / mlflow loggers.
+  database loggers.
 - A new chatty dependency gets pulled in during ``create_app``.
 """
 

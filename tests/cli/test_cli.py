@@ -204,12 +204,12 @@ def test_wrapper_guard_blocks_naked_call_end_to_end() -> None:
     """With the toggle set, a naked call is refused before any CLI dispatch."""
     result = _run_entrypoint(
         "--help",
-        env={REQUIRE_WRAPPER_ENV: "1", WRAPPER_COMMAND_ENV: "isaac triune"},
+        env={REQUIRE_WRAPPER_ENV: "1", WRAPPER_COMMAND_ENV: "wrapper triune"},
     )
 
     assert result.returncode == 2
     assert "running `triune` directly is disabled" in result.stderr
-    assert "`isaac triune`" in result.stderr
+    assert "`wrapper triune`" in result.stderr
     # The block short-circuits before click renders help.
     assert "Usage: python -m triune" not in result.stdout
 
@@ -223,7 +223,7 @@ def test_wrapper_guard_bypass_reaches_cli_end_to_end() -> None:
         "--help",
         env={
             REQUIRE_WRAPPER_ENV: "1",
-            WRAPPER_COMMAND_ENV: "isaac triune",
+            WRAPPER_COMMAND_ENV: "wrapper triune",
             WRAPPER_BYPASS_ENV: "1",
         },
     )
@@ -260,18 +260,18 @@ def test_removed_ad_hoc_detection(argv: list[str], expected: bool) -> None:
 
 def test_wrapper_guard_inactive_when_toggle_unset() -> None:
     """No block without the opt-in toggle, whatever else is set."""
-    assert _wrapper_guard_error({WRAPPER_COMMAND_ENV: "isaac triune"}, "triune") is None
+    assert _wrapper_guard_error({WRAPPER_COMMAND_ENV: "wrapper triune"}, "triune") is None
 
 
 def test_wrapper_guard_blocks_naked_call_and_suggests_redirect() -> None:
     """A naked call is refused with the configured redirect command."""
-    env = {REQUIRE_WRAPPER_ENV: "1", WRAPPER_COMMAND_ENV: "isaac triune"}
+    env = {REQUIRE_WRAPPER_ENV: "1", WRAPPER_COMMAND_ENV: "wrapper triune"}
 
     message = _wrapper_guard_error(env, "triune")
 
     assert message is not None
     assert "running `triune` directly is disabled" in message
-    assert "`isaac triune`" in message
+    assert "`wrapper triune`" in message
     assert f"set {WRAPPER_BYPASS_ENV}=1" in message
 
 
@@ -288,7 +288,7 @@ def test_wrapper_guard_bypass_passes_through() -> None:
     """The wrapper's bypass token lets the wrapped call proceed."""
     env = {
         REQUIRE_WRAPPER_ENV: "1",
-        WRAPPER_COMMAND_ENV: "isaac triune",
+        WRAPPER_COMMAND_ENV: "wrapper triune",
         WRAPPER_BYPASS_ENV: "1",
     }
 
@@ -608,6 +608,7 @@ def test_claude_command_resume_binds_session_and_passes_unknown_args(
     """
     captured: dict[str, object] = {}
     monkeypatch.setattr("triune.cli._load_effective_config", dict)
+    monkeypatch.setattr("triune.cli._ensure_backend", lambda server: server)
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.run_claude_native",
         _fake_run_claude_native_capture(captured),
@@ -638,8 +639,7 @@ def test_claude_command_resume_binds_session_and_passes_unknown_args(
     assert captured["extra_args"] == ("--resume", "claude-session", "-p", "say hi")
     # No picker requested when ``--resume`` carries a value.
     assert captured["resume_picker"] is False
-    # Default: Databricks auth is active (``--use-native-config`` not set) —
-    # a True here means the configured provider would be silently skipped.
+    # The configured provider is used unless the caller explicitly opts out.
     assert captured["use_claude_config"] is False
 
 
@@ -786,15 +786,11 @@ def test_claude_command_profile_startup_threads_profiler(
     assert startup_profiler.enabled is True
 
 
-def test_claude_command_use_native_config_bypasses_databricks_auth(
+def test_claude_command_use_native_config_bypasses_configured_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
     ``--use-native-config`` sets ``use_claude_config=True`` in ``run_claude_native``.
-
-    Regression target: if the flag is dropped at the Click parsing
-    seam, ``use_claude_config`` stays ``False`` and Databricks/ucode
-    auth is injected even when the user explicitly opted out.
     """
     captured: dict[str, object] = {}
     monkeypatch.setattr("triune.cli._load_effective_config", dict)
@@ -1070,7 +1066,7 @@ def test_codex_cli_persists_raw_args_not_config_merged(
     """The codex CLI persists RAW pass-through. ``harness.codex-native.args`` is
     merged by the daemon runner's native-terminal auto-create (the single merge
     point every launch reaches), not here — merging in both layers wrapped a
-    managed session twice (``isaac codex -- codex -- ...``)."""
+    managed session twice (``wrapper codex -- codex -- ...``)."""
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         "triune.cli._load_effective_config",
@@ -2121,7 +2117,7 @@ def test_bundled_agent_remote_server_flag_skips_brain_reroute(
     dispatch = Mock()
     monkeypatch.setattr("triune.cli._dispatch_run", dispatch)
 
-    result = CliRunner().invoke(cli, ["polly", "--server", "https://example.databricksapps.com"])
+    result = CliRunner().invoke(cli, ["polly", "--server", "https://triune.example.com"])
 
     assert result.exit_code == 0, result.output
     dispatch.assert_called_once()
@@ -2141,7 +2137,7 @@ def test_bundled_agent_configured_remote_server_skips_brain_reroute(
     isolate_provider_resolution(monkeypatch, tmp_path)
     monkeypatch.setattr(
         "triune.cli._load_effective_config",
-        lambda: {"server": "https://example.databricksapps.com"},
+        lambda: {"server": "https://triune.example.com"},
     )
     _write_isolated_provider_config(
         tmp_path,
@@ -2262,9 +2258,32 @@ def test_start_cli_runner_process_uses_token_bound_runner_id(
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    server_only = {
+        "TRIUNE_ACCOUNTS_COOKIE_SECRET",
+        "TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD",
+        "TRIUNE_ADMIN_CREDENTIALS_PATH",
+        "TRIUNE_DEVICE_CLIENT_SECRET",
+        "TRIUNE_GITHUB_APP_CLIENT_SECRET",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY_PATH",
+        "TRIUNE_HOST_TOKEN",
+        "TRIUNE_MACHINE_CLIENT_SECRET_HASH",
+        "TRIUNE_MCP_OAUTH_STATE_SECRET",
+        "TRIUNE_OIDC_CLIENT_SECRET",
+        "TRIUNE_OIDC_COOKIE_SECRET",
+        "TRIUNE_RUNNER_TUNNEL_TOKEN",
+        "TRIUNE_VAPID_PRIVATE_KEY",
+    }
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-provider")
+    monkeypatch.setenv("CUSTOM_PROVIDER_SECRET", "synthetic-custom")
+    overrides = dict.fromkeys(server_only, "synthetic-override")
+    overrides[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] = "stale-binding"
+    overrides["OPENAI_BASE_URL"] = "https://provider.invalid/v1"
     runner = _start_cli_runner_process(
-        server_url="https://example.databricksapps.com",
+        server_url="https://triune.example.com",
         workspace_cwd=workspace,
+        extra_env=overrides,
     )
 
     expected_runner_id = token_bound_runner_id("bind-token")
@@ -2273,7 +2292,12 @@ def test_start_cli_runner_process_uses_token_bound_runner_id(
     env = captured["env"]
     assert isinstance(env, dict)
     assert env[RUNNER_ID_ENV_VAR] == expected_runner_id
-    assert "TRIUNE_RUNNER_TUNNEL_TOKEN" not in env
+    assert server_only.isdisjoint(env)
+    assert server_only.issubset(overrides)
+    assert env["SHELL"] == "/bin/sh"
+    assert env["OPENAI_API_KEY"] == "synthetic-provider"
+    assert env["CUSTOM_PROVIDER_SECRET"] == "synthetic-custom"
+    assert env["OPENAI_BASE_URL"] == "https://provider.invalid/v1"
     assert env[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] == "bind-token"
     assert env[RUNNER_PARENT_PID_ENV_VAR] == str(os.getpid())
     assert env[RUNNER_WORKSPACE_ENV_VAR] == str(workspace.resolve())
@@ -2566,6 +2590,34 @@ def test_server_preserves_explicit_builtin_agent_through_startup(
     assert observed["spec"].description == "Explicitly registered bundle."
 
 
+@pytest.mark.parametrize(
+    "config,reason",
+    [
+        ({"auth": {"type": "retired", "profile": "secret"}}, "Unsupported authentication"),
+        ({"providers": {"old": {"kind": "gateway", "profile": "secret"}}}, "profile"),
+        ({"routing": {"provider": "external", "profile": "secret"}}, "routing.profile"),
+        ({"routing": {"provider": "retired"}}, "routing.provider"),
+        ({"routing": {"provider": "external"}}, "base_url"),
+        ({"llm": {"model": "openai/gpt-4o", "profile": "secret"}}, "llm.profile"),
+        ({"artifact_location": "remote:/private/secret"}, "artifact_location"),
+    ],
+)
+def test_incompatible_server_config_fails_before_bind_or_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: dict[str, object], reason: str
+) -> None:
+    config_path = tmp_path / "server.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    bind = Mock()
+    monkeypatch.setattr("triune.cli._bind_server_listener", bind)
+    result = CliRunner().invoke(cli, ["server", "-c", str(config_path), "--port", "0"])
+    assert result.exit_code == 1, result.output
+    assert reason in result.output
+    assert "secret" not in result.output
+    bind.assert_not_called()
+    assert not (tmp_path / "data" / "chat.db").exists()
+
+
 def test_server_explicit_config_overrides_triune_config_env(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -2608,6 +2660,55 @@ def test_server_explicit_config_overrides_triune_config_env(
     assert result.exit_code == 0, result.output
     assert captured["config"] == str(explicit.resolve())
     bind_probe.assert_called_once_with("127.0.0.1", 44771)
+
+
+def test_server_env_policy_reaches_oidc_admission(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Run real server construction with synthetic OIDC endpoints and no network listener."""
+    import uvicorn.server
+
+    from triune.server.routes import auth
+
+    path = tmp_path / "server.yaml"
+    path.write_text("allowed_domains: [team.invalid]\n")
+    monkeypatch.setenv("TRIUNE_CONFIG", str(path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TRIUNE_ADMIN_LIST_PATH", str(tmp_path / "admins"))
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "oidc")
+    monkeypatch.setenv("TRIUNE_AUTH_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_LOCAL_SINGLE_USER", "0")
+    for key in list(os.environ):
+        if key.startswith("TRIUNE_OIDC_"):
+            monkeypatch.delenv(key)
+    for key, value in {
+        "ISSUER": "https://id.invalid",
+        "CLIENT_ID": "fixture",
+        "CLIENT_SECRET": "private-fixture",
+        "COOKIE_SECRET": "ab" * 32,
+        "REDIRECT_URI": "https://server.invalid/auth/callback",
+        "AUTHORIZATION_ENDPOINT": "https://id.invalid/authorize",
+        "TOKEN_ENDPOINT": "https://id.invalid/token",
+        "JWKS_URI": "https://id.invalid/keys",
+        "ALLOWED_DOMAINS_PATH": str(tmp_path / "domains"),
+    }.items():
+        monkeypatch.setenv("TRIUNE_OIDC_" + key, value)
+    policies = []
+    policy_type = auth.OidcAdmissionPolicy
+
+    def capture_policy(**kwargs):
+        policies.append(policy_type(**kwargs))
+        return policies[-1]
+
+    monkeypatch.setattr(auth, "OidcAdmissionPolicy", capture_policy)
+    monkeypatch.setattr("triune.cli._bind_server_listener", lambda *_: contextlib.nullcontext())
+    monkeypatch.setattr(uvicorn.server.Server, "run", Mock())
+    result = CliRunner().invoke(cli, ["server", "--port", "44771", "--no-open"])
+    assert result.exit_code == 0, result.exception or result.output
+    assert "private-fixture" not in result.output
+    assert len(policies) == 1
+    assert policies[0].is_admitted("member@team.invalid")
+    assert not policies[0].is_admitted("other@outside.invalid")
 
 
 @pytest.mark.parametrize("authority", [False, 123, [], {}, "", " ", "x" * 129])
@@ -3079,31 +3180,21 @@ def test_expand_config_expands_executor_auth_api_key(
     assert raw["executor"]["auth"]["type"] == "api_key"
 
 
-def test_expand_config_leaves_databricks_auth_untouched(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    ``executor.auth`` with a non-``api_key`` type is not expanded.
-
-    A ``type: databricks`` auth block carries a profile name, not a
-    secret value — expanding it would be wrong (and there is no
-    ``api_key`` to resolve). ``changed`` stays ``False`` so the file
-    is bundled as-is.
-    """
+def test_expand_config_leaves_provider_reference_untouched() -> None:
     from triune.spec import expand_env_vars
 
     raw: dict[str, Any] = {
         "spec_version": 1,
         "executor": {
             "type": "triune",
-            "auth": {"type": "databricks", "profile": "my-profile"},
+            "auth": {"type": "provider", "name": "team"},
         },
     }
     changed = _expand_config_env_vars(raw, expand_env_vars)
 
     # No secret-bearing field present → nothing expanded.
     assert changed is False
-    assert raw["executor"]["auth"] == {"type": "databricks", "profile": "my-profile"}
+    assert raw["executor"]["auth"] == {"type": "provider", "name": "team"}
 
 
 def test_expand_config_no_env_vars_returns_false() -> None:
@@ -4096,7 +4187,7 @@ def test_preregister_agent_accepts_triune_yaml_file(tmp_path: Path) -> None:
                 "name": "hello-world",
                 "prompt": "hi",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4",
+                    "model": "claude-sonnet-4",
                     "harness": "claude-sdk",
                 },
             },
@@ -4139,7 +4230,7 @@ def test_preregister_agent_stored_tarball_rehydrates(tmp_path: Path) -> None:
                 "name": "supervisor-probe",
                 "prompt": "probe",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4",
+                    "model": "claude-sonnet-4",
                     "harness": "claude-sdk",
                 },
             },
@@ -4167,7 +4258,7 @@ def test_materialize_harness_launcher_file_writes_triune_yaml() -> None:
     """No-AGENT run materialization writes a standalone Triune YAML file."""
     generated = _materialize_harness_launcher_file(
         harness="claude",
-        model="databricks-claude-sonnet-4-6",
+        model="claude-sonnet-4-6",
         system_prompt="Custom instructions.",
     )
 
@@ -4179,15 +4270,10 @@ def test_materialize_harness_launcher_file_writes_triune_yaml() -> None:
         "prompt": "Custom instructions.",
         "executor": {
             "harness": "claude-sdk",
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
         },
         "os_env": {"type": "caller_process", "sandbox": {"type": "none"}},
     }
-    # The launcher must NEVER bake a Databricks profile into the ad-hoc
-    # spec (the --profile flag was removed): a baked profile would make
-    # _resolve_provider_for_build skip a configured provider and route the
-    # turn through the Databricks gateway. A "profile" key here means the
-    # removed baking behavior came back.
     assert "profile" not in raw["executor"], raw["executor"]
 
 
@@ -4526,81 +4612,71 @@ def test_run_harness_acp_slug_embeds_all_fields(
     assert env["HARNESS_ACP_ENV_PASSTHROUGH"] == "QWEN_API_KEY"
 
 
-def _capture_profile_env_at_dispatch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> dict[str, str | None]:
-    """Patch ``run``'s collaborators and capture ``DATABRICKS_CONFIG_PROFILE``.
-
-    Returns a dict whose ``"value"`` key is set to the env var as seen at
-    ``_dispatch_run`` time — i.e. after ``run`` applies ``--profile``.
-    """
-    seen: dict[str, str | None] = {}
-    monkeypatch.setattr("triune.cli._load_effective_config", dict)
-
-    def _fake_dispatch(**_: object) -> None:
-        seen["value"] = os.environ.get("DATABRICKS_CONFIG_PROFILE")
-
-    monkeypatch.setattr("triune.cli._dispatch_run", _fake_dispatch)
-    return seen
-
-
-def test_run_profile_sets_databricks_config_profile_env(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("command", [[], ["run"]])
+def test_profile_rejected_before_dispatch(
+    monkeypatch: pytest.MonkeyPatch, command: list[str]
 ) -> None:
-    """``--profile`` exports ``DATABRICKS_CONFIG_PROFILE`` for the auth chain.
-
-    The remote-auth paths (``_remote_headers`` / ``_server_auth`` /
-    ``_DatabricksTokenAuth``) resolve credentials through the Databricks SDK's
-    env-based profile selection, so ``run`` must set the env var before
-    dispatch for a headless service-principal ``--server`` login to resolve.
-    """
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    seen = _capture_profile_env_at_dispatch(monkeypatch)
-
+    monkeypatch.setattr("triune.cli._dispatch_run", lambda **kw: pytest.fail("unexpected launch"))
     result = CliRunner().invoke(
-        cli,
-        ["run", "--server", "https://example.com", "--profile", "my-sp", "-p", "hi"],
+        cli, [*command, "--profile", "old", "--server", "https://example.com"]
     )
+    assert result.exit_code == 2, result.output
+    assert "No such option" in result.output and "--profile" in result.output
 
-    assert result.exit_code == 0, result.output
-    assert seen["value"] == "my-sp"
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["sandbox", "auth"],
+        ["sandbox", "create", "--no-auth"],
+        ["host", "enable", "--non-interactive"],
+    ],
+)
+def test_retired_login_switches_are_unknown(command: list[str]) -> None:
+    result = CliRunner().invoke(cli, command)
+    assert result.exit_code == 2, result.output
+    assert "No such" in result.output and command[-1] in result.output
 
 
-def test_bare_run_profile_shorthand_still_selects_databricks_profile(
-    monkeypatch: pytest.MonkeyPatch,
+def test_sandbox_create_validates_before_provisioning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The new root flag must not consume the historical bare-run spelling."""
-    from triune.cli import main
+    from triune import cli_sandbox
+    from triune.onboarding import sandboxes
 
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    seen = _capture_profile_env_at_dispatch(monkeypatch)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "triune",
-            "--profile",
-            "my-sp",
-            "--server",
-            "https://example.com",
-            "-p",
-            "hi",
-        ],
+    launch = Mock()
+    bootstrap = Mock(return_value="sandbox-id")
+    monkeypatch.setattr(cli_sandbox, "get_launcher", launch)
+    monkeypatch.setattr(cli_sandbox, "_require_cli_bootstrap", lambda launcher: launcher)
+    monkeypatch.setattr(cli_sandbox, "_resolve_repo_root", lambda root: tmp_path)
+    monkeypatch.setattr(sandboxes, "bootstrap_sandbox_host", bootstrap)
+    args = ["sandbox", "create", "--provider", "modal", "--server"]
+    server = "https://proxy.example/team"
+    result = CliRunner().invoke(cli, [*args, server + "?o=123"])
+    assert result.exit_code == 1, result.output
+    launch.assert_not_called()
+    bootstrap.assert_not_called()
+    result = CliRunner().invoke(cli, [*args, server + "/"])
+    assert result.exit_code == 0, result.output
+    launch.assert_called_once_with("modal", server_url=server)
+    bootstrap.assert_called_once_with(
+        launch.return_value,
+        sandbox_id=None,
+        sandbox_name=sandboxes.DEFAULT_SANDBOX_NAME,
+        server_url=server,
+        repo_root=tmp_path,
     )
-
-    main()
-
-    assert seen["value"] == "my-sp"
+    assert f"triune login {server}" in result.output
 
 
-def test_global_profiling_coexists_with_run_databricks_profile(
+def test_global_profiling_on_run(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Root profiling and ``run --profile NAME`` keep distinct semantics."""
+    """Root profiling still records a regular run."""
     monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    seen = _capture_profile_env_at_dispatch(monkeypatch)
+    monkeypatch.setattr("triune.cli._load_effective_config", dict)
+    monkeypatch.setattr("triune.cli._dispatch_run", lambda **kw: None)
 
     result = CliRunner().invoke(
         cli,
@@ -4609,57 +4685,15 @@ def test_global_profiling_coexists_with_run_databricks_profile(
             "run",
             "--server",
             "https://example.com",
-            "--profile",
-            "my-sp",
             "-p",
             "hi",
         ],
     )
 
     assert result.exit_code == 0, result.output
-    assert seen["value"] == "my-sp"
     assert "Top Triune call paths" in result.stderr
     profiles = tmp_path / "data" / "profiles"
     assert len(list(profiles.glob("triune-cli-*.prof"))) == 1
-
-
-def test_run_profile_wins_over_preset_env(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An explicit ``--profile`` overrides an ambient ``DATABRICKS_CONFIG_PROFILE``.
-
-    A CLI flag is a stronger signal of intent than an inherited env var; the
-    flag must not be a silent no-op when the env var is already set.
-    """
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "preset")
-    seen = _capture_profile_env_at_dispatch(monkeypatch)
-
-    result = CliRunner().invoke(
-        cli,
-        ["run", "--server", "https://example.com", "--profile", "my-sp", "-p", "hi"],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert seen["value"] == "my-sp"
-
-
-def test_run_without_profile_leaves_preset_env_untouched(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Omitting ``--profile`` preserves an ambient ``DATABRICKS_CONFIG_PROFILE``.
-
-    Users who export the env var themselves keep working without the flag.
-    """
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "preset")
-    seen = _capture_profile_env_at_dispatch(monkeypatch)
-
-    result = CliRunner().invoke(
-        cli,
-        ["run", "--server", "https://example.com", "-p", "hi"],
-    )
-
-    assert result.exit_code == 0, result.output
-    assert seen["value"] == "preset"
 
 
 def test_materialize_harness_launcher_file_kimi_gets_os_env() -> None:
@@ -4697,9 +4731,8 @@ def test_run_without_agent_drops_into_configure_when_unconfigured(
     """
     # Empty config + no detectable provider before/after configure, so the
     # first-run plan resolves to "nothing configured".
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    isolate_provider_resolution(monkeypatch, tmp_path)
     monkeypatch.setattr("triune.cli._load_effective_config", dict)
-    monkeypatch.setattr("triune.cli_config._promote_global_auth_to_provider", Mock())
     monkeypatch.setattr("triune.cli_config._adopt_detected_providers", Mock(return_value=[]))
     monkeypatch.setattr(
         "triune.onboarding.provider_config.default_provider_for_harness",
@@ -4757,7 +4790,7 @@ def test_run_without_agent_claude_alias_dispatches_generated_yaml_headlessly(
             "--harness",
             "claude",
             "--model",
-            "databricks-claude-sonnet-4-6",
+            "claude-sonnet-4-6",
             "--system-prompt",
             "Custom instructions.",
             "--tools",
@@ -4779,7 +4812,7 @@ def test_run_without_agent_claude_alias_dispatches_generated_yaml_headlessly(
         "prompt": "Custom instructions.",
         "executor": {
             "harness": "claude-sdk",
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
         },
         "os_env": {"type": "caller_process", "sandbox": {"type": "none"}},
     }
@@ -4800,7 +4833,7 @@ def _write_default_agent(tmp_path: Path, harness: str) -> str:
     :returns: Absolute path to the written YAML.
     """
     agent = tmp_path / "default_agent.yaml"
-    agent.write_text(f"name: a\nexecutor:\n  harness: {harness}\n  model: databricks-gpt-5-5\n")
+    agent.write_text(f"name: a\nexecutor:\n  harness: {harness}\n  model: gpt-5-5\n")
     return str(agent)
 
 
@@ -5400,7 +5433,7 @@ def test_run_localhost_server_is_still_remote(monkeypatch: pytest.MonkeyPatch) -
     )
 
     assert result.exit_code == 0, result.output
-    assert run_chat.call_args.kwargs["server_url"] == "localhost:8000"
+    assert run_chat.call_args.kwargs["server_url"] == "http://localhost:8000"
 
 
 @pytest.mark.parametrize("alias", ["", "local"])
@@ -5461,7 +5494,7 @@ def test_resolve_server_url_rejects_local_server_aliases(value: str) -> None:
         ("localhost", False),
         ("localhost:8000", False),
         ("http://localhost:6767", False),
-        ("https://example.databricksapps.com", False),
+        ("https://triune.example.com", False),
     ],
 )
 def test_is_local_server_request(value: str | None, expected: bool) -> None:
@@ -5694,11 +5727,11 @@ def test_save_and_load_global_config_round_trips(
     config_path = tmp_path / "config.yaml"
     monkeypatch.setattr("triune.cli._GLOBAL_CONFIG_PATH", config_path)
 
-    _save_global_config({"default_agent": "examples/hello.yaml", "profile": "oss"})
+    _save_global_config({"default_agent": "examples/hello.yaml", "model": "sample"})
     result = _load_global_config()
 
     # Both keys must survive the YAML round-trip intact
-    assert result == {"default_agent": "examples/hello.yaml", "profile": "oss"}
+    assert result == {"default_agent": "examples/hello.yaml", "model": "sample"}
 
 
 @pytest.mark.parametrize("global_config", [False, True])
@@ -5745,11 +5778,11 @@ def test_save_global_config_merges_with_existing(
     monkeypatch.setattr("triune.cli._GLOBAL_CONFIG_PATH", config_path)
 
     _save_global_config({"default_agent": "examples/hello.yaml"})
-    _save_global_config({"profile": "oss"})
+    _save_global_config({"model": "sample"})
     result = _load_global_config()
 
     # Both keys must be present: second call must not clobber first
-    assert result == {"default_agent": "examples/hello.yaml", "profile": "oss"}
+    assert result == {"default_agent": "examples/hello.yaml", "model": "sample"}
 
 
 def test_save_global_config_unset_removes_key(
@@ -5788,7 +5821,7 @@ def test_save_global_config_unset_removes_key(
         (["../sibling.yaml"], True),
         # HTTP URLs must be passed through --server, not as shorthand targets.
         (["http://localhost:8000"], False),
-        (["https://example.databricksapps.com"], False),
+        (["https://triune.example.com"], False),
         # Known subcommands — must NOT be redirected
         (["run", "myagent.yaml"], False),
         (["attach", "myagent.yaml"], False),
@@ -5890,7 +5923,7 @@ def test_config_set_global_writes_file(
             "set",
             "--global",
             "default_agent=examples/hello_world.yaml",
-            "model=databricks-claude-sonnet-4-6",
+            "model=claude-sonnet-4-6",
         ],
     )
 
@@ -5900,7 +5933,7 @@ def test_config_set_global_writes_file(
     assert Path(cfg["default_agent"]).is_absolute()
     assert cfg["default_agent"].endswith("examples/hello_world.yaml")
     # The second key from the same invocation must land too (multi-key set).
-    assert cfg["model"] == "databricks-claude-sonnet-4-6"
+    assert cfg["model"] == "claude-sonnet-4-6"
 
 
 def test_config_set_global_writes_auto_open_conversation_bool(
@@ -6671,6 +6704,7 @@ def test_claude_applies_auto_open_conversation_config(
     _save_global_config({"auto_open_conversation": True})
 
     captured: dict[str, object] = {}
+    monkeypatch.setattr("triune.cli._ensure_backend", lambda *_: "http://localhost:0")
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.run_claude_native",
         _fake_run_claude_native_capture(captured),
@@ -6878,10 +6912,6 @@ def test_setup_invalid_provider_is_a_user_error_not_a_crash(
     from triune import cli as cli_module
     from triune import crash_handler
 
-    message = (
-        "provider 'example-proxy' (kind 'gateway') configures no "
-        "'anthropic', 'openai', or 'gemini' family."
-    )
     config = {"providers": {"example-proxy": {"kind": "gateway"}}}
     crashes: list[Exception] = []
     configure_flow = Mock()
@@ -6896,10 +6926,40 @@ def test_setup_invalid_provider_is_a_user_error_not_a_crash(
 
     assert exc_info.value.code == 1
     terminal = capsys.readouterr()
-    assert f"Invalid provider configuration in {tmp_path / 'config.yaml'}" in terminal.err
-    assert message in terminal.err
+    displayed = cli_module._display_config_path(tmp_path / "config.yaml")
+    assert f"Invalid provider configuration in {displayed}" in terminal.err
+    assert "example-proxy" not in terminal.err
+    assert "provider kinds" in terminal.err
     configure_flow.assert_not_called()
     assert crashes == []
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"profile": "secret"},
+        {"auth": {"type": "retired", "profile": "secret"}},
+        {"providers": {"old": {"kind": "retired", "profile": "secret"}}},
+    ],
+)
+def test_unsupported_credentials_stop_setup_and_launch_without_rewriting_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, config: dict[str, object]
+) -> None:
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    picker = Mock()
+    launch = Mock()
+    monkeypatch.setattr("triune.cli._run_configure_harnesses_interactive", picker)
+    monkeypatch.setattr("triune.cli._dispatch_run", launch)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config))
+    before = path.read_bytes()
+    for command in (["setup"], ["run", "--harness", "claude"]):
+        result = CliRunner().invoke(cli, command)
+        assert result.exit_code == 1, result.output
+        assert "profile" in result.output and "secret" not in result.output
+        assert path.read_bytes() == before
+    picker.assert_not_called()
+    launch.assert_not_called()
 
 
 def test_setup_command_replaces_wizard(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -7329,8 +7389,7 @@ def test_resolve_first_run_plan_does_not_persist_derived_default(
     current creds (and promote them to polly). Asserts the resolved plan is
     Claude→polly yet no global ``harness`` / ``default_agent`` was written.
     """
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("triune.cli_config._promote_global_auth_to_provider", Mock())
+    isolate_provider_resolution(monkeypatch, tmp_path)
     monkeypatch.setattr("triune.cli_config._adopt_detected_providers", Mock(return_value=[]))
     monkeypatch.setattr(
         "triune.onboarding.provider_config.default_provider_for_harness",
@@ -7360,8 +7419,7 @@ def test_resolve_first_run_plan_re_derives_when_creds_change(
     claude-sdk + polly (our primary). A regression that re-persisted the first
     pick would pin the user to codex and fail the second half.
     """
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("triune.cli_config._promote_global_auth_to_provider", Mock())
+    isolate_provider_resolution(monkeypatch, tmp_path)
     monkeypatch.setattr("triune.cli_config._adopt_detected_providers", Mock(return_value=[]))
 
     # 1) Only Codex configured → codex REPL, no example agent.
@@ -7391,8 +7449,7 @@ def test_resolve_first_run_plan_drops_into_configure_when_empty(
     The configure picker is stubbed (it would block on a real terminal). A
     return of None signals the caller to exit cleanly rather than error.
     """
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setattr("triune.cli_config._promote_global_auth_to_provider", Mock())
+    isolate_provider_resolution(monkeypatch, tmp_path)
     monkeypatch.setattr("triune.cli_config._adopt_detected_providers", Mock(return_value=[]))
     monkeypatch.setattr(
         "triune.onboarding.provider_config.default_provider_for_harness",
@@ -7470,11 +7527,10 @@ def test_adopt_ambient_credentials_announces_only_what_was_adopted(
     """The shared adopt step self-heals, adopts, and announces the adopted creds.
 
     Exercises the real announce path through the wrapper: with one credential
-    newly adopted the callout names it; the databricks backfill stays silent.
+    newly adopted the callout names it.
     A regression that stopped calling the callout (or announced credentials
     that were not actually adopted) fails here.
     """
-    monkeypatch.setattr("triune.cli_config._promote_global_auth_to_provider", Mock())
     monkeypatch.setattr(
         "triune.cli_config._adopt_detected_providers", Mock(return_value=["anthropic"])
     )
@@ -7546,6 +7602,7 @@ def test_display_db_uri_masks_password() -> None:
     """
     masked = _display_db_uri("postgresql+psycopg://triune:s3cret@db.example.com:5432/triune")
     assert masked == "postgresql+psycopg://triune:***@db.example.com:5432/triune"
+    assert _display_db_uri("postgresql://db/app?password=private-fixture") == "postgresql://db/app"
 
 
 @pytest.mark.skipif(
@@ -7564,13 +7621,9 @@ def test_display_db_uri_passthrough_without_password() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a7f0b267da7ba1"
 )
-def test_display_db_uri_returns_unparseable_input_unchanged() -> None:
-    """A string SQLAlchemy cannot parse is shown as-is.
-
-    Display must not turn an already-broken URI into a startup crash; the
-    engine reports the real problem on connect.
-    """
-    assert _display_db_uri("not a uri") == "not a uri"
+def test_display_db_uri_hides_unparseable_input() -> None:
+    """Malformed database settings may contain unparseable credentials."""
+    assert _display_db_uri("private-fixture") == "(invalid database URL)"
 
 
 def _native_dispatch_kwargs(**overrides: object) -> dict[str, object]:
@@ -8338,9 +8391,7 @@ def test_runner_online_map_keys_status_by_runner_host(
         {"id": "conv_2", "runner_id": "runner_b", "host_id": "host_2"},
         {"id": "conv_3", "runner_id": "runner_c"},  # hostless → unkeyed
     ]
-    result = cli._runner_online_map(
-        base_url="https://ws.example.com/api/2.0/triune", sessions=sessions
-    )
+    result = cli._runner_online_map(base_url="https://proxy.example.com/team", sessions=sessions)
 
     assert result == {"runner_a": True, "runner_b": True, "runner_c": True}
     assert seen == {"runner_a": "host_1", "runner_b": "host_2", "runner_c": None}

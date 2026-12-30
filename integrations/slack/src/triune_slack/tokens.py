@@ -34,7 +34,7 @@ import aiosqlite
 from cryptography.fernet import Fernet, InvalidToken
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, repr=False)
 class TokenRecord:
     """A stored delegated-token pair for one (user, server)."""
 

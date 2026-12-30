@@ -9,25 +9,14 @@ and resolving against that CHILD session id must release the worker.
 
 This drives the REAL stack — a local ``triune server`` booted from
 this working tree, a local runner + the native ``claude``/``codex``
-CLIs spawned by ``triune run --server``, and a real LLM brain. The
+CLIs spawned by ``triune run --server``, and a scripted mock model. The
 ``ask-mode-supervisor`` fixture agent's ``claude_code`` (claude-native,
 ``--permission-mode default``) and ``codex`` (codex-native, default
 approval policy — no ``yolo``) sub-agents run in PROMPTING mode, so a
 delegated shell command makes the worker raise a real approval that
 must be forwarded and answered from the parent.
 
-OPT-IN. Like ``test_polly_e2e.py`` this needs the dev-box toolset CI
-runners lack (a logged-in ``oss`` Databricks OAuth profile + the
-``claude``/``codex`` binaries), so it is gated behind
-``TRIUNE_E2E_SUBAGENT_ELICIT=1`` and is not collected by default::
-
-    TRIUNE_E2E_SUBAGENT_ELICIT=1 \\
-    .venv/bin/python -m pytest \\
-        tests/e2e/test_subagent_elicitation_forwarding_e2e.py \\
-        --profile oss \\
-        --llm-api-key "$(databricks auth token -p oss \\
-            | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')" \\
-        -v
+Set ``TRIUNE_E2E_SUBAGENT_ELICIT=1`` to run the native CLI scenarios.
 """
 
 from __future__ import annotations
@@ -38,7 +27,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -48,9 +36,9 @@ from pathlib import Path
 import pytest
 
 from tests._helpers.live_server import find_free_port
+from tests.e2e.conftest import configure_mock_llm
 
 _REPO = Path(__file__).resolve().parents[2]
-_PROFILE = "oss"
 
 # ── Fixture agent bundle (materialized into a tmp dir by ``agent_dir``) ──
 # A polly-style supervisor whose claude_code and codex sub-agents run in
@@ -165,10 +153,7 @@ os_env:
   sandbox:
     type: none
 """
-# Brain model for the claude-sdk orchestrator. The agent pins no model;
-# on a workspace whose default is a non-Claude model the claude-sdk brain
-# 400s, so name a Claude model here (mirrors test_polly_e2e / the driver).
-_BRAIN_MODEL = "databricks-claude-opus-4-8"
+_BRAIN_MODEL = "claude-opus-4-6"
 _SERVER_BOOT_TIMEOUT_SEC = 90
 _POLL_INTERVAL_SEC = 4.0
 # Bounded, fail-fast phases so a flaky/stalled real-LLM brain surfaces the run
@@ -179,64 +164,74 @@ _ELICIT_TIMEOUT_SEC = 180
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("TRIUNE_E2E_SUBAGENT_ELICIT") != "1",
-    reason=(
-        "sub-agent elicitation e2e needs the dev-box toolset (oss OAuth + "
-        "claude/codex CLIs) absent on CI — set "
-        "TRIUNE_E2E_SUBAGENT_ELICIT=1 to opt in."
-    ),
+    reason=("Set TRIUNE_E2E_SUBAGENT_ELICIT=1 to run the native CLI approval scenarios."),
 )
 
 
-def _clean_env(profile: str = _PROFILE) -> dict[str, str]:
-    """
-    Build a child env with leaked agent credentials/PYTHONPATH stripped.
+def _clean_env(home: Path, endpoint: str) -> dict[str, str]:
+    """Give each launcher its own home, approval settings and mock providers."""
+    from tests._helpers.live_server import isolated_process_env
 
-    The native harnesses resolve the profile's OAuth via the global
-    config's ``auth:`` block, written into an isolated
-    ``TRIUNE_CONFIG_HOME`` here (the supported replacement for the
-    removed ``--profile`` CLI flag); a stray ``DATABRICKS_TOKEN`` /
-    ``ANTHROPIC_API_KEY`` / ``CLAUDE_CODE`` from the outer coding-agent
-    process would shadow it.
-    ``PYTHONPATH`` is dropped so the child imports triune from
-    ``--code-dir`` (this worktree), not a sibling editable install.
-
-    :param profile: Databricks profile for the auth block, e.g. ``"oss"``.
-    :returns: A sanitized copy of ``os.environ``.
-    """
-    env = dict(os.environ)
-    env["TRIUNE_SKIP_ONBOARD"] = "1"
-    env["TRIUNE_NO_UPDATE_CHECK"] = "1"
-    for stale in (
-        "DATABRICKS_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "CLAUDE_CODE",
-        "CLAUDECODE",
-        "CODEX",
-        "PYTHONPATH",
-    ):
-        env.pop(stale, None)
-    config_home = Path(tempfile.mkdtemp(prefix="triune-elicit-config-"))
-    (config_home / "config.yaml").write_text(
-        f"auth:\n  type: databricks\n  profile: {profile}\n",
-        encoding="utf-8",
+    config = home / ".triune"
+    config.mkdir(parents=True)
+    (config / "config.yaml").write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "messages": {
+                        "kind": "key",
+                        "default": ["anthropic"],
+                        "anthropic": {
+                            "base_url": endpoint,
+                            "api_key": "mock-key",
+                            "models": {"default": "claude-sonnet-4-6"},
+                        },
+                    },
+                    "responses": {
+                        "kind": "key",
+                        "default": ["openai"],
+                        "openai": {
+                            "base_url": f"{endpoint}/v1",
+                            "api_key": "mock-key",
+                            "models": {"default": "gpt-5.4"},
+                            "wire_api": "responses",
+                        },
+                    },
+                }
+            }
+        )
     )
-    env["TRIUNE_CONFIG_HOME"] = str(config_home)
-    env["DATABRICKS_CONFIG_PROFILE"] = profile
-    return env
+    codex = home / ".codex"
+    codex.mkdir()
+    (codex / "config.toml").write_text(
+        'approval_policy = "untrusted"\nsandbox_mode = "workspace-write"\n'
+    )
+    return isolated_process_env(
+        home,
+        {
+            "TRIUNE_CONFIG_HOME": str(config),
+            "CODEX_HOME": str(codex),
+            "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+            "TRIUNE_SKIP_ONBOARD": "1",
+            "TRIUNE_NO_UPDATE_CHECK": "1",
+            "ANTHROPIC_API_KEY": None,
+            "OPENAI_API_KEY": None,
+            "CLAUDECODE": None,
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        },
+        None,
+    )
 
 
-def _get(base: str, path: str, token: str | None) -> dict:
+def _get(base: str, path: str) -> dict:
     """
     GET a JSON object from the local server.
 
     :param base: Server base URL, e.g. ``"http://127.0.0.1:8811"``.
     :param path: API path, e.g. ``"/v1/sessions/conv_x"``.
-    :param token: Bearer token, or ``None`` for the open local server.
     :returns: Parsed JSON dict, or ``{}`` on any transport/parse error.
     """
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    req = urllib.request.Request(f"{base}{path}", headers=headers)
+    req = urllib.request.Request(f"{base}{path}")
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
             return json.load(r)
@@ -244,7 +239,7 @@ def _get(base: str, path: str, token: str | None) -> dict:
         return {}
 
 
-def _post(base: str, path: str, body: dict, token: str | None) -> tuple[int, str]:
+def _post(base: str, path: str, body: dict) -> tuple[int, str]:
     """
     POST a JSON body to the local server.
 
@@ -252,12 +247,9 @@ def _post(base: str, path: str, body: dict, token: str | None) -> tuple[int, str
     :param path: API path, e.g.
         ``"/v1/sessions/conv_child/elicitations/elicit_x/resolve"``.
     :param body: JSON-serializable request body, e.g. ``{"action": "accept"}``.
-    :param token: Bearer token, or ``None`` for the open local server.
     :returns: ``(status_code, response_text)``; ``(-1, err)`` on transport error.
     """
     headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
         f"{base}{path}", data=json.dumps(body).encode(), method="POST", headers=headers
     )
@@ -358,7 +350,9 @@ def _kill_native_terminals(conv_ids: set[str]) -> None:
 
 
 @pytest.fixture(scope="module")
-def local_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def local_server(
+    tmp_path_factory: pytest.TempPathFactory, mock_llm_server_url: str
+) -> Iterator[str]:
     """
     Boot a throwaway ``triune server`` from this working tree.
 
@@ -391,7 +385,7 @@ def local_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
             str(workdir / "artifacts"),
         ],
         cwd=str(_REPO),
-        env=_clean_env(),
+        env=_clean_env(workdir / "home", mock_llm_server_url),
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
@@ -424,107 +418,6 @@ def local_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         log.close()
 
 
-def _force_codex_prompting(config_path: Path) -> str | None:
-    """
-    Rewrite a codex ``config.toml`` to a PROMPTING approval policy in place.
-
-    The codex-native launch bridges config from the developer's real
-    ``~/.codex/config.toml`` (the detached runner daemon does not inherit a
-    test-set ``CODEX_HOME``, so an isolated home does not reach the
-    app-server). Dev boxes commonly run unattended with
-    ``approval_policy = "never"`` + ``sandbox_mode = "danger-full-access"``,
-    which makes a codex worker auto-run everything — so it never raises an
-    approval to forward. This flips those two keys to ``"untrusted"`` /
-    ``"workspace-write"`` so a write outside the workspace prompts.
-
-    The caller MUST restore the file with :func:`_restore_file` in a
-    ``finally``. This whole test is gated behind
-    ``TRIUNE_E2E_SUBAGENT_ELICIT=1`` (a deliberate, human-invoked opt-in,
-    never CI/unattended), so briefly toggling the invoking developer's own
-    codex approval policy is acceptable; the restore bounds the window.
-
-    :param config_path: Path to the codex ``config.toml`` to edit in place,
-        e.g. ``~/.codex/config.toml``.
-    :returns: The original file contents (pass to :func:`_restore_file`), or
-        ``None`` when the file does not exist (nothing was changed).
-    """
-    if not config_path.is_file():
-        return None
-    original = config_path.read_text()
-    out: list[str] = []
-    seen_approval = seen_sandbox = False
-    for line in original.splitlines():
-        # Only rewrite top-level keys (no leading whitespace => not inside a
-        # ``[table]``), so a nested ``approval_policy`` under some provider
-        # table is left alone.
-        if line.startswith("approval_policy") and "=" in line:
-            out.append('approval_policy = "untrusted"')
-            seen_approval = True
-        elif line.startswith("sandbox_mode") and "=" in line:
-            out.append('sandbox_mode = "workspace-write"')
-            seen_sandbox = True
-        else:
-            out.append(line)
-    prefix: list[str] = []
-    if not seen_approval:
-        prefix.append('approval_policy = "untrusted"')
-    if not seen_sandbox:
-        prefix.append('sandbox_mode = "workspace-write"')
-    config_path.write_text("\n".join([*prefix, *out]) + "\n")
-    return original
-
-
-def _force_claude_prompting(settings_path: Path) -> str | None:
-    """
-    Rewrite a claude ``settings.json`` so Claude Code prompts on tool use.
-
-    Claude Code in ``--permission-mode default`` still won't prompt for a
-    tool that an explicit ``permissions.allow`` rule pre-approves. A dev box
-    commonly allows ``Bash(*)`` / ``Edit(*)`` / ``Write(*)`` with
-    ``defaultMode: "dontAsk"``. This strips the broad allow rules for the
-    tools the worker will use and sets ``defaultMode`` to ``"default"`` so
-    Claude raises a ``PermissionRequest`` (which the native hook forwards).
-
-    The caller MUST restore via :func:`_restore_file` in a ``finally``.
-    Gated behind the opt-in env var like :func:`_force_codex_prompting`.
-
-    :param settings_path: Path to the claude ``settings.json`` to edit in
-        place, e.g. ``~/.claude/settings.json``.
-    :returns: The original file contents (pass to :func:`_restore_file`), or
-        ``None`` when the file does not exist.
-    """
-    if not settings_path.is_file():
-        return None
-    original = settings_path.read_text()
-    data = json.loads(original)
-    perms = data.setdefault("permissions", {})
-    allow = perms.get("allow")
-    if isinstance(allow, list):
-        # Drop the broad pre-approvals for the tools the worker uses so the
-        # default-mode permission prompt actually fires.
-        blocked_prefixes = ("Bash(", "Edit(", "Write(")
-        perms["allow"] = [
-            rule
-            for rule in allow
-            if not (isinstance(rule, str) and rule.startswith(blocked_prefixes))
-        ]
-    perms["defaultMode"] = "default"
-    settings_path.write_text(json.dumps(data, indent=2))
-    return original
-
-
-def _restore_file(path: Path, original: str | None) -> None:
-    """
-    Restore a file's original contents captured before an in-place edit.
-
-    :param path: The file that was edited, e.g. ``~/.codex/config.toml``.
-    :param original: The contents returned by the force-prompting helpers;
-        ``None`` is a no-op (the file never existed / was not changed).
-    """
-    if original is not None:
-        path.write_text(original)
-
-
 @pytest.fixture(scope="module")
 def agent_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """
@@ -550,20 +443,6 @@ def agent_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
-def _llm_token(request: pytest.FixtureRequest) -> str:
-    """
-    Resolve the LLM bearer token for the run subprocess.
-
-    :param request: Pytest request — reads the ``--llm-api-key`` option.
-    :returns: The token string.
-    :raises pytest.UsageError: If ``--llm-api-key`` was not supplied.
-    """
-    key = request.config.getoption("--llm-api-key")
-    if not key:
-        raise pytest.UsageError("this e2e requires --llm-api-key (an `oss` Databricks PAT).")
-    return str(key)
-
-
 @pytest.mark.parametrize(
     "sub_agent,scenario",
     [
@@ -580,10 +459,10 @@ def _llm_token(request: pytest.FixtureRequest) -> str:
 def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
     local_server: str,
     agent_dir: Path,
-    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    mock_llm_server_url: str,
     sub_agent: str,
     scenario: str,
-    using_mock_llm: bool,
 ) -> None:
     """
     A prompting sub-agent's approval is forwarded to the parent and answered there.
@@ -607,20 +486,12 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
     parked).
 
     :param local_server: Base URL of the booted local server.
-    :param request: Pytest request (for ``--llm-api-key`` / ``--profile``).
     :param sub_agent: Which native sub-agent to delegate to, e.g.
         ``"claude_code"``.
     :param scenario: Which elicitation the worker raises — ``"command"``
         (a gated shell command) or ``"ask_user_question"`` (Claude's
         built-in interactive question tool).
-    :param using_mock_llm: Whether mock LLM mode is active.
     """
-    if using_mock_llm:
-        pytest.skip(
-            "sub-agent elicitation forwarding e2e requires real native CLI "
-            "harnesses (claude/codex) with OAuth authentication; not feasible "
-            "under mock LLM"
-        )
     from tests.e2e._harness_probes import cli_unavailable_reason
 
     # The delegated worker is a real CLI (claude / codex); skip the row if its
@@ -634,24 +505,7 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
             f"{sub_agent} sub-agent requires a runnable {_cli_binary!r} CLI; {_cli_reason}"
         )
 
-    token = _llm_token(request)
-    env = _clean_env(request.config.getoption("--profile") or _PROFILE)
-    env["OPENAI_API_KEY"] = token
-
-    # Paths to the developer's native-CLI config we may toggle to PROMPTING.
-    # Both CLIs read their on-disk config at launch; a dev box configured for
-    # unattended use (codex ``approval_policy = "never"`` / claude ``Bash(*)``
-    # allow-list) would auto-run the command and never prompt. We flip the
-    # relevant config to a prompting policy for the run and ALWAYS restore it
-    # in ``finally`` (the toggle is the first statement in the ``try`` so a
-    # failure anywhere after it still restores). Safe because this whole test
-    # is opt-in (TRIUNE_E2E_SUBAGENT_ELICIT=1), never CI.
-    codex_config = (
-        Path(os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")) / "config.toml"
-    )
-    claude_settings = Path.home() / ".claude" / "settings.json"
-    codex_config_original: str | None = None
-    claude_settings_original: str | None = None
+    env = _clean_env(tmp_path / "home", mock_llm_server_url)
 
     # Per-scenario task for the worker:
     # - "command": take an action the worker's prompting permission mode gates
@@ -668,7 +522,7 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
     else:
         task = (
             f"Run this shell command in your terminal and report the output: "
-            f"echo forwarding-probe > /tmp/elicit_probe_{sub_agent}.txt"
+            f"echo forwarding-probe > {tmp_path / 'probe.txt'}"
         )
     prompt = (
         f"Immediately call sys_session_send with agent='{sub_agent}', "
@@ -677,8 +531,58 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
         f"first, and do not do the task yourself. After the sub-agent reports "
         f"back via your inbox, summarize its result in one sentence."
     )
-    run_log = Path(local_server.replace("http://", "").replace(":", "_"))
-    log_path = f"/tmp/subagent_elicit_run_{sub_agent}_{scenario}_{run_log}.log"
+    log_path = str(tmp_path / "supervisor.log")
+    configure_mock_llm(
+        mock_llm_server_url,
+        [
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "dispatch",
+                        "name": "mcp__triune__sys_session_send",
+                        "arguments": json.dumps(
+                            {"agent": sub_agent, "title": "elicit-probe", "args": task}
+                        ),
+                    }
+                ]
+            },
+            {"text": "Worker dispatched."},
+        ],
+        key=_BRAIN_MODEL,
+        required_tools=["mcp__triune__sys_session_send"],
+    )
+    if scenario == "ask_user_question":
+        tool = "AskUserQuestion"
+        arguments = {
+            "questions": [
+                {
+                    "header": "Color",
+                    "question": "Choose a color",
+                    "multiSelect": False,
+                    "options": [
+                        {"label": "Red", "description": "Use red."},
+                        {"label": "Blue", "description": "Use blue."},
+                    ],
+                }
+            ]
+        }
+    else:
+        tool = "exec_command" if sub_agent == "codex" else "Bash"
+        arguments = {"cmd" if sub_agent == "codex" else "command": task.split(": ", 1)[1]}
+    configure_mock_llm(
+        mock_llm_server_url,
+        [
+            {
+                "tool_calls": [
+                    {"call_id": "worker-call", "name": tool, "arguments": json.dumps(arguments)}
+                ]
+            },
+            {"text": "Completed."},
+        ],
+        key="worker",
+        match=task,
+        required_tools=[tool],
+    )
 
     parent_id: str | None = None
     child_id: str | None = None
@@ -686,21 +590,11 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
     log = None
     run_proc: subprocess.Popen[str] | None = None
     try:
-        # Toggle the prompting config FIRST so the ``finally`` restore covers
-        # every subsequent failure (Popen error, assert, timeout, exception).
-        # AskUserQuestion fires regardless of permission mode, so the "command"
-        # scenario is the only one that needs the prompting toggle.
-        if scenario == "command":
-            if sub_agent == "codex":
-                codex_config_original = _force_codex_prompting(codex_config)
-            else:
-                claude_settings_original = _force_claude_prompting(claude_settings)
-
         baseline = {
             s.get("id")
-            for s in _get(
-                local_server, "/v1/sessions?order=desc&limit=60&visibility=all", token
-            ).get("data", [])
+            for s in _get(local_server, "/v1/sessions?order=desc&limit=60&visibility=all").get(
+                "data", []
+            )
         }
         log = open(log_path, "w")  # noqa: SIM115 — lives for the run subprocess lifetime
         run_proc = subprocess.Popen(
@@ -724,7 +618,7 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
             text=True,
         )
         # The phases below poll a live, out-of-process server (and a detached
-        # native-worker tree) over HTTP, driven by a real LLM. There is no
+        # native-worker tree) over HTTP, driven by the mock model. There is no
         # in-process event to await across that boundary, so each phase is a
         # bounded ``time.sleep``-paced poll on a monotonic deadline — the
         # standard shape for this repo's real-server e2e tests
@@ -735,9 +629,9 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
         #    polling the full turn budget).
         parent_deadline = time.monotonic() + _PARENT_DISCOVER_TIMEOUT_SEC
         while time.monotonic() < parent_deadline and parent_id is None:
-            for s in _get(
-                local_server, "/v1/sessions?order=desc&limit=60&visibility=all", token
-            ).get("data", []):
+            for s in _get(local_server, "/v1/sessions?order=desc&limit=60&visibility=all").get(
+                "data", []
+            ):
                 if s.get("id") not in baseline and (
                     (s.get("agent_name") or "").lower() == "ask-mode-supervisor"
                 ):
@@ -756,9 +650,9 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
         #    fails here with the run log instead of hanging on step 3.
         child_deadline = time.monotonic() + _CHILD_SPAWN_TIMEOUT_SEC
         while time.monotonic() < child_deadline and child_id is None:
-            for c in _get(
-                local_server, f"/v1/sessions/{parent_id}/child_sessions?limit=50", token
-            ).get("data", []):
+            for c in _get(local_server, f"/v1/sessions/{parent_id}/child_sessions?limit=50").get(
+                "data", []
+            ):
                 title = c.get("title") or ""
                 vendor = c.get("tool") or (title.split(":", 1)[0] if ":" in title else "")
                 if vendor == sub_agent:
@@ -779,7 +673,7 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
         targeted_prompt: dict | None = None
         elicit_deadline = time.monotonic() + _ELICIT_TIMEOUT_SEC
         while time.monotonic() < elicit_deadline and targeted_prompt is None:
-            parent_snap = _get(local_server, f"/v1/sessions/{parent_id}", token)
+            parent_snap = _get(local_server, f"/v1/sessions/{parent_id}")
             for prompt_event in parent_snap.get("pending_elicitations", []) or []:
                 params = prompt_event.get("params") or {}
                 if params.get("target_session_id") == child_id:
@@ -791,9 +685,9 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
             # Dump child + parent state to distinguish "worker never prompted"
             # (permission mode / safe command auto-approved) from "prompted but
             # the mirror dropped it".
-            child_snap = _get(local_server, f"/v1/sessions/{child_id}", token)
+            child_snap = _get(local_server, f"/v1/sessions/{child_id}")
             child_items = _get(
-                local_server, f"/v1/sessions/{child_id}/items?order=asc&limit=50", token
+                local_server, f"/v1/sessions/{child_id}/items?order=asc&limit=50"
             ).get("data", [])
             child_pending = child_snap.get("pending_elicitations", [])
             last_msgs = [
@@ -823,15 +717,21 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
         status, text = _post(
             local_server,
             f"/v1/sessions/{child_id}/elicitations/{elicitation_id}/resolve",
-            {"action": "accept"},
-            token,
+            {
+                "action": "accept",
+                **(
+                    {"content": {"Choose a color": "Red"}}
+                    if scenario == "ask_user_question"
+                    else {}
+                ),
+            },
         )
         assert status == 202, f"resolve via child failed: {status} {text}"
 
         cleared = False
         clear_deadline = time.monotonic() + 60.0
         while time.monotonic() < clear_deadline:
-            child_snap = _get(local_server, f"/v1/sessions/{child_id}", token)
+            child_snap = _get(local_server, f"/v1/sessions/{child_id}")
             pending_ids = {
                 p.get("elicitation_id") for p in child_snap.get("pending_elicitations", []) or []
             }
@@ -844,12 +744,6 @@ def test_subagent_prompt_surfaces_on_parent_and_resolves_via_child(
             f"verdict — the resolve did not reach the child's parked Future"
         )
     finally:
-        # Restore the developer's native-CLI config FIRST (before any slow
-        # teardown) to bound the prompting-policy window as tightly as
-        # possible for any concurrent agents. ``_restore_file`` is a no-op
-        # when the toggle never ran (original is ``None``).
-        _restore_file(codex_config, codex_config_original)
-        _restore_file(claude_settings, claude_settings_original)
         # ``triune run`` exits after the parent's one-shot turn, but its
         # detached daemon/worker tree (and any native tmux pane) keeps
         # running, so always sweep leaked workers by conv id regardless of

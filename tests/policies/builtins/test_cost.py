@@ -47,7 +47,7 @@ _HANDLER = "triune.policies.builtins.cost.cost_budget"
 def _tool(
     cost: float | None,
     *,
-    model: str | None = "databricks-claude-opus-4-8",
+    model: str | None = "claude-opus-4-8",
     session_state: dict[str, Any] | None = None,
     harness: str | None = None,
 ) -> PolicyEvent:
@@ -58,7 +58,7 @@ def _tool(
         e.g. ``2.5``. ``None`` omits the field entirely (the
         unpriced-session case).
     :param model: Active model under ``context.model``, e.g.
-        ``"databricks-claude-opus-4-8"`` or the tier alias ``"opus"``.
+        ``"claude-opus-4-8"`` or the tier alias ``"opus"``.
         Defaults to an expensive (Opus) model; pass ``None`` for the
         undeterminable-model case.
     :param session_state: Optional persisted state, e.g.
@@ -82,7 +82,7 @@ def _tool(
 def _request(
     cost: float | None,
     *,
-    model: str | None = "databricks-claude-opus-4-8",
+    model: str | None = "claude-opus-4-8",
     session_state: dict[str, Any] | None = None,
     harness: str | None = None,
 ) -> PolicyEvent:
@@ -97,7 +97,7 @@ def _request(
     :param cost: ``total_cost_usd`` under ``context.usage``, e.g. ``6.0``.
         ``None`` omits the field (unpriced-session case).
     :param model: Active model under ``context.model``, e.g.
-        ``"databricks-claude-opus-4-8"`` or the alias ``"opus"``; ``None``
+        ``"claude-opus-4-8"`` or the alias ``"opus"``; ``None``
         for the undeterminable-model case.
     :param session_state: Optional persisted state, e.g.
         ``{_ASK_APPROVED_KEY: 2.0}``. ``None`` means empty.
@@ -205,7 +205,7 @@ def test_over_budget_denies_all_models_by_default() -> None:
     surface the spend figure and say all model calls are blocked.
     """
     policy = cost_budget(max_cost_usd=5.0, ask_thresholds_usd=[2.0])
-    for model in ("databricks-claude-opus-4-8", "claude-sonnet-4-6", "gpt-5-mini", "haiku"):
+    for model in ("claude-opus-4-8", "claude-sonnet-4-6", "gpt-5-mini", "haiku"):
         result = policy(_tool(6.0, model=model))
         assert result["result"] == "DENY", f"expected DENY for {model}"
         assert "6.00" in result["reason"]
@@ -411,19 +411,19 @@ def test_hard_limit_wins_over_checkpoint_approval() -> None:
 @pytest.mark.parametrize(
     "model",
     [
-        "databricks-claude-opus-4-8",
+        "claude-opus-4-8",
         "opus",
         "gpt-5",
         "gpt-5.5",
-        "databricks-gpt-5-5",
+        "gpt-5-5",
         "claude-fable-5",
         "fable",
         # Cheap variants that used to be exempted are now also blocked.
         "gpt-5-mini",
         "gpt-5-nano",
-        "databricks-gpt-5-mini",
-        "databricks-claude-haiku-4-5",
-        "databricks-gemini-2-5-pro",
+        "gpt-5-mini",
+        "claude-haiku-4-5",
+        "gemini-2-5-pro",
     ],
 )
 def test_default_blocks_every_model(model: str) -> None:
@@ -507,7 +507,7 @@ def test_request_phase_over_budget_denies_any_model() -> None:
     variant (no tool-call directive) and must say all calls are blocked.
     """
     policy = cost_budget(max_cost_usd=5.0)
-    for model in ("databricks-claude-opus-4-8", "claude-sonnet-4-6"):
+    for model in ("claude-opus-4-8", "claude-sonnet-4-6"):
         result = policy(_request(6.0, model=model))
         assert result["result"] == "DENY", f"expected DENY for {model}"
         assert "6.00" in result["reason"]
@@ -681,7 +681,7 @@ async def test_resolve_from_spec_denies_over_budget_on_expensive_model() -> None
         function=FunctionRef(path=_HANDLER, arguments={"max_cost_usd": 5.0}),
     )
     policy: FunctionPolicy = resolve_function_policy(spec)
-    result = await policy.evaluate(_tool_ctx(6.0, "databricks-claude-opus-4-8"), {})
+    result = await policy.evaluate(_tool_ctx(6.0, "claude-opus-4-8"), {})
     assert result.action == PolicyAction.DENY
 
 
@@ -742,7 +742,7 @@ async def test_resolve_from_spec_denies_over_budget_on_request_phase() -> None:
         content="please run the build",
         tool_name=None,
         usage={"total_cost_usd": 6.0},
-        model="databricks-claude-opus-4-8",
+        model="claude-opus-4-8",
     )
     result = await policy.evaluate(ctx, {})
     assert result.action == PolicyAction.DENY

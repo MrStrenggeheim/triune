@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""Registry of per-user connection providers (GitHub, Databricks, ...).
+"""Registry of per-user connection providers.
 
 Wiring a new provider into the server is a single entry here plus its
 :class:`~triune.server.routes.connections_base.ConnectionHooks` adapter —
@@ -33,7 +33,7 @@ class ConnectionProvider:
     :param owner_identity_resolver: Same shape as *credential_resolver*, used
         when the SERVER acts as the user against the provider's API — a
         managed-sandbox launcher whose ``owner_credential_provider`` is this
-        provider (e.g. Databricks Sandboxes created and driven as their owner).
+        provider.
         ``None`` when the provider cannot back an owner identity.
     """
 
@@ -50,18 +50,8 @@ def connection_providers() -> list[ConnectionProvider]:
     Imports are deferred so importing this module stays cheap and free of import
     cycles through the route modules.
     """
-    from functools import partial
-
-    from triune.server.databricks_app_client import DatabricksAppClient
-    from triune.server.databricks_identity import (
-        OWNER_IDENTITY_REFRESH_MARGIN_S,
-        resolve_databricks_credential,
-    )
     from triune.server.github_app_client import GitHubAppClient
     from triune.server.github_identity import resolve_github_credential
-    from triune.server.routes.connections_databricks import (
-        create_connections_databricks_router,
-    )
     from triune.server.routes.connections_github import (
         create_connections_github_router,
     )
@@ -72,16 +62,6 @@ def connection_providers() -> list[ConnectionProvider]:
             client_factory=GitHubAppClient,
             router_factory=create_connections_github_router,
             credential_resolver=resolve_github_credential,
-        ),
-        ConnectionProvider(
-            name="databricks",
-            client_factory=DatabricksAppClient,
-            router_factory=create_connections_databricks_router,
-            credential_resolver=resolve_databricks_credential,
-            owner_identity_resolver=partial(
-                resolve_databricks_credential,
-                refresh_margin_s=OWNER_IDENTITY_REFRESH_MARGIN_S,
-            ),
         ),
     ]
 

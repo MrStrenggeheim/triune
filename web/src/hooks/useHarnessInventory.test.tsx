@@ -21,7 +21,6 @@ const HOST: Host = {
     "codex-native": "needs-auth",
     "cursor-native": "binary-missing",
   },
-  gateway_inference: { "claude-native": true },
 };
 
 type Routes = Record<string, unknown | number>;
@@ -166,7 +165,7 @@ describe("useHarnessInventory", () => {
     expect(result.current.unavailable).toEqual([]);
     expect(result.current.isEmpty).toBe(false);
     expect(result.current.context).toEqual({
-      credentials: [{ harness: "claude", source: "Databricks Unity Gateway" }],
+      credentials: [{ harness: "claude", source: "Configured" }],
       skills: [
         { id: "claude:review", name: "review", harness: "claude", description: "" },
         { id: "codex:fix", name: "fix", harness: "codex", description: "" },
@@ -189,21 +188,21 @@ describe("useHarnessInventory", () => {
     });
   });
 
-  it("says Signed in when the login source is unknown", async () => {
+  it("reports readiness without inferring the credential source", async () => {
     serve({
       "/v1/hosts/host_1/plugins": 501,
       "skills:claude-native:~": { skills: [] },
       "skills:codex-native:~": { skills: [] },
       "/v1/hosts/host_1/mcp-servers": { mcp_servers: [] },
     });
-    const host = { ...HOST, gateway_inference: null };
+    const host = HOST;
     const { result } = renderHook(
       () => useHarnessInventory(host, { includePluginMetadata: true }),
       { wrapper },
     );
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.context.credentials).toEqual([
-      { harness: "claude", source: "Signed in" },
+      { harness: "claude", source: "Configured" },
     ]);
     expect(result.current.isEmpty).toBe(true);
   });

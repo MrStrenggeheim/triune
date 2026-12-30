@@ -209,7 +209,6 @@ def _sanitized_env() -> dict[str, str]:
         "ANTHROPIC_",
         "CLAUDE_CODE_",
         "CODEX_",
-        "DATABRICKS_",
         "OPENAI_",
         "TRIUNE_",
         "_TRIUNE_",

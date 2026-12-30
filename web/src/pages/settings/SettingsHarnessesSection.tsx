@@ -214,7 +214,7 @@ export const SettingsHarnessesSection = () => {
   const applyFix: ApplyFix = (
     fixedHost,
     entry,
-    { configuredHarnesses, credentialKind, version, gatewayInference },
+    { configuredHarnesses, credentialKind, version },
   ) => {
     queryClient.setQueriesData<Host[]>({ queryKey: ["hosts"] }, (cachedHosts) =>
       cachedHosts?.map((cachedHost) =>
@@ -222,7 +222,6 @@ export const SettingsHarnessesSection = () => {
           ? {
               ...cachedHost,
               configured_harnesses: configuredHarnesses,
-              ...(gatewayInference !== undefined ? { gateway_inference: gatewayInference } : {}),
             }
           : cachedHost,
       ),
@@ -589,14 +588,11 @@ function harnessStatus(harness: string, host: Host) {
   };
 }
 
-function credentialPresentation(host: Host, harness: string, override?: HarnessCredentialKind) {
+function credentialPresentation(harness: string, override?: HarnessCredentialKind) {
   if (harness === DEEPSEEK_HARNESS_ID)
     return { label: "API key", description: "DeepSeek API key stored on this host" };
   if (override === "personal") {
     return HARNESS_CREDENTIAL_COPY.personal;
-  }
-  if (override === "isaac" || host.gateway_inference?.[harness] === true) {
-    return HARNESS_CREDENTIAL_COPY.isaac;
   }
   return { label: "Signed in", description: "Uses the harness's own login on this host" };
 }
@@ -919,13 +915,8 @@ function HarnessCard({
       installedOnly={!custom && !accounts && !entry.tracksAuth}
       enhanced={canSetup}
       configuredCredential={
-        online &&
-        reported.ready &&
-        canSetup &&
-        !custom &&
-        entry.tracksAuth &&
-        (!accounts || host.gateway_inference?.[entry.harness])
-          ? credentialPresentation(host, entry.harness, credentialKind).label
+        online && reported.ready && canSetup && !custom && entry.tracksAuth && !accounts
+          ? credentialPresentation(entry.harness, credentialKind).label
           : undefined
       }
     />
@@ -1031,7 +1022,6 @@ function HarnessDetail({
   const version = useHarnessVersion(host.host_id, entry.harness);
   const canFix = canSetup && !host.sandbox_provider;
   const hasAccounts = host.harness_accounts === true && supportsHarnessAccounts(entry.harness);
-  const gateway = host.gateway_inference?.[entry.harness] === true;
   const viewerId = useViewerId();
   const queryClient = useQueryClient();
   const canCheck =
@@ -1039,7 +1029,6 @@ function HarnessDetail({
     hasAccounts &&
     hostSupportsHarnessAccounts(host, viewerId) &&
     entry.tracksAuth &&
-    !gateway &&
     (reported.ready || reported.reason === "needs-auth" || reported.reason === "auth-probe-failed");
   const { mutateAsync: refresh } = useRefreshHarnesses();
   const login = useQuery({
@@ -1067,13 +1056,13 @@ function HarnessDetail({
       const result = await refresh(host.host_id);
       const availability = result.configured_harnesses[entry.harness];
       if (availability === "needs-auth") return false;
-      if (availability === true && !result.gateway_inference?.[entry.harness]) return true;
+      if (availability === true) return true;
       throw new Error("Couldn’t verify sign-in.");
     },
   });
   const checking = canCheck && login.isFetching;
   const unverified =
-    (hasAccounts && !gateway && reported.ready && !viewerId) ||
+    (hasAccounts && reported.ready && !viewerId) ||
     (canCheck &&
       (checking || login.isError || (login.isPending && reported.reason !== "needs-auth")));
   const status: ReturnType<typeof harnessStatus> =
@@ -1087,13 +1076,8 @@ function HarnessDetail({
       : reported;
   const credentialProblem = status.reason === "needs-auth";
   const credential = canSetup
-    ? credentialPresentation(host, entry.harness, credentialKind)
-    : gateway
-      ? {
-          label: "Unity Gateway",
-          description: "Managed credential via the Databricks Unity Gateway",
-        }
-      : { label: "Signed in", description: "Uses the harness's own login on this host" };
+    ? credentialPresentation(entry.harness, credentialKind)
+    : { label: "Signed in", description: "Uses the harness's own login on this host" };
   const header = (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-[1_1_12rem] flex-col">

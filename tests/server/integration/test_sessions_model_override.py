@@ -193,18 +193,18 @@ async def test_create_session_with_model_override_persists(
         json={
             "agent_id": agent["id"],
             "initial_items": [],
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
         },
     )
     assert resp.status_code == 201, resp.text
     created = resp.json()
     # The create response itself must carry the override — the runner's
     # launch-config fetch consumes this exact snapshot shape.
-    assert created["model_override"] == "databricks-claude-sonnet-4-6"
+    assert created["model_override"] == "claude-sonnet-4-6"
 
     get = await client.get(f"/v1/sessions/{created['id']}")
     assert get.status_code == 200
-    assert get.json()["model_override"] == "databricks-claude-sonnet-4-6"
+    assert get.json()["model_override"] == "claude-sonnet-4-6"
 
 
 @pytest.mark.parametrize(
@@ -409,7 +409,7 @@ async def test_create_session_inherits_spec_reasoning_effort(
         executor={
             "type": "triune",
             "config": {"harness": "claude-sdk"},
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
             "reasoning_effort": "high",
         },
         include_llm=False,
@@ -430,7 +430,7 @@ async def test_create_session_explicit_reasoning_effort_overrides_spec(
         executor={
             "type": "triune",
             "config": {"harness": "claude-sdk"},
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
             "reasoning_effort": "high",
         },
         include_llm=False,
@@ -458,7 +458,7 @@ async def test_bundle_create_inherits_spec_reasoning_effort(
         executor={
             "type": "triune",
             "config": {"harness": "claude-sdk"},
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
             "reasoning_effort": "high",
         },
         include_llm=False,
@@ -574,7 +574,7 @@ async def test_create_time_model_override_forwards_on_first_event(
         json={
             "agent_id": agent["id"],
             "initial_items": [],
-            "model_override": "databricks-claude-sonnet-4-6",
+            "model_override": "claude-sonnet-4-6",
         },
     )
     assert resp.status_code == 201, resp.text
@@ -596,7 +596,7 @@ async def test_create_time_model_override_forwards_on_first_event(
         "Runner client was never POSTed to — _forward_event_to_runner "
         "did not run. Check the runner-stub wiring."
     )
-    assert captured["body"].get("model_override") == "databricks-claude-sonnet-4-6", (
+    assert captured["body"].get("model_override") == "claude-sonnet-4-6", (
         f"First-event runner body missing the create-time override; got "
         f"{captured['body'].get('model_override')!r}. The create route "
         f"did not persist model_override before the first turn."
@@ -877,7 +877,7 @@ async def test_smart_routing_overrides_orchestrator_model_for_child_session(
 
     # Stub route_session_harness to return a deterministic (harness, model)
     # verdict, bypassing the real LLM. Forced-auto children route through this.
-    routed_model = "databricks-claude-haiku-4-5"
+    routed_model = "claude-haiku-4-5"
     routed_harness = "claude-sdk"
 
     async def _fake_route_session_harness(
@@ -902,14 +902,14 @@ async def test_smart_routing_overrides_orchestrator_model_for_child_session(
         parent_id = parent_resp.json()["id"]
 
         # Child session with a model the orchestrator chose (simulates
-        # sys_session_send with model="databricks-claude-opus-4-8"). The server
+        # sys_session_send with model="claude-opus-4-8"). The server
         # forces harness_override="auto" for a routing-on parent's child.
         child_resp = await client.post(
             "/v1/sessions",
             json={
                 "agent_id": agent["id"],
                 "parent_session_id": parent_id,
-                "model_override": "databricks-claude-opus-4-8",
+                "model_override": "claude-opus-4-8",
             },
         )
         assert child_resp.status_code == 201, child_resp.text

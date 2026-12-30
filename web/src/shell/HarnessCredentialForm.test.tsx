@@ -65,7 +65,8 @@ describe("HarnessCredentialForm", () => {
     render(<HarnessCredentialForm harness="codex" host={HOST} command={null} onDone={vi.fn()} />);
     // Gateway is an equally-weighted option, always shown (no toggle).
     const gateway = screen.getByTestId("harness-credential-gateway");
-    const [urlInput, keyInput] = gateway.querySelectorAll("input");
+    const urlInput = screen.getByRole("textbox", { name: "Gateway base URL" });
+    const keyInput = screen.getByLabelText("Gateway API key");
     fireEvent.change(urlInput, { target: { value: "https://openrouter.ai/api/v1" } });
     fireEvent.change(keyInput, { target: { value: "or-KEY" } });
     fireEvent.submit(gateway);

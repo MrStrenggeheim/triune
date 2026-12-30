@@ -139,7 +139,7 @@ prompt: You are a coding assistant with access to GitHub.
 
 executor:
   harness: claude-sdk
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6
 
 tools:
   github:
@@ -490,13 +490,16 @@ Classifies user messages as TRIVIAL or COMPLEX using the server LLM. Denies triv
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `expensive_models` | string[] | (required) | Model IDs to gate, e.g. `["databricks-claude-opus-4-6"]` |
+| `expensive_models` | string[] | (required) | Model IDs to gate, e.g. `["claude-opus-4-6"]` |
 | `classification_prompt` | string | (builtin default) | System instructions for the classifier |
 
 ```yaml
 # server_config.yaml
 llm:
-  model: databricks-gpt-5-4-mini
+  model: openai/gpt-5-mini
+  connection:
+    base_url: https://api.openai.com/v1
+    api_key: ${OPENAI_API_KEY}
 
 policies:
   deny_trivial_opus:
@@ -504,7 +507,7 @@ policies:
     handler: triune.policies.builtins.routing.deny_trivial_to_expensive_model
     factory_params:
       expensive_models:
-        - databricks-claude-opus-4-6
+        - claude-opus-4-6
 ```
 
 ---

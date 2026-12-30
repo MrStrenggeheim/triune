@@ -9,7 +9,9 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from triune.errors import ErrorCode, TriuneError
 from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
+from triune.llms.routing import validate_model_route
 
 if TYPE_CHECKING:
     # EvaluationContext is a runtime evaluation artifact (see
@@ -427,48 +429,12 @@ class ApiKeyAuth:
 
 
 @dataclass(frozen=True)
-class DatabricksAuth:
-    """
-    Executor authentication via a Databricks profile from
-    ``~/.databrickscfg``.
-
-    Use this to route LLM calls through Databricks model serving
-    (Unity Gateway or another Databricks-hosted endpoint) using
-    a named credential profile.
-
-    Example YAML::
-
-        executor:
-          auth:
-            type: databricks
-            profile: oss
-
-    :param profile: Databricks profile name from ``~/.databrickscfg``,
-        e.g. ``"oss"``. The executor resolves workspace host and
-        OAuth token from this profile at runtime.
-    """
-
-    # Required: Databricks profile name from ~/.databrickscfg (e.g. "oss").
-    profile: str
-    type: Literal["databricks"] = "databricks"
-
-
-@dataclass(frozen=True)
 class ProviderAuth:
     """
     Executor authentication via a named generic model provider.
 
-    References a provider declared in the ``providers:`` block of
-    ``~/.triune/config.yaml`` (see
-    ``designs/oss-cuj/04-model-selection-implementation.md``). The
-    provider entry carries a ``kind`` (``key`` / ``subscription`` /
-    ``gateway`` / ``local`` / ``databricks``) and, for the inline
-    kinds, per-harness families (``anthropic`` for Claude-style
-    harnesses, ``openai`` for Codex-style) supplying base URLs, secret
-    references, default models, and wire protocols. This is the
-    open-source counterpart to :class:`DatabricksAuth`: a single named
-    provider (e.g. a LiteLLM proxy or OpenRouter) can route every
-    harness family.
+    A provider declared under ``providers:`` in ``~/.triune/config.yaml`` can
+    supply family-specific endpoints, credentials, models and wire protocols.
 
     Example YAML::
 
@@ -484,7 +450,7 @@ class ProviderAuth:
         runtime.
     :param type: Discriminator literal, always ``"provider"``. Lets the
         :data:`ExecutorAuth` union distinguish this from
-        :class:`ApiKeyAuth` / :class:`DatabricksAuth`.
+        :class:`ApiKeyAuth`.
     """
 
     # Required: provider name from ~/.triune/config.yaml providers:.
@@ -494,7 +460,7 @@ class ProviderAuth:
 
 # Discriminated union of all supported executor auth types.
 # Discriminator field is ``type``.
-ExecutorAuth = ApiKeyAuth | DatabricksAuth | ProviderAuth
+ExecutorAuth = ApiKeyAuth | ProviderAuth
 
 
 @dataclass
@@ -512,20 +478,9 @@ class ExecutorSpec:  # type: ignore[explicit-any]  # config: dict[str, Any] fiel
         the entire agent loop), e.g. ``3600``.
     :param max_iterations: Maximum ``run_turn()`` calls before the
         loop terminates as incomplete, e.g. ``1000``.
-    :param profile: The Databricks workspace profile name from
-        ``~/.databrickscfg``, e.g. ``"dev"``. During the
-        triune-compat sunset this is lifted from raw YAML's
-        ``executor.profile`` in the triune path too. ``None``
-        means resolve via env vars / DEFAULT section.
-
-        .. deprecated::
-            Set ``executor.auth: {type: databricks, profile: <name>}``
-            instead. Direct ``executor.profile`` / ``executor.config.profile``
-            will be removed once all callers migrate.
     :param config: Executor-type-specific configuration. For
         ``type == "triune"`` this carries ``"harness"`` (e.g.
-        ``"claude-sdk"`` or ``"codex"``), optional ``"profile"``
-        (e.g. ``"<your-profile>"``), and optional ``"os_env"`` — the
+        ``"claude-sdk"`` or ``"codex"``) and optional ``"os_env"`` — the
         latter is a nested mapping mirroring the triune
         ``OSEnvSpec`` shape (``{type, cwd, sandbox: {...}}``) or
         the literal string ``"inherit"`` on inline-AgentTool
@@ -542,7 +497,7 @@ class ExecutorSpec:  # type: ignore[explicit-any]  # config: dict[str, Any] fiel
         ``terminal_launch_args``.
 
         🚨 **TECH DEBT — REMOVE WHEN TRIUNE COMPAT ENDS.**
-        This field exists *solely* to carry harness / profile /
+        This field exists *solely* to carry harness and
         os_env data for the Triune integration (see
         ``designs/TRIUNE_INTEGRATION.md``). A free-form
         ``dict[str, Any]`` on a spec dataclass is the kind of
@@ -560,7 +515,7 @@ class ExecutorSpec:  # type: ignore[explicit-any]  # config: dict[str, Any] fiel
         the nested ``sandbox`` mapping can't be flattened to
         string values without losing fidelity.
     :param model: The provider-prefixed model identifier, e.g.
-        ``"databricks-gpt-5-5"`` or ``"openai/gpt-5.4"``. Primary
+        ``"gpt-5.5"`` or ``"openai/gpt-5.4"``. Primary
         source of truth for the model across all executor types —
         populated by the parser from either the ``executor.model``
         YAML key or (for backward compatibility) the ``llm.model``
@@ -586,33 +541,20 @@ class ExecutorSpec:  # type: ignore[explicit-any]  # config: dict[str, Any] fiel
         YAML key or (for backward compatibility) the ``llm.connection``
         key. Keys are provider-specific: ``api_key`` + ``base_url``
         for OpenAI-compatible providers, ``aws_region`` for Bedrock,
-        etc. ``None`` means use environment variable defaults or
-        profile-based credential resolution.
+        etc. ``None`` means use environment variable defaults.
     :param context_window: Explicit context window size for the model,
         in tokens (input + output combined). When set, overrides the
         automatic litellm / catalog lookup for both the REPL context
         ring and the compression threshold. Use this for models that
         are not yet in the registry, e.g. ``context_window: 400000``
         in ``config.yaml``. ``None`` means auto-detect (default).
-    :param auth: Explicit LLM authentication configuration. When set,
-        the harness uses this to authenticate instead of falling back
-        to ambient environment variables or profile auto-detection.
-        Supports three types: :class:`ApiKeyAuth` (inline bearer token),
-        :class:`DatabricksAuth` (Databricks profile, ucode-backed), and
-        :class:`ProviderAuth` (a named generic provider from
-        ``~/.triune/config.yaml``). ``None`` means fall back to
-        environment variable / profile defaults.
+    :param auth: Inline :class:`ApiKeyAuth` or a :class:`ProviderAuth` reference
+        to a configured provider. When absent, the selected harness owns auth.
     """
 
     type: str = "triune"
     timeout: int = 3600
     max_iterations: int = 1000
-    # Databricks workspace profile name from ~/.databrickscfg.
-    # During the triune-compat sunset, lifted from raw YAML's
-    # executor.profile in the triune path too. None = resolve
-    # via env vars / DEFAULT section. See class docstring.
-    # DEPRECATED: use executor.auth: {type: databricks, profile: <name>} instead.
-    profile: str | None = None
     # TECH DEBT (triune compat only — see class docstring).
     # Remove when Triune consolidation lands; do NOT extend.
     # Any: opaque per-type executor config passed through to adapters.
@@ -626,14 +568,21 @@ class ExecutorSpec:  # type: ignore[explicit-any]  # config: dict[str, Any] fiel
     reasoning_effort: str | None = None
     # Per-provider connection overrides (api_key, base_url, etc.).
     # Populated from executor.connection or (backward compat) llm.connection.
-    # None means rely on environment variable / profile defaults.
+    # None means rely on environment variable defaults.
     connection: dict[str, str] | None = None
     # Explicit context window override (input + output tokens). None = auto-detect via litellm.
     context_window: int | None = None
     # Explicit executor auth. Populated from executor.auth in the YAML.
-    # Takes precedence over ambient env vars and profile auto-detection.
-    # None = fall back to env vars / profile defaults.
-    auth: ApiKeyAuth | DatabricksAuth | ProviderAuth | None = None
+    auth: ExecutorAuth | None = None
+
+    def __post_init__(self) -> None:
+        if self.model:
+            validate_model_route(self.model)
+        if "profile" in self.config:
+            raise TriuneError(
+                "executor.config.profile is unsupported. Configure executor.auth instead.",
+                code=ErrorCode.INVALID_INPUT,
+            )
 
     @property
     def harness_kind(self) -> str:
@@ -701,12 +650,6 @@ class LLMConfig:  # type: ignore[explicit-any]  # extra: dict[str, Any] field (s
         OpenAI-compatible providers or
         ``{"aws_region": "us-west-2"}`` for Bedrock.
         ``None`` means use environment variable defaults.
-    :param profile: Databricks CLI profile name from
-        ``~/.databrickscfg``, e.g. ``"my-workspace"``. When set,
-        the profile is resolved to workspace credentials at build
-        time and used as the connection. ``None`` means no profile
-        — use ``connection`` or environment defaults. ``connection``
-        wins when both are present.
     :param request_timeout: Per-LLM-call timeout in seconds (both
         streaming and non-streaming), e.g. ``300``. Named
         ``request_timeout`` to distinguish from the task-level
@@ -715,35 +658,34 @@ class LLMConfig:  # type: ignore[explicit-any]  # extra: dict[str, Any] field (s
     :param fallback_models: Ordered backup models tried, in order,
         when a call to ``model`` fails. Same provider-prefixed
         format as ``model``, e.g.
-        ``["databricks/claude-3-5-haiku", "databricks/gpt-4o-mini"]``.
+        ``["openai/gpt-4o-mini", "openai/gpt-4o"]``.
         Consumed today by the policy LLM client
         (:class:`~triune.policies.types.PolicyLLMClient`): a call
         advances to the next model on any failure and only surfaces
         an error once every candidate is exhausted. Empty (the
         default) preserves single-model behaviour. The resolved
-        ``connection`` (or ``profile``) is shared across the primary
-        and every fallback, so prefer same-provider fallbacks; a
-        fallback on a different provider only works when credentials
-        come from environment defaults (no ``connection``/``profile``).
+        ``connection`` is shared across the primary model and all fallbacks.
     """
 
     model: str
     # Arbitrary kwargs from the YAML llm block (everything except
-    # ``model``, ``connection``, ``request_timeout``, ``profile``,
-    # and ``retry``).
+    # model, connection, timeout, retry and fallback models).
     # Values are heterogeneous (str, int, dict, etc.) so Any is the
     # narrowest safe type.
     extra: dict[str, Any] = field(default_factory=dict)  # type: ignore[explicit-any]
     # Per-provider connection overrides (api_key, base_url, etc.).
     # None means rely on environment variable defaults.
     connection: dict[str, str] | None = None
-    # Databricks CLI profile name for profile-based auth.
-    profile: str | None = None
     request_timeout: int = 300
     retry: RetryPolicy = field(default_factory=RetryPolicy)
     # Ordered backup models tried when a call to ``model`` fails.
     # Empty preserves single-model behaviour.
     fallback_models: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        validate_model_route(self.model)
+        for fallback in self.fallback_models:
+            validate_model_route(fallback)
 
 
 @dataclass
@@ -983,12 +925,6 @@ class MCPServerConfig:
     :param headers: HTTP headers, e.g.
         ``{"Authorization": "Bearer tok_xyz"}``. Valid only on
         ``"http"``.
-    :param databricks_profile: Databricks profile name from
-        ``~/.databrickscfg``, e.g. ``"oss"``. When set, the
-        connection resolves an OAuth token at runtime and injects
-        ``Authorization: Bearer <token>`` into the HTTP headers.
-        Valid only on ``"http"``. Avoids hardcoding short-lived
-        tokens in the YAML.
     :param command: Executable to spawn, e.g. ``"npx"``. Required
         when ``transport == "stdio"``; invalid for ``"http"``.
     :param args: Arguments to pass to *command*, e.g.
@@ -1015,11 +951,6 @@ class MCPServerConfig:
     # HTTP-only fields.
     url: str | None = None
     headers: dict[str, str] = field(default_factory=dict, repr=False)
-    # Databricks profile auth — resolves a bearer token at connection
-    # time from ``~/.databrickscfg`` and injects it as the
-    # ``Authorization`` header. Mutually usable with ``headers``:
-    # explicit headers win if both set ``Authorization``.
-    databricks_profile: str | None = None
     # Stdio-only fields.
     command: str | None = None
     args: list[str] = field(default_factory=list)
@@ -1051,7 +982,6 @@ class MCPServerConfig:
         return (
             f"MCPServerConfig(name={self.name!r}, transport={self.transport!r}, "
             f"url={self.url!r}, headers={redacted_headers!r}, "
-            f"databricks_profile={self.databricks_profile!r}, "
             f"command={self.command!r}, args={self.args!r}, "
             f"env={redacted_env!r}, "
             f"timeout={self.timeout!r}, retry={self.retry!r})"
@@ -1064,16 +994,10 @@ class ToolRuntime(str, Enum):
     - :attr:`SERVER`: server loads a dotted ``callable:`` path.
     - :attr:`CLIENT`: SDK consumer provides the impl at stream
       start. ``callable:`` is forbidden (validation error).
-    - :attr:`UC_FUNCTION`: tool backed by a Unity Catalog SQL
-      function. Executed via ``WorkspaceClient
-      .statement_execution.execute_statement()`` at tool-call
-      time. ``path`` is ``None``; ``catalog_path`` carries the
-      three-level UC name (``catalog.schema.function``).
     """
 
     SERVER = "server"
     CLIENT = "client"
-    UC_FUNCTION = "uc_function"
 
 
 class SharePolicy(str, Enum):
@@ -1131,16 +1055,6 @@ class LocalToolInfo:  # type: ignore[explicit-any]  # parameters: dict[str, Any]
         (no server-side callable).
     :param runtime: See :class:`ToolRuntime`. Client tools forbid
         :attr:`path` and require explicit :attr:`parameters`.
-    :param catalog_path: Three-level Unity Catalog function name,
-        e.g. ``"my_catalog.my_schema.classify_sentiment"``.
-        ``None`` for non-UC tools. Mutually exclusive with
-        :attr:`path` — UC tools have no server-side callable.
-        Set only when :attr:`runtime` is
-        :attr:`ToolRuntime.UC_FUNCTION`.
-    :param warehouse_id: Databricks SQL warehouse ID for UC
-        function execution, e.g. ``"abc123def456"``. Required
-        when :attr:`runtime` is :attr:`ToolRuntime.UC_FUNCTION`.
-        ``None`` for non-UC tools.
     """
 
     name: str
@@ -1156,8 +1070,6 @@ class LocalToolInfo:  # type: ignore[explicit-any]  # parameters: dict[str, Any]
     inline_deps: list[str] | None = None
     parameters: dict[str, Any] | None = None  # type: ignore[explicit-any]
     runtime: ToolRuntime = ToolRuntime.SERVER
-    catalog_path: str | None = None
-    warehouse_id: str | None = None
     description: str | None = None
 
 
@@ -1407,7 +1319,7 @@ class PolicySpec:
         ``GuardrailsSpec.ask_timeout``. Useful when some ASKs
         are cheap (yes/no) and some expensive (review a 50 KB
         document).
-    :param workspace_id: Databricks workspace id that owns a
+    :param workspace_id: ID of the workspace that owns a
         DB-stored policy row (populated when the spec is built
         from a stored policy). ``None`` for YAML / agent-spec
         policies, which are not workspace-scoped rows. Surfaced

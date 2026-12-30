@@ -130,6 +130,7 @@ export async function writeQueuedMessages(
   scope: string,
   messages: QueuedMessage[],
   previous?: QueuedMessage[],
+  stillCurrent?: () => boolean,
 ): Promise<void> {
   const prior = queueEntries(previous ?? []);
   const current = queueEntries(messages);
@@ -153,6 +154,8 @@ export async function writeQueuedMessages(
       })),
   );
   await transaction(scope, (value, store) => {
+    if (stillCurrent && !stillCurrent())
+      throw new Error("Queue storage identity changed while saving");
     const latest = savedMessages(value);
     const transfers = stored.filter((row) => row.sourceDraftRevision);
     if (transfers.length) {
@@ -457,6 +460,35 @@ export function persistMessageQueue({
   return {
     refreshScope,
     settled,
+    // A legacy server cannot take custody. Keep the row out of every dispatch
+    // path until its bytes and the matching draft transfer commit together.
+    admitLocal(message: QueuedMessage): Promise<boolean> {
+      const owner = active;
+      const revision = generation;
+      const current = () => !stopped && revision === generation && owner?.scope === scope();
+      if (!owner || !current() || (message.queueOwner && message.queueOwner !== owner.scope))
+        return Promise.resolve(false);
+      const admission = writes.then(async () => {
+        if (!owner.hydrated || !current()) return false;
+        if (message.sourceDraftRevision) await beforeDraftTransfer?.();
+        if (!current()) return false;
+        await writeQueuedMessages(owner.scope, [message], [], current);
+        // Snapshots captured during the write predate this row. Advance their
+        // baseline only after those writes, before publishing to subscribers.
+        writes = writes.then(() => {
+          owner.persisted = [...owner.persisted, message];
+        });
+        owner.messages = [...owner.messages, message];
+        if (!current()) return false;
+        publish(owner);
+        return true;
+      });
+      writes = admission.then(
+        () => {},
+        (error) => failure(owner, error),
+      );
+      return admission.catch(() => false);
+    },
     retainUntilSettled(message: QueuedMessage) {
       const owner = active;
       if (!owner || owner.scope !== scope()) return;

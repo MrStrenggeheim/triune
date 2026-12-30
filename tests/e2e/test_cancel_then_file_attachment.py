@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: cancel + file attachment flow (mock LLM).
 
 Exercises the cancel + file-attachment flow on the runner-native
@@ -122,7 +123,6 @@ def test_cancel_send_file_cancel_send_file_succeeds(
         name=f"cancel-file-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model="mock-cancel-file",
-        profile="",
         prompt="You are a document analyst. Read files and answer questions.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

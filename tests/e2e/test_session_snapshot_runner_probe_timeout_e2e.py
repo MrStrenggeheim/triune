@@ -127,7 +127,6 @@ def _create_agent_session(base_url: str) -> str:
         "executor": {
             "harness": "claude-sdk",
             "model": "claude-sonnet-4",
-            "profile": "test",
         },
     }
     bundle = bundle_files({"slow-probe-agent.yaml": yaml.dump(config).encode()})

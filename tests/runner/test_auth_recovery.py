@@ -13,12 +13,9 @@ import pytest
 from triune.runner import _entry
 
 
-@pytest.mark.parametrize("status", [401, 403, 302])
-async def test_async_runner_auth_refreshes_outside_event_loop(
-    monkeypatch: pytest.MonkeyPatch, status: int
-) -> None:
+@pytest.mark.parametrize("status", [401, 403, 302, 503])
+async def test_async_runner_auth_refreshes_outside_event_loop(status: int) -> None:
     """HTTP callbacks and the native policy relay can use synchronous providers."""
-    monkeypatch.setattr("triune.cli_auth.databricks_request_headers", lambda *a, **k: {})
     tokens = iter(["expired", "renewed"])
     sent: list[str] = []
 
@@ -34,11 +31,35 @@ async def test_async_runner_auth_refreshes_outside_event_loop(
         return httpx.Response(status, headers={"Location": "/oidc/authorize"})
 
     async with httpx.AsyncClient(
-        auth=_entry._RunnerDatabricksAuth(token), transport=httpx.MockTransport(respond)
+        auth=_entry._RunnerAuth(token), transport=httpx.MockTransport(respond)
     ) as client:
         response = await client.post("https://example.invalid/policies/evaluate")
-    assert response.status_code == 200
-    assert sent == ["Bearer expired", "Bearer renewed"]
+    if status == 401:
+        assert response.status_code == 200
+        assert sent == ["Bearer expired", "Bearer renewed"]
+    else:
+        assert response.status_code == status
+        assert sent == ["Bearer expired"]
+
+
+async def test_runner_auth_does_not_replay_a_streaming_upload() -> None:
+    attempts = []
+    tokens = iter(["initial", "replacement"])
+
+    async def upload():
+        yield b"one-shot"
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        attempts.append((request.headers["Authorization"], await request.aread()))
+        return httpx.Response(401)
+
+    async with httpx.AsyncClient(
+        auth=_entry._RunnerAuth(lambda: next(tokens), "https://example.invalid/mount"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        response = await client.post("https://example.invalid/mount/upload", content=upload())
+    assert response.status_code == 401
+    assert attempts == [("Bearer initial", b"one-shot")]
 
 
 @pytest.mark.parametrize("login_succeeds", [False, True])

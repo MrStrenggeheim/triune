@@ -7,7 +7,6 @@ from __future__ import annotations
 import base64
 import concurrent.futures
 import contextlib
-import contextvars
 import copy
 import errno
 import hashlib
@@ -22,10 +21,9 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from importlib import import_module, resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NoReturn, TypeAlias, cast, get_args
@@ -57,6 +55,7 @@ from triune.cli_invocation import WRAPPER_COMMAND_ENV, cli_invocation
 from triune.cli_native import register_native_commands as _register_native_commands
 from triune.cli_sandbox import sandbox as _sandbox_group
 from triune.config import (
+    ConfigError,
     _ignored_project_harness_keys,
     _merge_effective_config,
     global_config_path,
@@ -66,10 +65,7 @@ from triune.config import (
 )
 from triune.configuration_commands import cloud as _configuration_cloud
 from triune.harness_aliases import canonicalize_harness
-from triune.host.daemon_lifecycle import (
-    DAEMON_CONFIG_SIG_ENV_VAR,
-    WORKSPACE_DISCOVERY_BUDGET_S,
-)
+from triune.host.daemon_lifecycle import DAEMON_CONFIG_SIG_ENV_VAR
 from triune.host.daemon_lifecycle import (
     HostDaemonRecord as _HostDaemonRecord,
 )
@@ -83,10 +79,7 @@ from triune.host.daemon_lifecycle import (
     daemon_target_server_url as _daemon_target_server_url,
 )
 from triune.host.daemon_lifecycle import (
-    find_same_workspace_daemon as _find_same_workspace_daemon,
-)
-from triune.host.daemon_lifecycle import (
-    normalize_daemon_target as _normalize_daemon_target_impl,
+    normalize_daemon_target as _normalize_daemon_target,
 )
 from triune.host.daemon_lifecycle import (
     record_flock_is_held as _record_flock_is_held,
@@ -98,11 +91,13 @@ from triune.host.local_server import (
     _installation_id,
     _local_server_health,
     _pid_alive,
+    check_local_server_replacement,
     consume_failed_server_log_tail,
     ensure_local_triune_server,
     initialize_local_server_identity,
     local_server_status,
     local_server_url_if_healthy,
+    managed_server_auth,
     server_config_signature,
     stop_local_triune_server,
     stop_untracked_local_server,
@@ -121,15 +116,14 @@ from triune.process_logging import (
 )
 from triune.util.json_types import JsonObject as _JsonObject
 from triune.util.server_url import ServerUrl
-from triune.util.server_url import org_id_from_url as _org_id_from_url
 from triune.util.uuid import normalize_uuid
 
 if TYPE_CHECKING:
     import httpx
 
-    from triune.host.daemon_lifecycle import DaemonLifecycleLock
     from triune.install_ledger import InstallLedger
     from triune.onboarding.acp_auth import AcpAgentEntry
+    from triune.server.auth import AuthProvider
     from triune.server.smart_routing import LLMRoutingClient
     from triune.smart_routing_cli import ArmedSession
     from triune.spec.types import LLMConfig
@@ -138,14 +132,74 @@ if TYPE_CHECKING:
 
 # Any: YAML configs have heterogeneous value types (str, int, list, etc.)
 def _load_config(path: str | None) -> dict[str, Any]:  # type: ignore[explicit-any]
-    """
-    Load and return config from a YAML file.
-    Returns an empty dict if no path is provided.
-    """
-    if path is None:
-        return {}
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    """Read server settings through the same strict loader as deployment startup."""
+    from triune.server.server_config import ServerConfigError, load_server_config
+
+    try:
+        return load_server_config(Path(path) if path is not None else None)
+    except ServerConfigError as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+def _validate_model_credentials(
+    config: dict[str, object], path: Path, *, allow_default_repair: bool = False
+) -> None:
+    """Reject obsolete credentials before discovery, startup or provider adoption."""
+    from triune.errors import TriuneError
+    from triune.inference_config import parse_inference_config
+    from triune.onboarding.provider_config import load_providers, validate_provider_defaults
+
+    auth = config.get("auth")
+    if "profile" in config or (
+        "auth" in config
+        and (not isinstance(auth, dict) or auth.get("type") != "api_key" or "profile" in auth)
+    ):
+        raise click.ClickException(
+            f"Unsupported authentication in {_display_config_path(path)}. "
+            "Remove profile settings and configure an API key or a named provider."
+        )
+    if isinstance(auth, dict):
+        key = auth.get("api_key")
+        if not isinstance(key, str) or not key.strip():
+            raise click.ClickException("auth.api_key must be a nonempty string.")
+        if "base_url" in auth and (
+            not isinstance(auth["base_url"], str) or not auth["base_url"].strip()
+        ):
+            raise click.ClickException("auth.base_url must be a nonempty string.")
+    providers = config.get("providers", {})
+    if not isinstance(providers, dict):
+        raise click.ClickException("providers must be a mapping.")
+    if any(not isinstance(name, str) or not name.strip() for name in providers):
+        raise click.ClickException("Invalid provider name.")
+    if any(isinstance(entry, dict) and "profile" in entry for entry in providers.values()):
+        raise click.ClickException("Unsupported provider profile. Configure a named provider.")
+    try:
+        if allow_default_repair:
+            # Interactive setup resolves conflicting defaults before adoption or writes.
+            load_providers(config)
+        else:
+            validate_provider_defaults(config)
+        parse_inference_config(config)
+    except (TriuneError, ValueError, TypeError, OverflowError, RecursionError):
+        raise click.ClickException(
+            f"Invalid provider configuration in {_display_config_path(path)}. "
+            "Check provider kinds, credentials and inference bindings. "
+            "Run triune setup to resolve conflicting defaults."
+        ) from None
+
+
+def _validate_model_id(model: str | None) -> None:
+    """Keep retired routes out of launch requests and saved defaults."""
+    from triune.errors import TriuneError
+    from triune.llms.routing import validate_model_route
+
+    if model is not None:
+        if not isinstance(model, str):
+            raise click.ClickException("The model ID must be a string.")
+        try:
+            validate_model_route(model)
+        except TriuneError as exc:
+            raise click.ClickException(str(exc)) from exc
 
 
 def _parse_model_prefixes(
@@ -153,8 +207,7 @@ def _parse_model_prefixes(
 ) -> list[str] | None:
     """Normalize the ``model_prefix`` config into a list of prefixes.
 
-    Accepts a single string (``"databricks-"``) or a list
-    (``["databricks-", "system.ai."]``); blanks are dropped.
+    Accepts a single string (``"catalog-"``) or a list of prefixes.
 
     :returns: The configured prefixes — an explicit empty list is honoured as
         "this catalog carries no prefix" — or ``None`` when the key is absent or
@@ -173,9 +226,22 @@ def _routing_config_text(routing_cfg: Mapping[str, object], key: str) -> str:
     value = routing_cfg.get(key)
     if isinstance(value, str):
         return value.strip()
-    if not value:
+    if value is None:
         return ""
     raise click.ClickException(f"routing.{key} must be a string")
+
+
+def _routing_provider(routing_cfg: object) -> str | None:
+    if routing_cfg is None:
+        return None
+    if not isinstance(routing_cfg, dict):
+        raise click.ClickException("routing must be a mapping")
+    if "profile" in routing_cfg:
+        raise click.ClickException("routing.profile is unsupported. Use routing.api_key instead.")
+    provider = routing_cfg.get("provider")
+    if provider not in (None, "external", "none", "judge"):
+        raise click.ClickException("Unsupported routing.provider. Use external, judge or none.")
+    return provider
 
 
 def parse_routing_settings(
@@ -189,7 +255,7 @@ def parse_routing_settings(
 
     :param routing_cfg: The parsed ``routing:`` mapping, or ``None``.
     :returns: A :class:`~triune.server.smart_routing.RoutingSettings`;
-        all-defaults when the block is absent or malformed.
+        all-defaults when the block is absent.
     """
     from triune.server.smart_routing import (
         DEFAULT_ROUTER_NAME,
@@ -198,10 +264,11 @@ def parse_routing_settings(
         parse_routing_tables,
     )
 
-    if not isinstance(routing_cfg, dict):
+    if routing_cfg is None:
         return RoutingSettings()
-    router_name = (routing_cfg.get("router_name") or "").strip() or DEFAULT_ROUTER_NAME
-    selection_model = (routing_cfg.get("selection_model") or "").strip() or None
+    _routing_provider(routing_cfg)
+    router_name = _routing_config_text(routing_cfg, "router_name") or DEFAULT_ROUTER_NAME
+    selection_model = _routing_config_text(routing_cfg, "selection_model") or None
     prefixes = _parse_model_prefixes(routing_cfg.get("model_prefix"))
     return RoutingSettings(
         router_name=router_name,
@@ -214,160 +281,48 @@ def parse_routing_settings(
     )
 
 
-# Databricks workspaces serve the routing API under this path.
-_AIGW_ROUTING_PATH = "/ai-gateway/routing/v1"
-
-
-def _databricks_provider_profile(
-    cfg: Any,  # type: ignore[explicit-any]  # parsed server config
-) -> str | None:
-    """Return the profile of the config's Databricks provider, if any.
-
-    Reads the server ``--config`` first and falls back to the global
-    ``providers:`` block, which is where most deployments declare their
-    workspace. A ``default:``-flagged entry wins so a workspace that also
-    declares a secondary Databricks provider still routes against the primary.
-
-    :param cfg: The parsed server ``--config`` mapping.
-    :returns: The Databricks profile name, or ``None`` when the deployment
-        declares no ``kind: databricks`` provider.
-    """
-    providers = cfg.get("providers") if isinstance(cfg, dict) else None
-    if not isinstance(providers, dict):
-        from triune.onboarding.provider_config import load_config as load_provider_config
-
-        providers = load_provider_config().get("providers")
-    if not isinstance(providers, dict):
-        return None
-    matches: list[tuple[bool, str]] = []
-    for entry in providers.values():
-        if not isinstance(entry, dict) or entry.get("kind") != "databricks":
-            continue
-        profile = entry.get("profile")
-        if isinstance(profile, str) and profile.strip():
-            matches.append((bool(entry.get("default")), profile.strip()))
-    if not matches:
-        return None
-    matches.sort(key=lambda m: not m[0])
-    return matches[0][1]
-
-
-def _build_default_databricks_routing_client(
-    cfg: Any,  # type: ignore[explicit-any]  # parsed server config
-    settings: Any,  # type: ignore[explicit-any]  # RoutingSettings
-) -> Any | None:  # type: ignore[explicit-any]  # ExternalRoutingClient | None
-    """Route through the workspace's Unity Gateway when no ``routing:`` block exists.
-
-    A Databricks-backed deployment gets smart routing without extra
-    config: the client points at that workspace's routing API and authenticates
-    with the same profile. Returns ``None`` for any other deployment, so the
-    built-in judge stays the fallback.
-
-    :param cfg: The parsed server ``--config`` mapping.
-    :param settings: The parsed routing settings (all defaults here).
-    :returns: A configured client, or ``None`` when there is no Databricks
-        provider or its workspace host can't be resolved.
-    """
-    profile = _databricks_provider_profile(cfg)
-    if profile is None:
-        return None
-    from triune.runtime.credentials.databricks import resolve_databricks_workspace
-
-    try:
-        host = resolve_databricks_workspace(profile).host.rstrip("/")
-    except Exception:  # noqa: BLE001 — unresolvable workspace just means no routing
-        logging.getLogger(__name__).info(
-            "routing: could not resolve workspace host for Databricks profile %r; "
-            "leaving smart routing off",
-            profile,
-        )
-        return None
-    if not host:
-        return None
-    from triune.server.smart_routing import ExternalRoutingClient
-
-    return ExternalRoutingClient(
-        base_url=host + _AIGW_ROUTING_PATH,
-        router_name=settings.router_name,
-        databricks_profile=profile,
-        model_prefixes=list(settings.model_prefixes),
-        selection_model=settings.selection_model,
-        menus=settings.menus,
-        servable_aliases=settings.servable_aliases,
-    )
-
-
 def _build_external_routing_client(
     routing_cfg: Any,  # type: ignore[explicit-any]  # parsed YAML block
     settings: Any = None,  # type: ignore[explicit-any]  # RoutingSettings | None
-    cfg: Any = None,  # type: ignore[explicit-any]  # parsed server config
-) -> Any | None:  # type: ignore[explicit-any]  # ExternalRoutingClient | None
-    """Build an :class:`ExternalRoutingClient` from the ``routing:`` config.
+) -> Any:  # type: ignore[explicit-any]  # ExternalRoutingClient
+    """Build the explicitly configured router, optionally using a bearer API key."""
+    from triune.server.smart_routing import ExternalRoutingClient, _bearer_auth
 
-    Requires ``base_url`` + ``router_name``. Auth mirrors the ``llm:`` block:
-    an explicit, provider-agnostic ``api_key`` (``${ENV}`` expanded) wins,
-    else the Databricks ``profile`` convenience, else the deployment's own
-    ``kind: databricks`` provider profile, else unauthenticated.
-    Optional ``model_prefix`` (a single prefix or a list of prefixes) is
-    stripped from catalog model ids sent to the router (and restored on its
-    answer) — e.g. ``"databricks-"`` when serving-endpoint names carry that
-    prefix but the router keys on bare ids, or ``"system.ai."`` for Unity
-    Catalog foundation-model ids.
-
-    :param routing_cfg: The parsed ``routing:`` mapping (a dict with
-        ``provider == "external"``, per the caller).
-    :param settings: The parsed routing settings, supplying the extraction
-        model, scenario menus, and model prefixes. ``None`` parses them from
-        *routing_cfg*.
-    :param cfg: The parsed server ``--config`` mapping, read only for the
-        provider profile fallback. ``None`` skips that fallback.
-    :returns: A configured client, or ``None`` when required config is
-        missing (a warning is logged; routing stays off rather than raising).
-    """
+    if _routing_provider(routing_cfg) != "external":
+        raise click.ClickException("Set routing.provider to external to use an external router.")
     if settings is None:
         settings = parse_routing_settings(routing_cfg)
     base_url = _routing_config_text(routing_cfg, "base_url")
     router_name = _routing_config_text(routing_cfg, "router_name")
-    api_key = _routing_config_text(routing_cfg, "api_key")
-    profile = _routing_config_text(routing_cfg, "profile")
-
     if not base_url or not router_name:
-        click.echo(
-            "routing.provider=external requires base_url and router_name; skipping",
-            err=True,
-        )
-        return None
+        raise click.ClickException("routing.provider=external requires base_url and router_name")
+    if "?" in base_url or "#" in base_url:
+        raise click.ClickException("routing.base_url must not contain a query or fragment")
+    try:
+        base_url = ServerUrl(api_base=base_url).api_base
+    except ValueError:
+        raise click.ClickException("routing.base_url must be a valid HTTP(S) API URL") from None
 
-    from triune.server.smart_routing import _bearer_auth
-
-    # Auth precedence mirrors the ``llm:`` block: an explicit (provider-
-    # agnostic) api_key wins (static bearer), else the Databricks ``profile``
-    # is passed through so the client mints a fresh bearer per call (OAuth
-    # refresh — a token captured once here would 401 after ~1h), else
-    # unauthenticated.
     auth = None
-    databricks_profile: str | None = None
-    if api_key:
+    if "api_key" in routing_cfg:
+        from triune.errors import TriuneError
         from triune.spec import expand_env_vars
 
-        auth = _bearer_auth(expand_env_vars({"api_key": api_key})["api_key"])
-    elif profile:
-        databricks_profile = profile
-    else:
-        # Named nowhere in ``routing:``, but the deployment's own Databricks
-        # provider names one. Take it rather than falling through to the
-        # ambient SDK chain: ambient resolves by host or [DEFAULT], and a
-        # workspace with two profiles on one host then has the router
-        # authenticating as a different identity than the panes it routes.
-        databricks_profile = _databricks_provider_profile(cfg) if cfg is not None else None
-
-    from triune.server.smart_routing import ExternalRoutingClient
+        key = _routing_config_text(routing_cfg, "api_key")
+        try:
+            token = expand_env_vars({"api_key": key})["api_key"].strip()
+        except TriuneError:
+            raise click.ClickException(
+                "Could not resolve routing.api_key from the environment."
+            ) from None
+        if not token:
+            raise click.ClickException("routing.api_key must resolve to a nonempty string")
+        auth = _bearer_auth(token)
 
     return ExternalRoutingClient(
         base_url=base_url,
         router_name=router_name,
         auth=auth,
-        databricks_profile=databricks_profile,
         model_prefixes=list(settings.model_prefixes),
         selection_model=settings.selection_model,
         menus=settings.menus,
@@ -405,21 +360,9 @@ def _build_routing_backends(
     server_llm: Any,  # type: ignore[explicit-any]  # LLMConfig | None
     settings: Any,  # type: ignore[explicit-any]  # RoutingSettings
 ) -> Any:  # type: ignore[explicit-any]  # RoutingBackends
-    """Build BOTH routing backends from configuration alone — no opt-in env needed.
+    """Build the local judge and any explicitly configured external router.
 
-    They are not alternatives. The external client's picks are Unity Gateway catalog
-    ids, so a harness whose inference runs off something else is served by the
-    built-in judge instead (see :mod:`triune.server.routing_backend`).
-
-    An explicit ``routing:`` block chooses the external side by ``provider``:
-
-    * ``external`` — call an external ``routes:select`` service.
-    * ``none`` — opt out of routing entirely; neither backend.
-    * anything else — no external side, the built-in judge only.
-
-    With no ``routing:`` block at all, a Databricks-backed deployment gets its
-    own workspace Unity Gateway as the external side. Managed deployments override
-    ``RuntimeCaps.routing_backends`` themselves.
+    Setting the routing provider to ``none`` disables both backends.
 
     :param cfg: The parsed server ``--config`` mapping.
     :param server_llm: The parsed server-level ``LLMConfig``, or ``None``.
@@ -429,14 +372,12 @@ def _build_routing_backends(
     from triune.server.routing_backend import RoutingBackends
 
     routing_cfg = cfg.get("routing")
-    provider = routing_cfg.get("provider") if isinstance(routing_cfg, dict) else None
+    provider = _routing_provider(routing_cfg)
     if provider == "none":
         return RoutingBackends()
     external: Any = None  # type: ignore[explicit-any]
     if provider == "external":
-        external = _build_external_routing_client(routing_cfg, settings, cfg)
-    elif not isinstance(routing_cfg, dict):
-        external = _build_default_databricks_routing_client(cfg, settings)
+        external = _build_external_routing_client(routing_cfg, settings)
     return RoutingBackends(external=external, local=_build_local_llm_routing_client(server_llm))
 
 
@@ -654,7 +595,6 @@ _LOCAL_DAEMON_ENV_ALLOWLIST: frozenset[str] = frozenset(
 _LOCAL_DAEMON_ENV_PREFIXES: tuple[str, ...] = (
     "ANTHROPIC_DEFAULT_",
     "AZURE_OPENAI_",
-    "DATABRICKS_",
     "MLFLOW_",
     "OTEL_",
     "TRIUNE_",
@@ -732,7 +672,7 @@ def _load_global_config() -> dict[str, Any]:  # type: ignore[explicit-any]
     """
     Load the global triune config from ``~/.triune/config.yaml``.
 
-    Returns an empty dict when the file does not exist or is empty.
+    Returns an empty dict when the file does not exist.
     Top-level default keys (``default_agent``, ``server``,
     ``model``, ``harness``) hold plain string values.  The optional
     ``auto_open_conversation`` key is a boolean. An optional
@@ -742,18 +682,24 @@ def _load_global_config() -> dict[str, Any]:  # type: ignore[explicit-any]
     :returns: Parsed YAML as a dict, e.g.
         ``{"default_agent": "examples/kimi_hello.yaml"}``.
     """
-    return load_global_config(_effective_global_config_path())
+    try:
+        return load_global_config(_effective_global_config_path())
+    except ConfigError as exc:
+        raise click.ClickException(str(exc)) from None
 
 
 def _load_local_config() -> dict[str, Any]:  # type: ignore[explicit-any]
     """
     Load the project-level config from ``.triune/config.yaml`` in cwd.
 
-    Returns an empty dict when the file does not exist or is empty.
+    Returns an empty dict when the file does not exist.
 
     :returns: Parsed YAML as a dict.
     """
-    return load_local_config(Path.cwd() / _LOCAL_CONFIG_RELPATH)
+    try:
+        return load_local_config(Path.cwd() / _LOCAL_CONFIG_RELPATH)
+    except ConfigError as exc:
+        raise click.ClickException(str(exc)) from None
 
 
 def _load_effective_config() -> dict[str, Any]:  # type: ignore[explicit-any]
@@ -766,7 +712,13 @@ def _load_effective_config() -> dict[str, Any]:  # type: ignore[explicit-any]
 
     :returns: Merged config dict.
     """
-    return resolve_effective_config(_load_global_config(), _load_local_config()).config
+    global_config = _load_global_config()
+    _validate_model_credentials(global_config, _effective_global_config_path())
+    local_config = _load_local_config()
+    effective = resolve_effective_config(global_config, local_config).config
+    if local_config.keys() & {"providers", "auth", "profile", "inference"}:
+        _validate_model_credentials(effective, Path.cwd() / _LOCAL_CONFIG_RELPATH)
+    return effective
 
 
 def _peek_default_agent_harness(target: str) -> str | None:
@@ -1066,9 +1018,8 @@ def _save_global_config(  # type: ignore[explicit-any]
     keys listed in *unset_keys*.
 
     Creates the ``~/.triune/`` directory if it does not exist.
-    Values may be plain strings, booleans, or nested mappings (the
-    ``auth:`` block written by ``triune setup``, or a ``providers:``
-    block written by ``triune setup``).
+    Values may be plain strings, booleans or nested mappings such as
+    the ``providers:`` block written by ``triune setup``.
 
     By default every key in *settings* **replaces** the existing value
     wholesale (a shallow ``dict.update``). For keys listed in
@@ -1082,8 +1033,7 @@ def _save_global_config(  # type: ignore[explicit-any]
 
     :param settings: Key/value pairs to set, e.g.
         ``{"default_agent": "/abs/path/agent.yaml",
-        "auto_open_conversation": True,
-        "auth": {"type": "databricks", "profile": "oss"}}``.
+        "auto_open_conversation": True}``.
     :param unset_keys: Keys to remove from the config, e.g.
         ``("server",)``.
     :param deep_merge_keys: Keys whose mapping value should be merged
@@ -1118,6 +1068,7 @@ def _write_config_update(
             cfg[key] = value
     for key in unset_keys:
         cfg.pop(key, None)
+    _validate_model_credentials(cfg, path)
     _normalize_harness_scalar_on_write(cfg, path)
     # Follow a configured symlink and replace its target, preserving the link.
     target = path.resolve()
@@ -1214,18 +1165,15 @@ def _display_db_uri(db_uri: str) -> str:
 
     :param db_uri: The resolved store DB URI, e.g.
         ``"postgresql://triune:pw@db:5432/triune"``.
-    :returns: The URI with the password replaced by ``***``, or the
-        original string when it is not a parseable SQLAlchemy URL.
+    :returns: A password-masked URI without query parameters, or a safe error label.
     """
     from sqlalchemy.engine import make_url
     from sqlalchemy.exc import ArgumentError
 
     try:
-        return make_url(db_uri).render_as_string(hide_password=True)
-    except ArgumentError:
-        # A malformed URI is surfaced by the engine on connect; display
-        # keeps whatever the operator provided rather than failing here.
-        return db_uri
+        return make_url(db_uri).set(query={}).render_as_string(hide_password=True)
+    except (ArgumentError, TypeError, ValueError, OverflowError):
+        return "(invalid database URL)"
 
 
 def _ensure_sqlite_parent_dir(db_uri: str) -> None:
@@ -1280,8 +1228,8 @@ def _require_existing_sqlite_db(db_uri: str) -> None:
 
     try:
         url = make_url(db_uri)
-    except ArgumentError as exc:
-        raise click.ClickException(f"Invalid database URL {db_uri!r}: {exc}") from exc
+    except (ArgumentError, TypeError, ValueError, OverflowError):
+        raise click.ClickException("Invalid database URL.") from None
     if url.get_backend_name() != "sqlite":
         return
     # ``url.database`` is the filesystem path for file-backed SQLite; None or
@@ -1330,7 +1278,7 @@ def _apply_bind_auth_defaults(host: str) -> None:
       every request and 403 on the host tunnel, a total outage rather
       than a login prompt.
 
-    Uses ``setdefault`` throughout so an operator's explicit value wins.
+    A network deployment pinned to a provider disables the local fallback.
     Must run before ``create_auth_provider()``, which reads these vars.
 
     :param host: The resolved bind host, e.g. ``"127.0.0.1"`` or
@@ -1340,10 +1288,10 @@ def _apply_bind_auth_defaults(host: str) -> None:
     from triune.server.auth import (
         bind_host_is_loopback,
         env_var_is_truthy,
-        resolve_auth_source,
         warn_if_single_user_exposed,
     )
 
+    source, _ = managed_server_auth()
     _is_loopback_bind = bind_host_is_loopback(host)
     # Compose-style deploys pass TRIUNE_AUTH_PROVIDER as an empty
     # string when unset ("${VAR:-}"), so empty and missing both mean
@@ -1352,12 +1300,25 @@ def _apply_bind_auth_defaults(host: str) -> None:
     _auth_provider_explicit = bool(_raw_auth_provider and _raw_auth_provider.strip())
 
     # Loopback + header default → single-user marker (no login).
-    if _is_loopback_bind and not _auth_provider_explicit and resolve_auth_source() == "header":
+    if _is_loopback_bind and not _auth_provider_explicit and source == "header":
         os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
 
     # Only truthy counts: LOCAL_SINGLE_USER=0 is an explicit opt-out and must
     # not suppress the accounts auto-enable below.
     _single_user_requested = env_var_is_truthy("TRIUNE_LOCAL_SINGLE_USER")
+    if (
+        _auth_provider_explicit
+        and _single_user_requested
+        and (not _is_loopback_bind or env_var_is_truthy("TRIUNE_AUTH_ENABLED"))
+    ):
+        # A proxy deployment must never grant the local identity on a missing header.
+        os.environ["TRIUNE_LOCAL_SINGLE_USER"] = "0"
+        if source == "header":
+            click.echo(
+                "  ⚠ Explicit header authentication requires a trusted identity. "
+                "Disabling unauthenticated local access on this interface.",
+                err=True,
+            )
 
     # Non-loopback + no explicit auth → accounts (login) mode.
     _auth_enabled_explicit = bool(os.environ.get("TRIUNE_AUTH_ENABLED", "").strip())
@@ -1368,13 +1329,15 @@ def _apply_bind_auth_defaults(host: str) -> None:
         and not _single_user_requested
     ):
         os.environ.setdefault("TRIUNE_AUTH_ENABLED", "1")
+        source, _ = managed_server_auth()
+        if source == "oidc":
+            click.echo("  Binding to a non-local interface. Enabling OIDC login.", err=True)
+            return
         click.echo(
             f"  ⚠ Binding to non-local interface {host}: enabling accounts "
             "(login) mode to prevent unauthorized access.\n"
             "    Open the server URL in a browser to create the first admin "
-            "account.\n"
-            "    Set TRIUNE_AUTH_ENABLED=0 first to override and stay in "
-            "single-user mode.",
+            "account.",
             err=True,
         )
     else:
@@ -1384,27 +1347,85 @@ def _apply_bind_auth_defaults(host: str) -> None:
             click.echo(f"  ⚠ {_exposure}", err=True)
 
 
-def _create_artifact_store(location: str) -> Any:  # type: ignore[explicit-any]  # returns ArtifactStore protocol (optional deps)
-    """
-    Create an artifact store based on the location URI scheme.
+def _validate_accounts_environment() -> None:
+    """Check operator overrides before generating a cookie secret or reserving a port."""
+    base = os.environ.get("TRIUNE_ACCOUNTS_BASE_URL")
+    if base is not None:
+        try:
+            ServerUrl(api_base=base)
+            if not base.strip().startswith(("http://", "https://")) or "?" in base or "#" in base:
+                raise ValueError
+        except ValueError:
+            raise click.ClickException("Invalid TRIUNE_ACCOUNTS_BASE_URL.") from None
+    for key in (
+        "TRIUNE_ACCOUNTS_SESSION_TTL_HOURS",
+        "TRIUNE_ACCOUNTS_INVITE_TTL_HOURS",
+        "TRIUNE_ACCOUNTS_MAGIC_TTL_MINUTES",
+    ):
+        try:
+            if key in os.environ and int(os.environ[key]) <= 0:
+                raise ValueError
+        except ValueError:
+            raise click.ClickException(f"{key} must be a positive integer.") from None
+    secret = os.environ.get("TRIUNE_ACCOUNTS_COOKIE_SECRET")
+    if secret is not None:
+        try:
+            if len(bytes.fromhex(secret)) < 32:
+                raise ValueError
+        except ValueError:
+            raise click.ClickException(
+                "TRIUNE_ACCOUNTS_COOKIE_SECRET must contain at least 32 bytes in hex."
+            ) from None
 
-    ``dbfs:/Volumes/...`` URIs use
-    :class:`DatabricksVolumesArtifactStore` (requires
-    ``databricks-sdk``). All other locations use
-    :class:`LocalArtifactStore`.
 
-    :param location: Artifact storage location, e.g.
-        ``"./artifacts"`` for local or
-        ``"dbfs:/Volumes/cat/schema/vol"`` for UC Volumes.
-    :returns: An :class:`ArtifactStore` instance.
-    """
-    if location.startswith("dbfs:/Volumes/"):
-        from triune.stores.artifact_store.databricks_volumes import (
-            DatabricksVolumesArtifactStore,
+def _create_server_auth(source: str) -> AuthProvider:
+    """Keep environment values and discovery responses out of CLI diagnostics."""
+    from triune.server.auth import create_auth_provider
+
+    try:
+        if source == "oidc":
+            issuer = os.environ.get("TRIUNE_OIDC_ISSUER", "")
+            ServerUrl(api_base=issuer)
+            if "?" in issuer or "#" in issuer:
+                raise ValueError
+        return create_auth_provider()
+    except (RuntimeError, ValueError, TypeError, AttributeError, OSError, OverflowError):
+        raise click.ClickException(
+            f"Cannot initialize {source} authentication. Check TRIUNE_{source.upper()}_* settings."
+        ) from None
+
+
+def _validate_local_startup() -> tuple[str, bool]:
+    """Resolve auth for direct loopback clients before spawning or replacing a server."""
+    source, single_user = managed_server_auth()
+    if source == "accounts":
+        _validate_accounts_environment()
+    elif source == "header" and not single_user:
+        raise LocalServerStartupError(
+            "The local client cannot supply a trusted identity header. "
+            "Connect through your identity proxy with --server URL."
         )
+    if "TRIUNE_CONFIG" in os.environ:
+        config = _load_config(None)
+        _validate_model_credentials(config, Path(os.environ["TRIUNE_CONFIG"].strip()))
+    return source, single_user
 
-        return DatabricksVolumesArtifactStore(location)
 
+def _validate_artifact_location(location: str) -> None:
+    """Reject URI schemes before a config-relative path can hide one."""
+    from pathlib import PureWindowsPath
+
+    if not isinstance(location, str) or not location.strip():
+        raise click.ClickException("artifact_location must be a local directory path")
+    if not PureWindowsPath(location).drive and re.match(
+        r"^[A-Za-z][A-Za-z0-9+.-]*:", location.strip()
+    ):
+        raise click.ClickException("artifact_location must be a local directory path, not a URI")
+
+
+def _create_artifact_store(location: str) -> Any:  # type: ignore[explicit-any]  # optional deps
+    """Open a local directory for artifact storage."""
+    _validate_artifact_location(location)
     from triune.stores.artifact_store.local import LocalArtifactStore
 
     return LocalArtifactStore(location)
@@ -2092,7 +2113,7 @@ WRAPPER_BYPASS_ENV = "TRIUNE_WRAPPER_BYPASS"
 def _wrapper_guard_error(env: Mapping[str, str], prog: str) -> str | None:
     """Return the block message when a naked ``triune`` call is refused, else ``None``.
 
-    A deployment that wraps the CLI (e.g. ``isaac triune``) sets
+    A deployment that wraps the CLI sets
     ``TRIUNE_REQUIRE_WRAPPER`` so direct calls are refused; the wrapper sets
     ``TRIUNE_WRAPPER_BYPASS`` around its own invocation to pass through, and
     ``TRIUNE_WRAPPER_COMMAND`` names the command to suggest instead.
@@ -2146,7 +2167,7 @@ def main() -> None:
 
     install_crash_handler(app_name="Triune", repo="MrStrenggeheim/triune")
 
-    # Operators can force all use through a wrapper (e.g. `isaac triune`) by
+    # Operators can force all use through a wrapper by
     # setting TRIUNE_REQUIRE_WRAPPER; the wrapper sets TRIUNE_WRAPPER_BYPASS
     # to pass through. Refuse naked calls before any work happens.
     _enforce_wrapper_guard()
@@ -2195,9 +2216,11 @@ def main() -> None:
         argv = ["run", *argv]
 
     if argv and _is_server_url(argv[0]):
+        from triune.util.server_url import display_server_url
+
         click.echo(
             "Error: server URLs must be passed with --server. "
-            f"Use `{cli_invocation()} run --server {argv[0]}`.",
+            f"Use `{cli_invocation()} run --server {display_server_url(argv[0])}`.",
             err=True,
         )
         raise SystemExit(2)
@@ -2220,7 +2243,10 @@ def main() -> None:
         cli(args=argv)
         return
 
-    _maybe_fast_backfill_install_ledger(argv)
+    # Startup errors must leave the installation ledger untouched.
+    defer_ledger = argv[0] in {"server", "start", "setup", "host", "login", "config", "run"}
+    if not defer_ledger:
+        _maybe_fast_backfill_install_ledger(argv)
 
     from triune.cli_diagnostics import (
         log_cli_error_hint,
@@ -2230,12 +2256,15 @@ def main() -> None:
         suppresses_recovery_hint,
     )
 
-    setup_cli_logging(argv)
+    # Startup flags can contain admin passwords and database credentials.
+    setup_cli_logging(argv[:1] if argv[0] in {"server", "login"} else argv)
 
     # Do not recommend the off-switch when it is already running. Commands
     # unrelated to runner startup are excluded to avoid a misleading hint.
     suggest_stale_host_recovery = argv[0] not in {
         "attach-file",
+        "login",
+        "logout",
         "integration",
         "setup",
         "stop",
@@ -2262,6 +2291,8 @@ def main() -> None:
 
     try:
         cli(args=argv, standalone_mode=False)
+        if defer_ledger:
+            _maybe_fast_backfill_install_ledger(argv)
     except click.ClickException as exc:
         log_cli_exception(exc, prefix="Click CLI error")
         exc.show()
@@ -2413,7 +2444,7 @@ def _is_local_server_request(server: str | None) -> bool:
     Whether a ``--server`` value asks for a local server.
 
     :param server: Raw ``--server`` value, e.g. ``""``, ``"local"``, or
-        ``"https://example.databricksapps.com"``. ``None`` (flag absent) is
+        ``"https://triune.example.com"``. ``None`` (flag absent) is
         not a request — it leaves the config default free to apply.
     :returns: ``True`` for a local-server alias, else ``False``.
     """
@@ -2466,7 +2497,7 @@ class _DaemonSessionsResult:
     Sessions fetched for one daemon target.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` when a
+        ``"https://triune.example.com"``. ``None`` when a
         local daemon's server cannot be discovered.
     :param sessions: Session rows owned by the daemon host id.
     :param error: Human-readable error text, or ``None`` on success.
@@ -2532,39 +2563,6 @@ class _SpawnedDaemonProcess:
     process: subprocess.Popen[bytes] | None = None
 
 
-def _selected_org_id(server_url: str | None) -> str | None:
-    """Return the workspace selected for a workspace-hosted *server_url*, else ``None``.
-
-    Only the workspace API mount fronts several workspaces; an app or other server
-    keeps its URL-only key even when a login stored an org for it.
-    """
-    from triune.util.server_url import is_workspace_hosted_url
-
-    if not server_url or not is_workspace_hosted_url(server_url):
-        return None
-    from triune.cli_auth import load_databricks_org_id
-
-    # The pin and login match the URL as given; a record target may be an old
-    # spelling, which only its canonical form finds. Both the registry key and the
-    # daemon pin come from here, so they agree.
-    return load_databricks_org_id(server_url) or load_databricks_org_id(
-        _normalize_daemon_target_impl(server_url)
-    )
-
-
-def _normalize_daemon_target(server_url: str | None) -> str:
-    """
-    Normalize a daemon target key.
-
-    :param server_url: Requested Triune server URL, e.g.
-        ``"https://example.databricksapps.com/"``. ``None`` or empty
-        string selects local mode.
-    :returns: ``"local"`` for local mode, otherwise the URL without a
-        trailing slash, plus ``?o=`` for the workspace selected for it.
-    """
-    return _normalize_daemon_target_impl(server_url, org_id=_selected_org_id(server_url))
-
-
 def _daemon_host_status_probe(
     record: _HostDaemonRecord, *, timeout_s: float = 2.0
 ) -> _HostHttpResult | None:
@@ -2606,23 +2604,6 @@ def _host_status_reports_online(result: _HostHttpResult | None) -> bool:
     return result.body.get("status") == "online"
 
 
-def _host_status_reports_offline(result: _HostHttpResult | None) -> bool:
-    """
-    Report whether a host-row probe result is the server saying the host is offline.
-
-    :param result: Probe result from :func:`_daemon_host_status_probe`.
-    :returns: ``True`` on a 200 whose body reports ``"offline"``, or on the
-        hosts route's own ``"host not found"`` 404 for a host that never
-        registered. Transport failures, auth rejections, and other bodies (an
-        unknown route's 404, an HTML error page) are not proof either way.
-    """
-    if result is None or not isinstance(result.body, dict):
-        return False
-    if result.status_code == 200:
-        return result.body.get("status") == "offline"
-    return result.status_code == 404 and result.body.get("detail") == "host not found"
-
-
 def _daemon_host_online(record: _HostDaemonRecord, *, timeout_s: float = 2.0) -> bool:
     """
     Probe whether a daemon's host is currently online on its server.
@@ -2662,7 +2643,7 @@ def _daemon_record_path(target: str) -> Path:
     Return the registry JSON path for *target*.
 
     :param target: Normalized daemon target, e.g.
-        ``"https://example.databricksapps.com"`` or ``"local"``.
+        ``"https://triune.example.com"`` or ``"local"``.
     :returns: JSON registry path for the target.
     """
     return _daemon_record_path_for(target, base_dir=_HOST_PID_PATH.parent)
@@ -2778,7 +2759,12 @@ def _find_daemon_record(target: str) -> _HostDaemonRecord | None:
         if record.target == target:
             return record
     for record in records:
-        if _normalize_daemon_target(record.target) == target:
+        try:
+            normalized = _normalize_daemon_target(record.target)
+        except ValueError:
+            # A retired or malformed target cannot match a new server URL.
+            continue
+        if normalized == target:
             return record
     return None
 
@@ -2877,6 +2863,8 @@ def _terminate_host_unit(record: _HostDaemonRecord, *, reason: str) -> None:
         ``"config changed (auth)"`` or ``"host tunnel is offline"``.
     :returns: None.
     """
+    if record.mode == "local" and local_server_url_if_healthy() is not None:
+        check_local_server_replacement()
     click.echo(
         f"Restarting host daemon for {_host_display_url(record.target)!r} ({reason}).", err=True
     )
@@ -2996,124 +2984,6 @@ def _reuse_existing_daemon_record(target: str) -> _DaemonReuseDecision:
     return _DaemonReuseDecision(reuse=True, config_changed=False)
 
 
-def _same_workspace_daemon(
-    server_url: str | None,
-    *,
-    host_id: str | None = None,
-    workspace_id: str | None = None,
-    probe: Callable[..., str | None] | None = None,
-) -> _HostDaemonRecord | None:
-    """
-    Find the live daemon that already hosts this machine on *server_url*'s workspace.
-
-    Another URL for the same workspace counts as the same server: a second
-    daemon with this host id would evict the first one's tunnel and back.
-
-    :param server_url: Requested server URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``. ``None`` or
-        empty (local mode) never matches.
-    :param host_id: Host id the caller would advertise; defaults to the local
-        host identity.
-    :param workspace_id: *server_url*'s workspace id when already resolved,
-        e.g. ``"123"``.
-    :param probe: Server lookup for unknown workspace ids; defaults to
-        :func:`triune.host.daemon_lifecycle.probe_workspace_id`.
-    :returns: The live daemon's record, or ``None``.
-    """
-    if not server_url:
-        return None
-    from triune.host.daemon_lifecycle import probe_workspace_id
-
-    return _find_same_workspace_daemon(
-        _list_daemon_records(),
-        server_url=server_url,
-        host_id=host_id if host_id is not None else _load_existing_host_id(),
-        is_live=_daemon_owner_is_live,
-        workspace_id=workspace_id,
-        probe=probe or probe_workspace_id,
-    )
-
-
-def _record_probed_through(record: _HostDaemonRecord, server_url: str) -> _HostDaemonRecord:
-    """
-    Copy *record* so host-status probes go through *server_url* instead.
-
-    Another URL for the same workspace reaches the same host row, and its
-    credentials may work where the daemon's own no longer do.
-
-    :param record: Daemon record to probe, e.g. one on the workspace host.
-    :param server_url: Server URL to probe through, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :returns: The copied record, targeting *server_url*.
-    """
-    target = _normalize_daemon_target(server_url)
-    return replace(record, target=target, server_url=_daemon_target_server_url(target))
-
-
-def _same_workspace_daemon_offline_reason(
-    sibling: _HostDaemonRecord, server_url: str | None
-) -> str | None:
-    """
-    Explain why a same-workspace daemon can't serve this machine, if it can't.
-
-    The requested URL is probed first because the sibling's own credentials
-    may be what expired. A sibling that may still reconnect is not refused,
-    since a competing daemon would take over its connection.
-
-    :param sibling: Live daemon found by :func:`_same_workspace_daemon`.
-    :param server_url: Requested server URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :returns: ``None`` when the sibling's host is online, still starting, or
-        its status is unknown, else a short reason, e.g.
-        ``"its server rejected its sign-in (HTTP 401)"``.
-    """
-    if time.time() - sibling.started_at < _DAEMON_REUSE_MIN_AGE_S:
-        return None
-    probes = [sibling]
-    if server_url:
-        probes.insert(0, _record_probed_through(sibling, server_url))
-    deadline = time.monotonic() + _DAEMON_RECONNECT_GRACE_S
-    while True:
-        results = [_daemon_host_status_probe(probe) for probe in probes]
-        if any(_host_status_reports_online(result) for result in results):
-            return None
-        # Failed or unrecognized probes may just mean this command can't sign
-        # in to either URL, so only the server's own answer counts.
-        if not any(_host_status_reports_offline(result) for result in results):
-            return None
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(0.5)
-    own = results[-1]
-    if own is not None and own.status_code in (401, 403):
-        return f"its server rejected its sign-in (HTTP {own.status_code})"
-    if own is not None and own.status_code == 0:
-        return "it can't reach its server"
-    return "its host is not connected to the server"
-
-
-def _offline_same_workspace_daemon_error(
-    sibling: _HostDaemonRecord, reason: str
-) -> click.ClickException:
-    """
-    Build the refusal for a same-workspace daemon that isn't connected.
-
-    :param sibling: Live daemon found by :func:`_same_workspace_daemon`.
-    :param reason: Why it can't serve, from
-        :func:`_same_workspace_daemon_offline_reason`.
-    :returns: An exception naming the daemon and how to recover it.
-    """
-    # The recorded URL may carry userinfo credentials; never echo them.
-    display = _registration_target_display(sibling)
-    return click.ClickException(
-        "A host daemon is already running for this workspace under another URL "
-        f"({_describe_pid(sibling.pid)}, target={display}), but {reason}. "
-        "A second one would take over its connection once it reconnects. If its "
-        f"sign-in expired, run `{cli_invocation()} login {display}`; otherwise stop "
-        f"it with `{_host_stop_command(display)}` and retry."
-    )
-
-
 def _local_daemon_serves_target(target: str, server_url: str | None) -> bool:
     """
     Check whether the local daemon already serves a requested URL target.
@@ -3215,59 +3085,13 @@ def _wait_for_daemon_claim(
     spawned: _SpawnedDaemonProcess,
     *,
     timeout_s: float = _DAEMON_CLAIM_TIMEOUT_S,
-    server_url: str | None = None,
 ) -> _HostDaemonRecord | None:
-    """Wait for a spawned daemon (or its concurrent winner) to claim *target*.
-
-    A daemon that found another one already serving its workspace exits
-    without claiming; the record returned then is that daemon's, under
-    another target.
-    """
-    from triune.host.daemon_lifecycle import (
-        WORKSPACE_PROBE_TIMEOUT_S,
-        probe_workspace_id,
-        resolve_daemon_workspace_id,
-    )
-
+    """Wait for a spawned daemon or a concurrent winner to claim this target."""
     deadline = time.monotonic() + timeout_s
-    # Remember only successful answers. A failed probe is retried at most every
-    # half second, and no probe runs past the claim deadline.
-    answers: dict[tuple[str, str | None], str] = {}
-    failed_at: dict[tuple[str, str | None], float] = {}
-
-    def probe(url: str, *, org_id: str | None = None) -> str | None:
-        key = (url, org_id)
-        if key in answers:
-            return answers[key]
-        now = time.monotonic()
-        remaining = deadline - now
-        if remaining <= 0 or now - failed_at.get(key, -1.0) < 0.5:
-            return None
-        answer = probe_workspace_id(
-            url, org_id=org_id, timeout_s=min(remaining, WORKSPACE_PROBE_TIMEOUT_S)
-        )
-        if answer is None:
-            failed_at[key] = time.monotonic()
-            return None
-        answers[key] = answer
-        return answer
-
-    requested_workspace: str | None = None
     while True:
         record = _find_daemon_record(target)
         if record is not None and _daemon_owner_is_live(record):
             return record
-        # A yielding daemon exits 0; a crash stays a failed start with its log hint.
-        if server_url and spawned.process is not None and spawned.process.poll() == 0:
-            if requested_workspace is None:
-                requested_workspace = resolve_daemon_workspace_id(server_url, probe=probe)
-            sibling = (
-                _same_workspace_daemon(server_url, workspace_id=requested_workspace, probe=probe)
-                if requested_workspace is not None
-                else None
-            )
-            if sibling is not None:
-                return sibling
         if time.monotonic() >= deadline:
             return None
         # A losing child exits promptly, but the winner's process may still be
@@ -3285,7 +3109,7 @@ def _foreground_daemon_record(
     Build the registry record for the current foreground host process.
 
     :param target: Normalized daemon target, e.g.
-        ``"https://example.databricksapps.com"`` or ``"local"``.
+        ``"https://triune.example.com"`` or ``"local"``.
     :param server_url: Concrete Triune server URL being connected to, e.g.
         ``"http://127.0.0.1:8123"``.
     :param host_id: Local host id, e.g. ``"host_abc123"``.
@@ -3384,9 +3208,6 @@ def _live_daemon_conflict(record: _HostDaemonRecord) -> _HostDaemonRecord | None
             and not _daemon_owner_is_live(local_record)
         ):
             _delete_daemon_record(local_record)
-        sibling = _same_workspace_daemon(record.server_url, host_id=record.host_id)
-        if sibling is not None and sibling.pid != record.pid:
-            return sibling
     return None
 
 
@@ -3404,7 +3225,7 @@ def _claim_foreground_daemon_record(
     """
     conflict = _live_daemon_conflict(record)
     if conflict is not None:
-        _raise_live_daemon_conflict(record, conflict)
+        _raise_live_daemon_conflict(conflict)
     previous = _find_daemon_record(record.target)
     if (
         previous is not None
@@ -3422,50 +3243,14 @@ def _claim_foreground_daemon_record(
     return previous
 
 
-def _raise_live_daemon_conflict(
-    record: _HostDaemonRecord, conflict: _HostDaemonRecord
-) -> NoReturn:
-    """
-    Refuse to start a foreground host next to a live daemon for the same server.
-
-    :param record: Foreground daemon record this process wanted to claim.
-    :param conflict: Live daemon record found by :func:`_live_daemon_conflict`
-        or :func:`_same_workspace_daemon`.
-    :raises click.ClickException: Always.
-    """
-    from triune.cli_diagnostics import SUPPRESS_RECOVERY_HINT_ATTR
-
+def _raise_live_daemon_conflict(conflict: _HostDaemonRecord) -> NoReturn:
+    """Refuse to start a second foreground host for the same server."""
     # server_url is None in local mode; "" makes the hint say --server "".
     stop_command = _host_stop_command(conflict.target if conflict.server_url else "")
-    same_workspace = (
-        conflict.mode == "server"
-        and record.mode == "server"
-        and _normalize_daemon_target(conflict.target) != record.target
+    detail = (
+        "A host daemon is already running for this server "
+        f"({_describe_pid(conflict.pid)}, target={conflict.target}). "
     )
-    if same_workspace:
-        detail = (
-            "A host daemon is already running for this workspace under another URL "
-            f"({_describe_pid(conflict.pid)}, target={conflict.target}). A second one "
-            "would take over its connection and back again. "
-        )
-    else:
-        detail = (
-            "A host daemon is already running for this server "
-            f"({_describe_pid(conflict.pid)}, target={conflict.target}). "
-        )
-    if same_workspace and not _pid_is_foreign(conflict.pid):
-        reason = _same_workspace_daemon_offline_reason(conflict, record.server_url)
-        if reason is not None:
-            # Don't suppress the recovery hint; the running daemon needs fixing.
-            raise _offline_same_workspace_daemon_error(conflict, reason)
-        exc = click.ClickException(
-            detail + "It already connects this machine to the workspace, so there is "
-            f"nothing more to do. Run `{cli_invocation()} host status` to see it."
-        )
-        # Nothing is wrong with the running daemon, so the stale-host
-        # `stop` hint would point at the wrong fix.
-        setattr(exc, SUPPRESS_RECOVERY_HINT_ATTR, True)
-        raise exc
     if _pid_is_foreign(conflict.pid):
         # Another user owns the daemon: `host stop` on this account can only
         # clear the shared registry record, not signal the process — and a
@@ -3482,57 +3267,6 @@ def _raise_live_daemon_conflict(
         detail + f"Run `{cli_invocation()} host status` to inspect it or `{stop_command}` "
         "to stop it first."
     )
-
-
-# How long a foreground host retries the workspace lock: a starting daemon
-# holds it for at most its workspace discovery budget, then claims or yields.
-_FOREGROUND_WORKSPACE_LOCK_WAIT_S = WORKSPACE_DISCOVERY_BUDGET_S + 1.0
-
-
-def _claim_foreground_workspace(
-    record: _HostDaemonRecord, server_url: str, *, workspace_id: str | None
-) -> DaemonLifecycleLock | None:
-    """
-    Hold the one-daemon-per-workspace lock for a foreground host.
-
-    :param record: Foreground record this process claimed.
-    :param server_url: Server URL the host connects to.
-    :param workspace_id: Workspace *server_url* reaches, e.g. ``"123"``, or
-        ``None`` when unknown.
-    :returns: The held lock, or ``None`` when the workspace is unknown.
-    :raises click.ClickException: If another daemon holds the workspace.
-    """
-    from triune.host.daemon_lifecycle import DaemonLifecycleLock, find_same_workspace_daemon
-
-    if record.host_id is None or workspace_id is None:
-        return None
-    lock = DaemonLifecycleLock.for_workspace(
-        record.host_id, workspace_id, base_dir=_HOST_PID_PATH.parent
-    )
-    deadline = time.monotonic() + _FOREGROUND_WORKSPACE_LOCK_WAIT_S
-    while lock.try_acquire() is False:
-        holder = find_same_workspace_daemon(
-            _list_daemon_records(),
-            server_url=server_url,
-            host_id=record.host_id,
-            is_live=_daemon_owner_is_live,
-            workspace_id=workspace_id,
-        )
-        if holder is not None:
-            _raise_live_daemon_conflict(record, holder)
-        if time.monotonic() >= deadline:
-            raise click.ClickException(
-                f"Another host daemon on this machine already serves workspace {workspace_id}. "
-                f"Run `{cli_invocation()} host status --all` to see it."
-            )
-        # A daemon starting on another URL may yield to this host's record.
-        time.sleep(0.2)
-    try:
-        _write_daemon_record(_HostDaemonRecord(**{**asdict(record), "workspace_id": workspace_id}))
-    except BaseException:
-        lock.release()
-        raise
-    return lock
 
 
 def _restore_replaced_daemon_record(
@@ -3588,11 +3322,12 @@ def _ensure_host_daemon(server_url: str | None) -> bool:
         for local mode — the daemon starts (or reuses) a persistent local
         Triune server and connects to that.
     :returns: ``True`` when a config (auth source) change tore down this
-        target's daemon, whether it was respawned or another URL's daemon now
-        serves the workspace — the caller should ask the user to re-run
-        rather than continue this command mid-restart. ``False`` for a plain
+        target's daemon and the caller should retry after restart.
+        ``False`` for a plain
         reuse, a transparent tunnel-health heal, or a first spawn.
     """
+    if not server_url:
+        _validate_local_startup()
     ensure_started_at = time.monotonic()
     target = _normalize_daemon_target(server_url)
     existing_before = _find_daemon_record(target)
@@ -3616,16 +3351,6 @@ def _ensure_host_daemon(server_url: str | None) -> bool:
     if not decision.config_changed and _local_daemon_serves_target(target, server_url):
         _record_host_state("reused_local_daemon", running_before=True)
         return False
-    sibling = _same_workspace_daemon(server_url)
-    if sibling is not None:
-        reason = _same_workspace_daemon_offline_reason(sibling, server_url)
-        if reason is not None:
-            _record_host_state("same_workspace_daemon_offline", running_before=True)
-            raise _offline_same_workspace_daemon_error(sibling, reason)
-        _record_host_state("reused_same_workspace_daemon", running_before=True)
-        # Report the config change even when an existing workspace daemon is reused.
-        return decision.config_changed
-
     _HOST_PID_PATH.parent.mkdir(parents=True, exist_ok=True)
     mode_args = ["--local"] if not server_url else ["--server", server_url]
     # Match runner/zygote startup: keep workspace code out of runtime imports
@@ -3639,15 +3364,7 @@ def _ensure_host_daemon(server_url: str | None) -> bool:
     if spawned is None:
         _record_host_state("start_failed")
         return False
-    claimed = _wait_for_daemon_claim(target, spawned, server_url=server_url)
-    if claimed is not None and _normalize_daemon_target(claimed.target) != target:
-        # The spawned daemon yielded to this one; it may still be offline.
-        reason = _same_workspace_daemon_offline_reason(claimed, server_url)
-        if reason is not None:
-            _record_host_state("same_workspace_daemon_offline", running_before=True)
-            raise _offline_same_workspace_daemon_error(claimed, reason)
-        _record_host_state("reused_same_workspace_daemon", running_before=True)
-        return decision.config_changed
+    claimed = _wait_for_daemon_claim(target, spawned)
     if claimed is None:
         _record_host_state("start_timeout")
         _stop_spawned_host_daemon_process(spawned)
@@ -3691,7 +3408,7 @@ def _build_host_daemon_env(
     Build the environment for the background host daemon.
 
     Remote daemons connect to an already-running Triune server, so they only
-    need process essentials, TLS trust, Databricks auth, and explicitly
+    need process essentials, TLS trust, and explicitly
     configured harness credentials. Local daemons also start the local Triune
     server, which must inherit Triune config plus provider credentials such as
     ``OPENAI_API_KEY`` and ``OPENAI_BASE_URL``. Both modes are allowlisted:
@@ -3702,7 +3419,7 @@ def _build_host_daemon_env(
     Passthrough names and saved provider references are trusted host-owner inputs.
 
     :param server_url: Triune server URL for remote mode, e.g.
-        ``"https://example.databricksapps.com"``, or a falsey value
+        ``"https://triune.example.com"``, or a falsey value
         such as ``None`` / ``""`` for local daemon mode.
     :returns: Environment dict for ``subprocess.Popen``.
     """
@@ -3718,6 +3435,7 @@ def _build_host_daemon_env(
         HOST_TOKEN_ENV_VAR,
     )
     from triune.onboarding.provider_config import _load_config, provider_credential_env_vars
+    from triune.telemetry.environment import CI_ENV_VARS
 
     forwarded_names = {
         name.strip()
@@ -3728,52 +3446,23 @@ def _build_host_daemon_env(
         # A reusable daemon must use host config, independent of session overlays.
         forwarded_names.update(provider_credential_env_vars(_load_config()))
 
-    identity_env_vars = frozenset(
-        {
-            HOST_ID_ENV_VAR,
-            HOST_NAME_ENV_VAR,
-            HOST_TOKEN_ENV_VAR,
-        }
-    )
-
+    # The runner allowlist already carries telemetry preferences and host affinity.
+    forwarded_names.update({HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_ENV_VAR})
+    daemon_env_prefixes = _RUNNER_ENV_ALLOWLIST_PREFIXES
     if not server_url:
-        from triune.telemetry.environment import CI_ENV_VARS
-
-        # The local server detects CI and usage opt-outs in its own environment.
-        local_server_env_vars = (
-            _LOCAL_DAEMON_ENV_ALLOWLIST
-            | CI_ENV_VARS
-            | {
-                "DISABLE_TELEMETRY",
-                "DO_NOT_TRACK",
-            }
+        forwarded_names.update(_LOCAL_DAEMON_ENV_ALLOWLIST | CI_ENV_VARS)
+        daemon_env_prefixes = (*daemon_env_prefixes, *_LOCAL_DAEMON_ENV_PREFIXES)
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("TRIUNE_DEBUG_LOG_")
+        and (
+            key in _RUNNER_ENV_ALLOWLIST
+            or key in _HOST_DAEMON_PROXY_ENV_ALLOWLIST
+            or key in forwarded_names
+            or key.startswith(daemon_env_prefixes)
         )
-        daemon_env_prefixes = (*_RUNNER_ENV_ALLOWLIST_PREFIXES, *_LOCAL_DAEMON_ENV_PREFIXES)
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if key in _RUNNER_ENV_ALLOWLIST
-            or key in local_server_env_vars
-            or key in _HOST_DAEMON_PROXY_ENV_ALLOWLIST
-            or key in identity_env_vars
-            or key in forwarded_names
-            or key.startswith(daemon_env_prefixes)
-        }
-    else:
-        # Allowlist the remote daemon's environment (W8): pass process
-        # essentials + TLS trust + standard proxy selectors + the user's
-        # Databricks auth (the daemon authenticates to the server with it), but
-        # only explicitly configured provider credentials, not ambient secrets.
-        daemon_env_prefixes = (*_RUNNER_ENV_ALLOWLIST_PREFIXES, "DATABRICKS_")
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if key in _RUNNER_ENV_ALLOWLIST
-            or key in _HOST_DAEMON_PROXY_ENV_ALLOWLIST
-            or key in identity_env_vars
-            or key in forwarded_names
-            or key.startswith(daemon_env_prefixes)
-        }
+    }
     # The daemon outlives the dispatch that spawned it and is reused by later
     # invocations, so a dispatch-scoped caller trace context must not stick to
     # it — a reused daemon would funnel every later run into the first
@@ -3785,12 +3474,6 @@ def _build_host_daemon_env(
 
     env.pop(DISPATCH_TRACEPARENT_ENV_VAR, None)
     env.pop(DISPATCH_TRACESTATE_ENV_VAR, None)
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR, databricks_org_pin
-
-    env.pop(PINNED_DATABRICKS_ORG_ENV_VAR, None)
-    org_id = _selected_org_id(server_url)
-    if server_url and org_id:
-        env[PINNED_DATABRICKS_ORG_ENV_VAR] = databricks_org_pin(server_url, org_id)
     return env
 
 
@@ -3828,148 +3511,6 @@ def _host_daemon_alive() -> bool:
 _LOCAL_SERVER_DISCOVER_TIMEOUT_S = 120.0
 
 
-def _verified_databricks_org_id(
-    response: httpx.Response, requested_org_id: str | None
-) -> str | None:
-    """Check a successful auth probe's workspace before saving login details.
-
-    Older deployments omit the identity header; retain their successfully
-    authenticated selector. A reported identity must agree with the request.
-    """
-    reported_org_id = response.headers.get("x-databricks-org-id", "").strip() or None
-    if requested_org_id and reported_org_id and requested_org_id != reported_org_id:
-        from triune.cli_diagnostics import SUPPRESS_RECOVERY_HINT_ATTR
-
-        exc = click.ClickException(
-            f"Requested workspace {requested_org_id}, but the server reports "
-            f"workspace {reported_org_id}. The server URL may be truncated or "
-            "point to a different workspace. Copy the full Triune URL from "
-            "the intended workspace and retry. Saved Triune login details were not changed."
-        )
-        setattr(exc, SUPPRESS_RECOVERY_HINT_ATTR, True)
-        raise exc
-    return reported_org_id or requested_org_id
-
-
-def _persist_databricks_org_id(server: str, org_id: str) -> None:
-    """Save a verified selector with an actionable error on write failure."""
-    from triune.cli_auth import store_databricks_org_id
-    from triune.cli_diagnostics import SUPPRESS_RECOVERY_HINT_ATTR
-
-    try:
-        store_databricks_org_id(server, org_id)
-    except OSError as error:
-        exc = click.ClickException(
-            "Could not persist the workspace routing selector. "
-            "Check that the Triune data directory is writable, then retry."
-        )
-        setattr(exc, SUPPRESS_RECOVERY_HINT_ATTR, True)
-        raise exc from error
-
-
-def _ensure_databricks_server_auth(server: str, *, non_interactive: bool = False) -> None:
-    """Sign in (or fail with the login hint) for Databricks-fronted servers.
-
-    Probes ``/v1/me`` with whatever credentials the auth chain can mint
-    today. A non-200 answer that carries the Databricks edge signature
-    (302 to the workspace OAuth page, or a DatabricksRealm 401) means
-    the run would otherwise die much later with an opaque "non-JSON
-    response (status=302)" traceback from the session-create call. A
-    rejected bearer can hide that signature behind a bare 401/403, so the
-    probe falls back to the saved workspace or an unauthenticated retry.
-    It then asks the SDK for a fresh workspace token before prompting a
-    TTY or giving headless invocations the exact login command.
-
-    Non-Databricks postures are deliberately left alone: local accounts
-    servers auto-authenticate downstream (magic-link redeem), and
-    header-mode servers answer 200 outright.
-
-    :param server: Remote server base URL without a trailing slash,
-        e.g. ``"https://myapp-123.aws.databricksapps.com"``.
-    :param non_interactive: When ``True``, never run the browser login —
-        emit the same fail-loud hint a headless invocation gets, even on a
-        TTY. Lets callers (e.g. ``triune host --non-interactive``) keep
-        their scripted, no-prompt behavior.
-    :raises click.ClickException: When the server is Databricks-fronted,
-        no credentials resolve, and the login flow is suppressed (stdin is
-        not a TTY or ``non_interactive`` is set) — or the login flow itself
-        fails.
-    """
-    import httpx as _httpx
-
-    from triune.chat import _remote_headers
-    from triune.cli_auth import (
-        is_workspace_hosted_url,
-        load_databricks_org_id,
-        load_databricks_workspace_host,
-        pinned_databricks_org_id,
-        store_databricks_auth,
-    )
-
-    org_id = load_databricks_org_id(server)
-    headers = _remote_headers(server_url=server, host_id=None)
-    try:
-        probe = _httpx.get(f"{server}/v1/me", headers=headers, timeout=10.0)
-    except _httpx.HTTPError:
-        # Unreachable / transient: let the connect path raise its own,
-        # already-actionable error rather than failing the pre-flight.
-        return
-    if probe.status_code == 200:
-        org_id = _verified_databricks_org_id(probe, org_id)
-        if org_id and is_workspace_hosted_url(server):
-            _persist_databricks_org_id(server, org_id)
-        return
-    workspace_host = _databricks_workspace_login_target(server, probe)
-    credential_rejected = False
-    if workspace_host is None and probe.status_code in (401, 403):
-        # A rejected bearer can hide the edge signature. Prefer the saved
-        # workspace; otherwise re-probe without credentials.
-        workspace_host = load_databricks_workspace_host(server)
-        if workspace_host is None and "Authorization" in headers:
-            try:
-                unauthed_probe = _httpx.get(f"{server}/v1/me", timeout=10.0)
-            except _httpx.HTTPError:
-                return
-            workspace_host = _databricks_workspace_login_target(server, unauthed_probe)
-        credential_rejected = workspace_host is not None and "Authorization" in headers
-    if workspace_host is None:
-        return
-    auth_info = _databricks_workspace_auth_info(workspace_host)
-    if auth_info is not None:
-        if org_id is None:
-            org_id = _workspace_hosted_profile_org_id(
-                server, workspace_host, auth_info.profile_name
-            )
-        refreshed_probe = _verify_databricks_server_token(server, auth_info.token, org_id)
-        if refreshed_probe.status_code == 200:
-            org_id = _verified_databricks_org_id(refreshed_probe, org_id)
-            store_databricks_auth(server, workspace_host, org_id=org_id)
-            return
-    # User-facing: show the display form (the workspace /triune URL, with
-    # ?o= when known), not the internal API mount; it round-trips through
-    # `triune login` back to the same API base.
-    display = ServerUrl(api_base=server, org_id=org_id).display
-    login_cmd = f"triune login {display}"
-    state = (
-        f"Your Databricks credential for {display} has expired or was revoked"
-        if credential_rejected
-        else f"Not signed in to {display}"
-    )
-    if non_interactive or not sys.stdin.isatty():
-        raise click.ClickException(
-            f"{state} (Databricks-fronted; /v1/me answered "
-            f"HTTP {probe.status_code}). Run `{login_cmd}` and retry."
-        )
-    click.echo(f"{state} — running `{login_cmd}` first.")
-    # Preserve an explicit selector after normalization stripped the query.
-    # Without one, let the browser login resolve and bind its own workspace.
-    _databricks_login(
-        server,
-        workspace_host,
-        org_id=pinned_databricks_org_id(server) or _org_id_from_url(server),
-    )
-
-
 def _ensure_backend(server: str | None) -> str:
     """Ensure the host daemon is running and return the Triune server URL.
 
@@ -3995,33 +3536,9 @@ def _ensure_backend(server: str | None) -> str:
     )
 
     if server:
-        # Remote / explicit-server mode: the server isn't ours to restart, so
-        # there's no auth-mode-flip "re-run" to surface (config_changed is
-        # always False for a non-local target). Expand a bare workspace URL
-        # to its /api/2.0/triune mount, then sign in first when the
-        # server is Databricks-fronted and we hold no usable credentials —
-        # otherwise the session-create call deep in the REPL bring-up
-        # surfaces the edge redirect as an opaque non-JSON-response
-        # traceback.
-        #
-        # The auth probe (GET /v1/me, ~0.65s) and the daemon tunnel start
-        # (~2s) are independent — run them concurrently so the auth check
-        # is hidden under the longer daemon wait.
-        import concurrent.futures
-
         server = _resolve_server_url(server).api_base
-        with (
-            runner_startup_progress(initial_message=STARTUP_PHASE_CONNECTING_REMOTE),
-            concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool,
-        ):
-            auth_future = pool.submit(_ensure_databricks_server_auth, server)
-            daemon_context = contextvars.copy_context()
-            daemon_future = pool.submit(daemon_context.run, _ensure_host_daemon, server)
-            # Raise auth errors before daemon errors: a login failure is
-            # more actionable than a daemon-connect failure that would
-            # have been caused by the same missing credentials.
-            auth_future.result()
-            daemon_future.result()
+        with runner_startup_progress(initial_message=STARTUP_PHASE_CONNECTING_REMOTE):
+            _ensure_host_daemon(server)
         return server
     # Local mode: the daemon spawns (or reuses) a persistent local Triune server.
     # On a cold start this is the longest silent gap between the user pressing
@@ -4157,11 +3674,7 @@ def _start_cli_runner_process(
     ``triune server`` passes its loopback URL; ``run --server``
     passes the remote Triune server URL.
 
-    For remote Databricks-fronted servers, the runner subprocess
-    authenticates via the stored ``triune login`` record (or
-    ambient Databricks SDK credentials). Tokens are refreshed
-    transparently on each WebSocket reconnect and HTTP callback —
-    no static token is passed via environment variable.
+    Remote runners can renew a stored ``triune login`` session on reconnect.
 
     :param server_url: Server base URL, e.g.
         ``"http://127.0.0.1:6767"``.
@@ -4194,13 +3707,12 @@ def _start_cli_runner_process(
         enables per-session workspace isolation so each
         session gets its own subdirectory. ``False`` (default)
         lets the agent see the project root directly.
-    :param extra_env: Optional mapping of additional environment
-        variables overlaid on top of ``os.environ`` for the runner
-        subprocess. Used by tests to route the runner at a mock LLM
-        server instead of the ambient API endpoint.
+    :param extra_env: Runner overrides applied before filtering credentials
+        reserved for the server and host daemon.
     :returns: The spawned runner process metadata.
     :raises click.ClickException: If the runner exits immediately.
     """
+    from triune.host.identity_env import HOST_TOKEN_ENV_VAR
     from triune.process_logging import (
         PROCESS_LOG_FILE_ENV_VAR,
         child_logging_popen_kwargs,
@@ -4236,6 +3748,25 @@ def _start_cli_runner_process(
         RUNNER_ID_ENV_VAR: resolved_runner_id,
         RUNNER_PARENT_PID_ENV_VAR: str(os.getpid()),
     }
+    # Keep user shell and model provider settings, including custom credential names.
+    # The sibling runner needs its own binding, never the server or host credentials.
+    for name in (
+        HOST_TOKEN_ENV_VAR,
+        "TRIUNE_ACCOUNTS_COOKIE_SECRET",
+        "TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD",
+        "TRIUNE_ADMIN_CREDENTIALS_PATH",
+        "TRIUNE_DEVICE_CLIENT_SECRET",
+        "TRIUNE_GITHUB_APP_CLIENT_SECRET",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY",
+        "TRIUNE_GITHUB_APP_PRIVATE_KEY_PATH",
+        "TRIUNE_MACHINE_CLIENT_SECRET_HASH",
+        "TRIUNE_MCP_OAUTH_STATE_SECRET",
+        "TRIUNE_OIDC_CLIENT_SECRET",
+        "TRIUNE_OIDC_COOKIE_SECRET",
+        "TRIUNE_RUNNER_TUNNEL_TOKEN",
+        "TRIUNE_VAPID_PRIVATE_KEY",
+    ):
+        env.pop(name, None)
     env[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] = binding_token
     if workspace_cwd is not None:
         env[RUNNER_WORKSPACE_ENV_VAR] = str(Path(workspace_cwd).expanduser().resolve())
@@ -4511,10 +4042,107 @@ def server(
         var that ``create_app`` reads; ``None`` leaves the env var untouched.
     :returns: None.
     """
-    if ctx.invoked_subcommand is not None:
-        # A subcommand (stop/status) handles this invocation; the body
-        # below is the server path for the bare ``server`` group.
+    if ctx.invoked_subcommand not in (None, "start"):
         return
+
+    # Finish validation before reusing a daemon, opening a listener or creating stores.
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
+    from triune.errors import TriuneError
+    from triune.host import local_server
+    from triune.server.auth import local_single_user_enabled
+    from triune.server.managed_hosts import parse_sandbox_config
+    from triune.server.server_config import SESSION_TITLE_INSTRUCTIONS_KEY, config_str_list
+    from triune.spec import parse_default_policies, parse_server_llm
+
+    if config_path is None and "TRIUNE_CONFIG" in os.environ:
+        config_path = os.environ["TRIUNE_CONFIG"].strip()
+        if not config_path:
+            raise click.ClickException("TRIUNE_CONFIG must specify a path or be unset.")
+    cfg = _load_config(config_path)
+    if config_path is not None:
+        _validate_model_credentials(cfg, Path(config_path))
+        title_server_config = cfg
+    else:
+        # User preferences can supply title instructions, never operator policy.
+        cfg = {}
+        global_cfg = _load_global_config()
+        _validate_model_credentials(global_cfg, _effective_global_config_path())
+        title_instructions = global_cfg.get(SESSION_TITLE_INSTRUCTIONS_KEY)
+        title_server_config = (
+            {SESSION_TITLE_INSTRUCTIONS_KEY: title_instructions}
+            if title_instructions is not None
+            else {}
+        )
+
+    authority_id = cfg.get("shared_preferences_authority_id")
+    if authority_id is not None:
+        from pydantic import TypeAdapter, ValidationError
+
+        from triune.preference_sync import Name
+
+        try:
+            authority_id = TypeAdapter(Name).validate_python(authority_id)
+        except ValidationError:
+            raise click.ClickException(
+                "Invalid shared_preferences_authority_id: expected a nonempty string "
+                "of at most 128 characters without surrounding whitespace."
+            ) from None
+
+    db_uri = database_uri or cfg.get("database_uri", _default_db_uri())
+    conv_db_uri = conversation_database_uri or cfg.get("conversation_database_uri")
+    try:
+        make_url(db_uri)
+        if conv_db_uri is not None:
+            make_url(conv_db_uri)
+    except (ArgumentError, TypeError, ValueError, OverflowError):
+        raise click.ClickException("Invalid server database URL.") from None
+
+    art_loc = artifact_location or cfg.get("artifact_location", _default_artifact_location())
+    _validate_artifact_location(art_loc)
+    if config_path and artifact_location is None and not Path(art_loc).is_absolute():
+        art_loc = str(Path(config_path).parent / art_loc)
+
+    if cfg.get("llm") is not None and not isinstance(cfg["llm"], dict):
+        raise click.ClickException("llm must be a mapping")
+    if "profile" in (cfg.get("llm") or {}):
+        raise click.ClickException("llm.profile is unsupported. Configure llm.connection instead.")
+    if cfg.get("policies") is not None and not isinstance(cfg["policies"], dict):
+        raise click.ClickException("policies must be a mapping")
+    try:
+        effective_timeout = int(execution_timeout or cfg.get("execution_timeout", 7200))
+        sandbox_config = parse_sandbox_config(cfg.get("sandbox"))
+        default_policies = parse_default_policies(cfg.get("policies"))
+        server_llm = parse_server_llm(cfg.get("llm"))
+        routing_settings = parse_routing_settings(cfg.get("routing"))
+        routing_backends = _build_routing_backends(cfg, server_llm, routing_settings)
+    except (TriuneError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        raise click.ClickException(
+            "Invalid server configuration. Check execution_timeout, sandbox, policies, "
+            "llm and routing."
+        ) from None
+
+    _apply_bind_auth_defaults(host)
+    source, single_user = managed_server_auth()
+    managed = background or ctx.invoked_subcommand == "start"
+    if managed:
+        # A detached server can sit behind a proxy. Never inject the local
+        # identity into a proxy deployment or a bind requiring an identity.
+        if not single_user or not local_single_user_enabled():
+            os.environ["TRIUNE_LOCAL_SINGLE_USER"] = "0"
+    if source == "accounts":
+        _validate_accounts_environment()
+        auth_provider = None  # The accounts base URL needs the final listening port.
+    else:
+        auth_provider = _create_server_auth(source)
+
+    if config_path is not None:
+        os.environ["TRIUNE_CONFIG"] = str(Path(config_path).resolve())
+        if managed and local_server.local_server_url_if_healthy():
+            raise click.ClickException(
+                "Stop the running local server before applying a server configuration file."
+            )
 
     # --base-path is sugar for TRIUNE_WEB_BASE_PATH, which create_app reads.
     # An env var (not a create_app kwarg) so the same toggle reaches every
@@ -4526,10 +4154,9 @@ def server(
     if base_path:
         os.environ["TRIUNE_WEB_BASE_PATH"] = base_path
 
+    if ctx.invoked_subcommand == "start":
+        return  # The alias callback prints its deprecation notice and starts the server.
     if background:
-        # `triune server --background` is the canonical spelling for the
-        # detached server; the deprecated ``server start`` alias routes to the
-        # same helper so both spellings can never drift.
         _run_background_server()
         return
 
@@ -4575,33 +4202,32 @@ def server(
     # reuse/hijack the canonical server and exit without ever binding its port.
     # Likewise a non-loopback bind (`--host 0.0.0.0`, a real deploy) is exempt
     # and binds the exact port.
+    # Never advertise a foreground server with different local privileges
+    # under the managed child's signature.
     _is_canonical_local_server = (
         host in ("127.0.0.1", "localhost")
         and database_uri is None
+        and config_path is None
+        and local_single_user_enabled() == single_user
+        and (source != "header" or local_single_user_enabled())
         and artifact_location is None
         and not port_was_explicit
     )
 
-    # Resolve auth defaults from the bind interface. MUST run before
-    # create_auth_provider() below, which reads the vars this sets.
-    # See _apply_bind_auth_defaults for the full decision matrix.
-    _apply_bind_auth_defaults(host)
-
     if _is_canonical_local_server:
-        from triune.host.local_server import (
-            local_server_url_if_healthy,
-            pick_local_port,
-        )
-
-        _existing = local_server_url_if_healthy()
+        _existing = local_server.local_server_url_if_healthy()
         if _existing is not None:
+            if local_server._read_local_server_sig() != server_config_signature():
+                raise click.ClickException(
+                    "The running local server has different settings. Stop it before restarting."
+                )
             click.echo(
                 f"A local server is already running at {_existing} — reusing it.\n"
                 "Stop it first if you want to start a fresh one "
                 "(or pass --server <url> to target a different server)."
             )
             return
-        _picked = pick_local_port(port)
+        _picked = local_server.pick_local_port(port)
         if _picked != port:
             click.echo(
                 f"  ⚠ port {port} is busy — using {_picked} instead.",
@@ -4613,11 +4239,6 @@ def server(
     import uvicorn.server
 
     from triune.server.app import _ensure_default_agents, create_app
-    from triune.server.auth import create_auth_provider
-    from triune.server.server_config import (
-        SESSION_TITLE_INSTRUCTIONS_KEY,
-        config_str_list,
-    )
     from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
     from triune.stores.comment_store.sqlalchemy_store import SqlAlchemyCommentStore
     from triune.stores.conversation_store.sqlalchemy_store import (
@@ -4627,44 +4248,18 @@ def server(
     from triune.stores.policy_store.sqlalchemy_store import SqlAlchemyPolicyStore
     from triune.util.tunnel_limits import uvicorn_tunnel_kwargs
 
-    cfg = _load_config(config_path)
-    authority_id = cfg.get("shared_preferences_authority_id")
-    if authority_id is not None:
-        from pydantic import TypeAdapter, ValidationError
+    if auth_provider is None:
+        from triune.server.accounts_secret import load_or_generate_cookie_secret
 
-        from triune.preference_sync import Name
-
-        try:
-            authority_id = TypeAdapter(Name).validate_python(authority_id)
-        except ValidationError:
-            raise click.ClickException(
-                "Invalid shared_preferences_authority_id: expected a nonempty string "
-                "of at most 128 characters without surrounding whitespace."
-            ) from None
-    title_server_config = cfg
-    if config_path is None:
-        global_cfg = _load_global_config()
-        title_instructions = global_cfg.get(SESSION_TITLE_INSTRUCTIONS_KEY)
-        title_server_config = (
-            {SESSION_TITLE_INSTRUCTIONS_KEY: title_instructions}
-            if title_instructions is not None
-            else {}
-        )
-
-    # Let the server-config reader (branding) see the same ``-c`` file.
-    if config_path:
-        os.environ["TRIUNE_CONFIG"] = str(Path(config_path).resolve())
-
-    # CLI args take precedence over config file, which takes precedence
-    # over defaults.
-    db_uri = database_uri or cfg.get("database_uri", _default_db_uri())
-    conv_db_uri = conversation_database_uri or cfg.get("conversation_database_uri", None)
-    art_loc = artifact_location or cfg.get("artifact_location", _default_artifact_location())
-
-    # Resolve relative artifact location against config file's directory
-    # (only when the value came from the config file, not CLI).
-    if config_path and artifact_location is None and not Path(art_loc).is_absolute():
-        art_loc = str(Path(config_path).parent / art_loc)
+        if "TRIUNE_ACCOUNTS_COOKIE_SECRET" not in os.environ:
+            try:
+                os.environ["TRIUNE_ACCOUNTS_COOKIE_SECRET"] = load_or_generate_cookie_secret(
+                    art_loc
+                )
+            except (OSError, ValueError):
+                raise click.ClickException("Cannot load the accounts cookie secret.") from None
+        os.environ.setdefault("TRIUNE_ACCOUNTS_BASE_URL", f"http://{host}:{port}")
+        auth_provider = _create_server_auth(source)
 
     # SQLite won't create the DB file's parent dir; do it before any store
     # connects, else a fresh <data_dir> (first run, or a cleared dir) fails
@@ -4705,20 +4300,9 @@ def server(
         artifact_store=artifact_store,
         cache_dir=Path(art_loc) / ".cache",
     )
-    # CLI flag > config file > RuntimeCaps default (7200s = 2 hours).
-    # 7200 matches RuntimeCaps.execution_timeout default.
-    effective_timeout = execution_timeout or cfg.get("execution_timeout") or 7200
-
-    from triune.spec import parse_default_policies, parse_server_llm
-
-    server_llm = parse_server_llm(cfg.get("llm"))
-
-    routing_settings = parse_routing_settings(cfg.get("routing"))
-    routing_backends = _build_routing_backends(cfg, server_llm, routing_settings)
-
     caps = RuntimeCaps(
-        execution_timeout=int(effective_timeout),
-        default_policies=parse_default_policies(cfg.get("policies")),
+        execution_timeout=effective_timeout,
+        default_policies=default_policies,
         llm=server_llm,
         # The primary stays the single "is routing configured" answer for every
         # legacy consumer; the pair is what a per-call selection reads.
@@ -4747,9 +4331,7 @@ def server(
     # Read a pre-shared tunnel token from the environment if the
     # caller (e.g. _start_local_server) spawns the runner externally
     # and needs the server to accept exactly that runner's tunnel.
-    # When unset the server accepts any token-bound runner
-    # (runner_tunnel_tokens=None) — the standard posture for deployed
-    # servers where runners authenticate via Databricks OAuth.
+    # Otherwise the deployment authenticates token-bound runners.
     _tunnel_token = os.environ.get("TRIUNE_RUNNER_TUNNEL_TOKEN")
     _runner_tunnel_tokens: frozenset[str] | None = (
         frozenset({_tunnel_token}) if _tunnel_token else None
@@ -4769,16 +4351,6 @@ def server(
     from triune.stores.host_store import HostStore
 
     host_store = HostStore(db_uri)
-
-    # Managed sandbox hosts (host_type="managed" sessions): parse the
-    # config's `sandbox:` section up front so an operator typo stops
-    # startup instead of 502-ing the first managed session.
-    from triune.server.managed_hosts import parse_sandbox_config
-
-    try:
-        sandbox_config = parse_sandbox_config(cfg.get("sandbox"))
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
 
     # GitHub App integration (per-user "Connect GitHub"). Enabled only
     # when TRIUNE_GITHUB_APP_* env supplies a client id/secret + a
@@ -4802,26 +4374,6 @@ def server(
 
             github_store = GithubConnectionStore(db_uri, cipher)
 
-    # Databricks Connect (per-user OAuth U2M). Shares the credential store's
-    # cipher; inert unless TRIUNE_DATABRICKS_CLIENT_ID/_SECRET are set.
-    from triune.server.databricks_app import DatabricksConfig
-
-    databricks_config = DatabricksConfig.from_env()
-    databricks_store = None
-    if databricks_config is not None:
-        from triune.stores.credential_store import build_secret_cipher
-
-        dbx_cipher = build_secret_cipher()
-        if dbx_cipher is None:
-            logging.getLogger(__name__).error(
-                "Databricks Connect is configured but disabled: set the credential "
-                "store's KMS key (TRIUNE_CREDENTIAL_KMS_KEY_ID) to enable it."
-            )
-        else:
-            from triune.connections.databricks import DatabricksConnectionStore
-
-            databricks_store = DatabricksConnectionStore(db_uri, dbx_cipher)
-
     from triune.server.mcp_registry import McpRegistry, McpRegistryConfig
     from triune.stores.credential_store import build_secret_cipher
     from triune.stores.credential_store.sqlalchemy_store import CredentialStore
@@ -4832,34 +4384,6 @@ def server(
         CredentialStore(db_uri, registry_cipher) if registry_cipher else None,
         presets=preset_store,
     )
-
-    # Accounts mode ergonomics: when accounts mode is selected
-    # (TRIUNE_AUTH_ENABLED=1 without OIDC config, or an explicit
-    # TRIUNE_AUTH_PROVIDER=accounts), supply sensible defaults
-    # for the two vars they would otherwise have to set manually.
-    # Both defaults respect operator overrides (setdefault, no
-    # override clobber). We gate on the *resolved* selection (not
-    # just "auth provider unset") so a bare header-mode local server
-    # — the env-unset default — and an OIDC deploy don't mint accounts
-    # secrets they never read.
-    #
-    # COOKIE_SECRET: persist in the artifact dir so sessions survive
-    # restart. Operator-set value still wins for HA deploys.
-    # BASE_URL: default to the CLI's bind+port so local dev "just
-    # works". Docker / remote deploys behind a public domain still
-    # set this explicitly.
-    from triune.server.auth import resolve_auth_source
-
-    if resolve_auth_source() == "accounts":
-        from triune.server.accounts_secret import load_or_generate_cookie_secret
-
-        os.environ.setdefault(
-            "TRIUNE_ACCOUNTS_COOKIE_SECRET",
-            load_or_generate_cookie_secret(art_loc),
-        )
-        os.environ.setdefault("TRIUNE_ACCOUNTS_BASE_URL", f"http://{host}:{port}")
-
-    auth_provider = create_auth_provider()
 
     # Accounts mode: construct the AccountStore (sibling to PermissionStore)
     # here and pass it to create_app explicitly. Any deploy that doesn't run
@@ -4908,8 +4432,6 @@ def server(
         github_config=github_config,
         github_store=github_store,
         mcp_registry=mcp_registry,
-        databricks_config=databricks_config,
-        databricks_store=databricks_store,
         server_config=title_server_config,
     )
 
@@ -5209,11 +4731,7 @@ def server_status(json_output: bool) -> None:
     "non_interactive",
     is_flag=True,
     default=False,
-    help=(
-        "Never prompt for sign-in. When the server requires auth and you "
-        f"are not logged in, fail with the `{cli_invocation()} login` hint instead of "
-        "launching the browser login flow. Use this in scripts and CI."
-    ),
+    help="Do not open the web UI. Use this in scripts and CI.",
 )
 def start(server: str | None, no_open: bool, non_interactive: bool) -> None:
     """Start Triune on this machine, in the background.
@@ -5225,16 +4743,13 @@ def start(server: str | None, no_open: bool, non_interactive: bool) -> None:
 
     An alias of ``triune host --background`` — reach for that spelling when
     a script wants the host lifecycle by name (``triune host status`` /
-    ``triune host stop``). Sign-in happens here, in your terminal, before the
-    daemon detaches.
+    ``triune host stop``). Use ``triune login`` first if the server requires sign-in.
 
     :param server: Triune server URL to host on, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` falls back to
+        ``"https://triune.example.com"``. ``None`` falls back to
         config; empty string forces local mode.
     :param no_open: When ``True``, skip automatically opening the host web UI.
-    :param non_interactive: When ``True``, never launch the browser login for
-        an un-authed remote server — fail with the ``triune login`` hint
-        instead.
+    :param non_interactive: Suppress automatic browser opening.
     :returns: None.
     """
     _run_background_host(
@@ -7046,7 +6561,7 @@ def import_session_command(
             )
         # Surface the browser URL, not the bare id, so the user can open the
         # imported session straight into the web (where it offers the resume
-        # picker). Maps a Databricks API base to its workspace SPA link.
+        # picker).
         return _SessionImportResult(
             sid,
             "imported",
@@ -7309,13 +6824,14 @@ def session_export(session_id: str, output: str | None, server: str | None) -> N
     cfg = _load_effective_config()
     resolved_server = _resolve_attach_server_url(server, cfg.get("server"))
     if resolved_server is None:
+        _validate_local_startup()
         startup = ensure_local_triune_server()
         resolved_server = ServerUrl(startup.url)
 
     base_url = resolved_server.api_base
     out_path = Path(output) if output else Path(f"{session_id}.jsonl")
 
-    with _api_client(base_url, timeout=30.0, org_id=resolved_server.org_id) as client:
+    with _api_client(base_url, timeout=30.0) as client:
         # Fetch session metadata (items fetched separately via pagination).
         resp = client.get(
             f"/v1/sessions/{session_id}",
@@ -8216,6 +7732,7 @@ def _smart_routing_decision(*, server: str, harness: str) -> ArmedSession:
         known_host_id,
     )
 
+    check_smart_routing_available(base_url=server)
     # The session must be bound to the host it will run on: the server builds
     # the router's candidate model catalog from that host's model-options
     # frames, so the daemon has to be connected before we create (the wrapper
@@ -8227,14 +7744,8 @@ def _smart_routing_decision(*, server: str, harness: str) -> ArmedSession:
         _ensure_host_daemon(server)
         host_id = known_host_id(base_url=server, host_id=load_or_create_host_identity().host_id)
     except (OSError, ValueError):
-        # No host identity yet — the per-host gate has nothing to read, which
-        # is the same "unknown does not gate" case as an older host.
+        # A hostless session can still use the server's configured router.
         host_id = None
-    check_smart_routing_available(
-        base_url=server,
-        harnesses=(harness,),
-        host_id=host_id,
-    )
     armed = arm_smart_routing_session(
         base_url=server,
         harness=harness,
@@ -8348,9 +7859,11 @@ def _dispatch_run(
         session starts with, e.g. ``"scribe"``. ``None`` discovers one.
     """
     if target is not None and _is_server_url(target):
+        from triune.util.server_url import display_server_url
+
         raise click.ClickException(
             "Server URLs are no longer accepted as the AGENT argument. "
-            f"Use `{cli_invocation()} run --server {target}` instead."
+            f"Use `{cli_invocation()} run --server {display_server_url(target)}` instead."
         )
 
     if fork_session_id is not None:
@@ -8368,9 +7881,6 @@ def _dispatch_run(
         # mode (see ``_ensure_backend``), so it must not be treated as a direct
         # server URL and normalized into the bare scheme ``"https:"``.
         if server_from_cli and server and harness is None:
-            # Normalize like every other entry point: expand a bare workspace
-            # URL to its /api/2.0/triune mount and strip any ?o= query. Else
-            # a direct ``--server`` request hits the root and bounces to /login.
             base_url = _resolve_server_url(server).api_base
             # Direct ``--server`` (no AGENT) has no local runner to bind, so an
             # interactive resume-by-id is an ATTACH: route it through the
@@ -8586,19 +8096,26 @@ def _ensure_api_base(server: str | None) -> str:
     """Resolve a base URL for commands that may start a local server."""
     base_url = _resolve_attach_server(server, _load_effective_config().get("server"))
     if base_url is None:
+        _validate_local_startup()
         base_url = ensure_local_triune_server().url
     return base_url.rstrip("/")
 
 
-def _api_client(base_url: str, *, timeout: float, org_id: str | None = None) -> httpx.Client:
+def _api_client(
+    base_url: str, *, timeout: float | httpx.Timeout, host_id: str | None = None
+) -> httpx.Client:
     """Build an authenticated CLI client for use in a caller-owned with block."""
     import httpx
 
     from triune.chat import _remote_headers
 
+    try:
+        base_url = ServerUrl(api_base=base_url).api_base
+    except ValueError as exc:
+        raise click.ClickException("Invalid Triune server URL.") from exc
     return httpx.Client(
         base_url=base_url,
-        headers=_remote_headers(server_url=base_url, host_id=None, org_id=org_id),
+        headers=_remote_headers(server_url=base_url, host_id=host_id),
         timeout=timeout,
         trust_env=_trust_env_for(base_url),
     )
@@ -8614,7 +8131,7 @@ def _resolve_attach_server(server: str | None, configured_server: str | None) ->
     when none of those is available and the caller fails loud.
 
     :param server: Explicit ``--server`` value, e.g.
-        ``"https://example.databricksapps.com"``, or ``None``.
+        ``"https://triune.example.com"``, or ``None``.
     :param configured_server: The ``server`` default from config (the
         ``server`` key of the effective merged config), or ``None``.
     :returns: Normalized base URL without a trailing slash, or ``None``.
@@ -8626,13 +8143,7 @@ def _resolve_attach_server(server: str | None, configured_server: str | None) ->
 def _resolve_attach_server_url(
     server: str | None, configured_server: str | None
 ) -> ServerUrl | None:
-    """Resolve an attach target without discarding its workspace selector.
-
-    :param server: Explicit ``--server`` value, or ``None``.
-    :param configured_server: Configured server fallback, or ``None``.
-    :returns: The resolved server value, including a SPOG workspace selector,
-        or ``None`` when no remote or running local server is available.
-    """
+    """Resolve the explicit or configured server, or discover a running local server."""
     chosen = server if server is not None else configured_server
     if chosen:
         return _resolve_server_url(chosen)
@@ -8824,19 +8335,6 @@ def attach(
 )
 @click.option("--agent", "agent", default=None, metavar="NAME", help=_AGENT_HELP)
 @click.option(
-    "--profile",
-    "databricks_profile",
-    default=None,
-    metavar="NAME",
-    help=(
-        "Databricks config profile (~/.databrickscfg) to authenticate a "
-        "remote --server with. Sets DATABRICKS_CONFIG_PROFILE so the SDK "
-        "credential chain (service-principal M2M, PAT, OAuth) resolves that "
-        "profile. Use for headless service-principal access to a Databricks "
-        f"App without a prior `{cli_invocation()} login`."
-    ),
-)
-@click.option(
     "--debug-events",
     "debug_events",
     is_flag=True,
@@ -8873,7 +8371,6 @@ def run(
     log: bool,
     server: str | None,
     agent: str | None,
-    databricks_profile: str | None,
     debug_events: bool,
     register_host: bool,
 ) -> None:
@@ -8900,14 +8397,6 @@ def run(
       triune run --server local  # local server, ignoring any configured default
       triune run --server https://triune.example.com --harness codex
     """
-    # A remote --server authenticated via a named Databricks profile: point the
-    # SDK credential chain (used by every remote-auth path in this process) at
-    # that profile. Explicit here so the profile resolves without a prior
-    # `triune login` — the headless service-principal path. Only mutates this
-    # CLI process's env, not the shell. An explicit --profile wins over any
-    # ambient DATABRICKS_CONFIG_PROFILE.
-    if databricks_profile:
-        os.environ["DATABRICKS_CONFIG_PROFILE"] = databricks_profile
     # `run` is a one-shot dispatch on the invoking client's behalf: bless the
     # ambient TRACEPARENT as this dispatch's caller trace context so the
     # spawned server/runner/harness spans join the caller's trace. Only this
@@ -8994,8 +8483,13 @@ def run(
         target = _resolve_default_agent_target(_global_cfg.get("default_agent"), harness)
     if server is None and not local_server_requested:
         server = _global_cfg.get("server")
+    if server and not direct_server_cli:
+        server = _resolve_server_url(server).api_base
     if model is None and not direct_server_cli:
         model = _global_cfg.get("model")
+    _validate_model_id(model)
+    if not server:
+        _validate_local_startup()
     if harness is None and not direct_server_cli:
         from triune.harness_startup_config import resolve_harness_config
 
@@ -9153,7 +8647,7 @@ class _HostGroup(click.Group):
         remote server addresses.
 
         :param token: Leading positional token, e.g.
-            ``"https://example.databricksapps.com"`` or ``""``.
+            ``"https://triune.example.com"`` or ``""``.
         :returns: ``True`` if the token should bind to ``--server``.
         """
         return token == "" or _is_server_url(token)
@@ -9241,24 +8735,15 @@ def _background_host_log_detail(log_path: str | None) -> str:
 def _registration_target_display(record: _HostDaemonRecord) -> str:
     """Return the user-facing URL of the server a daemon must register with.
 
-    The result reaches terminal output and persistent exception text, and a
-    configured server URL may carry basic-auth userinfo
-    (``https://user:token@host``) that daemon-target normalization preserves.
-    Strip the userinfo the same way ``triune.cli_auth._safe_log_url`` does,
-    so registration diagnostics never echo embedded credentials. The query is
-    kept: ``ServerUrl`` strips arbitrary queries from the API base, and the
-    display form only re-adds the non-secret ``?o=<workspace>`` selector.
+    Strip credentials and queries from diagnostics even for older daemon records.
     """
     from urllib.parse import urlsplit, urlunsplit
 
-    from triune.util.server_url import display_server_url
-
-    base_url = _daemon_base_url(record)
+    base_url = record.server_url or _daemon_base_url(record)
     if not base_url:
         return "the configured server"
-    display = display_server_url(base_url)
     try:
-        parts = urlsplit(display)
+        parts = urlsplit(base_url)
         host = parts.hostname
     except ValueError:
         return "the configured server"
@@ -9267,7 +8752,7 @@ def _registration_target_display(record: _HostDaemonRecord) -> str:
     # Drop only the userinfo, keeping the rest of the authority verbatim so
     # an IPv6 literal retains its brackets (``http://[::1]:6767``).
     netloc = parts.netloc.rpartition("@")[2]
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 def _background_registration_timeout(
@@ -9308,34 +8793,24 @@ def _background_registration_timeout(
     )
 
 
-def _confirm_background_host_registered(
-    record: _HostDaemonRecord, *, also_via: _HostDaemonRecord | None = None
-) -> None:
-    """Wait until the detached daemon completes server registration.
-
-    :param record: Daemon record whose registration to wait for.
-    :param also_via: The same daemon probed through another URL for its
-        workspace, e.g. from :func:`_record_probed_through`; either URL
-        reporting it online confirms registration.
-    """
+def _confirm_background_host_registered(record: _HostDaemonRecord) -> None:
+    """Wait until the detached daemon completes server registration."""
     deadline = time.monotonic() + _BACKGROUND_HOST_REGISTRATION_GRACE_S
     announced = False
     server_responded = False
     last_transport_error: str | None = None
-    probes = [record] if also_via is None else [record, also_via]
     while True:
         if not _pid_alive(record.pid):
             raise click.ClickException(
                 "The host daemon exited before registering with the server."
                 f"{_background_host_log_detail(record.log_path)}"
             )
-        results = [_daemon_host_status_probe(probe, timeout_s=1.0) for probe in probes]
-        for result in results:
-            if result is not None and result.status_code == 0:
-                last_transport_error = str(result.body)
-            elif result is not None:
-                server_responded = True
-        if any(_host_status_reports_online(result) for result in results):
+        result = _daemon_host_status_probe(record, timeout_s=1.0)
+        if result is not None and result.status_code == 0:
+            last_transport_error = str(result.body)
+        elif result is not None:
+            server_responded = True
+        if _host_status_reports_online(result):
             return
         if not announced:
             # Not registered on the first probe: name what the otherwise
@@ -9410,33 +8885,22 @@ def _run_background_host(
     same daemon loop runs detached (see :func:`_ensure_host_daemon`) so the
     command returns instead of blocking.
 
-    Sign-in stays in the foreground. The detached daemon has no terminal to
-    prompt on, so a Databricks-fronted server is authenticated here, before the
-    spawn — otherwise the daemon would die in the background with an opaque
-    redirect error.
-
     :param server: Resolved Triune server URL, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` or ``""`` selects
+        ``"https://triune.example.com"``. ``None`` or ``""`` selects
         local mode (the daemon starts or reuses a local Triune server).
     :param stop_command: Command to echo for stopping this daemon, e.g.
         ``"triune stop"`` — each entry point suggests the teardown that
         matches how it was invoked.
-    :param non_interactive: When ``True``, never launch the browser login —
-        fail with the ``triune login`` hint instead.
+    :param non_interactive: Suppress automatic browser opening.
     :param no_open: When ``True``, skip automatically opening the host web UI.
     :raises click.ClickException: If the daemon cannot be spawned, exits
         immediately, fails to register, or (local mode) never serves its local
         Triune server.
     """
-    if server:
-        _ensure_databricks_server_auth(server, non_interactive=non_interactive)
     target = _normalize_daemon_target(server)
     previous = _find_daemon_record(target)
     _ensure_host_daemon(server or None)
     record = _find_daemon_record(target)
-    same_workspace = None if record is not None else _same_workspace_daemon(server or None)
-    if same_workspace is not None:
-        record = same_workspace
     if record is None:
         # A local daemon may already own the requested URL under its local
         # registry key. It is reusable only after its host is online too.
@@ -9452,7 +8916,7 @@ def _run_background_host(
             "Could not spawn the background host daemon. "
             f"See {process_log_dir_reference('host')} for details."
         )
-    reused = same_workspace is not None or (previous is not None and previous.pid == record.pid)
+    reused = previous is not None and previous.pid == record.pid
     try:
         if not reused:
             _confirm_background_host_alive(record)
@@ -9463,12 +8927,7 @@ def _run_background_host(
             record = _find_daemon_record(target) or record
         else:
             server_url = _daemon_target_server_url(_normalize_daemon_target(record.target))
-        # A reused same-workspace daemon may be visible through only one of the
-        # two URLs, whichever this machine's credentials still work for.
-        also_via = None
-        if same_workspace is not None and _normalize_daemon_target(record.target) != target:
-            also_via = _record_probed_through(record, target)
-        _confirm_background_host_registered(record, also_via=also_via)
+        _confirm_background_host_registered(record)
     except click.ClickException:
         if not reused:
             with contextlib.suppress(click.ClickException):
@@ -9480,10 +8939,6 @@ def _run_background_host(
         bold=True,
     )
     click.echo(f"{headline} (pid {record.pid}).")
-    if same_workspace is not None:
-        click.echo("It already connects this machine to the same workspace through another URL.")
-    # User-facing: the display form (workspace /triune URL with ?o= when
-    # known) — the API mount is an implementation detail.
     from triune.util.server_url import display_server_url
 
     _echo_host_field("server", _cli_style(display_server_url(server_url), fg="cyan"))
@@ -9514,7 +8969,7 @@ def _host_stop_command(explicit_server: str | None) -> str:
     command correct when config names a different target.
 
     :param explicit_server: The ``--server`` value as the user spelled it,
-        e.g. ``"https://example.databricksapps.com"`` or ``""`` for local
+        e.g. ``"https://triune.example.com"`` or ``""`` for local
         mode. ``None`` when the option was omitted.
     :returns: A copy-pasteable command, e.g. ``"triune host stop"``.
     """
@@ -9550,11 +9005,7 @@ def _host_stop_command(explicit_server: str | None) -> str:
     "non_interactive",
     is_flag=True,
     default=False,
-    help=(
-        "Never prompt for sign-in. When the server requires auth and you "
-        f"are not logged in, fail with the `{cli_invocation()} login` hint instead of "
-        "launching the browser login flow. Use this in scripts and CI."
-    ),
+    help="Do not open the web UI. Use this in scripts and CI.",
 )
 @click.pass_context
 def host(
@@ -9582,28 +9033,20 @@ def host(
     ``enable``, ``disable``, ``stop-session``, or ``reset-id`` token still
     runs that management subcommand.
 
-    When the target server is Databricks-fronted and you are not signed
-    in, ``host`` runs the same flow ``triune login`` would before
-    connecting (an interactive browser flow). Pass ``--non-interactive``
-    to keep the old scripted behavior: fail with the login command to run
-    instead of prompting. This holds for ``--background`` too: the login
-    flow runs here, in your terminal, before the daemon is detached.
+    If the server requires sign-in, run ``triune login`` before connecting.
 
     :param ctx: Click invocation context. ``ctx.invoked_subcommand`` is
         set when a management subcommand such as ``"status"`` is running.
     :param server: Remote Triune server URL, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` falls back
+        ``"https://triune.example.com"``. ``None`` falls back
         to config; empty string selects local mode.
     :param background: When ``True``, spawn the daemon detached and return
         instead of running the daemon loop in the foreground.
     :param no_open: When ``True``, skip automatically opening the host web UI.
-    :param non_interactive: When ``True``, never launch the browser login
-        for an un-authed remote server — fail with the ``triune login``
-        hint instead.
+    :param non_interactive: Suppress automatic browser opening.
     """
     ctx.ensure_object(dict)
     ctx.obj["server"] = server
-    ctx.obj["non_interactive"] = non_interactive
     if ctx.invoked_subcommand is not None:
         return
     # Kept before the config fallback below: `--background` echoes a `host
@@ -9614,10 +9057,6 @@ def host(
         server = cfg.get("server")
     if server:
         server = _resolve_server_url(server).api_base
-    # Remote mode is decided here, before the local-mode branch reassigns
-    # ``server`` to the spawned loopback URL — only a remote target needs
-    # the sign-in pre-flight.
-    remote_mode = bool(server)
 
     if background:
         _run_background_host(
@@ -9641,6 +9080,7 @@ def host(
     # we didn't bring up.
     spawned_local_server = False
     if not server:
+        _validate_local_startup()
         startup = ensure_local_triune_server()
         server = startup.url
         spawned_local_server = startup.spawned
@@ -9654,26 +9094,7 @@ def host(
     # exit). A connection failure (SystemExit) leaves this False so we don't
     # prompt over an error.
     stopped_cleanly = False
-    workspace_lock = None
     try:
-        # Sign in first when the remote server is Databricks-fronted and we
-        # hold no usable credentials — otherwise the tunnel upgrade is
-        # redirected to a login page and the host dies with an opaque
-        # "redirected to a login page" error after several retries. On a TTY
-        # this runs the browser login and continues; ``--non-interactive``
-        # (or a headless invocation) fails loud with the command to run.
-        if remote_mode:
-            from triune.host.daemon_lifecycle import resolve_daemon_workspace_id
-
-            _ensure_databricks_server_auth(server, non_interactive=non_interactive)
-            # A first sign-in is what records the workspace id, so check again.
-            workspace_id = resolve_daemon_workspace_id(server)
-            sibling = _same_workspace_daemon(
-                server, host_id=record.host_id, workspace_id=workspace_id
-            )
-            if sibling is not None:
-                _raise_live_daemon_conflict(record, sibling)
-            workspace_lock = _claim_foreground_workspace(record, server, workspace_id=workspace_id)
         _maybe_open_host_web_ui(server, non_interactive=non_interactive, no_open=no_open, cfg=cfg)
         run_host_process(server_url=server, daemon_target=target)
         stopped_cleanly = True
@@ -9682,11 +9103,7 @@ def host(
         # so we can prompt below instead of exiting with an "Aborted!" trace.
         stopped_cleanly = True
     finally:
-        # Restore the record first, so no daemon takes the workspace while a
-        # stale record of this host is still on disk.
         _restore_replaced_daemon_record(record, previous)
-        if workspace_lock is not None:
-            workspace_lock.release()
         # Offer to stop the local server only when WE spawned it this run.
         # Not in --server mode (someone else's server), and not when we reused
         # a server started by `triune server` or another daemon — killing
@@ -9715,7 +9132,7 @@ def _resolve_host_server(server: str | None) -> str | None:
     Resolve a host-management server from CLI or config.
 
     :param server: Explicit ``--server`` value, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` falls back
+        ``"https://triune.example.com"``. ``None`` falls back
         to config; empty string selects local mode.
     :returns: Normalized server URL, or ``None`` for local mode.
     """
@@ -9731,14 +9148,23 @@ def _daemon_base_url(record: _HostDaemonRecord) -> str | None:
 
     :param record: Daemon registry record to inspect.
     :returns: Triune server URL, e.g. ``"http://127.0.0.1:8123"``, or
-        ``None`` when a local daemon's server cannot be discovered.
+        ``None`` when a local server cannot be discovered or a target is invalid.
     """
     if record.mode == "local":
         if record.resolved_server_url:
             return record.resolved_server_url.rstrip("/")
         local_url = local_server_url_if_healthy()
         return local_url.rstrip("/") if local_url else None
-    return (record.server_url or record.target).rstrip("/")
+    # Older records may have a selector in the registry key but a bare URL
+    # in the request field. Never send credentials to that unqualified URL.
+    try:
+        target = _normalize_daemon_target(record.target)
+        server = ServerUrl(api_base=record.server_url or record.target)
+        if target != _normalize_daemon_target(server.api_base):
+            return None
+        return server.api_base
+    except ValueError:
+        return None
 
 
 def _local_daemon_serving_remote(server_url: str) -> _HostDaemonRecord | None:
@@ -9751,7 +9177,7 @@ def _local_daemon_serving_remote(server_url: str) -> _HostDaemonRecord | None:
     daemon ``host`` calls "already running".
 
     :param server_url: Requested remote server URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :returns: The serving local-mode record, or ``None``.
     """
     local_record = _find_daemon_record(_LOCAL_DAEMON_MARKER)
@@ -9775,7 +9201,7 @@ def _selected_daemon_records(
     Select daemon records for a host-management command.
 
     :param server: Explicit ``--server`` value, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` may mean
+        ``"https://triune.example.com"``. ``None`` may mean
         all targets or config/local depending on ``default_all``.
     :param all_targets: Whether ``--all`` was passed.
     :param default_all: Whether no selector should mean all records.
@@ -9799,21 +9225,7 @@ def _selected_daemon_records(
         local = _local_daemon_serving_remote(resolved)
         if local is not None:
             return [local]
-        # `host --server <url>` also reuses a daemon on another URL for the
-        # same workspace, so stop/status must find that daemon too.
-        same_workspace = _same_workspace_daemon(resolved)
-        if same_workspace is not None:
-            return [same_workspace]
     return []
-
-
-# Per-process header cache keyed on base_url. _remote_headers() resolves
-# Databricks SDK credentials which can take ~3 s (SDK shelling out to the
-# Databricks CLI). Within a single CLI invocation the token is valid, so
-# resolving once and reusing it is safe. The lock serialises concurrent
-# resolution for the same URL (two threads must not both pay the cost).
-_host_http_headers_cache: dict[tuple[str, str | None], dict[str, str]] = {}
-_host_http_headers_lock = threading.Lock()
 
 
 def _trust_env_for(base_url: str) -> bool:
@@ -9857,7 +9269,7 @@ def _host_http_json(
     Send one management request to a Triune server.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param method: HTTP method, e.g. ``"GET"`` or ``"POST"``.
     :param path: Request path beginning with ``/``, e.g.
         ``"/v1/hosts/host_abc"``.
@@ -9869,7 +9281,7 @@ def _host_http_json(
     :param host_id: The host this request is scoped to (host-control, or a
         host-backed session event like stop_session), so it reaches the replica
         holding that host's tunnel. ``None`` for non-host-scoped calls; the
-        builder emits the routing header only on the workspace-hosted server.
+        builder emits the routing header only when enabled.
     :returns: Decoded HTTP result.
     """
     import httpx
@@ -9877,17 +9289,7 @@ def _host_http_json(
     from triune.chat import _remote_headers
 
     try:
-        # Cache the resolved headers per (base_url, host_id): the auth resolution
-        # is the expensive part (token mint / CLI shell-out), and the slice-key
-        # varies by the host a call is scoped to, so both belong in the key.
-        cache_key = (base_url, host_id)
-        if cache_key not in _host_http_headers_cache:
-            with _host_http_headers_lock:
-                if cache_key not in _host_http_headers_cache:
-                    _host_http_headers_cache[cache_key] = _remote_headers(
-                        server_url=base_url, host_id=host_id
-                    )
-        headers = _host_http_headers_cache[cache_key]
+        headers = _remote_headers(server_url=base_url, host_id=host_id)
         with httpx.Client(
             base_url=base_url,
             headers=headers,
@@ -10030,7 +9432,7 @@ def _fetch_session_pages(
     Fetch every available session page from a server.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param connected_only: When ``True``, ask the server for connected
         sessions only.
     :returns: Accumulated sessions result. ``error`` is ``None`` on success.
@@ -10103,6 +9505,12 @@ def _sessions_for_daemon(
     """
     base_url = _daemon_base_url(record)
     if base_url is None:
+        if record.mode == "server":
+            return _DaemonSessionsResult(
+                base_url=None,
+                sessions=[],
+                error="Invalid host daemon server URL. Check your host configuration.",
+            )
         # Local mode with no healthy server on record. A failed ``/health``
         # probe may just be a slow or briefly erroring server, so "gone" is
         # claimed only when the recorded server process is confirmed dead;
@@ -10144,7 +9552,7 @@ def _runner_online_map(
     Resolve live runner connectivity for sessions.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param sessions: Session rows containing ``runner_id`` values.
     :returns: Map of ``runner_id`` to ``True`` / ``False``. ``None``
         means the runner status could not be resolved.
@@ -10192,7 +9600,7 @@ def _annotate_sessions_with_runner_online(
     Add ``runner_online`` to session rows.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param sessions: Session rows returned by ``GET /v1/sessions``.
     :returns: Copies of the session rows with ``runner_online`` added.
     """
@@ -10214,8 +9622,9 @@ def _base_daemon_status_payload(record: _HostDaemonRecord) -> _HostPayload:
     """
     base_url = _daemon_base_url(record)
     host_id = record.host_id or _load_existing_host_id()
+    invalid = record.mode == "server" and base_url is None
     return {
-        "target": record.target,
+        "target": "(invalid server URL)" if invalid else record.target,
         "mode": record.mode,
         "server_url": base_url,
         "pid": record.pid,
@@ -10224,7 +9633,7 @@ def _base_daemon_status_payload(record: _HostDaemonRecord) -> _HostPayload:
         "host_id": host_id,
         "host_status": None,
         "sessions": [],
-        "error": None,
+        "error": "Invalid host daemon server URL." if invalid else None,
     }
 
 
@@ -10243,7 +9652,7 @@ def _add_daemon_host_status(
     base_url = payload.get("server_url")
     host_id = payload.get("host_id")
     if not isinstance(base_url, str):
-        payload["error"] = "local Triune server is not reachable"
+        payload["error"] = payload.get("error") or "local Triune server is not reachable"
         return
     if not isinstance(host_id, str) or not host_id:
         payload["error"] = "host id is not available in local config"
@@ -10432,13 +9841,7 @@ def _host_link_safe(url: str) -> bool:
 def _host_display_url(value: _HostJsonValue) -> _HostJsonValue:
     """Map a server-URL payload value to its user-facing display form.
 
-    Human-rendered rows show the workspace ``/triune`` URL (with ``?o=``
-    when known) instead of the internal API mount; non-URL values (the
-    local daemon marker, ``None``) pass through. JSON output keeps the raw
-    wire values — only apply this at render time.
-
-    :param value: Candidate URL, e.g.
-        ``"https://ws.databricks.com/api/2.0/triune"``.
+    Non-URL values such as the local daemon marker pass through.
     :returns: The display URL, or *value* unchanged when it is not a URL.
     """
     if isinstance(value, str) and value.startswith(("http://", "https://")):
@@ -10696,12 +10099,6 @@ def _echo_daemon_payloads(payloads: list[_HostPayload]) -> None:
 @host.command("enable")
 @click.option("--server", default=None, help="Server target for the persistent service.")
 @click.option(
-    "--non-interactive",
-    is_flag=True,
-    default=False,
-    help="Do not launch browser sign-in while preparing the service.",
-)
-@click.option(
     "--force",
     is_flag=True,
     default=False,
@@ -10711,27 +10108,19 @@ def _echo_daemon_payloads(payloads: list[_HostPayload]) -> None:
 def host_enable(
     ctx: click.Context,
     server: str | None,
-    non_interactive: bool,
     force: bool,
 ) -> None:
     """Install and start the host as a per-user system service.
 
     :param ctx: Click context carrying group-level options.
     :param server: Optional server target; empty selects local mode.
-    :param non_interactive: Fail instead of launching browser sign-in.
     :param force: Replace a running host without waiting for its running turns.
     """
     if server is None:
         server = _host_group_option(ctx, "server")
     resolved_server = _resolve_host_server(server)
-    group_obj = ctx.obj if isinstance(ctx.obj, dict) else {}
-    non_interactive = non_interactive or bool(group_obj.get("non_interactive"))
-    if resolved_server:
-        _ensure_databricks_server_auth(
-            resolved_server,
-            non_interactive=non_interactive or not _stdin_is_tty(),
-        )
-
+    if not resolved_server:
+        _validate_local_startup()
     target = _normalize_daemon_target(resolved_server)
     record = _find_daemon_record(target)
     if record is not None:
@@ -10795,7 +10184,7 @@ def host_status(
 
     :param ctx: Click context carrying group-level options.
     :param server: Optional server target to inspect, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param all_targets: Whether to inspect every known daemon target.
     :param sessions: Whether to include the session table.
     :param json_output: Whether to emit machine-readable JSON.
@@ -10803,27 +10192,17 @@ def host_status(
     if server is None:
         server = _host_group_option(ctx, "server")
     records = _selected_daemon_records(server=server, all_targets=all_targets, default_all=True)
-    resolved = _resolve_host_server(server) if server is not None and not all_targets else None
-    requested_target = _normalize_daemon_target(resolved) if resolved else None
 
     # Build payloads in parallel so HTTP calls to independent servers overlap.
     # Dead-process records skip the network entirely (see _add_daemon_host_status),
     # but live ones each take a full auth-resolution + round-trip — parallelising
     # them saves wall time proportional to the number of live daemons.
     def _build(record: _HostDaemonRecord) -> _HostPayload:
-        payload = _daemon_status_payload(
+        return _daemon_status_payload(
             record,
             include_sessions=sessions,
             connected_sessions_only=True,
         )
-        if (
-            requested_target is not None
-            and record.mode == "server"
-            and _normalize_daemon_target(record.target) != requested_target
-        ):
-            # Selected by workspace: the daemon serves --server's workspace via another URL.
-            payload["same_workspace_as"] = _daemon_target_server_url(requested_target)
-        return payload
 
     with concurrent.futures.ThreadPoolExecutor() as pool:
         payloads = list(pool.map(_build, records))
@@ -10842,7 +10221,7 @@ def _stop_session_on_server(
     Stop one Triune session via the server lifecycle event API.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param session_id: Session id, e.g. ``"conv_abc123"``.
     :raises click.ClickException: If the server rejects the stop event.
     """
@@ -11092,7 +10471,7 @@ def host_stop(
 
     :param ctx: Click context carrying group-level options.
     :param server: Optional server target to stop, e.g.
-        ``"https://example.databricksapps.com"``.
+        ``"https://triune.example.com"``.
     :param all_targets: Whether to stop every known daemon target.
     :param daemon_only: Skip server-side session stop calls when ``True``.
     :param force: Skip session draining and use SIGKILL if needed.
@@ -11153,7 +10532,7 @@ def host_stop_session(
     :param session_ids: Session ids to stop, e.g.
         ``["conv_abc123", "conv_def456"]``.
     :param server: Triune server URL that owns the sessions, e.g.
-        ``"https://example.databricksapps.com"``. ``None`` falls back
+        ``"https://triune.example.com"``. ``None`` falls back
         to config/local discovery.
     :param force: Continue after individual stop failures.
     """
@@ -11284,6 +10663,10 @@ def _parse_config_settings(
             and not value.startswith(("http://", "https://"))
         ):
             value = str(Path(value).resolve())
+        if key == "server" and not _is_local_server_request(value):
+            value = _resolve_server_url(value).api_base
+        if key in {"model", "opencode_model"}:
+            _validate_model_id(value)
         if key in _BOOLEAN_CONFIG_KEYS:
             parsed[key] = _parse_config_bool(key, value)
         else:
@@ -11774,6 +11157,7 @@ def config_add_acp(
         raise click.ClickException(f"Invalid ACP command: {exc}") from None
     if not argv or not argv[0].strip():
         raise click.ClickException("Enter the ACP executable and its arguments.")
+    _validate_model_id(model)
     if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in env):
         raise click.ClickException("Use --env with a variable name only. Omit its value.")
 
@@ -11922,17 +11306,9 @@ def setup() -> None:
     else:
         ui.print_brandmark("setup")
 
-    # Validate saved provider settings before opening the picker.
-    from triune.errors import ErrorCode, TriuneError
-    from triune.onboarding.provider_config import load_providers
-
-    try:
-        load_providers(_load_global_config())
-    except TriuneError as exc:
-        if exc.code != ErrorCode.INVALID_INPUT:
-            raise
-        path = _display_config_path(_effective_global_config_path())
-        raise click.ClickException(f"Invalid provider configuration in {path}: {exc}") from None
+    _validate_model_credentials(
+        _load_global_config(), _effective_global_config_path(), allow_default_repair=True
+    )
 
     # The picker warns about missing Node/tmux itself, configures
     # providers/defaults, and returns; the user then starts a session with
@@ -11993,9 +11369,10 @@ def _agent_api_client(server: str | None) -> Iterator[httpx.Client]:
         else _resolve_attach_server_url(server, configured)
     )
     if resolved is None:
+        _validate_local_startup()
         resolved = ServerUrl(ensure_local_triune_server().url)
     base_url = resolved.api_base
-    with _api_client(base_url, timeout=60.0, org_id=resolved.org_id) as client:
+    with _api_client(base_url, timeout=60.0) as client:
         # Older servers lack user agents; say so rather than failing with a
         # 405 or reporting an empty list.
         info = client.get("/v1/info")
@@ -12697,58 +12074,13 @@ def debug_logs(
         click.echo(content)
 
 
-def _workspace_mount_probe_matches(candidate: str, probe: httpx.Response) -> bool:
-    """Whether a ``/api/2.0/triune`` mount probe answered like triune.
-
-    :param candidate: The probed mount base URL, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``.
-    :param probe: The ``GET <candidate>/v1/me`` response.
-    :returns: ``True`` when the mount answered 200 (triune itself) or
-        with a Databricks-fronted shape (302 to ``/oidc/`` or 401 with
-        the ``DatabricksRealm`` challenge).
-    """
-    return probe.status_code == 200 or (
-        _databricks_workspace_login_target(candidate, probe) is not None
-    )
-
-
-def _cached_workspace_bearer(workspace_host: str) -> str | None:
-    """Best-effort bearer for *workspace_host* from the OAuth cache.
-
-    Unlike :func:`_databricks_workspace_token`, a missing ``databricks``
-    extra is not an error here — probe callers simply fall back to
-    unauthenticated behavior.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: A bearer token, or ``None`` when the ``databricks`` extra
-        is not installed or no cached grant resolves for the host.
-    """
-    from triune.onboarding.databricks_config import databricks_sdk_installed
-
-    if not databricks_sdk_installed():
-        return None
-    return _databricks_workspace_token(workspace_host)
-
-
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def _with_default_scheme(server_url: str) -> str:
     """Prepend a scheme to a schemeless server URL, defaulting to https.
 
-    The internal user guide hands out workspace URLs without a scheme
-    (e.g. ``example.cloud.databricks.com/triune``), so a missing
-    scheme defaults to ``https`` to let that URL be pasted verbatim.
-    Loopback hosts (``localhost``, ``127.0.0.1``, ``::1``) default to
-    ``http`` instead — local dev servers are plain http (the examples
-    use ``http://localhost:6767``). A URL that already carries a scheme
-    is returned unchanged.
-
-    :param server_url: The user-supplied server URL, possibly
-        schemeless, e.g. ``"example.cloud.databricks.com/triune"``.
-    :returns: The URL with a scheme, e.g.
-        ``"https://example.cloud.databricks.com/triune"``.
+    Loopback hosts default to HTTP. Explicit schemes are preserved.
     """
     from urllib.parse import urlsplit
 
@@ -12760,723 +12092,22 @@ def _with_default_scheme(server_url: str) -> str:
     return f"{scheme}://{server_url}"
 
 
-def _workspace_api_server_url(server: str) -> str:
-    """Expand a bare Databricks workspace URL to its triune API base.
-
-    ``https://<workspace>`` hosts serve the workspace web app at the
-    root; workspace-hosted triune lives at ``/api/2.0/triune``.
-    Users naturally paste the bare host, so when a path-less server URL
-    answers like a Databricks workspace web app (a non-triune reply
-    carrying the ``server: databricks`` header) AND the
-    ``/api/2.0/triune`` mount answers like the API proxy, the
-    expanded URL is adopted. Detection is behavioral — no hostname
-    patterns — and URLs that already carry a path are returned
-    untouched without any probe, the one exception being the
-    guide-issued web-UI URL (``https://<ws>/triune``): its bare root
-    is probed so the pasted web URL logs in just like the bare host
-    (a root that is not a workspace leaves the URL untouched).
-
-    Some workspace edges (Azure) answer the anonymous mount probe with
-    a plain 404 — not the AWS proxy's 401-with-``DatabricksRealm``
-    challenge — so a mount that works for authenticated callers is
-    invisible to the anonymous probe. When the host-keyed Databricks
-    OAuth cache holds a grant for the workspace (the user ran
-    ``databricks auth login``), the mount probe is retried with that
-    bearer before giving up.
-
-    Notices about the decision go to stderr, so a command's
-    machine-readable stdout (e.g. ``host status --json``) stays parseable.
-
-    :param server: The user-supplied server URL, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: The normalized base URL without a trailing slash, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"`` — or the
-        input (normalized) when expansion does not apply.
-    """
-    from urllib.parse import urlsplit, urlunsplit
-
-    import httpx as _httpx
-
-    from triune.util.server_url import (
-        WORKSPACE_API_PATH,
-        WORKSPACE_UI_PATH,
-        display_server_url,
-    )
-
-    server = server.rstrip("/")
-    parsed = urlsplit(server)
-    # Strip any ?o= selector / query / fragment before probing: callers append
-    # a path (``f"{base}/v1/..."``), so a query-bearing base would push that
-    # path into the query (``…/?o=123/v1/me``) and break the probe + expansion.
-    # The selector is carried separately (recorded at login, replayed as the
-    # X-Databricks-Org-Id header), never on the base URL.
-    if parsed.query or parsed.fragment:
-        server = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")).rstrip("/")
-        parsed = urlsplit(server)
-    # The internal user guide hands out the workspace web-UI URL
-    # (``https://<ws>/triune``) for browser access; accept it for login
-    # too by expanding its bare root to the API mount. A root that does
-    # not answer as a Databricks workspace leaves the pasted URL
-    # untouched, so a non-workspace server served under ``/triune``
-    # still works.
-    if parsed.scheme == "https" and parsed.path == WORKSPACE_UI_PATH:
-        root = urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-        expanded = _workspace_api_server_url(root)
-        return expanded if expanded != root else server
-    if parsed.path not in ("", "/") or parsed.scheme != "https":
-        return server
-    try:
-        probe = _httpx.get(f"{server}/v1/me", timeout=10.0)
-    except (_httpx.HTTPError, _httpx.InvalidURL):
-        return server
-    # Already something we understand at the root: a triune server
-    # (200 / 401-with-login_url JSON) or a Databricks Apps edge /
-    # API proxy (the login-target detector recognizes both).
-    if probe.status_code == 200:
-        return server
-    if _databricks_workspace_login_target(server, probe) is not None:
-        return server
-    server_header = probe.headers.get("server")
-    if server_header is None or server_header.lower() != "databricks":
-        return server
-    candidate = urlunsplit((parsed.scheme, parsed.netloc, WORKSPACE_API_PATH, "", ""))
-    try:
-        api_probe = _httpx.get(f"{candidate}/v1/me", timeout=10.0)
-    except _httpx.HTTPError:
-        return server
-    if _workspace_mount_probe_matches(candidate, api_probe):
-        click.echo(
-            f"Using {display_server_url(candidate)} (Databricks workspace-hosted triune).",
-            err=True,
-        )
-        return candidate
-    # The anonymous probe came back inconclusive (404 on Azure even
-    # when the mount exists). Retry it with a cached workspace bearer;
-    # either way, say what was decided — this branch is only reached
-    # for genuine workspace web hosts, where a silent decline strands
-    # the user on a bare URL that can only 404.
-    token = _cached_workspace_bearer(server)
-    if token is not None:
-        try:
-            authed_probe = _httpx.get(
-                f"{candidate}/v1/me",
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=10.0,
-            )
-        except _httpx.HTTPError:
-            authed_probe = None
-        if authed_probe is not None and _workspace_mount_probe_matches(candidate, authed_probe):
-            click.echo(
-                f"Using {display_server_url(candidate)} (Databricks workspace-hosted triune).",
-                err=True,
-            )
-            return candidate
-        click.echo(
-            f"Note: {server} answers like a Databricks workspace, but "
-            f"{candidate} did not answer as a Triune server even with "
-            f"the cached workspace credentials. Connecting to {server} as "
-            "given; if triune is hosted on this workspace, refresh the "
-            f"login with `databricks auth login --host {server}` or pass "
-            "the full mount URL.",
-            err=True,
-        )
-        return server
-    click.echo(
-        f"Note: {server} answers like a Databricks workspace, but "
-        f"{candidate} did not answer the anonymous probe "
-        f"(HTTP {api_probe.status_code}). Some edges hide the mount from "
-        "unauthenticated requests — if triune is hosted on this "
-        f"workspace, run `databricks auth login --host {server}` and "
-        "retry, or pass the full mount URL.",
-        err=True,
-    )
-    return server
-
-
-def _canonical_azure_databricks_url(server: str) -> str | None:
-    """Build the canonical ``adb-`` host for an Azure custom-URL workspace.
-
-    Azure workspaces can front a custom (vanity) URL such as
-    ``https://mydomain.azuredatabricks.net``, but that edge 303-redirects an
-    unauthenticated request to ``/login`` instead of answering the probe, so the
-    login/host flow can't detect the Databricks posture. The canonical
-    host does answer, and the ``?o=<workspace_id>`` selector already carries the
-    id needed to build it.
-
-    The ``{workspace_id % 20}`` shard is an observed regularity, not a documented
-    contract: Microsoft calls the segment a random number and treats
-    ``properties.workspaceUrl`` from the ARM API as authoritative. It held on
-    every real workspace we could measure (170 live hosts, and probing all 20
-    shards on 6 of them answers only at the mod-20 value), but callers must probe
-    the result before adopting it rather than trust the arithmetic.
-
-    :param server: A scheme-bearing server URL, e.g.
-        ``"https://mydomain.azuredatabricks.net/?o=123"``.
-    :returns: The URL with the canonical Azure host, or ``None`` when *server* is
-        not a vanity Azure workspace URL carrying a numeric selector (AWS/GCP
-        hosts, already-canonical URLs, a missing or malformed selector).
-    """
-    from urllib.parse import urlsplit, urlunsplit
-
-    parsed = urlsplit(server)
-    hostname = (parsed.hostname or "").lower()
-    if not hostname.endswith(".azuredatabricks.net") or hostname.startswith("adb-"):
-        return None
-    org_id = _org_id_from_url(server)
-    # ASCII-only: str.isdecimal() also accepts non-ASCII digits (e.g. Arabic-Indic
-    # "٣") that int() parses too, which would synthesize a nonsensical host.
-    if org_id is None or not (org_id.isascii() and org_id.isdecimal()):
-        return None
-    try:
-        port = parsed.port
-    except ValueError:
-        return None  # malformed port: leave the URL for the probe to reject
-    canonical_host = f"adb-{org_id}.{int(org_id) % 20}.azuredatabricks.net"
-    netloc = f"{canonical_host}:{port}" if port else canonical_host
-    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
-
-
-def _probe_root(server: str) -> str:
-    """Reduce a URL to the root ``_workspace_api_server_url`` actually probes.
-
-    That function drops the query/fragment before probing (a query-bearing base
-    would push the appended path into the query, ``…/?o=123/v1/me``), so anything
-    comparing against its result — or probing alongside it — has to reduce the
-    same way.
-
-    :param server: A scheme-bearing server URL.
-    :returns: *server* without its query or fragment and without a trailing slash.
-    """
-    from urllib.parse import urlsplit, urlunsplit
-
-    parsed = urlsplit(server.rstrip("/"))
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")).rstrip("/")
-
-
-def _databricks_root_is_usable(server: str) -> bool:
-    """Report whether *server* answers a probe we know how to talk to.
-
-    Mirrors the two acceptance conditions ``_workspace_api_server_url`` applies to
-    its own root probe, so the two agree on what "this URL works" means.
-
-    :param server: A scheme-bearing server URL; its query/fragment is dropped
-        before probing, as ``_workspace_api_server_url`` does.
-    :returns: True when the host answers as a Triune server or a recognized
-        Databricks login target.
-    """
-    import httpx as _httpx
-
-    root = _probe_root(server)
-    try:
-        probe = _httpx.get(f"{root}/v1/me", timeout=10.0)
-    except _httpx.HTTPError:
-        return False
-    if probe.status_code == 200:
-        return True
-    return _databricks_workspace_login_target(root, probe) is not None
-
-
 def _resolve_server_url(server: str) -> ServerUrl:
-    """
-    Normalize a user-supplied ``--server`` value to a :class:`ServerUrl`.
-
-    Every ``--server`` entry point (and ``login``) needs the same
-    normalization, so they all route through here: strip a trailing slash,
-    default a schemeless URL to ``https`` (``http`` for loopback hosts),
-    then expand a bare Databricks workspace URL — or the ``/triune``
-    web-UI URL the internal user guide hands out — to the
-    ``/api/2.0/triune`` mount.
-
-    The ``?o=`` workspace selector is captured off the raw input (the
-    expansion strips it before probing) and rides on the returned value;
-    when the input carries none, the selector recorded by a previous
-    ``triune login`` for the resolved base is used instead.
-
-    The URL is always tried as the user gave it first. Only when that fails
-    to resolve, and only for an Azure custom (vanity) workspace URL, is the
-    canonical ``adb-`` host synthesized — and it is probed before
-    being adopted, so a wrong guess falls back to the user's URL instead of
-    stranding them on a host they never typed.
-
-    :param server: A non-empty ``--server`` value, e.g.
-        ``"example.cloud.databricks.com/triune"``.
-    :returns: The resolved :class:`ServerUrl` — requests target its
-        ``api_base`` (e.g.
-        ``"https://example.cloud.databricks.com/api/2.0/triune"``),
-        user-facing messages show its ``display`` form.
-    :raises click.ClickException: If *server* is a local-server alias (empty or
-        ``"local"``) rather than a URL. Callers route those to local mode before
-        reaching here (see ``_is_local_server_request`` / ``_ensure_backend``);
-        normalizing one would yield a nonsense target — the bare scheme
-        ``"https:"`` for an empty value, or the unroutable ``https://local``.
-    """
+    """Validate a server URL and preserve its deployment path."""
     from triune.conversation_browser import strip_conversation_path
-    from triune.util.server_url import display_server_url
 
     if _is_local_server_request(server):
         raise click.ClickException(
-            f"--server was given {server!r}, which selects a local server, where "
-            "a remote URL is required. Pass `--server local` to the command you "
-            "meant to run locally, or give this one a URL."
+            "--server selects a local server where a remote URL is required."
         )
-
-    # The ``?o=`` selector lives on the raw input; the expansion below strips
-    # it before probing, so capture it first. It becomes the resolved value's
-    # org id (raw input wins over a stored login record).
-    org_id = _org_id_from_url(server)
-
-    def _resolved(api_base: str) -> ServerUrl:
-        from triune.debug_logging import publish_origin_identity
-
-        if org_id is not None:
-            resolved = ServerUrl(api_base=api_base, org_id=org_id)
-            if resolved.is_workspace_hosted:
-                from triune.cli_auth import pin_databricks_org_id
-
-                # Route this command and its children without saving an unverified selector.
-                pin_databricks_org_id(resolved.api_base, org_id)
-        else:
-            resolved = ServerUrl.from_api_base(api_base)
-        # Every remote CLI command resolves its server here, so this attributes
-        # the CLI's own debug-log rows.
-        publish_origin_identity(resolved.api_base)
-        return resolved
-
-    # A URL copied from the browser while a conversation is open carries the
-    # SPA's ``/c/<id>`` route. The SPA catch-all answers any GET under it with
-    # its HTML shell, so it probes as a healthy server and is accepted, then
-    # every API call 404s. Trim it back to the base before anything probes it.
-    normalized = _with_default_scheme(strip_conversation_path(server.rstrip("/")))
-    expanded = _workspace_api_server_url(normalized)
-    candidate = _canonical_azure_databricks_url(normalized)
-    if candidate is None:
-        return _resolved(expanded)  # not a vanity Azure workspace URL
-    # A URL "resolved" if the expansion adopted a mount for it, or if the root
-    # answers on its own. Compare against the root the expansion probed, not the
-    # raw input: it drops the ?o= selector first, and that selector is what makes
-    # a URL a candidate here, so comparing raw would always look like an adoption.
-    if expanded != _probe_root(normalized) or _databricks_root_is_usable(normalized):
-        return _resolved(expanded)
-    canonical = _workspace_api_server_url(candidate)
-    if canonical == _probe_root(candidate) and not _databricks_root_is_usable(candidate):
-        return _resolved(expanded)  # the canonical host is no better; keep what the user typed
-    click.echo(
-        f"Note: {display_server_url(normalized)} did not answer as a workspace; "
-        f"using its canonical host {display_server_url(canonical)}."
-    )
-    return _resolved(canonical)
-
-
-def _databricks_workspace_login_target(server: str, probe: httpx.Response) -> str | None:
-    """Return the workspace host when *server* sits behind Databricks auth.
-
-    Recognizes the two Databricks-fronted deployment shapes from the
-    unauthenticated probe alone — no hostname pattern matching, so
-    custom domains work too:
-
-    - **Databricks Apps**: the Apps edge answers with a 302 to the
-      fronting workspace's OIDC authorize endpoint
-      (``https://<workspace>/oidc/oauth2/v2.0/authorize?...``); the
-      redirect names the workspace to authenticate against.
-    - **Workspace-hosted triune** (e.g.
-      ``https://<workspace>/api/2.0/triune``): the workspace API
-      proxy answers 401 with ``WWW-Authenticate: Bearer
-      realm="DatabricksRealm"``; the workspace is the URL's own host.
-
-    :param server: The server URL the user is logging in to, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :param probe: The unauthenticated ``GET /v1/me`` probe response.
-    :returns: The workspace host, e.g.
-        ``"https://example.databricks.com"``, or ``None`` when the
-        response matches neither Databricks shape.
-    """
-    from urllib.parse import urlparse
-
-    if probe.status_code in (302, 303, 307):
-        raw_location = probe.headers.get("location")
-        if raw_location is None:
-            return None
-        location = urlparse(raw_location)
-        if location.scheme != "https" or not location.netloc:
-            return None
-        if not location.path.startswith("/oidc/"):
-            return None
-        return f"https://{location.netloc}"
-
-    if probe.status_code == 401:
-        www_authenticate = probe.headers.get("www-authenticate")
-        if www_authenticate and "databricksrealm" in www_authenticate.lower():
-            parsed = urlparse(server)
-            if parsed.scheme == "https" and parsed.netloc:
-                return f"https://{parsed.netloc}"
-
-    return None
-
-
-def _host_with_org(workspace_host: str, org_id: str | None) -> str:
-    """Append the ``?o=<org>`` workspace selector to *workspace_host*.
-
-    ``databricks auth login --host https://<ws>/?o=<org>`` makes the CLI
-    record ``workspace_id`` in the profile and bind the grant to that
-    workspace; without it the grant is account-scoped and the workspace
-    rejects it (HTTP 403). Returns *workspace_host* unchanged when no org
-    id is known, so single-workspace hosts are untouched.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :param org_id: The workspace id from :func:`_org_id_from_url`, or
-        ``None``.
-    :returns: ``"https://<ws>/?o=<org>"`` when *org_id* is set, else
-        *workspace_host*.
-    """
-    if not org_id:
-        return workspace_host
-    # Encode (not interpolate) so a value with ``&``/``=`` can't inject extra
-    # query params onto the ``--host`` URL; keep the ``/?o=`` slash the CLI wants.
-    from urllib.parse import urlencode, urlsplit, urlunsplit
-
-    parsed = urlsplit(workspace_host.rstrip("/"))
-    return urlunsplit(
-        (parsed.scheme, parsed.netloc, parsed.path or "/", urlencode({"o": org_id}), "")
-    )
-
-
-def _databricks_default_workspace_id(workspace_host: str) -> str | None:
-    """Return the workspace id the Databricks CLI recorded for *workspace_host*.
-
-    Thin, mockable wrapper over
-    :func:`triune.inner.databricks_executor.databrickscfg_workspace_id_for_host`.
-    An account-fronting login carries no ``?o=`` selector, yet the CLI resolves a
-    workspace during login and records its id; the account token routes to it
-    once that id is replayed as ``?o=``. Inheriting it lets the login succeed
-    without the user restating a workspace the CLI already chose.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: The recorded workspace id, or ``None`` when none is recorded.
-    """
-    from triune.inner.databricks_executor import databrickscfg_workspace_id_for_host
-
-    return databrickscfg_workspace_id_for_host(workspace_host)
-
-
-def _workspace_hosted_profile_org_id(
-    server: str,
-    workspace_host: str,
-    profile_name: str | None = None,
-) -> str | None:
-    """Return the CLI-recorded workspace id for workspace-hosted Triune."""
-    from triune.util.server_url import is_workspace_hosted_url
-
-    if not is_workspace_hosted_url(server):
-        return None
-    if profile_name:
-        from triune.inner.databricks_executor import databrickscfg_workspace_id_for_profile
-
-        return databrickscfg_workspace_id_for_profile(profile_name)
-    return _databricks_default_workspace_id(workspace_host)
-
-
-def _databricks_host_needs_org_selector(workspace_host: str) -> bool:
-    """Whether *workspace_host* fronts many workspaces and needs a ``?o=`` selector.
-
-    Reads the host's unauthenticated ``/.well-known/databricks-config`` discovery
-    document. A host acting as an account (many workspaces under one hostname)
-    reports an ``account_id`` but no ``workspace_id``; a single workspace reports
-    its own ``workspace_id``. Such a login carries no ``?o=<workspace-id>``
-    selector, so we gate the inherit-the-CLI-selected-workspace path on this,
-    leaving genuine single-workspace mounts untouched.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: ``True`` only when the metadata positively identifies an
-        account-acting host. Any fetch/parse failure — or inconclusive
-        metadata (older regional hosts report neither id) — returns ``False``
-        so a discovery outage never changes an otherwise-valid login.
-    """
     try:
-        from databricks.sdk.oauth import get_host_metadata
-
-        meta = get_host_metadata(workspace_host)
-    except Exception:  # noqa: BLE001 - any discovery failure means "can't tell"; never block login on it
-        return False
-    return not meta.workspace_id and bool(meta.account_id)
-
-
-def _databricks_login(server: str, workspace_host: str, org_id: str | None = None) -> None:
-    """Log in to a Databricks-fronted Triune server.
-
-    Covers both Databricks Apps deployments and workspace-hosted
-    triune (``https://<workspace>/api/2.0/triune``). Reuses an
-    existing host-keyed Databricks CLI OAuth grant when one resolves;
-    otherwise runs ``databricks auth login --host <workspace>``
-    (browser flow). The minted token is verified against the server
-    before anything is stored; a *cached* grant that fails
-    verification (e.g. a stale token-cache entry minted for a
-    different workspace) triggers one fresh browser login and a
-    re-verify before failing loud. On success, a pointer record is
-    stored in ``~/.triune/auth_tokens.json`` — no profile name is
-    created or consulted anywhere.
-
-    :param server: The server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :param workspace_host: The Databricks workspace to authenticate
-        against, e.g. ``"https://example.databricks.com"``.
-    :param org_id: The ``?o=`` workspace selector from the login URL
-        (see :func:`_org_id_from_url`). When set, the login binds the
-        grant to this workspace and the verify request routes to it —
-        needed where the bare host is the account, not a workspace.
-    :raises click.ClickException: When the ``databricks`` extra or CLI
-        binary is missing, the workspace login fails, or the server
-        rejects the workspace token.
-    """
-    from triune.onboarding.databricks_config import (
-        DATABRICKS_EXTRA_INSTALL_HINT,
-        databricks_sdk_installed,
-    )
-
-    if not databricks_sdk_installed():
+        absolute = _with_default_scheme(server)
+        return ServerUrl(api_base=strip_conversation_path(absolute))
+    except ValueError as exc:
         raise click.ClickException(
-            "Logging in to a Databricks-fronted server (a Databricks App or "
-            "workspace-hosted triune) requires the `databricks` extra "
-            f"(databricks-sdk is not installed). Reinstall with:\n  "
-            f"{DATABRICKS_EXTRA_INSTALL_HINT}"
-        )
-
-    from triune.cli_auth import is_workspace_hosted_url
-
-    auth_info = _databricks_workspace_auth_info(workspace_host)
-    if org_id is None and auth_info is not None:
-        org_id = _workspace_hosted_profile_org_id(server, workspace_host, auth_info.profile_name)
-
-    # User-facing: the display form (workspace /triune URL with ?o= when
-    # known) — the API mount is an implementation detail.
-    display = ServerUrl(api_base=server, org_id=org_id).display
-    click.echo(f"{display} authenticates via the Databricks workspace {workspace_host}.")
-
-    # An account-fronting workspace mount serves many workspaces under one host,
-    # so the login URL carries no ?o= selector — but the Databricks CLI still
-    # resolves a workspace during login. Recognize that shape (from discovery
-    # metadata) so the resolved workspace can be inherited below instead of
-    # failing on the bare account host, which answers 503/403.
-    account_host_without_selector = (
-        org_id is None
-        and is_workspace_hosted_url(server)
-        and _databricks_host_needs_org_selector(workspace_host)
-    )
-
-    token = auth_info.token if auth_info is not None else None
-    fresh_login_done = False
-    if token is None:
-        auth_info = _login_and_mint_workspace_auth_info(workspace_host, org_id)
-        token = auth_info.token
-        fresh_login_done = True
-        if org_id is None:
-            org_id = _workspace_hosted_profile_org_id(
-                server, workspace_host, auth_info.profile_name
-            )
-
-    # Inherit the workspace the CLI selected: the browser login (or a prior one)
-    # auto-selected a workspace and recorded its id in the profile; replaying it
-    # as ?o= routes the account token to that workspace. Without it the login
-    # would fail on an account host it could have completed unattended.
-    if org_id is None and (account_host_without_selector or is_workspace_hosted_url(server)):
-        org_id = _databricks_default_workspace_id(workspace_host)
-        if org_id:
-            click.echo(f"Routing to workspace {org_id}, selected during the Databricks login.")
-            display = ServerUrl(api_base=server, org_id=org_id).display
-
-    # Verify the workspace token actually gets through the edge to THIS
-    # server (the user may lack access to it), and learn our identity
-    # for the success message.
-    verify = _verify_databricks_server_token(server, token, org_id)
-    if verify.status_code != 200 and not fresh_login_done:
-        # A cached grant can be stale or minted for a different
-        # workspace (the CLI token cache is host-keyed but not
-        # validated against the issuer). One fresh browser login
-        # replaces the bad cache entry; then re-verify.
-        click.echo(
-            f"The cached Databricks credentials were rejected by {display} "
-            f"(HTTP {verify.status_code}) — refreshing the workspace login."
-        )
-        auth_info = _login_and_mint_workspace_auth_info(workspace_host, org_id)
-        token = auth_info.token
-        if org_id is None:
-            org_id = _workspace_hosted_profile_org_id(
-                server, workspace_host, auth_info.profile_name
-            )
-            if org_id:
-                display = ServerUrl(api_base=server, org_id=org_id).display
-        verify = _verify_databricks_server_token(server, token, org_id)
-    if verify.status_code != 200:
-        raise click.ClickException(
-            f"{workspace_host} accepted the login, but {display} rejected the token "
-            f"(HTTP {verify.status_code}). Check that your user has access to this app."
-        )
-    org_id = _verified_databricks_org_id(verify, org_id)
-    user_id: str | None = None
-    with contextlib.suppress(ValueError):
-        raw_user = verify.json().get("user_id")
-        user_id = raw_user if isinstance(raw_user, str) else None
-
-    from triune.cli_auth import store_databricks_auth
-
-    store_databricks_auth(
-        server,
-        workspace_host,
-        user_id=user_id,
-        org_id=org_id,
-    )
-    who = f" as {user_id}" if user_id else ""
-    click.echo(
-        f"Logged in{who}. Commands targeting {display} now mint workspace tokens automatically."
-    )
-
-
-def _login_and_mint_workspace_token(workspace_host: str, org_id: str | None = None) -> str:
-    """Run the browser login for a workspace and mint a bearer from it.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :param org_id: The ``?o=`` workspace selector (see
-        :func:`_org_id_from_url`); passed to the browser login so the
-        minted grant is bound to the workspace.
-    :returns: A fresh bearer token for the workspace.
-    :raises click.ClickException: When the Databricks CLI binary is
-        missing, the login exits non-zero, or no token resolves after
-        a successful login.
-    """
-    return _login_and_mint_workspace_auth_info(workspace_host, org_id).token
-
-
-def _login_and_mint_workspace_auth_info(
-    workspace_host: str, org_id: str | None = None
-) -> _DatabricksWorkspaceAuthInfo:
-    """Run the browser login and return the selected workspace auth info."""
-    _run_databricks_browser_login(workspace_host, org_id)
-    auth_info = _databricks_workspace_auth_info(workspace_host)
-    if auth_info is None:
-        raise click.ClickException(
-            f"Workspace login completed but no token resolves for {workspace_host}. "
-            f"Run `databricks auth token --host {workspace_host}` to debug."
-        )
-    return auth_info
-
-
-def _run_databricks_browser_login(workspace_host: str, org_id: str | None = None) -> None:
-    """Run ``databricks auth login --host <workspace>`` (browser flow).
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :param org_id: The ``?o=`` workspace selector (see
-        :func:`_org_id_from_url`). When set, ``?o=<org_id>`` is appended
-        to ``--host`` so the CLI records ``workspace_id`` and binds the
-        grant to that workspace (else the grant is account-scoped and
-        the workspace rejects it).
-    :raises click.ClickException: When the Databricks CLI binary is
-        missing or the login exits non-zero.
-
-    The login writes to a ``.databrickscfg`` profile named after the
-    workspace's first DNS label (e.g. ``acme`` for
-    ``acme.cloud.databricks.com``), keeping distinct workspaces off the
-    shared ``DEFAULT`` profile. The OAuth grant itself stays host-keyed,
-    so :func:`_databricks_workspace_token` still resolves it by host.
-    """
-    databricks_bin = shutil.which("databricks")
-    if databricks_bin is None:
-        from triune.cli_diagnostics import SUPPRESS_RECOVERY_HINT_ATTR
-
-        exc = click.ClickException(
-            "Databricks CLI not found on PATH. Install it, then retry this command.\n"
-            "https://docs.databricks.com/dev-tools/cli/install.html"
-        )
-        setattr(exc, SUPPRESS_RECOVERY_HINT_ATTR, True)
-        raise exc
-    login_host = _host_with_org(workspace_host, org_id)
-    # Pin the grant to a profile named for the workspace's first DNS label so
-    # distinct workspaces don't clobber each other under the CLI's ``DEFAULT``.
-    from urllib.parse import urlsplit
-
-    split = urlsplit(workspace_host.rstrip("/"))
-    host = split.hostname or split.netloc or split.path
-    profile = host.split(".")[0]
-    click.echo(f"Opening browser to log in to {login_host} (profile {profile}) ...")
-    result = subprocess.run(
-        [databricks_bin, "auth", "login", "--host", login_host, "--profile", profile],
-        check=False,
-    )
-    if result.returncode != 0:
-        raise click.ClickException(
-            f"`databricks auth login --host {login_host} --profile {profile}` failed "
-            f"(exit {result.returncode}). If the workspace is unreachable from "
-            "this machine (VPN / IP access lists), resolve that and retry."
-        )
-
-
-def _verify_databricks_server_token(
-    server: str, token: str, org_id: str | None = None
-) -> httpx.Response:
-    """Probe ``GET /v1/me`` on *server* with a workspace bearer.
-
-    :param server: The server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :param token: The workspace bearer token to present.
-    :param org_id: The ``?o=`` workspace selector (see
-        :func:`_org_id_from_url`). When set, the probe carries
-        ``?o=<org_id>`` so the request routes to the workspace rather
-        than defaulting to the account (which answers HTTP 503).
-    :returns: The probe response (200 means the token is accepted and
-        the body carries ``user_id``).
-    :raises click.ClickException: When the server is unreachable.
-    """
-    import httpx as _httpx
-
-    try:
-        return _httpx.get(
-            f"{server}/v1/me",
-            headers={"Authorization": f"Bearer {token}"},
-            params={"o": org_id} if org_id else None,
-            timeout=10.0,
-        )
-    except _httpx.HTTPError as exc:
-        raise click.ClickException(
-            f"Could not reach {server}/v1/me to verify login: {exc}"
+            "Invalid server URL. Use an HTTP(S) server address without credentials "
+            "or a query selector."
         ) from exc
-
-
-@dataclass(frozen=True)
-class _DatabricksWorkspaceAuthInfo:
-    token: str
-    profile_name: str | None
-
-
-def _databricks_workspace_auth_info(workspace_host: str) -> _DatabricksWorkspaceAuthInfo | None:
-    """Mint a bearer and remember the Databricks profile that supplied it."""
-    from triune.inner.databricks_executor import (
-        DatabricksAuthError,
-        _resolve_databricks_auth,
-    )
-
-    try:
-        auth, _host = _resolve_databricks_auth(host=workspace_host)
-        token = auth.current_token()
-    except (DatabricksAuthError, ImportError, ValueError):
-        return None
-    if not token:
-        return None
-    return _DatabricksWorkspaceAuthInfo(token=token, profile_name=auth.profile_name)
-
-
-def _databricks_workspace_token(workspace_host: str) -> str | None:
-    """Mint a bearer for a workspace from the host-keyed OAuth cache.
-
-    :param workspace_host: The workspace host, e.g.
-        ``"https://example.databricks.com"``.
-    :returns: A bearer token, or ``None`` when no cached grant
-        resolves (the caller should run ``databricks auth login``).
-    """
-    info = _databricks_workspace_auth_info(workspace_host)
-    return info.token if info is not None else None
 
 
 def _remember_default_server(server: str) -> None:
@@ -13496,13 +12127,59 @@ def _remember_default_server(server: str) -> None:
     available signal of intent.
 
     :param server: Normalized API base URL the login succeeded against, e.g.
-        ``"https://example.databricks.com/api/2.0/triune"``. Stored as-is
-        (the wire form); the confirmation shows the display form.
+        ``"https://example.com/team"``.
     """
     from triune.util.server_url import display_server_url
 
     _save_global_config({"server": server})
     click.echo(f"Set {display_server_url(server)} as your default server.")
+
+
+def _login_payload(response: httpx.Response) -> dict[str, object]:
+    """Keep proxy error pages and malformed login replies out of saved state."""
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise click.ClickException("Invalid login response. Check the server API URL.")
+    return body
+
+
+def _save_login_response(server: str, response: httpx.Response, *, accounts: bool) -> None:
+    """Persist only a complete session returned by this server."""
+    import math
+
+    from triune.cli_auth import store_token
+
+    body = _login_payload(response)
+    user = body.get("user")
+    user_id = body.get("user_id")
+    if accounts:
+        user_id = user.get("id") if isinstance(user, dict) else None
+    token = body.get("token")
+    refresh = body.get("refresh_token")
+    expires_in = body.get("expires_in", 8 * 3600)
+    if (
+        not isinstance(user_id, str)
+        or not user_id.strip()
+        or not isinstance(token, str)
+        or not token.strip()
+        or (refresh is not None and (not isinstance(refresh, str) or not refresh.strip()))
+        or isinstance(expires_in, bool)
+        or not isinstance(expires_in, (int, float))
+        or not math.isfinite(expires_in)
+        or expires_in <= 0
+    ):
+        raise click.ClickException("Invalid login response. Saved credentials were not changed.")
+    store_token(
+        server_url=server,
+        token=token,
+        user_id=user_id,
+        expires_at=time.time() + expires_in,
+        refresh_token=refresh,
+    )
+    click.echo(f"Logged in as {user_id}.")
 
 
 @cli.command("login")
@@ -13520,12 +12197,6 @@ def login(server_url: str) -> None:
       stores the session JWT when the browser flow completes.
     - header mode: no login needed (proxy injects identity); we
       print a hint and exit successfully.
-    - Databricks-fronted (a Databricks App, or triune hosted on
-      a workspace API path): detected from the probe response — we
-      log in to the workspace via ``databricks auth login --host
-      <workspace>`` (browser) and store a pointer record so later
-      commands mint fresh workspace tokens automatically. Requires
-      the ``databricks`` extra.
 
     Subsequent ``triune run --server <url>`` commands then
     use the stored token via the runner / host-tunnel auth chain. A
@@ -13537,68 +12208,52 @@ def login(server_url: str) -> None:
     \b
     Example:
       triune login http://localhost:6767
-      triune login example.cloud.databricks.com/triune  # https:// assumed
+      triune login example.com/team  # https:// assumed
       triune          # connects to the server just logged in to
 
     :param server_url: The remote server URL, e.g.
         ``"http://localhost:6767"``. A missing scheme defaults to
-        ``https://`` (``http://`` for loopback hosts), and the workspace
-        web-UI URL (``<ws>/triune``) is accepted alongside the bare
-        workspace root.
+        ``https://`` (``http://`` for loopback hosts).
     """
     import httpx as _httpx
 
     resolved = _resolve_server_url(server_url)
+    _validate_model_credentials(_load_global_config(), _effective_global_config_path())
     server = resolved.api_base
-    # The ``?o=`` selector rides on the resolved value (read off the raw
-    # input; normalization strips the query when expanding to the API mount).
-    org_id = resolved.org_id
-
-    # ── Step 0: Probe the server's auth mode. ──────────────────
-    # /v1/me returns a JSON ``login_url`` on 401 — "/login" for
-    # accounts, "/auth/login" for OIDC, and no login_url at all
-    # for header mode. A 302 to a workspace OAuth page (Databricks
-    # Apps) or a 401 with a DatabricksRealm challenge (workspace-
-    # hosted triune) means Databricks fronts the server. This
-    # lets one CLI command handle every posture without a flag.
     try:
         probe = _httpx.get(
             f"{server}/v1/me",
-            params={"o": org_id} if org_id else None,
             timeout=10.0,
             trust_env=_trust_env_for(server),
         )
-    except _httpx.HTTPError as exc:
+    except _httpx.HTTPError:
         raise click.ClickException(
-            f"Could not reach {server}/v1/me: {exc}\nIs the server running?"
-        ) from exc
-
-    databricks_workspace = _databricks_workspace_login_target(server, probe)
-    if databricks_workspace is not None:
-        _databricks_login(server, databricks_workspace, org_id=org_id)
-        _remember_default_server(server)
-        return
+            f"Could not reach {server}/v1/me. Is the server running?"
+        ) from None
 
     detected_login_url: str | None = None
     if probe.status_code == 401:
-        import contextlib as _contextlib
-
-        # 401 with non-JSON body — probably not a Triune server.
-        # Suppress: we fall through to the OIDC path below which has
-        # its own clearer error message.
-        with _contextlib.suppress(ValueError):
-            detected_login_url = probe.json().get("login_url")
+        with contextlib.suppress(ValueError):
+            body = probe.json()
+            if isinstance(body, dict):
+                detected_login_url = body.get("login_url")
     elif probe.status_code == 200:
-        org_id = _verified_databricks_org_id(probe, org_id)
-        if org_id and resolved.is_workspace_hosted:
-            _persist_databricks_org_id(server, org_id)
-        # Header mode (or already authenticated). Tell the user
-        # they don't need to log in and exit cleanly.
-        click.echo(
-            f"{server} is in header-auth mode — no login needed. "
-            "The proxy in front of it injects your identity on every "
-            "request."
-        )
+        try:
+            identity = probe.json()
+        except ValueError:
+            identity = None
+        if not isinstance(identity, dict) or "user_id" not in identity:
+            raise click.ClickException(
+                f"Unexpected response from {server}/v1/me. Check the server API URL."
+                f"{_proxy_interference_hint(server)}"
+            )
+        user_id = identity["user_id"]
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise click.ClickException(
+                f"{server} did not confirm your identity. Check the trusted proxy's "
+                "authentication settings before signing in again."
+            )
+        click.echo(f"{server} is in header-auth mode — no login needed.")
         _remember_default_server(server)
         return
 
@@ -13624,8 +12279,6 @@ def login(server_url: str) -> None:
     # path for any 401 and its endpoint's error message guides the user).
     import webbrowser
 
-    from triune.cli_auth import store_token
-
     # Step 1: Request a CLI login ticket.
     code_verifier = secrets.token_urlsafe(48)
     code_challenge = (
@@ -13640,35 +12293,39 @@ def login(server_url: str) -> None:
             timeout=10.0,
             trust_env=_trust_env_for(server),
         )
-    except _httpx.HTTPError as exc:
+    except _httpx.HTTPError:
         raise click.ClickException(
-            f"Could not reach {server}/auth/cli-login: {exc}\n"
+            f"Could not reach {server}/auth/cli-login.\n"
             f"Is the server running with TRIUNE_AUTH_PROVIDER=oidc?"
             f"{_proxy_interference_hint(server)}"
-        ) from exc
+        ) from None
     if resp.status_code == 400:
-        try:
-            error = resp.json().get("error")
-        except (ValueError, AttributeError):
-            error = None
-        raise click.ClickException(
-            error if isinstance(error, str) else "Could not start CLI login."
-        )
+        raise click.ClickException("Login request rejected. Please try again.")
     try:
         resp.raise_for_status()
-    except _httpx.HTTPError as exc:
+    except _httpx.HTTPError:
         raise click.ClickException(
-            f"Could not start CLI login: {exc}\n"
+            f"Could not start CLI login (HTTP {resp.status_code}).\n"
             f"Is the server running with TRIUNE_AUTH_PROVIDER=oidc?"
             f"{_proxy_interference_hint(server)}"
-        ) from exc
+        ) from None
 
-    data = resp.json()
-    ticket = data["ticket"]
-    login_url = f"{server}{data['login_url']}"
+    data = _login_payload(resp)
+    ticket = data.get("ticket")
+    path = data.get("login_url")
+    if (
+        not isinstance(ticket, str)
+        or not ticket.strip()
+        or not isinstance(path, str)
+        or not path.startswith("/")
+        or path.startswith("//")
+        or "\\" in path
+    ):
+        raise click.ClickException("Invalid login ticket or browser path returned by the server.")
+    login_url = f"{server}{path}"
 
     # Step 2: Open the browser.
-    click.echo(f"Opening browser for login: {login_url}")
+    click.echo(f"Opening browser for login to {server}.")
     if data.get("user_code"):
         click.echo(f"Confirm this code in the browser: {data['user_code']}")
     click.echo("Waiting for authentication...")
@@ -13676,11 +12333,9 @@ def login(server_url: str) -> None:
 
     # Step 3: Poll until the ticket is fulfilled or expired.
     poll_url = f"{server}/auth/cli-poll"
-    import time as _time
-
-    deadline = _time.time() + _CLI_LOGIN_TIMEOUT_SECONDS
-    while _time.time() < deadline:
-        _time.sleep(2)
+    deadline = time.time() + _CLI_LOGIN_TIMEOUT_SECONDS
+    while time.time() < deadline:
+        time.sleep(2)
         try:
             poll_resp = _httpx.get(
                 poll_url,
@@ -13696,33 +12351,10 @@ def login(server_url: str) -> None:
             # Still pending.
             continue
         if poll_resp.status_code == 200:
-            result = poll_resp.json()
-            token = result["token"]
-            user_id = result["user_id"]
-            expires_in = result.get("expires_in", 8 * 3600)
-            store_token(
-                server_url=server,
-                token=token,
-                user_id=user_id,
-                expires_at=_time.time() + expires_in,
-                # Login-issued refresh grant (newer servers) — lets the
-                # host/CLI renew past session expiry unattended.
-                refresh_token=result.get("refresh_token"),
-            )
-            click.echo(f"Logged in as {user_id}")
+            _save_login_response(server, poll_resp, accounts=False)
             _remember_default_server(server)
             return
-        if poll_resp.status_code in (400, 403, 410):
-            try:
-                error = poll_resp.json().get("error")
-            except (ValueError, AttributeError):
-                error = None
-            raise click.ClickException(
-                error
-                if isinstance(error, str)
-                else "Login ticket expired or was rejected. Please try again."
-            )
-        raise click.ClickException("Login ticket expired or was rejected. Please try again.")
+        raise click.ClickException("Login request rejected or expired. Please try again.")
 
     raise click.ClickException(
         "Login timed out — the browser flow was not completed "
@@ -13805,8 +12437,6 @@ def _accounts_login(server: str) -> None:
     """
     import httpx as _httpx
 
-    from triune.cli_auth import store_token
-
     click.echo(f"Signing in to {server} (accounts auth).")
     # `admin` is the bootstrap username; prefill to match what
     # the web LoginPage does.
@@ -13820,8 +12450,8 @@ def _accounts_login(server: str) -> None:
             timeout=10.0,
             trust_env=_trust_env_for(server),
         )
-    except _httpx.HTTPError as exc:
-        raise click.ClickException(f"Could not reach {server}/auth/login: {exc}") from exc
+    except _httpx.HTTPError:
+        raise click.ClickException(f"Could not reach {server}/auth/login.") from None
 
     if resp.status_code == 401:
         # Generic message — matches what the server returns and
@@ -13831,23 +12461,8 @@ def _accounts_login(server: str) -> None:
     if resp.status_code >= 500:
         raise click.ClickException("Server error during login. Try again in a moment.")
     if not resp.is_success:
-        raise click.ClickException(f"Login failed ({resp.status_code}): {resp.text[:200]}")
-
-    body = resp.json()
-    token = body["token"]
-    user_id = body["user"]["id"]
-    expires_in = body.get("expires_in", 8 * 3600)
-
-    import time as _time
-
-    store_token(
-        server_url=server,
-        token=token,
-        user_id=user_id,
-        expires_at=_time.time() + expires_in,
-        refresh_token=body.get("refresh_token"),
-    )
-    click.echo(f"Logged in as {user_id}.")
+        raise click.ClickException(f"Login failed (HTTP {resp.status_code}).")
+    _save_login_response(server, resp, accounts=True)
 
 
 # Direction codes used by ``pane-split`` and ``pane-picker``.
@@ -14496,7 +13111,8 @@ def attach_file_command(path: Path, session_id: str, server: str | None) -> None
         read_attachment,
     )
 
-    base_url = server or _load_effective_config().get("server") or "http://127.0.0.1:6767"
+    selected = server or _load_effective_config().get("server") or "http://127.0.0.1:6767"
+    base_url = _resolve_server_url(selected).api_base
     try:
         owner_headers = attachment_owner_headers(native_attachment_response_id(session_id))
         content = read_attachment(path)

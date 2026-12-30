@@ -81,6 +81,7 @@ from tests.e2e_ui.messages.test_message_render_parity import (
     _select_view_mode,
     _send,
 )
+from tests.helpers.ui_configuration import validate_native_claude_mock_routing
 
 _log = logging.getLogger(__name__)
 
@@ -172,7 +173,12 @@ def _await_transcript_outcome(
 
 def _no_proxy_env() -> dict[str, str]:
     """Ambient env with loopback excluded from any forced HTTP(S) proxy."""
-    env = os.environ.copy()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("ANTHROPIC_", "TRIUNE_ANTHROPIC_", "CLAUDE_CODE_USE_"))
+        and key not in {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"}
+    }
     for var in ("NO_PROXY", "no_proxy"):
         existing = env.get(var, "")
         env[var] = ",".join(filter(None, [existing, "127.0.0.1,localhost"]))
@@ -329,6 +335,7 @@ def test_slow_ready_wrapper_waits_for_delivery(tmp_path: Path) -> None:
 )
 def slow_ready_claude_session(
     built_spa: None,
+    claude_managed_settings: None,
     mock_llm_server_url: str,
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
@@ -350,6 +357,7 @@ def slow_ready_claude_session(
     if real_claude is None:
         pytest.skip("claude CLI is required for the slow-ready claude-native rig")
 
+    validate_native_claude_mock_routing(mock_llm_server_url)
     work = tmp_path_factory.mktemp("claude_slow_ready")
     config_home = work / "config-home"
     home_dir = work / "home"
@@ -391,10 +399,7 @@ def slow_ready_claude_session(
         "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",
         "TRIUNE_CONFIG_HOME": str(config_home),
         "HOME": str(home_dir),
-        # Force the mock provider even if the CI env carries a real
-        # LLM_API_KEY: the rig must exercise the readiness gate, not a live
-        # gateway.
-        "LLM_API_KEY": "",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     }
     server_env = {**shared_env, "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token}
     runner_env = {

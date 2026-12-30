@@ -12,8 +12,8 @@ from triune.inner.model_egress import (
 )
 from triune.inner.model_signer import SignerLaunchConfig
 
-_HOST = "workspace.cloud.databricks.com"
-_PREFIX = "/serving-endpoints/openai"
+_HOST = "api.example.test"
+_PREFIX = "/v1"
 _RESPONSES = f"{_PREFIX}/responses"
 
 

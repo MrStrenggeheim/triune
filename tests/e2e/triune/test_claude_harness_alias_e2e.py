@@ -1,126 +1,36 @@
 # Modified for Triune.
-"""E2E test — ``--harness claude-sdk`` alias works end-to-end.
-
-Runs ``triune run hello_world.yaml --harness claude-sdk -p <prompt>``
-as a real subprocess and verifies it exits 0 with non-trivial assistant output.
-This proves the "claude" alias is canonicalized to "claude-sdk" through the
-full CLI → harness → LLM path.
-
-No ``--llm-api-key`` needed — the claude-sdk harness reads credentials
-from ``~/.databrickscfg`` via the profile named in the global config's
-``auth:`` block (the supported replacement for the removed ``--profile``
-CLI flag).
-
-Run with:
-
-    pytest tests/e2e/triune/test_claude_harness_alias_e2e.py -v --profile oss
-"""
+"""Exercise the claude CLI alias against the mock Messages API."""
 
 from __future__ import annotations
 
-import configparser
-import os
 import subprocess
-import tempfile
 from pathlib import Path
 
-import pytest
+from tests.e2e.triune.conftest import configure_mock_llm
 
 _PROMPT = "say hi in exactly 5 words"
 _TIMEOUT_SEC = 180
 
 
-def _resolve_python() -> Path:
-    """Find the .venv python, walking up from this file.
-
-    :returns: Path to the venv Python interpreter.
-    """
-    current = Path(__file__).resolve().parents[3]
-    while True:
-        candidate = current / ".venv" / "bin" / "python"
-        if candidate.is_file():
-            return candidate
-        if current.parent == current:
-            pytest.fail("No .venv/bin/python found")
-        current = current.parent
-
-
-def _get_profile(request: pytest.FixtureRequest) -> str:
-    """Get the Databricks profile from --profile flag or default to oss.
-
-    :param request: Pytest request object.
-    :returns: The profile name.
-    """
-    profile = request.config.getoption("--profile", default=None)
-    return profile or "oss"
-
-
-def _profile_has_token(profile: str) -> bool:
-    """Check if the profile has a token in ~/.databrickscfg.
-
-    :param profile: The Databricks profile name.
-    :returns: True if the profile has a token.
-    """
-    cfg = configparser.ConfigParser()
-    cfg.read(os.path.expanduser("~/.databrickscfg"))
-    return cfg.has_option(profile, "token")
-
-
-def _clean_env(profile: str) -> dict[str, str]:
-    """Build subprocess env with stale vars removed and profile set.
-
-    :param profile: Databricks profile name.
-    :returns: Clean environment dict.
-    """
-    env = dict(os.environ)
-    for var in (
-        "ANTHROPIC_API_KEY",
-        "DATABRICKS_TOKEN",
-        "CLAUDE_CODE",
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "CLAUDE_CODE_EXECPATH",
-        "CODEX",
-    ):
-        env.pop(var, None)
-    env["DATABRICKS_CONFIG_PROFILE"] = profile
-    # The triune CLI no longer accepts ``--profile``; write the
-    # supported replacement — an ``auth:`` block in an isolated
-    # ``TRIUNE_CONFIG_HOME`` — so the spawned CLI routes the
-    # claude-sdk harness through this Databricks profile.
-    config_home = Path(tempfile.mkdtemp(prefix="triune-alias-config-"))
-    (config_home / "config.yaml").write_text(
-        f"auth:\n  type: databricks\n  profile: {profile}\n",
-        encoding="utf-8",
-    )
-    env["TRIUNE_CONFIG_HOME"] = str(config_home)
-    repo = str(Path(__file__).resolve().parents[3])
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = os.pathsep.join(p for p in (repo, existing) if p)
-    return env
-
-
 def test_run_with_claude_alias_produces_output(
-    request: pytest.FixtureRequest,
+    triune_python: Path,
+    triune_repo_root: Path,
+    mock_credentials_env: dict[str, str],
+    mock_llm_server_url: str,
+    tmp_path: Path,
 ) -> None:
-    """``triune run --harness claude-sdk`` exits 0 with assistant text.
-
-    Proves the "claude" alias is canonicalized through the full
-    CLI → Triune server → harness spawn → LLM call → output path.
-
-    :param request: Pytest request for --profile flag access.
-    """
-    profile = _get_profile(request)
-    if not _profile_has_token(profile):
-        pytest.skip(f"No token for profile {profile!r} in ~/.databrickscfg")
-
-    python = _resolve_python()
-    repo_root = Path(__file__).resolve().parents[3]
-    yaml_path = repo_root / "tests" / "resources" / "examples" / "hello_world.yaml"
+    """The CLI resolves the alias and completes a Claude SDK turn."""
+    model = "claude-sonnet-4-6"
+    configure_mock_llm(mock_llm_server_url, [{"text": "Hello from the local model"}], key=model)
+    yaml_path = tmp_path / "alias.yaml"
+    yaml_path.write_text(
+        f"name: alias-test\nprompt: Reply briefly.\nexecutor:\n  model: {model}\n"
+        f"  auth:\n    type: api_key\n    api_key: mock-key\n    base_url: {mock_llm_server_url}\n"
+    )
 
     result = subprocess.run(
         [
-            str(python),
+            str(triune_python),
             "-m",
             "triune",
             "run",
@@ -131,8 +41,13 @@ def test_run_with_claude_alias_produces_output(
             _PROMPT,
             "--no-session",
         ],
-        env=_clean_env(profile),
-        cwd=str(repo_root),
+        env={
+            **mock_credentials_env,
+            "HOME": str(tmp_path),
+            "ANTHROPIC_AUTH_TOKEN": "mock-key",
+            "ANTHROPIC_BASE_URL": mock_llm_server_url,
+        },
+        cwd=str(triune_repo_root),
         capture_output=True,
         text=True,
         timeout=_TIMEOUT_SEC,

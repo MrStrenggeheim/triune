@@ -17,23 +17,11 @@ for the v1 config-flow rationale (env vars vs per-request).
 Env vars read at startup:
 
 - ``HARNESS_PI_MODEL``: model identifier, e.g.
-  ``"databricks-claude-sonnet-4-6"``. ``None`` falls back to the
-  Databricks default model on the profile-derived gateway path,
-  else to Pi's own default.
-- ``HARNESS_PI_GATEWAY``: ``"1"`` / ``"true"`` to write a
-  ``models.json`` pointing Pi at a vendor-neutral gateway (base
-  URLs + bearer-token command + model). The Databricks Unity Gateway
-  is one producer of this transport; generic ``key`` / ``gateway``
-  providers are another. Otherwise the executor uses Pi's built-in
-  API path.
-- ``HARNESS_PI_DATABRICKS_PROFILE``: Databricks-specific
-  ``~/.databrickscfg`` profile name, used by the executor for
-  Databricks credential resolution / token refresh when the
-  gateway transport was fed from a Databricks profile, e.g.
-  ``"<your-profile>"``.
+  ``"claude-sonnet-4-6"``.
+- ``HARNESS_PI_GATEWAY``: use an explicit endpoint and bearer-token command.
 - ``HARNESS_PI_GATEWAY_BASE_URLS``: JSON object of gateway base
   URLs keyed by model family, e.g.
-  ``{"claude": "https://example.databricks.com/ai-gateway/anthropic"}``.
+  ``{"claude": "https://gateway.example/anthropic"}``.
 - ``HARNESS_PI_GATEWAY_OPENAI_WIRE_API``: ``"responses"`` or ``"chat"``
   for a configured generic OpenAI-compatible provider.
 - ``HARNESS_PI_CWD``: working directory the executor launches
@@ -83,6 +71,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from triune.harness_startup_config import resolve_harness_path
+from triune.inner.agent_env import reject_obsolete_provider_settings
 from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 from triune.inner.executor import Executor
 from triune.inner.os_env_serialization import decode_sandbox_spec
@@ -97,8 +86,6 @@ _logger = logging.getLogger(__name__)
 _ENV_MODEL = "HARNESS_PI_MODEL"
 _ENV_PRESERVE_MODEL_IDS = "HARNESS_PI_PRESERVE_MODEL_IDS"
 _ENV_GATEWAY = "HARNESS_PI_GATEWAY"
-_ENV_DATABRICKS_PROFILE = "HARNESS_PI_DATABRICKS_PROFILE"
-_ENV_GATEWAY_HOST = "HARNESS_PI_GATEWAY_HOST"
 _ENV_CWD = "HARNESS_PI_CWD"
 _ENV_PI_PATH = "TRIUNE_PI_PATH"
 # Deprecated alias — read via resolve_harness_path() which warns on use.
@@ -110,7 +97,6 @@ _ENV_CONTEXT_FILES = "HARNESS_PI_CONTEXT_FILES"
 _ENV_SYSTEM_PROMPT_MODE = "HARNESS_PI_SYSTEM_PROMPT_MODE"
 _ENV_BUNDLE_DIR = "HARNESS_PI_BUNDLE_DIR"
 _ENV_AGENT_NAME = "HARNESS_PI_AGENT_NAME"
-_ENV_GATEWAY_BASE_URL = "HARNESS_PI_GATEWAY_BASE_URL"
 _ENV_GATEWAY_BASE_URLS = "HARNESS_PI_GATEWAY_BASE_URLS"
 _ENV_GATEWAY_OPENAI_WIRE_API = "HARNESS_PI_GATEWAY_OPENAI_WIRE_API"
 _ENV_GATEWAY_AUTH_COMMAND = "HARNESS_PI_GATEWAY_AUTH_COMMAND"
@@ -145,20 +131,22 @@ def _resolve_gateway_base_urls() -> dict[str, str] | None:
     Decode Pi gateway base URLs from the gateway transport env var.
 
     :returns: Mapping of Pi provider family to base URL, or ``None`` when
-        unset or invalid.
+        unset.
     """
     raw = os.environ.get(_ENV_GATEWAY_BASE_URLS, "").strip()
     if not raw:
         return None
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError:
-        _logger.warning("Ignoring invalid %s JSON", _ENV_GATEWAY_BASE_URLS)
-        return None
-    if not isinstance(value, dict):
-        _logger.warning("Ignoring non-object %s value", _ENV_GATEWAY_BASE_URLS)
-        return None
-    return {str(key): str(item) for key, item in value.items() if isinstance(item, str)}
+    value = json.loads(raw)
+    if (
+        not isinstance(value, dict)
+        or not value
+        or not all(
+            key in {"claude", "openai"} and isinstance(url, str) and url.strip()
+            for key, url in value.items()
+        )
+    ):
+        raise ValueError(f"Invalid {_ENV_GATEWAY_BASE_URLS}")
+    return value
 
 
 def _resolve_os_env() -> OSEnvSpec:
@@ -223,8 +211,9 @@ def _build_pi_executor() -> Executor:
     :raises ImportError: If the ``pi`` CLI isn't on PATH and
         ``TRIUNE_PI_PATH`` (legacy ``HARNESS_PI_PATH``) isn't set — the inner executor's
         constructor surfaces this as a clear ImportError.
-    :raises OSError: If a gateway host is configured without an auth command.
+    :raises OSError: If gateway mode lacks an endpoint or auth command.
     """
+    reject_obsolete_provider_settings("PI")
     bundle_dir_raw = os.environ.get(_ENV_BUNDLE_DIR, "").strip()
     bundle_dir = Path(bundle_dir_raw) if bundle_dir_raw else None
     agent_name_raw = os.environ.get(_ENV_AGENT_NAME, "").strip()
@@ -236,9 +225,6 @@ def _build_pi_executor() -> Executor:
         model=os.environ.get(_ENV_MODEL),
         pi_path=resolve_harness_path("pi"),
         gateway=_parse_truthy(_ENV_GATEWAY, default=False),
-        databricks_profile=os.environ.get(_ENV_DATABRICKS_PROFILE),
-        gateway_host=os.environ.get(_ENV_GATEWAY_HOST) or None,
-        base_url_override=os.environ.get(_ENV_GATEWAY_BASE_URL) or None,
         base_urls_override=_resolve_gateway_base_urls(),
         openai_wire_api=os.environ.get(_ENV_GATEWAY_OPENAI_WIRE_API) or None,
         gateway_auth_command=os.environ.get(_ENV_GATEWAY_AUTH_COMMAND) or None,

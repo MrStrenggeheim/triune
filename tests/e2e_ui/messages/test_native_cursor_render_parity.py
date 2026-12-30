@@ -25,12 +25,9 @@ three properties the codex/claude native forwarders are pinned against
 3. **No duplicate rendering.** Every marker/token — composer- and TUI-originated
    alike — must land in EXACTLY ONE bubble and one transcript entry.
 
-How this differs from the claude/codex render-parity suites
------------------------------------------------------------
-Claude Code and Codex derive their model auth from the runner's own Databricks
-gateway credentials (CI exchanges Databricks OAuth before pytest), so those
-suites run unconditionally in CI. ``cursor-agent`` has **no Databricks-gateway
-path** — it talks only to Cursor's backend and authenticates from the ambient
+Cursor authentication
+---------------------
+The Cursor CLI uses its own
 ``cursor-agent login`` (``$HOME/.cursor``) or an ambient ``CURSOR_API_KEY``.
 Because CI does not provision a Cursor account by default, this suite is **gated
 to skip** when ``cursor-agent`` is absent or no usable Cursor login is present

@@ -3,42 +3,52 @@
 
 from __future__ import annotations
 
+import json
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
+from triune import cli_auth
 from triune.harnesses.cursor_native import main as cursor_native
 
+_BASE_URL = "https://server.test/mount"
+_SESSION = "/v1/sessions/conv_cursor"
+_TERMINALS = f"{_SESSION}/resources/terminals"
 
-class _FakeAsyncClient:
-    """Minimal async client for cursor-native daemon orchestration tests."""
 
-    def __init__(self, *, terminal_running: bool) -> None:
+class _CursorDaemon:
+    """Serve the Cursor session and expose a cold terminal only after launch."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, terminal_running: bool) -> None:
         self.terminal_running = terminal_running
         self.terminal_gets = 0
         self.patch_calls: list[tuple[str, dict[str, Any]]] = []
-        self.post_calls: list[tuple[str, dict[str, Any] | None]] = []
+        self.post_calls: list[tuple[str, dict[str, Any]]] = []
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+        monkeypatch.setattr(
+            cli_auth,
+            "open_server_client",
+            partial(cli_auth.open_server_client, transport=httpx.MockTransport(self.handle)),
+        )
 
-    async def __aenter__(self) -> _FakeAsyncClient:
-        return self
-
-    async def __aexit__(self, *args: object) -> None:
-        return None
-
-    async def get(self, url: str) -> httpx.Response:
-        request = httpx.Request("GET", url)
-        if url == "/v1/sessions/conv_cursor":
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer cursor-test"
+        assert request.headers["X-Triune-Slice-Key"] == "host_1"
+        url = str(request.url)
+        assert url.startswith(f"{_BASE_URL}/")
+        path = url.removeprefix(_BASE_URL)
+        if request.method == "GET" and path == _SESSION:
             return httpx.Response(
                 200,
                 json={"labels": {"triune.wrapper": "cursor-native-ui"}},
-                request=request,
             )
-        if url.endswith("/resources/terminals/terminal_cursor_main"):
+        if request.method == "GET" and path == f"{_TERMINALS}/terminal_cursor_main":
             self.terminal_gets += 1
-            if not self.terminal_running and self.terminal_gets == 1:
-                return httpx.Response(404, request=request)
+            if not self.terminal_running:
+                return httpx.Response(404)
             return httpx.Response(
                 200,
                 json={
@@ -49,23 +59,15 @@ class _FakeAsyncClient:
                         "tmux_target": "cursor:0",
                     },
                 },
-                request=request,
             )
-        raise AssertionError(f"unexpected GET {url}")
-
-    async def patch(self, url: str, *, json: dict[str, Any]) -> httpx.Response:
-        self.patch_calls.append((url, json))
-        return httpx.Response(200, request=httpx.Request("PATCH", url))
-
-    async def post(
-        self,
-        url: str,
-        *,
-        json: dict[str, Any] | None = None,
-        **_: object,
-    ) -> httpx.Response:
-        self.post_calls.append((url, json))
-        return httpx.Response(200, request=httpx.Request("POST", url))
+        if request.method == "PATCH" and path == _SESSION:
+            self.patch_calls.append((path, json.loads(request.content)))
+            return httpx.Response(200)
+        if request.method == "POST" and path == _TERMINALS:
+            self.post_calls.append((path, json.loads(request.content)))
+            self.terminal_running = True
+            return httpx.Response(200)
+        raise AssertionError(f"unexpected {request.method} {url}")
 
 
 @pytest.mark.asyncio
@@ -74,12 +76,11 @@ async def test_cursor_resume_to_live_terminal_is_marked_as_reattach(
 ) -> None:
     """A resume with a still-running terminal is a true live reattach."""
 
-    fake = _FakeAsyncClient(terminal_running=True)
-    monkeypatch.setattr(cursor_native.httpx, "AsyncClient", lambda **_: fake)
+    fake = _CursorDaemon(monkeypatch, terminal_running=True)
 
     prepared = await cursor_native._prepare_cursor_terminal_via_daemon(
-        base_url="http://server",
-        headers={},
+        base_url=_BASE_URL,
+        headers={"Authorization": "Bearer cursor-test"},
         session_id="conv_cursor",
         session_bundle=None,
         cursor_args=("-f",),
@@ -90,6 +91,7 @@ async def test_cursor_resume_to_live_terminal_is_marked_as_reattach(
     assert prepared.reattached is True
     assert prepared.cold_resumed is False
     assert prepared.terminal_id == "terminal_cursor_main"
+    assert fake.terminal_gets == 1
     assert fake.patch_calls == []
     assert fake.post_calls == []
 
@@ -100,16 +102,15 @@ async def test_cursor_resume_without_live_terminal_is_marked_as_cold_resume(
 ) -> None:
     """A resume whose terminal is gone cold-starts a fresh Cursor TUI."""
 
-    fake = _FakeAsyncClient(terminal_running=False)
-    monkeypatch.setattr(cursor_native.httpx, "AsyncClient", lambda **_: fake)
+    fake = _CursorDaemon(monkeypatch, terminal_running=False)
     monkeypatch.setattr(cursor_native, "wait_for_host_online", _async_noop)
     monkeypatch.setattr(cursor_native, "wait_for_runner_online", _async_noop)
     monkeypatch.setattr(cursor_native, "launch_or_reuse_daemon_runner", _launch_runner)
     monkeypatch.setattr(cursor_native, "_bind_session_runner", _async_noop)
 
     prepared = await cursor_native._prepare_cursor_terminal_via_daemon(
-        base_url="http://server",
-        headers={},
+        base_url=_BASE_URL,
+        headers={"Authorization": "Bearer cursor-test"},
         session_id="conv_cursor",
         session_bundle=None,
         cursor_args=("-f",),
@@ -120,6 +121,7 @@ async def test_cursor_resume_without_live_terminal_is_marked_as_cold_resume(
     assert prepared.reattached is False
     assert prepared.cold_resumed is True
     assert prepared.terminal_id == "terminal_cursor_main"
+    assert fake.terminal_gets == 2
     assert fake.patch_calls == [("/v1/sessions/conv_cursor", {"terminal_launch_args": ["-f"]})]
     assert fake.post_calls == [
         (
@@ -139,16 +141,15 @@ async def test_cursor_cold_resume_pins_model(
 ) -> None:
     """A model pin on cold resume persists model_override alongside args."""
 
-    fake = _FakeAsyncClient(terminal_running=False)
-    monkeypatch.setattr(cursor_native.httpx, "AsyncClient", lambda **_: fake)
+    fake = _CursorDaemon(monkeypatch, terminal_running=False)
     monkeypatch.setattr(cursor_native, "wait_for_host_online", _async_noop)
     monkeypatch.setattr(cursor_native, "wait_for_runner_online", _async_noop)
     monkeypatch.setattr(cursor_native, "launch_or_reuse_daemon_runner", _launch_runner)
     monkeypatch.setattr(cursor_native, "_bind_session_runner", _async_noop)
 
-    await cursor_native._prepare_cursor_terminal_via_daemon(
-        base_url="http://server",
-        headers={},
+    prepared = await cursor_native._prepare_cursor_terminal_via_daemon(
+        base_url=_BASE_URL,
+        headers={"Authorization": "Bearer cursor-test"},
         session_id="conv_cursor",
         session_bundle=None,
         cursor_args=("-f",),
@@ -157,6 +158,7 @@ async def test_cursor_cold_resume_pins_model(
         workspace="/workspace",
     )
 
+    assert prepared.cold_resumed is True
     assert fake.patch_calls == [
         ("/v1/sessions/conv_cursor", {"terminal_launch_args": ["-f"], "model_override": "gpt-5.2"})
     ]

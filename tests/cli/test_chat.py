@@ -11,6 +11,7 @@ import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import click
 import httpx
@@ -48,7 +49,6 @@ from triune.chat import (
 )
 from triune.cli import _build_resume_parts
 from triune.cli_diagnostics import suppresses_recovery_hint
-from triune.inner.databricks_executor import DatabricksCredentials
 from triune.models.model_resolver import ModelResolutionError
 from triune.spec import load as load_spec
 from triune.spec import validate as validate_spec
@@ -246,19 +246,12 @@ def test_wait_for_server_uses_fast_poll_before_backoff(
     still engages on slower cold starts instead of busy-spinning.
     """
 
-    class _Resp:
-        """Minimal response stub exposing ``status_code``."""
-
-        def __init__(self, status_code: int) -> None:
-            self.status_code = status_code
-
-    server = SimpleNamespace(
-        proc=SimpleNamespace(poll=lambda: None),
-        runner_id=None,
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(pid=1234, poll=lambda: None),
         log_path=Path("/tmp/server.log"),
     )
     monotonic_values = iter(
-        [0.0, 0.0, 0.2, 0.2, 1.2, 1.2, 1.25, 1.25],
+        [0.0, 0.2, 0.2, 1.2, 1.2, 1.25],
     )
     sleep_calls: list[float] = []
     http_calls = {"count": 0}
@@ -271,7 +264,7 @@ def test_wait_for_server_uses_fast_poll_before_backoff(
         """Record each poll interval the helper chooses."""
         sleep_calls.append(seconds)
 
-    def _fake_get(url: str, timeout: float, trust_env: bool = True) -> _Resp:
+    def _fake_get(url: str, timeout: float, trust_env: bool = True) -> httpx.Response:
         """Fail twice, then report ready on the third probe."""
         del url, timeout
         # Loopback readiness probes must bypass the env proxy config.
@@ -279,7 +272,7 @@ def test_wait_for_server_uses_fast_poll_before_backoff(
         http_calls["count"] += 1
         if http_calls["count"] < 3:
             raise error_type("not ready")
-        return _Resp(200)
+        return httpx.Response(200, json={"status": "ok", "pid": server.proc.pid})
 
     monkeypatch.setattr("triune.chat.time.monotonic", _fake_monotonic)
     monkeypatch.setattr("triune.chat.time.sleep", _fake_sleep)
@@ -380,25 +373,13 @@ def test_wait_for_server_waits_for_runner_tunnel_status(
     races into ``WSTunnelTransport`` while the runner is still offline.
     """
 
-    class _Resp:
-        """Minimal response stub exposing status and JSON body."""
-
-        def __init__(self, status_code: int, body: dict[str, bool] | None = None) -> None:
-            self.status_code = status_code
-            self._body = body
-
-        def json(self) -> dict[str, bool]:
-            """Return the scripted response body."""
-            if self._body is None:
-                raise AssertionError("json() called on a response without a body")
-            return self._body
-
-    server = SimpleNamespace(
-        proc=SimpleNamespace(poll=lambda: None),
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(pid=1234, poll=lambda: None),
         runner_id="runner_wait_test",
+        runner_proc=SimpleNamespace(poll=lambda: None),
         log_path=Path("/tmp/server.log"),
     )
-    monotonic_values = iter([0.0, 0.0, 0.2, 0.2, 0.3])
+    monotonic_values = iter([0.0, 0.2, 0.2, 0.3])
     sleep_calls: list[float] = []
     status_results = iter([first_status, True])
     requested_urls: list[str] = []
@@ -411,19 +392,19 @@ def test_wait_for_server_waits_for_runner_tunnel_status(
         """Record the poll interval chosen while runner is offline."""
         sleep_calls.append(seconds)
 
-    def _fake_get(url: str, timeout: float, trust_env: bool = True) -> _Resp:
+    def _fake_get(url: str, timeout: float, trust_env: bool = True) -> httpx.Response:
         """Report server readiness immediately but runner online later."""
         del timeout
         # Loopback readiness probes must bypass the env proxy config.
         assert trust_env is False
         requested_urls.append(url)
         if url.endswith("/health"):
-            return _Resp(200)
+            return httpx.Response(200, json={"status": "ok", "pid": server.proc.pid})
         if url.endswith("/v1/runners/runner_wait_test/status"):
             result = next(status_results)
             if isinstance(result, type):
                 raise result("runner status is starting")
-            return _Resp(200, {"online": result})
+            return httpx.Response(200, json={"online": result})
         raise AssertionError(f"unexpected URL: {url}")
 
     monkeypatch.setattr("triune.chat.time.monotonic", _fake_monotonic)
@@ -451,19 +432,19 @@ def test_wait_for_server_keeps_deadline_after_failed_probes(
 ) -> None:
     log = tmp_path / "server.log"
     log.write_text("server still initializing\n")
-    server = SimpleNamespace(
-        proc=SimpleNamespace(poll=lambda: None, args=["server"]),
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(pid=1234, poll=lambda: None, args=["server"]),
         runner_id="starting" if probe == "runner" else None,
         log_path=log,
     )
-    times = iter([0.0, 0.0, 0.1, 0.1, 0.9, 0.9, 1.0])
+    times = iter([0.0, 0.1, 0.1, 0.9, 0.9, 1.0])
     requested: list[str] = []
 
     def get(url: str, **kwargs: object) -> httpx.Response:
         assert kwargs["trust_env"] is False
         requested.append(url)
         if probe == "runner" and url.endswith("/health"):
-            return httpx.Response(200)
+            return httpx.Response(200, json={"status": "ok", "pid": server.proc.pid})
         if isinstance(failure, int):
             return httpx.Response(failure)
         raise failure("not ready")
@@ -484,7 +465,7 @@ def test_wait_for_server_detects_process_exit_after_reset(
     log = tmp_path / "server.log"
     log.write_text("server exited during startup\n")
     exits = iter([None, 7])
-    server = SimpleNamespace(
+    server = chat_module.LocalServer(
         proc=SimpleNamespace(poll=lambda: next(exits), args=["server"]),
         runner_id=None,
         log_path=log,
@@ -519,7 +500,9 @@ def test_wait_for_server_detects_process_exit_after_reset(
 def test_wait_for_server_preserves_non_transport_errors(
     monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    server = SimpleNamespace(proc=SimpleNamespace(poll=lambda: None), runner_id=None)
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(poll=lambda: None), log_path=Path("/tmp/server.log")
+    )
 
     def get(*args: object, **kwargs: object) -> httpx.Response:
         raise error
@@ -533,110 +516,289 @@ def test_wait_for_server_preserves_non_transport_errors(
     assert exc.value is error
 
 
+@pytest.fixture
+def local_server_spawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Isolate local startup settings and replace only the chat subprocess module."""
+    for key in list(os.environ):
+        if key.startswith(("TRIUNE_AUTH_", "TRIUNE_ACCOUNTS_", "TRIUNE_OIDC_")):
+            monkeypatch.delenv(key)
+    monkeypatch.delenv("TRIUNE_LOCAL_SINGLE_USER", raising=False)
+    monkeypatch.delenv("TRIUNE_CONFIG", raising=False)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    spawn = Mock(return_value=SimpleNamespace(pid=1234, poll=lambda: None))
+    monkeypatch.setattr(chat_module, "subprocess", SimpleNamespace(Popen=spawn))
+    monkeypatch.setattr(chat_module, "_triune_log_dir", lambda: tmp_path / "logs")
+    return spawn
+
+
+@pytest.mark.parametrize(
+    "settings,source",
+    [
+        ({}, "local"),
+        ({"AUTH_ENABLED": "no"}, "local"),
+        ({"AUTH_ENABLED": "1", "LOCAL_SINGLE_USER": "1"}, "accounts"),
+        (
+            {
+                "AUTH_PROVIDER": "accounts",
+                "ACCOUNTS_COOKIE_SECRET": "cd" * 32,
+                "ACCOUNTS_INIT_ADMIN_PASSWORD": "synthetic-admin",
+            },
+            "accounts",
+        ),
+        (
+            {
+                "AUTH_ENABLED": "yes",
+                "OIDC_ISSUER": "https://id.invalid",
+                "OIDC_CLIENT_SECRET": "synthetic-client",
+                "OIDC_COOKIE_SECRET": "ef" * 32,
+                "LOCAL_SINGLE_USER": "1",
+            },
+            "oidc",
+        ),
+    ],
+)
 def test_start_local_server_spawns_runner_as_sibling(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    local_server_spawn: Mock,
+    settings: dict[str, str],
+    source: str,
 ) -> None:
-    """
-    Local server startup spawns the runner as a sibling subprocess.
+    """Retry transient health failures before giving the sibling runner its binding."""
+    from triune.cli import _start_cli_runner_process
+    from triune.runner.identity import RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR, token_bound_runner_id
 
-    What this proves: ``_start_local_server`` spawns both the server
-    (via ``subprocess.Popen``) and the runner (via
-    ``_start_cli_runner_process``). The server receives a tunnel token
-    via ``TRIUNE_RUNNER_TUNNEL_TOKEN`` so it accepts exactly the
-    sibling runner's tunnel. The runner is NOT a child of the server.
-    """
-    from triune.cli import _CliRunnerProcess
-
-    class _Proc:
-        """Minimal subprocess handle returned by the patched Popen."""
-
-        def __init__(
-            self,
-            args: list[str],
-            env: dict[str, str],
-            stdout: object,
-            stderr: object,
-        ) -> None:
-            self.args = args
-            self.env = env
-            self.stdout = stdout
-            self.stderr = stderr
-
-        def poll(self) -> None:
-            """Report the subprocess as still running."""
-
-    server_popen_calls: list[_Proc] = []
-
-    def _fake_popen(
-        args: list[str],
-        *,
-        env: dict[str, str],
-        stdout: object,
-        stderr: object,
-        start_new_session: bool,
-    ) -> _Proc:
-        """Record the server subprocess command."""
-        assert start_new_session is True
-        proc = _Proc(args=args, env=env, stdout=stdout, stderr=stderr)
-        server_popen_calls.append(proc)
-        return proc
-
-    runner_proc = _Proc(args=[], env={}, stdout=None, stderr=None)
-    runner_calls: list[dict[str, object]] = []
-
-    def _fake_start_runner(**kwargs: object) -> _CliRunnerProcess:
-        """Record the runner spawn arguments."""
-        runner_calls.append(kwargs)
-        return _CliRunnerProcess(
-            proc=runner_proc,
-            runner_id=str(kwargs.get("runner_id", "")),
-            tunnel_token=str(kwargs.get("tunnel_token", "")),
-        )
-
-    # Import before patching ``subprocess.Popen``. The runner package imports
-    # MCP modules with ``subprocess.Popen[...]`` annotations, and patching the
-    # process-global module first makes those imports fail in isolated runs.
-    import triune.runner.identity  # noqa: F401
-
-    monkeypatch.setattr("triune.chat.subprocess.Popen", _fake_popen)
-    monkeypatch.setattr("triune.chat._triune_log_dir", lambda: tmp_path / "logs")
-    monkeypatch.setattr(
-        "triune.chat.load_spec",
-        lambda _path: SimpleNamespace(executor=SimpleNamespace(profile=None)),
+    for key, value in settings.items():
+        monkeypatch.setenv("TRIUNE_" + key, value)
+    runner_proc = SimpleNamespace(poll=lambda: None)
+    health = Mock(
+        side_effect=[
+            httpx.ConnectError("starting"),
+            httpx.Response(503),
+            httpx.Response(200, json={"status": "ok", "pid": local_server_spawn.return_value.pid}),
+        ]
     )
-    monkeypatch.setattr(
-        "triune.cli._start_cli_runner_process",
-        _fake_start_runner,
-    )
+
+    def spawn_runner(*args: object, **kwargs: object) -> SimpleNamespace:
+        assert health.call_count == 3
+        return runner_proc
+
+    runner_spawn = Mock(side_effect=spawn_runner)
+    monkeypatch.setattr("triune.cli.subprocess", SimpleNamespace(Popen=runner_spawn))
+    launch = Mock(wraps=_start_cli_runner_process)
+    monkeypatch.setattr(chat_module.httpx, "get", health)
+    monkeypatch.setattr(chat_module.time, "sleep", lambda _: None)
+    monkeypatch.setattr("triune.cli._start_cli_runner_process", launch)
     server = _start_local_server(tmp_path, 8765, ephemeral=True)
 
-    # Server subprocess was spawned.
-    assert len(server_popen_calls) == 1
-    assert server_popen_calls[0].args[3:7] == [
-        "triune.cli",
-        "server",
-        "--host",
-        "127.0.0.1",
-    ]
-    assert server_popen_calls[0].args[-2:] == ["--agent", str(tmp_path)]
-    # Server receives the tunnel token, not RUNNER_ID_ENV_VAR.
-    assert "TRIUNE_RUNNER_TUNNEL_TOKEN" in server_popen_calls[0].env
-
-    # Runner was spawned as a sibling via _start_cli_runner_process.
-    assert len(runner_calls) == 1
-    assert runner_calls[0]["server_url"] == "http://127.0.0.1:8765"
-    assert (
-        runner_calls[0]["tunnel_token"] == server_popen_calls[0].env["TRIUNE_RUNNER_TUNNEL_TOKEN"]
-    )
-    assert runner_calls[0]["isolate_session"] is True
-
-    # LocalServer exposes both runner_id and runner_proc.
-    assert server.runner_id is not None
+    local_server_spawn.assert_called_once()
+    command = local_server_spawn.call_args.args[0]
+    options = local_server_spawn.call_args.kwargs
+    assert command[3:7] == ["triune.cli", "server", "--host", "127.0.0.1"]
+    assert command[-2:] == ["--agent", str(tmp_path)]
+    for key, value in chat_module._proc.spawn_kwargs().items():
+        assert options[key] == value
+    assert options["stdout"].closed
+    env = options["env"]
+    assert env["TRIUNE_LOCAL_SINGLE_USER"] == ("1" if source == "local" else "0")
+    assert os.environ.get("TRIUNE_LOCAL_SINGLE_USER") == settings.get("LOCAL_SINGLE_USER")
+    if source == "accounts":
+        assert env["TRIUNE_ACCOUNTS_BASE_URL"] == "http://127.0.0.1:8765"
+        assert len(bytes.fromhex(env["TRIUNE_ACCOUNTS_COOKIE_SECRET"])) == 32
+    else:
+        assert "TRIUNE_ACCOUNTS_COOKIE_SECRET" not in env
+    if source == "oidc":
+        assert env["TRIUNE_OIDC_ISSUER"] == "https://id.invalid"
+    token = env["TRIUNE_RUNNER_TUNNEL_TOKEN"]
+    assert server.runner_id == token_bound_runner_id(token)
     assert server.runner_proc is runner_proc
+    runner_spawn.assert_called_once()
+    runner_env = runner_spawn.call_args.kwargs["env"]
+    assert runner_env[RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR] == token
+    assert "TRIUNE_RUNNER_TUNNEL_TOKEN" not in runner_env
+    for key in (
+        "ACCOUNTS_COOKIE_SECRET",
+        "ACCOUNTS_INIT_ADMIN_PASSWORD",
+        "OIDC_CLIENT_SECRET",
+        "OIDC_COOKIE_SECRET",
+    ):
+        name = "TRIUNE_" + key
+        assert name not in runner_env
+        if key in settings:
+            assert env[name] == os.environ[name] == settings[key]
+    assert server.runner_log_path == Path(runner_spawn.call_args.kwargs["stdout"].name)
     assert server.log_path.parent == tmp_path / "logs" / "server"
     assert server.log_path.name.startswith("server-")
     assert server.log_path.suffix == ".log"
+
+    for request in health.call_args_list:
+        assert request.args == ("http://127.0.0.1:8765/health",)
+        assert request.kwargs["trust_env"] is False
+    launch.assert_called_once_with(
+        server_url="http://127.0.0.1:8765",
+        tunnel_token=token,
+        runner_id=server.runner_id,
+        workspace_cwd=Path.cwd(),
+        prewarm_spec_path=tmp_path,
+        isolate_session=True,
+        capture_logs=True,
+    )
+
+
+@pytest.mark.parametrize("ephemeral", [False, True])
+@pytest.mark.parametrize(
+    "settings,reason",
+    [
+        ({"AUTH_PROVIDER": "header"}, "--server"),
+        ({"AUTH_PROVIDER": "header", "LOCAL_SINGLE_USER": "1"}, "--server"),
+        ({"LOCAL_SINGLE_USER": "0"}, "--server"),
+        ({"AUTH_ENABLED": "private-fixture"}, "TRIUNE_AUTH_ENABLED"),
+        ({"AUTH_PROVIDER": "private-fixture"}, "TRIUNE_AUTH_PROVIDER"),
+        ({"AUTH_PROVIDER": "accounts", "ACCOUNTS_COOKIE_SECRET": "private-fixture"}, "hex"),
+    ],
+)
+def test_local_startup_refuses_unsupported_auth_before_spawning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    local_server_spawn: Mock,
+    ephemeral: bool,
+    settings: dict[str, str],
+    reason: str,
+) -> None:
+    for key, value in settings.items():
+        monkeypatch.setenv("TRIUNE_" + key, value)
+    unexpected = Mock(side_effect=AssertionError("unexpected startup side effect"))
+    monkeypatch.setattr(chat_module, "tempfile", SimpleNamespace(mkdtemp=unexpected))
+    monkeypatch.setattr(chat_module, "_triune_persistent_dir", unexpected)
+    monkeypatch.setattr(chat_module.httpx, "get", unexpected)
+    monkeypatch.setattr("triune.cli._start_cli_runner_process", unexpected)
+    with pytest.raises(click.ClickException) as error:
+        _start_local_server(tmp_path, 8765, ephemeral=ephemeral)
+    assert reason in str(error.value)
+    assert "private-fixture" not in str(error.value)
+    unexpected.assert_not_called()
+    local_server_spawn.assert_not_called()
+    assert not (tmp_path / "logs").exists()
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"status": "ok", "pid": 5678}),
+        httpx.Response(200, json={"status": "ok"}),
+        httpx.Response(200, json={"status": "error", "pid": 1234}),
+        httpx.Response(200, text="unrelated service"),
+        KeyboardInterrupt(),
+    ],
+    ids=["stale-server", "unknown-owner", "unhealthy", "non-json", "cancel"],
+)
+def test_local_startup_stops_only_its_child_before_runner_launch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    local_server_spawn: Mock,
+    response: httpx.Response | KeyboardInterrupt,
+) -> None:
+    start_runner = Mock()
+    stop_server = Mock()
+    monkeypatch.setattr(chat_module.httpx, "get", Mock(side_effect=[response]))
+    monkeypatch.setattr("triune.cli._start_cli_runner_process", start_runner)
+    monkeypatch.setattr(chat_module, "_stop_server", stop_server)
+
+    if isinstance(response, KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt) as cancelled:
+            _start_local_server(tmp_path, 8765, ephemeral=True)
+        assert cancelled.value is response
+    else:
+        with pytest.raises(click.ClickException, match="Cannot verify") as failure:
+            _start_local_server(tmp_path, 8765, ephemeral=True)
+        assert suppresses_recovery_hint(failure.value)
+        assert "unrelated service" not in str(failure.value)
+
+    assert local_server_spawn.call_args.kwargs["stdout"].closed
+    start_runner.assert_not_called()
+    stop_server.assert_called_once_with(local_server_spawn.return_value)
+
+
+@pytest.mark.parametrize("error", [OSError("cannot spawn"), KeyboardInterrupt()])
+def test_local_runner_spawn_failure_stops_healthy_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, local_server_spawn: Mock, error: BaseException
+) -> None:
+    proc = local_server_spawn.return_value
+    stop_server = Mock()
+    health = httpx.Response(200, json={"status": "ok", "pid": proc.pid})
+    monkeypatch.setattr(chat_module.httpx, "get", Mock(side_effect=[health]))
+    monkeypatch.setattr("triune.cli._start_cli_runner_process", Mock(side_effect=error))
+    monkeypatch.setattr(chat_module, "_stop_server", stop_server)
+
+    with pytest.raises(type(error)) as failure:
+        _start_local_server(tmp_path, 8765, ephemeral=True)
+    assert failure.value is error
+    stop_server.assert_called_once_with(proc)
+
+
+def test_local_startup_checks_runner_after_online_response(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runner = SimpleNamespace(poll=Mock(side_effect=[None, None, 7]), returncode=7)
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(pid=1234, poll=lambda: None),
+        log_path=tmp_path / "server.log",
+        runner_id="runner_example",
+        runner_proc=runner,
+        runner_log_path=tmp_path / "runner.log",
+    )
+    responses = [
+        httpx.Response(200, json={"status": "ok", "pid": server.proc.pid}),
+        httpx.Response(200, json={"online": True}),
+    ]
+    monkeypatch.setattr(chat_module.httpx, "get", Mock(side_effect=responses))
+    with pytest.raises(click.ClickException, match="exited early with code 7") as failure:
+        _wait_for_server(8765, server)
+    assert str(server.runner_log_path) in str(failure.value)
+    assert suppresses_recovery_hint(failure.value)
+
+
+def test_interrupted_runner_shutdown_still_stops_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    server = chat_module.LocalServer(
+        proc=Mock(), log_path=tmp_path / "server.log", runner_proc=Mock()
+    )
+    stop_runner = Mock(side_effect=KeyboardInterrupt())
+    stop_server = Mock()
+    monkeypatch.setattr("triune.cli._stop_cli_runner_process", stop_runner)
+    monkeypatch.setattr(chat_module, "_stop_server", stop_server)
+
+    with pytest.raises(KeyboardInterrupt):
+        chat_module._stop_local_server(server)
+
+    stop_runner.assert_called_once_with(server.runner_proc)
+    stop_server.assert_called_once_with(server.proc)
+
+
+def test_local_tunnel_wait_uses_remaining_startup_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    server = chat_module.LocalServer(
+        proc=SimpleNamespace(pid=1234, poll=lambda: None, args=["server"]),
+        log_path=tmp_path / "server.log",
+        runner_id="runner_example",
+        startup_deadline=45.0,
+    )
+    monkeypatch.setattr(chat_module.time, "monotonic", Mock(side_effect=[44.9, 44.9, 44.9, 45.0]))
+    monkeypatch.setattr(chat_module.time, "sleep", lambda _: None)
+    get = Mock(
+        side_effect=[
+            httpx.Response(200, json={"status": "ok", "pid": server.proc.pid}),
+            httpx.Response(200, json={"online": False}),
+        ]
+    )
+    monkeypatch.setattr(chat_module.httpx, "get", get)
+    with pytest.raises(click.ClickException, match="Server failed to start"):
+        _wait_for_server(8765, server)
+    assert get.call_count == 2
 
 
 def test_wait_for_remote_runner_uses_status_endpoint_and_auth(
@@ -681,7 +843,7 @@ def test_wait_for_remote_runner_uses_status_endpoint_and_auth(
     monkeypatch.setattr("triune.chat.httpx.get", _fake_get)
 
     _wait_for_remote_runner(
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         "runner_remote_test",
         headers,
         proc,
@@ -690,11 +852,11 @@ def test_wait_for_remote_runner_uses_status_endpoint_and_auth(
 
     assert requested == [
         (
-            "https://example.databricksapps.com/v1/runners/runner_remote_test/status",
+            "https://chat.example.test/v1/runners/runner_remote_test/status",
             headers,
         ),
         (
-            "https://example.databricksapps.com/v1/runners/runner_remote_test/status",
+            "https://chat.example.test/v1/runners/runner_remote_test/status",
             headers,
         ),
     ]
@@ -739,7 +901,7 @@ def test_wait_for_remote_runner_fails_loud_on_auth_rejection(
 
     with pytest.raises(click.ClickException, match="status check was rejected \\(401\\)"):
         _wait_for_remote_runner(
-            "https://example.databricksapps.com",
+            "https://chat.example.test",
             "runner_remote_test",
             {"Authorization": "Bearer tok-test"},
             proc,
@@ -767,8 +929,7 @@ def test_wait_for_remote_runner_timeout_surfaces_log_path(
     # below that this line does not bleed into the user-facing
     # error message (path-only policy).
     log_path.write_text(
-        "INFO: connecting tunnel to https://example.databricksapps.com\n"
-        "ERROR: tunnel rejected (HTTP 401)\n"
+        "INFO: connecting tunnel to https://chat.example.test\nERROR: tunnel rejected (HTTP 401)\n"
     )
 
     class _Resp:
@@ -806,7 +967,7 @@ def test_wait_for_remote_runner_timeout_surfaces_log_path(
 
     with pytest.raises(click.ClickException) as exc_info:
         _wait_for_remote_runner(
-            "https://example.databricksapps.com",
+            "https://chat.example.test",
             "runner_remote_test",
             {"Authorization": "Bearer tok-test"},
             proc,
@@ -863,7 +1024,7 @@ def test_wait_for_remote_runner_early_exit_surfaces_log_path(
 
     with pytest.raises(click.ClickException) as exc_info:
         _wait_for_remote_runner(
-            "https://example.databricksapps.com",
+            "https://chat.example.test",
             "runner_remote_test",
             {"Authorization": "Bearer tok-test"},
             proc,
@@ -921,7 +1082,7 @@ def test_chat_remote_prompt_uses_one_shot_not_repl(
     monkeypatch.setattr(chat_module, "_run_repl", _fake_repl)
 
     chat_module._chat_with_server(
-        "https://example.databricksapps.com/",
+        "https://chat.example.test/",
         None,
         initial_message="say hi",
         agent_name="hello",
@@ -929,7 +1090,7 @@ def test_chat_remote_prompt_uses_one_shot_not_repl(
     )
 
     assert calls["one_shot"] == (
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         "hello",
         None,
         "say hi",
@@ -1014,7 +1175,7 @@ def test_run_chat_with_server_url_routes_through_daemon(
 
     def _fake_ensure_backend(server: str | None) -> str:
         calls["ensure_backend"] = server
-        return "https://example.databricksapps.com"
+        return "https://chat.example.test"
 
     def _fake_via_daemon(
         agent_path: str, base_url: str, tool_handler: object, **kwargs: object
@@ -1027,14 +1188,14 @@ def test_run_chat_with_server_url_routes_through_daemon(
     run_chat(
         target=str(agent_yaml),
         client_tools=None,
-        server_url="https://example.databricksapps.com",
+        server_url="https://chat.example.test",
         prompt="say hi",
     )
 
-    assert calls["ensure_backend"] == "https://example.databricksapps.com"
+    assert calls["ensure_backend"] == "https://chat.example.test"
     via = calls["via_daemon"]
     assert isinstance(via, dict)
-    assert via["base_url"] == "https://example.databricksapps.com"
+    assert via["base_url"] == "https://chat.example.test"
     assert via["agent_path"] == str(agent_yaml)
     assert via["initial_message"] == "say hi"
     assert via["fork_session_id"] is None
@@ -1103,7 +1264,7 @@ def test_chat_via_daemon_uses_directory_bundle_for_root_config_yaml(
 
     _chat_via_daemon(
         str(config_yaml),
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         None,
         overrides=ChatOverrides(),
     )
@@ -1306,9 +1467,7 @@ def test_chat_via_daemon_hands_daemon_runner_to_chat_with_server(
     ``runner_recover=None`` (no CLI-side restart).
     """
     agent_yaml = tmp_path / "hello.yaml"
-    agent_yaml.write_text(
-        "name: hello\nprompt: Say hi.\nexecutor:\n  model: databricks-gpt-test-model\n"
-    )
+    agent_yaml.write_text("name: hello\nprompt: Say hi.\nexecutor:\n  model: gpt-test-model\n")
     captured: dict[str, object] = {}
 
     async def _fake_prepare(**kwargs: object) -> _DaemonChatSession:
@@ -1349,7 +1508,7 @@ def test_chat_via_daemon_hands_daemon_runner_to_chat_with_server(
 
     _chat_via_daemon(
         str(agent_yaml),
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         None,
         overrides=ChatOverrides(),
         initial_message="say hi",
@@ -1407,9 +1566,7 @@ def test_one_shot_run_stops_its_session(
     subtree — alive until the runner's own idle self-exit.
     """
     agent_yaml = tmp_path / "hello.yaml"
-    agent_yaml.write_text(
-        "name: hello\nprompt: Say hi.\nexecutor:\n  model: databricks-gpt-test-model\n"
-    )
+    agent_yaml.write_text("name: hello\nprompt: Say hi.\nexecutor:\n  model: gpt-test-model\n")
     stopped: list[dict[str, object]] = []
     _wire_daemon_chat_stubs(monkeypatch)
     monkeypatch.setattr(
@@ -1419,7 +1576,7 @@ def test_one_shot_run_stops_its_session(
 
     _chat_via_daemon(
         str(agent_yaml),
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         None,
         overrides=ChatOverrides(),
         initial_message="say hi",
@@ -1427,7 +1584,7 @@ def test_one_shot_run_stops_its_session(
 
     assert stopped == [
         {
-            "base_url": "https://example.databricksapps.com",
+            "base_url": "https://chat.example.test",
             "session_id": "conv_oneshot",
         }
     ]
@@ -1442,9 +1599,7 @@ def test_interactive_run_leaves_its_session_online(
     Stopping it would kill the runner a user reattaches to with ``--continue``.
     """
     agent_yaml = tmp_path / "hello.yaml"
-    agent_yaml.write_text(
-        "name: hello\nprompt: Say hi.\nexecutor:\n  model: databricks-gpt-test-model\n"
-    )
+    agent_yaml.write_text("name: hello\nprompt: Say hi.\nexecutor:\n  model: gpt-test-model\n")
     stopped: list[dict[str, object]] = []
     _wire_daemon_chat_stubs(monkeypatch)
     monkeypatch.setattr(
@@ -1454,7 +1609,7 @@ def test_interactive_run_leaves_its_session_online(
 
     _chat_via_daemon(
         str(agent_yaml),
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         None,
         overrides=ChatOverrides(),
     )
@@ -1468,9 +1623,7 @@ def test_one_shot_teardown_failure_does_not_fail_the_run(
 ) -> None:
     """A stop that the server rejects must not fail an already-finished run."""
     agent_yaml = tmp_path / "hello.yaml"
-    agent_yaml.write_text(
-        "name: hello\nprompt: Say hi.\nexecutor:\n  model: databricks-gpt-test-model\n"
-    )
+    agent_yaml.write_text("name: hello\nprompt: Say hi.\nexecutor:\n  model: gpt-test-model\n")
 
     def _explode(**_kwargs: object) -> None:
         raise click.ClickException("server said no")
@@ -1480,7 +1633,7 @@ def test_one_shot_teardown_failure_does_not_fail_the_run(
 
     _chat_via_daemon(
         str(agent_yaml),
-        "https://example.databricksapps.com",
+        "https://chat.example.test",
         None,
         overrides=ChatOverrides(),
         initial_message="say hi",
@@ -1564,7 +1717,7 @@ def test_prepare_chat_session_via_daemon_creates_fresh_and_launches(
 
     prepared = asyncio.run(
         _prepare_chat_session_via_daemon(
-            base_url="https://example.databricksapps.com",
+            base_url="https://chat.example.test",
             headers={},
             auth=None,
             host_id="host_x",
@@ -1596,7 +1749,7 @@ def test_prepare_chat_session_via_daemon_resume_skips_create(
 
     prepared = asyncio.run(
         _prepare_chat_session_via_daemon(
-            base_url="https://example.databricksapps.com",
+            base_url="https://chat.example.test",
             headers={},
             auth=None,
             host_id="host_x",
@@ -1635,7 +1788,7 @@ def test_prepare_chat_session_via_daemon_binds_runner_to_clear_stopped_marker(
 
     asyncio.run(
         _prepare_chat_session_via_daemon(
-            base_url="https://example.databricksapps.com",
+            base_url="https://chat.example.test",
             headers={},
             auth=None,
             host_id="host_x",
@@ -1661,7 +1814,7 @@ def test_prepare_chat_session_via_daemon_fork_wins_over_resume(
 
     prepared = asyncio.run(
         _prepare_chat_session_via_daemon(
-            base_url="https://example.databricksapps.com",
+            base_url="https://chat.example.test",
             headers={},
             auth=None,
             host_id="host_x",
@@ -1686,8 +1839,10 @@ def test_prepare_chat_session_via_daemon_fork_wins_over_resume(
     assert launch["session_id"] == "conv_forked"
 
 
+@pytest.mark.parametrize("status", [401, 403, 405])
 def test_prepare_chat_session_via_daemon_reports_create_failure_as_click_error(
     monkeypatch: pytest.MonkeyPatch,
+    status: int,
 ) -> None:
     """A failed session create is a ``ClickException`` naming the server URL.
 
@@ -1700,14 +1855,14 @@ def test_prepare_chat_session_via_daemon_reports_create_failure_as_click_error(
     _patch_daemon_launch(monkeypatch, captured)
 
     async def _boom(_self: object, _bundle: bytes, *, filename: str, workspace: str) -> object:
-        raise ClientTriuneError({"detail": "Method Not Allowed"}, 405, "")
+        raise ClientTriuneError("private response body", status, "")
 
     monkeypatch.setattr(_FakeSessionsApi, "create", _boom)
 
     with pytest.raises(click.ClickException) as excinfo:
         asyncio.run(
             _prepare_chat_session_via_daemon(
-                base_url="https://example.databricks.com/triune",
+                base_url="https://example.test/triune",
                 headers={},
                 auth=None,
                 host_id="host_x",
@@ -1718,8 +1873,16 @@ def test_prepare_chat_session_via_daemon_reports_create_failure_as_click_error(
             )
         )
 
-    # The URL is what tells the user their server target is wrong.
-    assert "https://example.databricks.com/triune" in str(excinfo.value)
+    detail = str(excinfo.value)
+    if status in {401, 403}:
+        assert "private response body" not in detail
+        assert suppresses_recovery_hint(excinfo.value)
+    if status == 401:
+        assert "triune login https://example.test/triune" in detail
+    elif status == 403:
+        assert "ask the server administrator" in detail
+    else:
+        assert "https://example.test/triune" in detail
     # No runner is launched for a session that was never created.
     assert "launch" not in captured
 
@@ -1739,7 +1902,7 @@ def test_prepare_chat_session_via_daemon_reports_create_failure_as_click_error(
         # A local server that stopped — the user restarts it.
         ("http://127.0.0.1:6767", "triune stop"),
         # A remote target — the URL, the network, or a proxy is at fault.
-        ("https://example.databricksapps.com", "proxy"),
+        ("https://chat.example.test", "proxy"),
     ],
 )
 def test_prepare_chat_session_via_daemon_reports_unreachable_server_as_click_error(
@@ -1803,7 +1966,7 @@ def test_prepare_chat_session_via_daemon_reports_unreachable_server_as_click_err
         # A local server that stopped — the user restarts it.
         ("http://127.0.0.1:6767", "triune stop"),
         # A remote target — the URL, the network, or a proxy is at fault.
-        ("https://example.databricksapps.com", "proxy"),
+        ("https://chat.example.test", "proxy"),
     ],
 )
 def test_pick_agent_reports_unreachable_server_as_click_error(
@@ -2280,7 +2443,7 @@ def test_pick_agent_menu_accepts_a_name_or_index(
 @pytest.mark.parametrize(
     ("status", "expected_hint"),
     [
-        (401, "Sign in with `triune login https://example.databricks.com/triune`"),
+        (401, "Sign in with `triune login https://example.test/triune`"),
         (403, "ask the server administrator to grant access"),
         (404, None),
         (500, None),
@@ -2296,7 +2459,7 @@ def test_pick_agent_reports_a_failed_listing_as_a_cli_error(
 ) -> None:
     """Catalog errors retain HTTP context and offer status-specific recovery."""
     failing_route = "/v1/agents"
-    server_url = "https://example.databricks.com/api/2.0/triune"
+    server_url = "https://example.test/triune"
 
     def _get(url: str, **_kwargs: object) -> SimpleNamespace:
         assert url.endswith(failing_route)
@@ -2316,8 +2479,7 @@ def test_pick_agent_reports_a_failed_listing_as_a_cli_error(
     message = str(excinfo.value)
     assert "Agent discovery failed" in message
     assert failing_route in message and f"HTTP {status}" in message
-    assert "https://example.databricks.com/triune" in message
-    assert "/api/2.0/triune" not in message
+    assert "https://example.test/triune" in message
     if expected_hint is not None:
         assert expected_hint in message
     if status != 401:
@@ -2458,7 +2620,7 @@ async def test_query_sessions_once_without_online_runner_is_a_cli_error() -> Non
 def test_default_cli_model_resolves_catalog_when_env_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An unconfigured ad-hoc run resolves its Databricks catalog default."""
+    """An unconfigured ad-hoc run resolves its OpenAI-family catalog default."""
     monkeypatch.delenv("TRIUNE_MODEL", raising=False)
     calls: list[tuple[str, str | None]] = []
 
@@ -2469,7 +2631,7 @@ def test_default_cli_model_resolves_catalog_when_env_unset(
     monkeypatch.setattr(chat_module, "resolve_catalog_model", _resolve)
 
     assert _default_cli_model() == "catalog-default"
-    assert calls == [("databricks", "openai")]
+    assert calls == [("openai", "openai")]
 
 
 def test_default_cli_model_fails_clearly_without_catalog(
@@ -2496,15 +2658,15 @@ def test_default_cli_model_honors_triune_model_env_var(
 
     What this proves: the env-var override fires without consulting discovery.
     """
-    monkeypatch.setenv("TRIUNE_MODEL", "databricks-claude-sonnet-4-6")
-    assert _default_cli_model() == "databricks-claude-sonnet-4-6"
+    monkeypatch.setenv("TRIUNE_MODEL", "claude-sonnet-4-6")
+    assert _default_cli_model() == "claude-sonnet-4-6"
 
 
 def test_apply_overrides_uses_env_var_when_yaml_has_no_model_or_harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A harness-less YAML receives the explicit environment model."""
-    monkeypatch.setenv("TRIUNE_MODEL", "databricks-claude-sonnet-4-6")
+    monkeypatch.setenv("TRIUNE_MODEL", "claude-sonnet-4-6")
     raw: dict[str, object] = {"name": "ad_hoc", "prompt": "hi"}
 
     _apply_overrides_to_raw(raw, ChatOverrides())
@@ -2515,8 +2677,8 @@ def test_apply_overrides_uses_env_var_when_yaml_has_no_model_or_harness(
         f"got {executor!r}. If this is missing, the YAML mutation logic "
         f"regressed before the env-var fallback path was reached."
     )
-    assert executor.get("model") == "databricks-claude-sonnet-4-6", (
-        f"Expected env-var override 'databricks-claude-sonnet-4-6' to "
+    assert executor.get("model") == "claude-sonnet-4-6", (
+        f"Expected env-var override 'claude-sonnet-4-6' to "
         f"land in executor.model; got {executor.get('model')!r}."
     )
 
@@ -2723,13 +2885,13 @@ def test_apply_overrides_harness_and_model_together_for_spec_version_bundle() ->
         "executor": {"type": "triune", "config": {"harness": "claude-sdk"}},
     }
 
-    _apply_overrides_to_raw(raw, ChatOverrides(harness="pi", model="databricks-claude-sonnet-4-6"))
+    _apply_overrides_to_raw(raw, ChatOverrides(harness="pi", model="claude-sonnet-4-6"))
 
     executor = raw["executor"]
     assert isinstance(executor, dict)
     assert executor["config"]["harness"] == "pi"
     # The bundle parser reads model from the FLAT executor.model key.
-    assert executor["model"] == "databricks-claude-sonnet-4-6"
+    assert executor["model"] == "claude-sonnet-4-6"
 
 
 def test_apply_overrides_harness_only_clears_pinned_model() -> None:
@@ -2860,7 +3022,7 @@ def test_apply_overrides_skips_default_when_yaml_declares_harness(
     A YAML that declares ``executor.harness`` but no model
     must NOT have the env var injected — the harness picks its
     own default model and pairing it with the gpt-5-4 default
-    breaks Databricks FM API calls.
+    breaks model-specific API calls.
 
     What this proves: the ``"harness" not in executor_block``
     guard is intact. If this fails (executor.model becomes
@@ -2904,13 +3066,13 @@ def test_materialize_override_bundle_bakes_env_var_into_yaml(
     ``mkdtemp`` → ``yaml.safe_load`` → ``_apply_overrides_to_raw``
     → ``yaml.safe_dump`` round-trip and lands as a real,
     on-disk override the triune server reads. If the
-    written YAML has ``model: databricks-gpt-5-4``, the env-var
+    written YAML has ``model: gpt-5-4``, the env-var
     fallback regressed somewhere in the materialization
     pipeline.
     """
     import yaml as _yaml
 
-    monkeypatch.setenv("TRIUNE_MODEL", "databricks-claude-sonnet-4-6")
+    monkeypatch.setenv("TRIUNE_MODEL", "claude-sonnet-4-6")
 
     src = tmp_path / "ad_hoc.yaml"
     src.write_text("name: ad_hoc\nprompt: hi\n")
@@ -2929,11 +3091,11 @@ def test_materialize_override_bundle_bakes_env_var_into_yaml(
         )
 
         rewritten = _yaml.safe_load(materialized.read_text())
-        assert rewritten["executor"]["model"] == "databricks-claude-sonnet-4-6", (
+        assert rewritten["executor"]["model"] == "claude-sonnet-4-6", (
             f"Materialized YAML's executor.model is "
             f"{rewritten['executor'].get('model')!r}; expected the env-var "
-            f"override 'databricks-claude-sonnet-4-6'. If this is "
-            f"'databricks-gpt-5-4', the env-var read isn't surviving the "
+            f"override 'claude-sonnet-4-6'. If this is "
+            f"'gpt-5-4', the env-var read isn't surviving the "
             f"materialization round-trip."
         )
     finally:
@@ -2950,7 +3112,7 @@ def test_nested_config_harness_skips_ad_hoc_model_fallback(
     not trigger ad-hoc model resolution — this is the polly shape
     (``examples/polly/config.yaml`` run as a file).
 
-    Regression guard for the ``databricks-gpt-5-4`` injection: before
+    Regression guard for the ``gpt-5-4`` injection: before
     ``_spec_declares_harness_or_model`` looked under ``config``, an unpinned
     polly loaded as a single file got force-fed the GPT ad-hoc default,
     which the claude-sdk harness can't speak. With the nested-harness check,
@@ -2976,7 +3138,7 @@ def test_nested_config_harness_skips_ad_hoc_model_fallback(
             "unchanged for a nested executor.config.harness spec, but it "
             "rewrote the bundle — the ad-hoc-model fallback fired because "
             "_spec_declares_harness_or_model didn't recognize the nested "
-            "harness. An unpinned polly would get databricks-gpt-5-4."
+            "harness. An unpinned polly would get gpt-5-4."
         )
     finally:
         if materialized != src:
@@ -2995,19 +3157,19 @@ def test_apply_overrides_skips_default_for_nested_harness(
     executor_block`` check. Debbie declares its harness as
     ``executor.config.harness`` (claude-sdk), so the top-level
     ``executor`` block has no ``harness`` key and the GPT default
-    (``databricks-gpt-5-4``) was force-fed onto the claude-sdk
+    (``gpt-5-4``) was force-fed onto the claude-sdk
     brain — which then sent ``anthropic/v1/messages`` to a GPT gateway
     endpoint and got a 400.
 
     What this proves: the fallback consults
     ``_spec_declares_harness_or_model`` (which recognizes the nested
     harness), so no ``executor.model`` is injected. If this fails
-    (``executor.model`` becomes ``databricks-gpt-5-4``), the shallow guard
+    (``executor.model`` becomes ``gpt-5-4``), the shallow guard
     regressed and the claude-sdk brain is mispaired with a GPT model.
     """
     # Even with the env-var default in play, the nested harness must
     # suppress the fallback entirely.
-    monkeypatch.setenv("TRIUNE_MODEL", "databricks-gpt-5-4")
+    monkeypatch.setenv("TRIUNE_MODEL", "gpt-5-4")
     raw: dict[str, object] = {
         "spec_version": 1,
         "name": "debby",
@@ -3024,7 +3186,7 @@ def test_apply_overrides_skips_default_for_nested_harness(
         f"executor.config.harness spec, but got {executor.get('model')!r}. "
         f"The ad-hoc fallback fired despite a declared (nested) harness — "
         f"this is the Debby regression where the claude-sdk brain got "
-        f"force-fed databricks-gpt-5-4."
+        f"force-fed gpt-5-4."
     )
 
 
@@ -3041,14 +3203,14 @@ def test_materialize_directory_bundle_with_override_keeps_nested_harness_unpinne
     ``_apply_overrides_to_raw`` → ``yaml.safe_dump`` pipeline.
     ``--system-prompt`` forces materialization (any override does), and
     before the fix the rewritten ``config.yaml`` got
-    ``executor.model: databricks-gpt-5-4`` baked in — which the claude-sdk
+    ``executor.model: gpt-5-4`` baked in — which the claude-sdk
     harness then routed to the Anthropic gateway, producing the 400 the
     user saw.
 
     What this proves: the rewritten bundle preserves the nested harness
-    and injects no model, so downstream provider/ucode resolution picks
-    the correct ``databricks-claude-*`` model. If ``executor.model``
-    appears (especially ``databricks-gpt-5-4``), the directory override
+    and injects no model, so downstream provider resolution picks
+    the correct ``claude-*`` model. If ``executor.model``
+    appears (especially ``gpt-5-4``), the directory override
     path regressed.
     """
     import yaml as _yaml
@@ -3058,7 +3220,7 @@ def test_materialize_directory_bundle_with_override_keeps_nested_harness_unpinne
     # The env-var default would be the injected value if the fallback
     # wrongly fired — set it to the exact bad model to make a regression
     # unmistakable.
-    monkeypatch.setenv("TRIUNE_MODEL", "databricks-gpt-5-4")
+    monkeypatch.setenv("TRIUNE_MODEL", "gpt-5-4")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     agent_dir = tmp_path / "debby"
@@ -3086,11 +3248,11 @@ def test_materialize_directory_bundle_with_override_keeps_nested_harness_unpinne
         # The nested harness survives the round-trip unchanged.
         assert executor["config"]["harness"] == "claude-sdk", executor
         # The crux: no model is pinned, so the claude-sdk harness resolves a
-        # Claude model via ucode/provider instead of the GPT ad-hoc default.
+        # Claude model via the selected provider instead of the GPT ad-hoc default.
         assert "model" not in executor, (
             f"Materialized debby config pinned executor.model="
             f"{executor.get('model')!r}; expected none. A GPT model here "
-            f"(databricks-gpt-5-4) is the regression that sent "
+            f"(gpt-5-4) is the regression that sent "
             f"anthropic/v1/messages to a GPT gateway endpoint."
         )
     finally:
@@ -3287,7 +3449,7 @@ def test_materialize_override_bundle_bakes_openai_env_auth_for_daemon_runner(
 
     materialized = _materialize_override_bundle(
         src,
-        ChatOverrides(harness="openai-agents", model="databricks-gpt-5-4-mini"),
+        ChatOverrides(harness="openai-agents", model="gpt-5-4-mini"),
     )
 
     try:
@@ -3333,7 +3495,7 @@ def test_materialize_override_bundle_adds_openai_env_auth_for_directory_without_
         "instructions: hi\n"
         "executor:\n"
         "  harness: openai-agents\n"
-        "  model: databricks-gpt-5-4-mini\n"
+        "  model: gpt-5-4-mini\n"
     )
 
     materialized = _materialize_override_bundle(agent_dir, ChatOverrides())
@@ -3369,7 +3531,7 @@ def test_cleanup_materialized_override_bundle_removes_temp_credentials(
 
     materialized = _materialize_override_bundle(
         src,
-        ChatOverrides(harness="openai-agents", model="databricks-gpt-5-4-mini"),
+        ChatOverrides(harness="openai-agents", model="gpt-5-4-mini"),
     )
     tempdir = materialized.parent
     try:
@@ -3461,121 +3623,36 @@ def test_apply_overrides_keeps_explicit_openai_auth(
 
 
 def test_remote_headers_prefers_explicit_remote_token_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Explicit remote bearer env var wins over ambient Databricks credentials."""
     monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "env-token")
-    monkeypatch.setattr(
-        chat_module,
-        "_read_databrickscfg",
-        lambda _profile: DatabricksCredentials(host="https://x", token="ambient-token"),
-    )
-
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_a, **_kw: pytest.fail("unexpected"))
     assert _remote_headers(server_url="https://srv.example.com", host_id=None) == {
         "Authorization": "Bearer env-token"
     }
 
 
-def test_remote_headers_falls_back_to_ambient_databricks_creds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No env token + no stored login record → ambient Databricks credentials.
+def test_remote_headers_do_not_use_another_server_login(monkeypatch, tmp_path) -> None:
+    from triune.cli_auth import store_token
 
-    Bottom of the resolution chain: with ``TRIUNE_REMOTE_AUTH_TOKEN``
-    unset, no stored OIDC token, and no stored Databricks Apps pointer
-    record for the server, ``_remote_headers`` must fall back to
-    ``_read_databrickscfg(None)`` (the SDK's ambient resolution — no
-    profile is threaded anymore) and put its token in the bearer header.
-    """
     monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(chat_module, "_stored_databricks_record_token", lambda _url: None)
-    read_calls: list[object] = []
-
-    def _fake_read(profile: object) -> DatabricksCredentials:
-        """Record the profile argument and return ambient creds."""
-        read_calls.append(profile)
-        return DatabricksCredentials(host="https://workspace", token="ambient-token")
-
-    monkeypatch.setattr(chat_module, "_read_databrickscfg", _fake_read)
-
-    headers = _remote_headers(server_url="https://srv.example.com", host_id=None)
-
-    # The ambient token reached the Authorization header.
-    assert headers == {"Authorization": "Bearer ambient-token"}
-    # Ambient resolution: exactly one lookup, with no profile threaded
-    # (None) — a non-None value here means profile plumbing came back.
-    assert read_calls == [None]
-
-
-def test_remote_headers_adds_org_id_header(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A recorded ?o= selector rides every ad-hoc request.
-
-    These probes (session info, agent pick, runner status, native
-    forwarders) carry no httpx Auth, so the workspace-routing header must be
-    added here or the request routes to the account. It accompanies
-    whichever bearer the resolution chain produced.
-    """
-    monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(chat_module, "_stored_databricks_record_token", lambda _url: "rec-tok")
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: "4000000000000040")
-
-    headers = _remote_headers(
-        server_url="https://acme.databricks.com/api/2.0/triune", host_id=None
-    )
-
-    assert headers == {
-        "Authorization": "Bearer rec-tok",
-        "X-Databricks-Org-Id": "4000000000000040",
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "logins.json")
+    store_token("https://chat.example.test/team", token="session", user_id="alice", expires_at=4e9)
+    assert _remote_headers("https://chat.example.test/other", host_id=None) == {}
+    assert _remote_headers("https://chat.example.test/team", host_id=None) == {
+        "Authorization": "Bearer session"
     }
 
 
-def test_remote_headers_omits_org_when_no_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No recorded ?o= selector → the request URL/headers carry no org header.
+def test_remote_headers_require_host_routing_opt_in(monkeypatch) -> None:
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
 
-    Guards the "unchanged when nothing recorded" claim: a single-workspace
-    or Databricks Apps server (no stored org id) must produce only the
-    bearer, so the runtime replay never appends a routing header where none
-    was recorded.
-    """
-    monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(chat_module, "_stored_databricks_record_token", lambda _url: "rec-tok")
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
-
-    headers = _remote_headers(
-        server_url="https://single.databricks.com/api/2.0/triune", host_id=None
-    )
-
-    assert headers == {"Authorization": "Bearer rec-tok"}
-    assert "X-Databricks-Org-Id" not in headers
-
-
-def test_remote_headers_keys_by_host_id_on_workspace_mount(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A host_id rides as the slice-key header on a host-sharded mount.
-
-    The native attach WebSocket handshake (claude / codex / antigravity) and
-    its reconnects build their headers here, so the host_id must surface as the
-    routing header to reach the replica holding the runner's tunnel. It is
-    emitted only on a host-sharded mount; no host_id, or an unsharded server,
-    sends none.
-    """
-    monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(chat_module, "_stored_databricks_record_token", lambda _url: "rec-tok")
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: None)
-
-    mount = "https://acme.databricks.com/api/2.0/triune"
-    assert (
-        _remote_headers(server_url=mount, host_id="host_abc")["X-Triune-Slice-Key"] == "host_abc"
-    )
-    # No host_id → no slice-key header on the same mount.
-    assert "X-Triune-Slice-Key" not in _remote_headers(server_url=mount, host_id=None)
-    # Unsharded server → no slice-key header even with a host_id.
-    assert "X-Triune-Slice-Key" not in _remote_headers(
-        server_url="http://127.0.0.1:6767", host_id="host_abc"
-    )
+    server = "https://chat.example.test/prefix"
+    monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "session")
+    assert TRIUNE_SLICE_KEY_HEADER not in _remote_headers(server, host_id="some-host")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    assert _remote_headers(server, host_id="some-host") == {
+        TRIUNE_SLICE_KEY_HEADER: "some-host",
+        "Authorization": "Bearer session",
+    }
 
 
 def test_server_headers_do_not_encode_runner_affinity() -> None:
@@ -3590,10 +3667,7 @@ def test_run_chat_remote_dispatches_without_profile_plumbing(
 ) -> None:
     """A remote URL target dispatches to ``_chat_with_server`` with no profile.
 
-    The ``--profile`` flag is gone: remote auth resolves from env token /
-    stored login / ambient Databricks credentials inside the server-client
-    helpers. ``run_chat`` must hand the remote path only its remaining
-    kwargs — a stray ``profile`` kwarg here means the plumbing came back.
+    Remote authentication uses an explicit token or the selected server’s login.
     """
     captured: dict[str, object] = {}
 
@@ -3610,13 +3684,13 @@ def test_run_chat_remote_dispatches_without_profile_plumbing(
     monkeypatch.setattr(chat_module, "_chat_with_server", _fake_chat_with_server)
 
     run_chat(
-        target="https://example.databricksapps.com",
+        target="https://chat.example.test",
         client_tools=None,
         prompt="hello",
         resume_conversation_id="conv_123",
     )
 
-    assert captured["server_url"] == "https://example.databricksapps.com"
+    assert captured["server_url"] == "https://chat.example.test"
     assert captured["tool_handler"] is None
     kwargs = captured["kwargs"]
     assert isinstance(kwargs, dict)
@@ -3721,9 +3795,9 @@ def test_run_chat_remote_still_rejects_model_harness_and_system_prompt() -> None
     """Remote mode rejects local-only overrides like --model."""
     with pytest.raises(click.ClickException) as excinfo:
         run_chat(
-            target="https://example.databricksapps.com",
+            target="https://chat.example.test",
             client_tools=None,
-            model="databricks-gpt-5-4",
+            model="gpt-5-4",
         )
 
     assert "--harness / --model / --system-prompt only apply to local" in excinfo.value.message
@@ -4033,7 +4107,7 @@ def _first_auth_header(auth: httpx.Auth, url: str) -> str | None:
     ``Authorization`` header it set (without sending a response).
 
     :param auth: The auth instance under test.
-    :param url: Request URL, e.g. ``"https://ex.databricks.com/v1/x"``.
+    :param url: Request URL, e.g. ``"https://chat.example.test/v1/x"``.
     :returns: The Authorization header value, or ``None`` if unset.
     """
     flow = auth.auth_flow(httpx.Request("GET", url))
@@ -4042,145 +4116,69 @@ def _first_auth_header(auth: httpx.Auth, url: str) -> str | None:
     return request.headers.get("Authorization")
 
 
-def test_databricks_token_auth_resolves_sdk_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    ``_DatabricksTokenAuth`` resolves Databricks SDK auth ONCE and reuses it
-    across requests, instead of rebuilding ``Config`` + shelling out to the
-    Databricks CLI per request.
+def test_server_auth_tracks_session_rotation_and_logout(tmp_path, monkeypatch) -> None:
+    from triune.cli_auth import clear_token, store_token
 
-    Regression guard for the per-request auth tax on the long-lived
-    transcript-forwarder client (the web-UI reply-persist path): if the auth
-    regresses to per-request resolution, ``resolve_calls`` jumps from 1 to
-    the number of requests and this fails.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    import triune.inner.databricks_executor as dbx
-
-    class _CountingConfig:
-        """Config double whose authenticate() counts calls."""
-
-        def __init__(self) -> None:
-            self.authenticate_calls = 0
-
-        def authenticate(self) -> dict[str, str]:
-            self.authenticate_calls += 1
-            return {"Authorization": "Bearer tok-xyz"}
-
-    cfg = _CountingConfig()
-    resolve_calls = {"n": 0}
-
-    def _fake_resolve(
-        profile: str | None = None, *, host: str | None = None
-    ) -> tuple[object, str]:
-        """Stand in for _resolve_databricks_auth; counts resolutions."""
-        resolve_calls["n"] += 1
-        # No stored pointer record (load_databricks_workspace_host → None)
-        # means ambient SDK resolution: neither a profile nor a host is
-        # threaded into the resolver anymore.
-        assert profile is None and host is None, (profile, host)
-        return dbx._DatabricksBearerAuth(cfg, profile_name=None), "https://ex.databricks.com"
-
-    monkeypatch.setattr(dbx, "_resolve_databricks_auth", _fake_resolve)
-    monkeypatch.delenv(chat_module._REMOTE_AUTH_TOKEN_ENV, raising=False)  # skip static path
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)  # skip OIDC path
-    # No Databricks Apps pointer record stored for this server → the auth
-    # falls through to ambient SDK resolution rather than host-keyed lookup.
-    monkeypatch.setattr("triune.cli_auth.load_databricks_workspace_host", lambda _url: None)
-
-    auth = chat_module._DatabricksTokenAuth(server_url="https://ex.databricks.com")
-
-    headers = [_first_auth_header(auth, "https://ex.databricks.com/v1/x") for _ in range(4)]
-
-    # Every request gets the bearer from the reused SDK auth.
-    assert headers == ["Bearer tok-xyz"] * 4
-    # THE FIX: SDK auth resolved exactly once across 4 requests. A value > 1
-    # means per-request resolution (the per-request Databricks CLI auth tax)
-    # has regressed on the forwarder client.
-    assert resolve_calls["n"] == 1, (
-        f"_resolve_databricks_auth called {resolve_calls['n']}x; expected 1 "
-        f"(resolve-once-and-cache)."
-    )
-    # authenticate() runs per request (4) — cheap in-memory SDK cache hits,
-    # NOT CLI shell-outs. That's the behavior the fix preserves.
-    assert cfg.authenticate_calls == 4
+    monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "logins.json")
+    base = "https://chat.example.test/team"
+    assert chat_module._server_auth(base, session_id=None) is None
+    store_token(base, token="initial", user_id="owner", expires_at=4e9)
+    auth = chat_module._server_auth(base, session_id=None)
+    assert auth is not None
+    assert _first_auth_header(auth, base + "/v1/me") == "Bearer initial"
+    store_token(base, token="replacement", user_id="owner", expires_at=4e9)
+    assert _first_auth_header(auth, base + "/v1/me") == "Bearer replacement"
+    clear_token(base)
+    assert _first_auth_header(auth, base + "/v1/me") is None
 
 
-def test_databricks_token_auth_re_resolves_when_reused_sdk_auth_goes_stale(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The client replaces stale SDK auth before retrying a mint."""
-    import triune.inner.databricks_executor as dbx
-
-    class _Cfg:
-        def __init__(self, token: str) -> None:
-            self.token = token
-            self.stale = False
-
-        def authenticate(self) -> dict[str, str]:
-            if self.stale:
-                raise FileNotFoundError("baked CLI binary path was deleted")
-            return {"Authorization": f"Bearer {self.token}"}
-
-    cfgs: list[_Cfg] = []
-
-    def _fake_resolve(
-        profile: str | None = None, *, host: str | None = None
-    ) -> tuple[object, str]:
-        cfgs.append(_Cfg(f"tok-{len(cfgs) + 1}"))
-        return dbx._DatabricksBearerAuth(cfgs[-1], profile_name=None), "https://ex.databricks.com"
-
-    monkeypatch.setattr(dbx, "_resolve_databricks_auth", _fake_resolve)
-    monkeypatch.delenv(chat_module._REMOTE_AUTH_TOKEN_ENV, raising=False)  # skip static path
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)  # skip OIDC path
-    monkeypatch.setattr("triune.cli_auth.load_databricks_workspace_host", lambda _url: None)
-
-    auth = chat_module._DatabricksTokenAuth(server_url="https://ex.databricks.com")
-
-    assert _first_auth_header(auth, "https://ex.databricks.com/v1/x") == "Bearer tok-1"
-
-    cfgs[0].stale = True
-
-    assert _first_auth_header(auth, "https://ex.databricks.com/v1/x") == "Bearer tok-2", (
-        "the client kept the stale SDK auth instead of re-resolving, so every "
-        "request after a CLI upgrade goes out unauthenticated"
-    )
-    assert len(cfgs) == 2
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://chat.example.test/teams/v1/me",
+        "https://other.example.test/team/v1/me",
+        "https://chat.example.test:8080/team/v1/me",
+        "http://chat.example.test/team/v1/me",
+    ],
+)
+def test_server_auth_rejects_another_mount(monkeypatch, target) -> None:
+    monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "session")
+    auth = chat_module._ServerTokenAuth("https://chat.example.test/team")
+    with pytest.raises(httpx.RequestError, match="outside"):
+        _first_auth_header(auth, target)
 
 
-def test_databricks_token_auth_sets_org_header(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every SDK-client request carries the workspace-routing header.
+async def test_server_auth_refreshes_and_repins_on_fork(tmp_path, monkeypatch) -> None:
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, store_token
+    from triune.session_host import set_session_host
 
-    The header is set at the top of ``auth_flow`` — independent of which
-    credential branch runs — so the workspace-routing signal rides even when
-    a request carries no bearer.
+    base = "https://chat.example.test/team"
+    monkeypatch.delenv("TRIUNE_REMOTE_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "logins.json")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    set_session_host("original", "first")
+    set_session_host("fork", "second")
+    store_token(base, token="expiring", user_id="alice", expires_at=1, refresh_token="grant")
 
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    monkeypatch.delenv(chat_module._REMOTE_AUTH_TOKEN_ENV, raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr(
-        "triune.cli_auth.databricks_request_headers",
-        lambda _url, *, host_id=None: {"X-Databricks-Org-Id": "4000000000000040"},
-    )
-    # Isolate from real Databricks SDK resolution: the bearer is irrelevant
-    # here — only the routing header is under test.
-    monkeypatch.setattr(chat_module._DatabricksTokenAuth, "_sdk_token", lambda self: None)
+    def renew(url, *, data, timeout, trust_env, follow_redirects):
+        assert trust_env is True and follow_redirects is False
+        assert url == base + "/oauth/token"
+        assert data["refresh_token"] == "grant"
+        return httpx.Response(
+            200, json={"access_token": "fresh", "token_type": "Bearer", "expires_in": 3600}
+        )
 
-    auth = chat_module._DatabricksTokenAuth(
-        server_url="https://acme.databricks.com/api/2.0/triune"
-    )
-    flow = auth.auth_flow(
-        httpx.Request("GET", "https://acme.databricks.com/api/2.0/triune/v1/sessions")
-    )
-    request = next(flow)
-    flow.close()
-
-    assert request.headers["X-Databricks-Org-Id"] == "4000000000000040"
+    monkeypatch.setattr(httpx, "post", renew)
+    auth = chat_module._server_auth(base, session_id="original")
+    assert isinstance(auth, chat_module._ServerTokenAuth)
+    for name, host in [("original", "first"), ("fork", "second")]:
+        auth.pin_session(name)
+        flow = auth.async_auth_flow(httpx.Request("GET", f"{base}/v1/sessions/{name}/events"))
+        req = await anext(flow)
+        await flow.aclose()
+        assert req.headers["Authorization"] == "Bearer fresh"
+        assert req.headers[TRIUNE_SLICE_KEY_HEADER] == host
 
 
 # ── _spec_used_families (startup-header creds line) ──────
@@ -4401,7 +4399,7 @@ def test_server_get_keeps_env_proxy_for_remote_targets(
 
     monkeypatch.setattr("triune.chat.httpx.get", _fake_get)
 
-    chat_module._server_get("https://example.databricksapps.com/v1/info", timeout=5.0)
+    chat_module._server_get("https://chat.example.test/v1/info", timeout=5.0)
 
     assert "trust_env" not in seen, (
         f"remote requests must keep httpx's default proxy handling; got kwargs {seen!r}"
@@ -4431,7 +4429,7 @@ def test_prepare_chat_session_via_daemon_reports_unparseable_proxy_env(
     with pytest.raises(click.ClickException) as excinfo:
         asyncio.run(
             _prepare_chat_session_via_daemon(
-                base_url="https://example.databricksapps.com",
+                base_url="https://chat.example.test",
                 headers={},
                 auth=None,
                 host_id="host_x",
@@ -4446,7 +4444,7 @@ def test_prepare_chat_session_via_daemon_reports_unparseable_proxy_env(
     # failure (a substring URL probe here trips CodeQL's url-sanitization rule).
     assert str(excinfo.value) == (
         "Could not connect to the Triune server at "
-        "https://example.databricksapps.com. "
+        "https://chat.example.test. "
         "Check the URL, your network connection, and any HTTP proxy settings. "
         "(the proxy environment could not be parsed: Invalid port: ':')"
     )
@@ -4470,7 +4468,7 @@ def test_pick_agent_reports_unparseable_proxy_env_as_click_error(
     monkeypatch.setattr(chat_module.httpx, "get", _invalid_proxy_env)
 
     with pytest.raises(click.ClickException) as excinfo:
-        _pick_agent("https://example.databricksapps.com")
+        _pick_agent("https://chat.example.test")
 
     # Same actionable message as an unreachable server: check URL/proxy.
     assert "proxy" in str(excinfo.value)
@@ -4498,7 +4496,7 @@ def test_wait_for_remote_runner_surfaces_unparseable_proxy_env(
 
     with pytest.raises(click.ClickException) as excinfo:
         _wait_for_remote_runner(
-            "https://example.databricksapps.com",
+            "https://chat.example.test",
             "runner_remote_test",
             {"Authorization": "Bearer tok-test"},
             proc,
@@ -4622,7 +4620,7 @@ def test_run_attach_uses_session_snapshot_runner_online(
 
     with pytest.raises(click.ClickException, match="no online runner"):
         chat_module.run_attach(
-            base_url="https://app.example.databricksapps.com",
+            base_url="https://app.chat.example.test",
             conversation_id="conv_x",
         )
 
@@ -4672,7 +4670,7 @@ def test_run_attach_does_not_probe_owner_scoped_runner_status(
     monkeypatch.setattr(chat_module, "_chat_with_server", _capture)
 
     chat_module.run_attach(
-        base_url="https://app.example.databricksapps.com",
+        base_url="https://app.chat.example.test",
         conversation_id="conv_shared",
     )
 
@@ -5271,7 +5269,7 @@ def test_env_auth_injection_skipped_when_global_auth_configured(
     """An ambient OPENAI_API_KEY must not be baked over configured auth.
 
     With a global ``auth:`` block (written by ``triune setup``), the
-    user's configured Databricks routing is the explicit choice; baking
+    user's configured API endpoint is the explicit choice; baking
     the shell's env key into the materialized spec as ``executor.auth``
     would silently hijack it — the exact failure mode that produced
     empty openai-agents replies in the e2e REPL suite.
@@ -5281,7 +5279,8 @@ def test_env_auth_injection_skipped_when_global_auth_configured(
     config_home = tmp_path / "config"
     config_home.mkdir()
     (config_home / "config.yaml").write_text(
-        "auth:\n  type: databricks\n  profile: my-ws\n", encoding="utf-8"
+        "auth:\n  type: api_key\n  api_key: configured\n  base_url: https://api.example.test/v1\n",
+        encoding="utf-8",
     )
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
     monkeypatch.setenv("OPENAI_API_KEY", "sk-ambient-shell-key")
@@ -5625,10 +5624,7 @@ async def test_one_shot_host_launch_routes_actual_http_requests(
     _local_host(monkeypatch, "host_local")
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1" if sharded else "0")
     monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host_unrelated")
-    monkeypatch.setattr(chat_module, "_read_databrickscfg", lambda *_args: None)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_args: None)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_workspace_host", lambda *_args: None)
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda *_args: None)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_a, **_kw: None)
     if token:
         monkeypatch.setenv(chat_module._REMOTE_AUTH_TOKEN_ENV, token)
     else:

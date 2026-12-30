@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 
-const SERVER = "https://workspace.cloud.databricks.com/triune?o=123";
+const SERVER = "https://team.example/";
 const tick = () =>
   new Promise((resolve) => {
     setImmediate(resolve);
@@ -15,7 +15,7 @@ const tick = () =>
 
 async function harness(
   t,
-  { cancel = async () => true, search = "", recents = [SERVER], serverNames } = {},
+  { cancel = async () => true, search = "", recents = [SERVER], serverNames, cli } = {},
 ) {
   const dom = new JSDOM(fs.readFileSync(path.join(__dirname, "../setup/index.html"), "utf8"), {
     url: `https://setup.example/${search}`,
@@ -26,6 +26,7 @@ async function harness(
   const cancellations = [];
   let progress;
   dom.window.triuneSetup = {
+    ...(cli && { getCliStatus: async () => cli }),
     getServerUrl: async () => SERVER,
     getManagedServers: async () => [],
     getRecentServers: async () => recents,
@@ -78,6 +79,26 @@ it("provides a full-width 48px window drag region and a clickable settings gear"
   assert.ok(gearMatch, "expected a .gear-btn rule in the setup page styles");
   const gearRule = gearMatch[0];
   assert.match(gearRule, /-webkit-app-region:\s*no-drag/);
+});
+
+it("offers real CLI setup when manual installation is needed", async (t) => {
+  const h = await harness(t, { cli: { installed: false, localLaunchSupported: true } });
+  const local = h.document.getElementById("start-local");
+  assert.equal(h.document.getElementById("local-section").hidden, false);
+  local.click();
+  assert.equal(h.document.getElementById("cli-modal").hidden, false);
+  assert.equal(h.document.getElementById("cli-install").hidden, false);
+  assert.equal(h.document.getElementById("cli-path").disabled, false);
+  assert.equal(h.document.getElementById("cli-modal-new-ux").hidden, true);
+  assert.deepEqual(h.requests, []);
+});
+
+it("keeps direct connection usable without a local launcher", async (t) => {
+  const h = await harness(t, { cli: { installed: false, localLaunchSupported: false } });
+  assert.equal(h.document.getElementById("local-section").hidden, true);
+  h.input.value = "http://localhost:6767/";
+  h.connect.click();
+  assert.equal(h.requests[0].url, h.input.value);
 });
 
 it("shows a concise expiry message without repeating the prefilled server URL", async (t) => {

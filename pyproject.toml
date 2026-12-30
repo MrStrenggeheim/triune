@@ -42,9 +42,9 @@ dependencies = [
     "mcp>=1.0,<2",
     "starlette>=1.0.1,<2",
     "uvicorn[standard]>=0.30,<1",
-    # websockets >=15 asyncio client hangs on macOS before emitting any handshake
-    # bytes; pin below 15 until upstream fixes the regression (see issue #1514).
-    "websockets>=10.4,<15",
+    # The host and runner override the asyncio client's process_redirect hook (13.1+).
+    # Keep the existing macOS handshake compatibility cap (issue #1514).
+    "websockets>=13.1,<15",
     "httpx>=0.27,<1",
     "ftfy>=6.0",
     # Portable zombie-aware PID liveness checks for the host daemon
@@ -65,9 +65,7 @@ dependencies = [
     # uv.lock pins 13.0.0 for its security fixes; the floor stays at 12.2 so
     # installs behind a package-age cooldown mirror still resolve until 13 ages in.
     "pillow>=12.2,<14",
-    # Round-trip (comment/format-preserving) TOML editing of the user's
-    # ~/.codex/config.toml when removing a Databricks provider
-    # (triune/onboarding/ucode_cleanup.py). stdlib tomllib is read-only.
+    # Preserve comments and formatting when updating native CLI profiles.
     "tomlkit>=0.12,<1",
     # triune deps (runtime, spec, server, persistent terminal, etc.).
     "alembic>=1.0,<2",
@@ -154,7 +152,6 @@ cockroachdb = [
 # `all` carries dependencies moved out of the default install that internal
 # CI / dev workflows still exercise.
 all = [
-    "databricks-sdk[sandbox]>=0.153,<1",
     "opentelemetry-sdk>=1.20,<2",
     "opentelemetry-exporter-otlp-proto-grpc>=1.20,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.20,<2",
@@ -293,36 +290,9 @@ nimble = ["nimble-python>=1.2.0,<2"]
 slack = [
     "triune-slack==0.2.0",
 ]
-# PostgreSQL storage backend. The server builds a psycopg engine whenever
-# the database URI is Postgres (``TRIUNE_DATABASE_URI=postgresql+psycopg://…``
-# / ``--database-uri``). That is a general-purpose escape hatch — any
-# standalone Postgres deployment needs the driver, not only Databricks — so it
-# gets its own extra rather than being reachable only via `databricks`.
-# ``_create_engine`` raises an actionable "install triune[postgres]" error
-# when the URI is Postgres but this driver is absent.
+# Select the driver that matches the storage URL.
 postgres = ["psycopg[binary]>=3.1,<4"]
-databricks = [
-    # 0.153 is the first SDK with streaming Sandbox command execution; the
-    # `sandbox` extra adds the grpcio it runs over.
-    "databricks-sdk[sandbox]>=0.153,<1",
-    "opentelemetry-distro>=0,<1",
-    # Databricks uses a Postgres control plane (Lakebase); reuse the single
-    # psycopg pin from the `postgres` extra so the two never drift.
-    "triune[postgres]",
-    "pymysql>=1.1,<2",
-    # Databricks-specific MCP servers. Not imported by core Triune
-    # code, so it is opt-in here rather than a default dependency. Floored
-    # at 0.9.0 (the release the lock already resolves): with the old >=0.1.0
-    # floor, a fresh install could satisfy the ai-bridge floor below by
-    # dropping mcp to 0.1.0, which pulls no mlflow/pyarrow at all.
-    "databricks-mcp>=0.9.0",
-    # Floor the transitive databricks-ai-bridge: older releases pull a
-    # databricks-vectorsearch that pins protobuf 5.x (conflicts with our
-    # protobuf>=6), so the resolver backtracks to an ai-bridge that caps
-    # mlflow at 3.2 and pyarrow<22 — and pyarrow 21 has no cp314 wheel, so a
-    # fresh install on Python 3.14 tries (and fails) to build it from source.
-    "databricks-ai-bridge>=0.19",
-]
+mysql = ["pymysql>=1.1,<2"]
 # Load testing (dev/loadtest/). Locust drives the concurrency and the
 # openai-agents harness runs the mocked turns. Opt-in — only load-test users
 # need it.
@@ -429,12 +399,11 @@ default-groups = []
 # own transitive deps at protobuf<7, making them mutually exclusive with
 # `antigravity`. Declaring conflicts lets uv resolve each set in an isolated
 # fork rather than failing the whole lockfile or silently downgrading
-# shared dependencies like databricks-sdk.
+# shared dependencies.
 #   cwsandbox:  protobuf<7 (cwsandbox itself)
 #   modal:      protobuf<7 (modal itself)
 #   lint group: protobuf<7 (grpcio-tools<=1.81.1 requires protobuf<7) — only
 #               conflicts with antigravity, not with cwsandbox/modal
-# `databricks` needs no entry: databricks-sdk>=0.153 accepts protobuf 7.
 conflicts = [
     [{ extra = "antigravity" }, { extra = "cwsandbox" }],
     [{ extra = "antigravity" }, { extra = "modal" }],
@@ -461,10 +430,10 @@ include = ["triune*"]
 [tool.setuptools.package-data]
 "triune.db" = ["alembic.ini"]
 "triune.db.migrations" = ["script.py.mako"]
+"triune.onboarding" = ["agent/AGENTS.md", "agent/config.yaml", "agent/skills/*/SKILL.md"]
 "triune.resources.examples" = ["*.yaml", "*.sh", "debby/**/*", "polly/**/*"]
 "triune.resources.pi" = ["*.cjs"]
-"triune.resources.pi_native" = ["*.js", "*.cjs"]
-"triune.resources.pi_gateway" = ["*.js"]
+"triune.resources.pi_native" = ["triune_pi_native_extension.js", "*.cjs"]
 "triune.resources.scripts" = ["*.sh"]
 # include UI assets in build, plus the static API-only landing page served
 # at "/" when no web UI bundle is present
@@ -477,10 +446,7 @@ include = ["triune*"]
 # both work under auto.
 asyncio_mode = "auto"
 testpaths = ["tests"]
-# tests/e2e, tests/e2e_ui, tests/browser_ui, and tests/e2e_live require
-# credentials and/or extra setup (Databricks profile; npm build + Playwright
-# browsers for the UI suites; a deployed Databricks App URL for the live
-# suite). Opt in via explicit pytest invocation.
+# Browser and live suites require fixtures or external services. Run them explicitly.
 # structlog-config's pytest plugin clobbers unittest's private item._excinfo.
 # Disable it until the plugin stops writing to that attribute.
 addopts = "-p no:structlog_config --ignore=tests/e2e --ignore=tests/e2e_ui --ignore=tests/browser_ui --ignore=tests/e2e_live --ignore=tests/integration"
@@ -507,8 +473,6 @@ timeout_method = "thread"
 pythonpath = [".", "sdks/python-client", "sdks/ui"]
 markers = [
     "live: end-to-end tests requiring real LLM API key (run with --llm-api-key)",
-    "live_app: end-to-end tests requiring a deployed Databricks App server",
-    "databricks: requires the `databricks` extra (psycopg / databricks-sdk). Deselected on the standard lanes via -m 'not databricks'; runs only in the Pytest (databricks) lane, which installs the extra. Use for tests that build a postgresql+psycopg engine or call the Databricks SDK.",
     "model(name, ...): one arg pins this test to that model overriding the suite-wide --model CLI default; multiple args fan the test out across all listed models via indirect parametrize.",
     "model_pinned: opt out of tests/_model_pools.py spreading and retry rotation; literal model strings are used as written.",
     "flaky(reruns=2, reruns_delay=0): rerun a nondeterministic test on failure (pytest-rerunfailures). Use for tests flaky due to timing/scheduling races (e.g. PTY drain timing), NOT real-LLM nondeterminism — those use llm_flaky, which rotates models per attempt.",
@@ -518,7 +482,7 @@ markers = [
     "compat_smoke: core server↔runner and UI↔server protocol boundary test. Must use mock LLM and exercise a cross-component interaction. Selected by the backwards-compat PR gate (-m compat_smoke) for a fast multi-test signal before the full overnight matrix.",
     "min_server_version(version): skip this test when the live server under test is older than `version` (PEP 440 release-tuple comparison, so a `.devN` of X satisfies X). Used by the server-version backwards-compat CI (docs/SERVER_VERSION_COMPAT_CI.md); inert in normal runs where the server is current.",
     "min_runner_version(version): skip this test when the pinned runner/host under test is older than `version` (PEP 440 release-tuple comparison, so a `.devN` of X satisfies X). Used by the runner/host backwards-compat CI (Config 2); inert in normal runs (no TRIUNE_COMPAT_RUNNER_VERSION set).",
-    "mock_only: tests/integration test that only works in mock-LLM mode (no --llm-api-key). Skipped by tests/integration/conftest.py when a real --llm-api-key is supplied (the real-LLM Integration jobs). Use for tests whose mock LLM is scripted with a fixed tool-call sequence — a real LLM cannot reproduce the scripted markers.",
+    "mock_only: always use the local scripted model for this integration test, even when live tests are explicitly enabled.",
     "visual: UI diff visual-regression snapshot (pytest-playwright-visual-snapshot). Runs only in the pinned-runner gate (.github/workflows/ui-snapshot.yml); the main e2e_ui suite excludes it via -m 'not visual' since it runs on the unpinned ubuntu-latest.",
     "workspace_panel_product_default: UI test that must exercise the real collapsed-by-default Workspace panel state instead of the open-panel E2E baseline.",
     "smart_routing: end-to-end Smart Routing CUJ (tests/e2e/routing). Opt-in via TRIUNE_E2E_SMART_ROUTING=1: launches a real triune host plus real claude/codex TUIs against a gateway. The routing service itself is an in-test mock, so no AI-Gateway task_v1 deployment is needed.",
@@ -557,11 +521,9 @@ ignore_errors = true
 line-length = 99
 target-version = "py312"
 # Vendored upstream code — not ours to restyle.
-#  - ``triune/inner/databricks_mcps/google``: Google MCP server source.
 #  - ``assistant-ui/``: assistant-ui.com React/Python suite imported as a
 #    vendored snapshot; tracked upstream, no in-tree edits.
 extend-exclude = [
-    "triune/inner/databricks_mcps/google",
     "assistant-ui",
     # Protobuf-generated code (DO NOT EDIT); not ours to restyle.
     "triune/api/**/*_pb2.py",

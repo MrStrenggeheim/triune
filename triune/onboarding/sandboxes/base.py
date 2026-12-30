@@ -3,15 +3,9 @@
 """
 Provider-agnostic interface for running Triune hosts in remote sandboxes.
 
-A *sandbox launcher* wraps one sandbox provider (Modal,
-Daytona, …) behind the small set of transport / lifecycle primitives that the
-generic bootstrap flow in :mod:`triune.onboarding.sandboxes.bootstrap`
-composes: provision a sandbox, run commands in it, ship files into it, stream
-a PTY-backed process out of it, forward a local port into it, and hold a
-foreground process open. Everything provider-specific (CLI bootstrap, SSH
-quirks, image contents, pip flags) lives behind a :class:`SandboxLauncher`
-implementation; everything provider-agnostic (wheel builds, the in-sandbox
-App OAuth dance, host registration) lives in ``bootstrap``.
+A sandbox launcher supplies provisioning, transport and lifecycle operations.
+The CLI bootstrap uses these to ship wheels and run a foreground host.
+Streaming exec and local port forwarding are optional capabilities.
 
 Injected host config uses the loader's ``TRIUNE_CONFIG_HOME`` resolution,
 atomically replaces its config and ownership-marker files, and removes a
@@ -381,12 +375,6 @@ def render_host_config_write_command(host_config: dict[str, object]) -> str:
 class SandboxCapabilityError(click.ClickException, _sandbox_types.SandboxError):
     """
     Raised when a launcher does not support an optional primitive.
-
-    The only optional primitive today is
-    :meth:`SandboxLauncher.forward_local_port` — providers without a
-    local-to-sandbox forwarding path (e.g. Modal) raise this, and the
-    OAuth flow surfaces the message (which should name the ``--no-auth``
-    escape hatch) to the user.
     """
 
 
@@ -433,11 +421,6 @@ class RemoteProcess(ABC):
     """
     A streaming remote process spawned by
     :meth:`SandboxLauncher.stream_exec`.
-
-    Callers interleave reads of :attr:`lines` with control calls — the
-    OAuth flow reads lines until it finds the verification URL, opens a
-    port forward, then keeps reading the same stream until the process
-    exits.
     """
 
     @property
@@ -616,22 +599,9 @@ class SandboxLifecycle(ABC):
         raise self._capability_error("configure keep-alive")
 
     def forward_capability_error(self) -> SandboxCapabilityError:
-        """
-        Build the error explaining that this provider cannot forward a
-        local port into the sandbox (and therefore cannot run the
-        in-sandbox App OAuth flow).
-
-        Single source for the message: raised both by the default
-        :meth:`forward_local_port` and by the bootstrap's fail-fast
-        check on :attr:`supports_local_port_forward`.
-
-        :returns: The capability error, naming the ``--no-auth`` escape
-            hatch.
-        """
+        """Describe missing local-to-sandbox forwarding support."""
         return SandboxCapabilityError(
-            f"The '{self.provider}' provider cannot forward a local port into the "
-            "sandbox, which the in-sandbox Databricks App auth flow requires — "
-            "use this provider with servers that don't need App auth."
+            f"The '{self.provider}' provider cannot forward a local port into the sandbox."
         )
 
     def forward_local_port(self, sandbox_id: str, port: int) -> AbstractContextManager[None]:
@@ -859,12 +829,10 @@ class SandboxExecTransport(SandboxLifecycle):
         Spawn a command in the sandbox and stream its output line by
         line.
 
-        CLI-bootstrap capability (the in-sandbox OAuth login) —
-        managed-only launchers need not override the raising default.
+        Managed-only launchers need not override the raising default.
 
         :param sandbox_id: Target sandbox.
-        :param command: Shell command to execute remotely, e.g.
-            ``"databricks auth login --host https://… --profile oss"``.
+        :param command: Shell command to execute remotely.
         :param pty: When ``True``, allocate a remote PTY. Required for
             CLIs that suppress output when not attached to a terminal.
         :returns: A handle streaming the process's combined output.
@@ -880,12 +848,12 @@ class SandboxExecTransport(SandboxLifecycle):
         tears the remote process down).
 
         Used to hold ``triune host`` open while the sandbox is
-        registered with the App. CLI-bootstrap capability —
+        registered with the server. CLI-bootstrap capability —
         managed-only launchers need not override the raising default.
 
         :param sandbox_id: Target sandbox.
         :param command: Shell command to execute remotely, e.g.
-            ``"triune host --server https://… --profile oss"``.
+            ``"triune host --server https://example.org/team"``.
         :returns: The remote command's exit code.
         :raises SandboxCapabilityError: When the provider does not
             support foreground execs.
@@ -941,7 +909,7 @@ class SandboxHostLauncher(SandboxLifecycle):
         Per-user connection provider this launcher acts as, or ``None``.
 
         ``None`` (the default) means the launcher uses one deployment-wide
-        identity. A name such as ``"databricks"`` means every provider call is
+        identity. A provider name means every provider call is
         made *as the host's owner* with the credential that user connected
         under that provider; the server then binds a resolver with
         :meth:`bind_owner_credential` before using the launcher.

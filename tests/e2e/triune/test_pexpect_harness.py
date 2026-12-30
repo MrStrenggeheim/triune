@@ -51,7 +51,7 @@ def test_ensure_repl_test_theme_env_uses_config_home_and_preserves_config(
     config_home = tmp_path / "config"
     config_home.mkdir()
     config_path = config_home / "config.yaml"
-    config_path.write_text("auth:\n  type: api_key\n", encoding="utf-8")
+    config_path.write_text("auth:\n  type: api_key\n  api_key: mock-key\n", encoding="utf-8")
 
     env = ensure_repl_test_theme_env(
         {
@@ -63,7 +63,7 @@ def test_ensure_repl_test_theme_env_uses_config_home_and_preserves_config(
     assert env["TRIUNE_CONFIG_HOME"] == str(config_home)
     assert not (home / ".triune" / "config.yaml").exists()
     assert yaml.safe_load(config_path.read_text(encoding="utf-8")) == {
-        "auth": {"type": "api_key"},
+        "auth": {"type": "api_key", "api_key": "mock-key"},
         "tui": {"theme": "light"},
     }
 
@@ -80,11 +80,8 @@ def test_ensure_repl_test_theme_env_does_not_write_real_home(
     """
     real_home = tmp_path / "real-home"
     real_home.mkdir()
-    databrickscfg = real_home / ".databrickscfg"
-    databrickscfg.write_text(
-        "[profile]\nhost = https://example.databricks.com\n",
-        encoding="utf-8",
-    )
+    private_config = real_home / ".netrc"
+    private_config.write_text("default login synthetic", encoding="utf-8")
     monkeypatch.setattr(Path, "home", lambda: real_home)
 
     env = ensure_repl_test_theme_env({"HOME": str(real_home)})
@@ -92,7 +89,7 @@ def test_ensure_repl_test_theme_env_does_not_write_real_home(
 
     assert prepared_home != real_home
     assert not (real_home / ".triune" / "config.yaml").exists()
-    assert (prepared_home / ".databrickscfg").samefile(databrickscfg)
+    assert not (prepared_home / private_config.name).exists()
     assert "theme: light" in (prepared_home / ".triune" / "config.yaml").read_text(
         encoding="utf-8"
     )

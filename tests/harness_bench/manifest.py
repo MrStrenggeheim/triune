@@ -104,10 +104,10 @@ OFFICIAL_PROFILES: dict[str, BenchProfile] = {
 
 
 _NATIVE_CREDENTIAL_MODELS: dict[str, str] = {
-    "claude-native": "databricks-claude-sonnet-4-6",
-    "codex-native": "databricks-gpt-5-4-mini",
+    "claude-native": "claude-sonnet-4-6",
+    "codex-native": "gpt-5.4-mini",
 }
-_NATIVE_DEFAULT_MODEL = "databricks-claude-sonnet-4-6"
+_NATIVE_DEFAULT_MODEL = "claude-sonnet-4-6"
 
 
 def _native_cli_binary(harness: str) -> str:

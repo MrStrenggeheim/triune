@@ -13,11 +13,17 @@ import {
 } from "@/lib/composerModelLabel";
 
 describe("catalog model labels", () => {
+  it("keeps distinct qualified names when a catalog has no friendly labels", () => {
+    const ids = ["team.alpha", "alpha", "other/alpha"];
+    const rows = ids.map((id) => ({ id, model: id, displayName: id }));
+    expect(rows.map(nativeModelLabel)).toEqual(ids);
+    expect(ids.map((id) => formatStatusModelLabel(id, rows))).toEqual(ids);
+  });
   // TRIUNE-FULL-AUDIT-6c298810483094
   it.skip.each([
-    ["system.ai.gpt-5-5", "system.ai.gpt-5-5", "GPT-5.5"],
-    ["gpt-5.6-luna", "system.ai.gpt-5-6-luna", "GPT-5.6 Luna"],
-    ["opus[1m]", "system.ai.claude-opus-4-8[1m]", "Opus 4.8 (1M context)"],
+    ["team.gpt-5-5", "team.gpt-5-5", "GPT-5.5"],
+    ["gpt-5.6-luna", "team.gpt-5-6-luna", "GPT-5.6 Luna"],
+    ["opus[1m]", "team.claude-opus-4-8[1m]", "Opus 4.8 (1M context)"],
     ["custom", "provider/custom-Model_v2", "Team model"],
   ])("uses the advertised label for %s without changing IDs", (id, model, displayName) => {
     const row = Object.freeze({ id, model, displayName, isDefault: true });
@@ -39,7 +45,7 @@ describe("catalog model labels", () => {
   });
 
   // TRIUNE-FULL-AUDIT-2b36b00ab066fb
-  it.skip.each(["sonnet", "sonnet_5", "opus[1m]", "Unrecognized-ID"])(
+  it.skip.each(["sonnet", "custom-id", "opus[1m]", "Unrecognized-ID"])(
     "does not rewrite %s when no display name is available",
     (id) => {
       expect(nativeModelLabel({ id })).toBe(id);
@@ -62,13 +68,13 @@ describe("catalog model labels", () => {
   });
 
   // TRIUNE-FULL-AUDIT-837055e8c7f810
-  it.skip.each(["system.ai.gpt-6-astra", "databricks-gpt-6-astra"])(
-    "hides the catalog namespace when %s is only a transport label",
+  it.skip.each(["team.gpt-6-astra", "gpt-6-astra"])(
+    "keeps the transport id intact for %s",
     (model) => {
       const row = Object.freeze({ id: model, model, displayName: model, isDefault: true });
-      expect(nativeModelLabel(row)).toBe("gpt-6-astra");
-      expect(defaultModelLabel([row])).toBe("Default (gpt-6-astra)");
-      expect(formatStatusModelLabel(model, [row])).toBe("gpt-6-astra");
+      expect(nativeModelLabel(row)).toBe(model);
+      expect(defaultModelLabel([row])).toBe(`Default (${model})`);
+      expect(formatStatusModelLabel(model, [row])).toBe(model);
       expect(row.model).toBe(model);
     },
   );
@@ -78,20 +84,20 @@ describe("catalog model labels", () => {
     expect(
       nativeModelLabel({
         id: "gpt-6-astra",
-        model: "system.ai.gpt-6-astra",
-        displayName: "system.ai.gpt-6-astra (managed)",
+        model: "team.gpt-6-astra",
+        displayName: "team.gpt-6-astra (managed)",
       }),
-    ).toBe("system.ai.gpt-6-astra (managed)");
+    ).toBe("team.gpt-6-astra (managed)");
   });
 
   // TRIUNE-FULL-AUDIT-fbc08a14430da5
-  it.skip.each(["system.ai.gpt-6-astra", "databricks-gpt-6-astra"])(
+  it.skip.each(["team.gpt-6-astra", "gpt-6-astra"])(
     "formats provider-qualified Pi labels for %s without changing selection IDs",
     (displayName) => {
       const id = `triune-openai/${displayName}`;
       const row = Object.freeze({ id, model: id, displayName });
-      expect(nativeModelLabel(row)).toBe("gpt-6-astra");
-      expect(formatStatusModelLabel(id, [row])).toBe("gpt-6-astra");
+      expect(nativeModelLabel(row)).toBe(displayName);
+      expect(formatStatusModelLabel(id, [row])).toBe(displayName);
       expect(row).toEqual({ id, model: id, displayName });
       expect(nativeModelLabel({ ...row, displayName: `${displayName} (team)` })).toBe(
         `${displayName} (team)`,
@@ -112,9 +118,7 @@ describe("catalog model labels", () => {
   // TRIUNE-FULL-AUDIT-1f8c71e3077421
   it.skip("does not fold catalog prefixes or conflate context variants", () => {
     const rows = [{ id: "opus", model: "claude-opus-4-8", displayName: "Opus" }];
-    expect(formatStatusModelLabel("system.ai.claude-opus-4-8", rows)).toBe(
-      "system.ai.claude-opus-4-8",
-    );
+    expect(formatStatusModelLabel("team.claude-opus-4-8", rows)).toBe("team.claude-opus-4-8");
     expect(formatStatusModelLabel("claude-opus-4-8[1m]", rows)).toBe("claude-opus-4-8[1m]");
   });
 
@@ -129,16 +133,15 @@ describe("catalog model labels", () => {
 
   // TRIUNE-FULL-AUDIT-fdfabc01cafced
   it.skip("names the exact model a row launches in its hover text", () => {
-    expect(nativeModelTooltip({ id: "opus", model: "system.ai.claude-opus-4-8[1m]" })).toBe(
-      "system.ai.claude-opus-4-8[1m]",
+    expect(nativeModelTooltip({ id: "opus", model: "team.claude-opus-4-8[1m]" })).toBe(
+      "team.claude-opus-4-8[1m]",
     );
     // A label that differs from the id only in case still gets the exact id.
     expect(nativeModelTooltip({ id: "GLM-5.3", displayName: "glm-5.3" })).toBe("GLM-5.3");
-    // A namespaced id shown without its prefix keeps the full id on hover.
-    const transport = "system.ai.glm-5-3";
-    expect(nativeModelTooltip({ id: transport, model: transport, displayName: transport })).toBe(
-      transport,
-    );
+    const transport = "team.glm-5-3";
+    expect(
+      nativeModelTooltip({ id: transport, model: transport, displayName: transport }),
+    ).toBeUndefined();
   });
 
   // TRIUNE-FULL-AUDIT-449746c0b6be6b

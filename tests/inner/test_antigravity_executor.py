@@ -1119,7 +1119,7 @@ async def test_close_session_closes_agent(monkeypatch: pytest.MonkeyPatch) -> No
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0011244bff391"
 )
 async def test_open_agent_failure_leaves_no_session_state(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A failed agent build registers no dead, agent-less ``_session_states`` row.
 
@@ -1128,16 +1128,29 @@ async def test_open_agent_failure_leaves_no_session_state(
     reaps.
     """
     _install_fake_sdk(monkeypatch, scripts=[[_text_step("ok")]])
-    executor = AntigravityExecutor()
+    executor = AntigravityExecutor(api_key="synthetic-key")
 
     async def _boom(*_args: Any, **_kwargs: Any) -> Any:
-        raise RuntimeError("agent construction failed")
+        raise RuntimeError("agent construction failed synthetic-key")
 
     monkeypatch.setattr(executor, "_open_agent", _boom)
 
     events = await _drain(executor, [{"role": "user", "content": "hi", "session_id": "s1"}])
     assert any(isinstance(e, ExecutorError) for e in events)
+    assert "synthetic-key" not in caplog.text + str(events)
     assert executor._session_states == {}
+
+
+def test_unsupported_sdk_cannot_drop_api_key() -> None:
+    class LegacySDK:
+        class LocalAgentConfig:
+            def __init__(self, model):
+                raise AssertionError("unexpected fallback to ambient authentication")
+
+    executor = AntigravityExecutor(api_key="synthetic-key")
+    with pytest.raises(ValueError, match="authentication settings") as error:
+        executor._build_local_agent_config(LegacySDK, model="test-model", kwargs={})
+    assert "synthetic-key" not in str(error.value)
 
 
 @pytest.mark.asyncio

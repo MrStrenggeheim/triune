@@ -6,17 +6,14 @@ import base64
 import json
 import logging
 import os
-import sys
+import shlex
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from triune.inner.claude_sdk_executor import _to_anthropic_content_blocks
 from triune.inner.executor import (
@@ -593,7 +590,8 @@ class TestConstructor(unittest.TestCase):
                 side_effect=_capture_launcher,
             ),
         ):
-            prepared = prepare_claude_cli_path("/usr/bin/claude", spec)
+            key_dir = Path("/tmp/claude-key").resolve()
+            prepared = prepare_claude_cli_path("/usr/bin/claude", spec, credential_dir=key_dir)
 
         self.assertEqual(prepared.cli_path, "/tmp/launcher")
         self.assertTrue(prepared.enable_native_tools)
@@ -603,6 +601,8 @@ class TestConstructor(unittest.TestCase):
         # across platforms.
         expected = Path("/home/test/.claude/sessions").resolve(strict=False)
         self.assertIn(expected, captured["sandbox"].read_roots)
+        self.assertIn(key_dir, captured["sandbox"].read_roots)
+        self.assertNotIn(key_dir, captured["sandbox"].write_roots)
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e75721109ffaaf"
@@ -681,109 +681,41 @@ class TestConstructor(unittest.TestCase):
 
         self.assertTrue(ClaudeSDKExecutor().supports_tool_calling())
 
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9d73994c11c05a"
-    )
-    def test_databricks_flag_with_profile(self):
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ),
-        ):
-            executor = ClaudeSDKExecutor(gateway=True)
-            self.assertTrue(executor._gateway)
-            self.assertEqual(
-                executor._extra_env["ANTHROPIC_BASE_URL"],
-                "https://example.cloud.databricks.com/ai-gateway/anthropic",
-            )
-            self.assertEqual(executor._extra_env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
-            self.assertIn(
-                'databricks auth token --host "https://example.cloud.databricks.com"',
-                executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"],
-            )
-            self.assertNotIn("ANTHROPIC_AUTH_TOKEN", executor._extra_env)
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3f1bb7e32bd028"
-    )
-    def test_databricks_explicit_profile_selects_by_profile(self):
-        """An explicit ``databricks_profile`` makes the token helper select
-        the bearer by ``--profile`` (unambiguous), not ``--host``.
-
-        Two ``~/.databrickscfg`` profiles can share one host, which makes
-        ``databricks auth token --host`` fail ("Use --profile to specify
-        which profile") → empty token → a silent ``status=401``. Selecting
-        by ``--profile`` avoids that.
-        """
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ),
-        ):
-            executor = ClaudeSDKExecutor(gateway=True, databricks_profile="oss")
-        helper = executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"]
-        # Proves the selector is --profile, not --host. A regression to --host
-        # makes a two-profiles-one-host workspace yield an empty token → 401.
-        self.assertIn('databricks auth token --profile "oss"', helper)
-        # Scope to the CLI mint: it selects by --profile. The sdk fallback
-        # separately passes --host for its own workspace guard (identity is
-        # still pinned by --profile), so assert on the mint, not the whole helper.
-        self.assertNotIn("databricks auth token --host", helper)
-        # `--force-refresh` only exists in Databricks CLI >= v0.296.0, so it
-        # stays behind a `--help` capability probe — an older CLI rejects the
-        # unknown flag and yields an empty token → silent 401.
-        self.assertIn("databricks auth token --help", helper)
-        # And even where it exists it is only ATTEMPTED: it fails outright on a
-        # stale refresh token, so an empty result must fall back to the cached
-        # token rather than turning a usable credential into an auth failure.
-        self.assertIn("--force-refresh", helper)
-        self.assertIn('if [ -z "$token" ]; then', helper)
-
-    def test_databricks_flag_no_creds_raises(self):
+    def test_gateway_no_creds_raises(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.claude_sdk_executor._resolve_gateway_env", return_value={}),
         ):
             with self.assertRaises(EnvironmentError):
                 ClaudeSDKExecutor(gateway=True)
 
-    def test_databricks_flag_with_host_override(self):
+    def test_gateway_must_use_the_configured_credential(self):
+        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
+
+        with self.assertRaisesRegex(ValueError, "API key helper"):
+            ClaudeSDKExecutor(
+                gateway=True,
+                gateway_auth_command="printf provider-token",
+                base_url_override="https://gateway.example/anthropic",
+                api_key_helper="printf unrelated-token",
+            )
+
+    def test_gateway_with_explicit_endpoint(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.databricks_executor._read_databrickscfg") as read_cfg,
         ):
             executor = ClaudeSDKExecutor(
                 gateway=True,
-                databricks_profile="missing-profile",
-                gateway_host="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/anthropic",
+                base_url_override="https://gateway.example/anthropic",
                 gateway_auth_command="printf token",
             )
 
-        read_cfg.assert_not_called()
         self.assertEqual(
             executor._extra_env["ANTHROPIC_BASE_URL"],
-            "https://example.databricks.com/ai-gateway/anthropic",
+            "https://gateway.example/anthropic",
         )
         self.assertEqual(
             executor._extra_env["TRIUNE_CLAUDE_API_KEY_HELPER"],
@@ -791,7 +723,7 @@ class TestConstructor(unittest.TestCase):
         )
         self.assertEqual(executor._extra_env["ENABLE_TOOL_SEARCH"], "true")
 
-    def test_databricks_flag_with_host_override_requires_base_url(self):
+    def test_gateway_requires_base_url(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
@@ -800,11 +732,10 @@ class TestConstructor(unittest.TestCase):
         ):
             ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://example.databricks.com/",
                 gateway_auth_command="printf token",
             )
 
-    def test_databricks_flag_with_host_override_requires_auth_command(self):
+    def test_gateway_requires_auth_command(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         with (
@@ -813,21 +744,20 @@ class TestConstructor(unittest.TestCase):
         ):
             ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/anthropic",
+                base_url_override="https://gateway.example/anthropic",
             )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f16a3313954356"
     )
-    def test_databricks_false_no_extra_env(self):
+    def test_gateway_false_no_extra_env(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
         from triune.spec.types import RetryPolicy
 
         with patch.dict("os.environ"):
             os.environ.pop("TRIUNE_CLAUDE_CODE_ENTRYPOINT", None)
             executor = ClaudeSDKExecutor(gateway=False)
-        # gateway=False → no Databricks env, but Tool Search and RetryPolicy
+        # gateway=False → no gateway env, but Tool Search and RetryPolicy
         # CLI env are always merged in.
         self.assertEqual(
             executor._extra_env,
@@ -838,260 +768,14 @@ class TestConstructor(unittest.TestCase):
         )
 
     @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9ffbdce8b7e8dd"
-    )
-    def test_databricks_profile_default_model_used_when_unset(self):
-        """gateway=True (profile-derived) + no model → Databricks default.
-
-        On the Databricks-profile gateway path (transport derived from
-        ~/.databrickscfg, no gateway base URL supplied directly), a missing
-        model falls back to the Databricks default. The neutral
-        generic-provider gateway path never does this (see
-        ``test_neutral_gateway_no_model_does_not_inject_databricks_default``).
-
-        Live model discovery is stubbed unavailable here so the resolver drops
-        to the bundled catalog — its documented last resort; the discovery-first
-        path is covered by ``test_databricks_profile_uses_discovered_model``.
-        """
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True)
-
-            captured: dict[str, str | None] = {}
-            event_loop_thread = threading.get_ident()
-
-            def _resolve_model(provider_name: str, *, family: str) -> SimpleNamespace:
-                self.assertNotEqual(threading.get_ident(), event_loop_thread)
-                self.assertEqual((provider_name, family), ("databricks", "claude"))
-                return SimpleNamespace(model_id="catalog-databricks-claude-default")
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured["model"] = model
-                raise RuntimeError("stop after model resolution")
-
-            with (
-                patch(
-                    "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-                    side_effect=RuntimeError("live listing unavailable"),
-                ),
-                patch(
-                    "triune.models.model_catalog.resolve_catalog_model",
-                    side_effect=_resolve_model,
-                ),
-                patch.object(
-                    executor,
-                    "_get_or_create_client",
-                    side_effect=fake_get_or_create_client,
-                ),
-            ):
-                with self.assertRaises(RuntimeError):
-                    async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
-                        pass
-
-            self.assertEqual(captured["model"], "catalog-databricks-claude-default")
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a34fd4edf18360"
-    )
-    def test_databricks_profile_uses_discovered_model(self):
-        """gateway=True (profile-derived) + no model → the workspace's live model.
-
-        The resolver prefers the live Unity Catalog listing over the bundled
-        catalog, walking the ``opus > sonnet > haiku > fable`` precedence
-        claude-native falls back to; the bundled ``databricks-*`` catalog is
-        only the last resort (see ``..._default_model_used_when_unset``).
-        """
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True)
-
-            captured: dict[str, str | None] = {}
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured["model"] = model
-                raise RuntimeError("stop after model resolution")
-
-            with (
-                patch(
-                    "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-                    return_value=SimpleNamespace(
-                        host="https://example.cloud.databricks.com", token="dapi_test_token"
-                    ),
-                ),
-                patch(
-                    "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-                    return_value=SimpleNamespace(
-                        families={
-                            "sonnet": "system.ai.claude-sonnet-5",
-                            "opus": "system.ai.claude-opus-5",
-                        }
-                    ),
-                ),
-                patch.object(
-                    executor,
-                    "_get_or_create_client",
-                    side_effect=fake_get_or_create_client,
-                ),
-            ):
-                with self.assertRaises(RuntimeError):
-                    async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
-                        pass
-
-            # opus outranks sonnet in the family precedence.
-            self.assertEqual(captured["model"], "system.ai.claude-opus-5")
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f3ae1a7c4f6a56"
-    )
-    def test_databricks_profile_model_resolution_cached_across_turns(self):
-        """The unpinned-session catalog resolution runs once per executor."""
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True)
-
-            captured: list[str | None] = []
-            resolve_calls: list[str | None] = []
-
-            def fake_resolver(profile):
-                resolve_calls.append(profile)
-                return "system.ai.claude-opus-5"
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured.append(model)
-                raise RuntimeError("stop after model resolution")
-
-            with (
-                patch(
-                    "triune.inner.claude_sdk_executor._resolve_databricks_claude_model",
-                    side_effect=fake_resolver,
-                ),
-                patch.object(
-                    executor,
-                    "_get_or_create_client",
-                    side_effect=fake_get_or_create_client,
-                ),
-            ):
-                for _ in range(2):
-                    with self.assertRaises(RuntimeError):
-                        async for _ in executor.run_turn(
-                            [{"role": "user", "content": "hi"}], [], ""
-                        ):
-                            pass
-
-            self.assertEqual(captured, ["system.ai.claude-opus-5"] * 2)
-            self.assertEqual(len(resolve_calls), 1)
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-18bf6034464239"
-    )
-    def test_databricks_profile_model_substitution_warns(self):
-        """An unpinned session's silent model pick must emit a WARNING."""
-        from triune.inner.claude_sdk_executor import _resolve_databricks_claude_model
-
-        with (
-            patch(
-                "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-                return_value=SimpleNamespace(
-                    host="https://example.cloud.databricks.com", token="dapi_test_token"
-                ),
-            ),
-            patch(
-                "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-                return_value=SimpleNamespace(
-                    families={
-                        "sonnet": "system.ai.claude-sonnet-5",
-                        "opus": "system.ai.claude-opus-5",
-                    }
-                ),
-            ),
-            self.assertLogs("triune.inner.claude_sdk_executor", level="WARNING") as logs,
-        ):
-            resolved = _resolve_databricks_claude_model("repro")
-
-        self.assertEqual(resolved, "system.ai.claude-opus-5")
-        self.assertTrue(
-            any("system.ai.claude-opus-5" in message for message in logs.output),
-            f"no WARNING names the substituted model: {logs.output}",
-        )
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9a25d22bb27a3c"
-    )
-    def test_databricks_catalog_fallback_substitution_warns(self):
-        """The bundled-catalog fallback is also a substitution; it must warn."""
-        from triune.inner.claude_sdk_executor import _resolve_databricks_claude_model
-
-        with (
-            patch(
-                "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-                side_effect=RuntimeError("live listing unavailable"),
-            ),
-            patch(
-                "triune.models.model_catalog.resolve_catalog_model",
-                return_value=SimpleNamespace(model_id="databricks-claude-default"),
-            ),
-            self.assertLogs("triune.inner.claude_sdk_executor", level="WARNING") as logs,
-        ):
-            resolved = _resolve_databricks_claude_model("repro")
-
-        self.assertEqual(resolved, "databricks-claude-default")
-        self.assertTrue(
-            any(
-                "databricks-claude-default" in message and "bundled catalog" in message
-                for message in logs.output
-            ),
-            f"no WARNING names the catalog-fallback model: {logs.output}",
-        )
-
-    @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b4838bca106940"
     )
-    def test_neutral_gateway_no_model_does_not_inject_databricks_default(self):
-        """Neutral gateway (base URL supplied directly) + no model → ``None``.
-
-        The neutral generic-provider gateway transport never falls back to a
-        ``databricks-*`` model: the Triune producer resolves a concrete model
-        before spawning, so the executor passes ``None`` through to the SDK.
-        """
+    def test_unpinned_model_leaves_sdk_default(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         async def _t():
             executor = ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://gateway.example.com",
                 base_url_override="https://gateway.example.com/v1",
                 gateway_auth_command="printf token",
             )
@@ -1133,7 +817,6 @@ class TestConstructor(unittest.TestCase):
         async def _t():
             executor = ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://gateway.example.com",
                 base_url_override="https://gateway.example.com/anthropic",
                 gateway_auth_command="printf token",
                 model="gw-claude-fable-5",
@@ -1214,7 +897,6 @@ class TestConstructor(unittest.TestCase):
         async def _t():
             executor = ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://gateway.example.com",
                 base_url_override="https://gateway.example.com/v1",
                 gateway_auth_command="printf token",
                 model="gpt-5",
@@ -1281,7 +963,6 @@ class TestConstructor(unittest.TestCase):
         async def _t():
             executor = ClaudeSDKExecutor(
                 gateway=True,
-                gateway_host="https://gateway.example.com",
                 base_url_override="https://gateway.example.com/anthropic",
                 gateway_auth_command="printf token",
                 model="gw-claude-fable-5",
@@ -1330,18 +1011,9 @@ class TestConstructor(unittest.TestCase):
 
     def test_gateway_model_passes_through(self):
         """Explicit model on the gateway path passes through unchanged."""
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
 
         async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True, model="databricks-claude-sonnet-4-6")
+            executor = _gateway_executor(model="claude-sonnet-4-6")
 
             captured: dict[str, str | None] = {}
 
@@ -1368,7 +1040,7 @@ class TestConstructor(unittest.TestCase):
                     async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
                         pass
 
-            self.assertEqual(captured["model"], "databricks-claude-sonnet-4-6")
+            self.assertEqual(captured["model"], "claude-sonnet-4-6")
             auth_subprocess.assert_not_called()
             http_client.assert_not_called()
 
@@ -1377,7 +1049,7 @@ class TestConstructor(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6c1b5b42d629fb"
     )
-    def test_no_databricks_default_when_databricks_off(self):
+    def test_no_model_override_when_gateway_off(self):
         """gateway=False keeps prior behavior: None falls through to the SDK."""
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
@@ -1403,126 +1075,9 @@ class TestConstructor(unittest.TestCase):
         _run(_t())
 
     @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-db4c6e08b36650"
-    )
-    def test_databricks_opus_pins_thinking_to_adaptive(self):
-        """gateway=True + opus sets ``thinking={"type": "adaptive", "display": "summarized"}``."""
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True, model="databricks-claude-opus-4-7")
-
-            captured: dict[str, object] = {}
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured["thinking"] = getattr(options, "thinking", None)
-                raise RuntimeError("stop after options built")
-
-            with patch.object(
-                executor,
-                "_get_or_create_client",
-                side_effect=fake_get_or_create_client,
-            ):
-                with self.assertRaises(RuntimeError):
-                    async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
-                        pass
-
-            self.assertEqual(captured["thinking"], {"type": "adaptive", "display": "summarized"})
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-17721a195befc4"
-    )
-    def test_databricks_fable_pins_thinking_to_adaptive(self):
-        """gateway=True + fable sets ``thinking={"type": "adaptive", "display": "summarized"}``.
-
-        Fable (claude-fable-5) shares Opus 4.7/4.8's adaptive-only thinking
-        surface, so the Databricks gateway rejects the CLI's default
-        thinking=enabled for it too. If this stays unset, a fable session
-        through the gateway 400s on the first request.
-        """
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True, model="databricks-claude-fable-5")
-
-            captured: dict[str, object] = {}
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured["thinking"] = getattr(options, "thinking", None)
-                raise RuntimeError("stop after options built")
-
-            with patch.object(
-                executor,
-                "_get_or_create_client",
-                side_effect=fake_get_or_create_client,
-            ):
-                with self.assertRaises(RuntimeError):
-                    async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
-                        pass
-
-            self.assertEqual(captured["thinking"], {"type": "adaptive", "display": "summarized"})
-
-        _run(_t())
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-db24763315524b"
-    )
-    def test_databricks_sonnet_leaves_thinking_unset(self):
-        """gateway=True + non-adaptive-tier model preserves CLI default thinking."""
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        async def _t():
-            with patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.cloud.databricks.com",
-                    token="dapi_test_token",
-                ),
-            ):
-                executor = ClaudeSDKExecutor(gateway=True, model="databricks-claude-sonnet-4-6")
-
-            captured: dict[str, object] = {}
-
-            async def fake_get_or_create_client(sdk, *, session_key, options, model):
-                captured["thinking"] = getattr(options, "thinking", None)
-                raise RuntimeError("stop after options built")
-
-            with patch.object(
-                executor,
-                "_get_or_create_client",
-                side_effect=fake_get_or_create_client,
-            ):
-                with self.assertRaises(RuntimeError):
-                    async for _ in executor.run_turn([{"role": "user", "content": "hi"}], [], ""):
-                        pass
-
-            self.assertIsNone(captured["thinking"])
-
-        _run(_t())
-
-    @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-6e5ac6f79923e2"
     )
-    def test_no_databricks_leaves_thinking_unset(self):
+    def test_direct_leaves_thinking_unset(self):
         """gateway=False does not touch ``thinking``; preserves CLI default."""
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
@@ -1844,203 +1399,25 @@ class TestBuildMcpTools(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Tests: Databricks env resolution
+# Gateway environment
 # ---------------------------------------------------------------------------
 
 
 class TestResolveGatewayEnv(unittest.TestCase):
     @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-10c71f61a23a51"
-    )
-    def test_from_profile(self):
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://example.databricks.com",
-                    token="dapi_abc123",
-                ),
-            ),
-        ):
-            env = _resolve_gateway_env()
-            self.assertEqual(
-                env["ANTHROPIC_BASE_URL"],
-                "https://example.databricks.com/ai-gateway/anthropic",
-            )
-            self.assertEqual(env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
-            self.assertIn(
-                'databricks auth token --host "https://example.databricks.com"',
-                env["TRIUNE_CLAUDE_API_KEY_HELPER"],
-            )
-            self.assertEqual(
-                env["ANTHROPIC_CUSTOM_HEADERS"],
-                "x-databricks-use-coding-agent-mode: true",
-            )
-            self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-178a1da772db64"
-    )
-    def test_databricks_gateway_negotiates_betas(self):
-        """A real Databricks Unity Gateway base URL negotiates betas, not disables them.
-
-        Blanket-disabling betas makes Claude Code strip ``interleaved-thinking``,
-        which the Databricks gateway then rejects with a thinking-block 400. On a
-        genuine gateway we set ``CLAUDE_CODE_USE_GATEWAY`` and leave the disable
-        flag off (matching claude-native).
-        """
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(
-                    host="https://wkspc.cloud.databricks.com",
-                    token="dapi_abc123",
-                ),
-            ),
-        ):
-            env = _resolve_gateway_env()
-        self.assertEqual(env["CLAUDE_CODE_USE_GATEWAY"], "1")
-        self.assertNotIn("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS", env)
-        self.assertEqual(
-            env["ANTHROPIC_CUSTOM_HEADERS"].splitlines(),
-            [
-                "x-databricks-use-coding-agent-mode: true",
-                "Databricks-Custom-Coding-Agent: claude-code",
-                "Databricks-Custom-Client-Surfaces: triune",
-            ],
-        )
-
-    @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3c7d932aed08b9"
     )
-    def test_non_databricks_gateway_keeps_beta_disable(self):
-        """A gateway host outside the trusted Databricks domains keeps the workaround.
-
-        A generic gateway (or a mock server) can't negotiate betas, so the
-        original ``CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`` behavior is preserved.
-        """
+    def test_gateway_keeps_beta_disable(self):
         from triune.inner.claude_sdk_executor import _resolve_gateway_env
-        from triune.inner.databricks_executor import DatabricksCredentials
 
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                # Not under a trusted Databricks parent domain.
-                return_value=DatabricksCredentials(
-                    host="https://example.databricks.com", token="t"
-                ),
-            ),
-        ):
-            env = _resolve_gateway_env()
+        env = _resolve_gateway_env(
+            base_url_override="https://gateway.example/anthropic",
+            auth_command_override="printf token",
+        )
         self.assertEqual(env["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"], "1")
         self.assertNotIn("CLAUDE_CODE_USE_GATEWAY", env)
 
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2a2083b96f0a76"
-    )
-    def test_strips_trailing_slash(self):
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-        from triune.inner.databricks_executor import DatabricksCredentials
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(host="https://my-workspace.com/", token="tok"),
-            ),
-        ):
-            env = _resolve_gateway_env()
-            self.assertFalse(env["ANTHROPIC_BASE_URL"].endswith("//"))
-            self.assertTrue(env["ANTHROPIC_BASE_URL"].endswith("/ai-gateway/anthropic"))
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-efefec15205506"
-    )
-    def test_no_creds_returns_empty(self):
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.databricks_executor._read_databrickscfg", return_value=None),
-            # Host derivation no longer needs a static token, so "no creds"
-            # must also mean no host is resolvable from ~/.databrickscfg.
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg_host",
-                return_value=None,
-            ),
-        ):
-            env = _resolve_gateway_env()
-            self.assertEqual(env, {})
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ce145d5a0e66f2"
-    )
-    def test_oauth_profile_without_token_resolves_from_host(self):
-        """An OAuth U2M profile (host, no static token) must resolve.
-
-        The SDK resolver returns ``None`` when it cannot mint a bearer
-        (e.g. no Databricks CLI OAuth state on this machine), but the
-        profile's ``host`` is always present — and the generated auth
-        command mints the bearer at request time — so the gateway env
-        must still resolve instead of failing with "requires gateway
-        credentials".
-        """
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-
-        with (
-            patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.databricks_executor._read_databrickscfg", return_value=None),
-            patch(
-                "triune.inner.databricks_executor._read_databrickscfg_host",
-                return_value="https://adb-12345.azuredatabricks.net",
-            ),
-        ):
-            env = _resolve_gateway_env("my-oauth-profile")
-        self.assertEqual(
-            env["ANTHROPIC_BASE_URL"],
-            "https://adb-12345.azuredatabricks.net/ai-gateway/anthropic",
-        )
-        self.assertIn(
-            'databricks auth token --profile "my-oauth-profile"',
-            env["TRIUNE_CLAUDE_API_KEY_HELPER"],
-        )
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-24318e6c84a6bb"
-    )
-    def test_host_override_skips_profile_lookup(self):
-        from triune.inner.claude_sdk_executor import _resolve_gateway_env
-
-        with patch("triune.inner.databricks_executor._read_databrickscfg") as read_cfg:
-            env = _resolve_gateway_env(
-                profile="missing-profile",
-                host_override="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/anthropic",
-                auth_command_override="printf token",
-            )
-
-        read_cfg.assert_not_called()
-        self.assertEqual(
-            env["ANTHROPIC_BASE_URL"],
-            "https://example.databricks.com/ai-gateway/anthropic",
-        )
-        self.assertEqual(env["TRIUNE_CLAUDE_API_KEY_HELPER"], "printf token")
-        self.assertEqual(
-            env["ANTHROPIC_CUSTOM_HEADERS"],
-            "x-databricks-use-coding-agent-mode: true",
-        )
-
-    def test_generic_provider_gateway_omits_databricks_header(self):
-        """Non-Databricks gateways must not receive the Databricks mode header."""
+    def test_gateway_does_not_inject_custom_headers(self):
         from triune.inner.claude_sdk_executor import _resolve_gateway_env
 
         env = _resolve_gateway_env(
@@ -2054,7 +1431,6 @@ class TestResolveGatewayEnv(unittest.TestCase):
 
         with self.assertRaisesRegex(OSError, "GATEWAY_BASE_URL"):
             _resolve_gateway_env(
-                host_override="https://example.databricks.com/",
                 auth_command_override="printf token",
             )
 
@@ -2063,8 +1439,7 @@ class TestResolveGatewayEnv(unittest.TestCase):
 
         with self.assertRaisesRegex(OSError, "GATEWAY_AUTH_COMMAND"):
             _resolve_gateway_env(
-                host_override="https://example.databricks.com/",
-                base_url_override="https://example.databricks.com/ai-gateway/anthropic",
+                base_url_override="https://gateway.example/anthropic",
             )
 
 
@@ -2085,9 +1460,9 @@ class TestGatewayModelVocabulary(unittest.TestCase):
             source="openai-compatible",
             verified=True,
             models=(
-                ModelEntry(id="databricks-claude-opus-4-8", family="claude"),
-                ModelEntry(id="databricks-claude-fable-5", family="claude"),
-                ModelEntry(id="databricks-gpt-5-6", family="openai"),
+                ModelEntry(id="custom-claude-opus-4-8", family="claude"),
+                ModelEntry(id="custom-claude-fable-5", family="claude"),
+                ModelEntry(id="gpt-5-6", family="openai"),
             ),
             note="",
         )
@@ -2100,8 +1475,8 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         self.assertEqual(
             vocabulary.alias_pins,
             {
-                "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
-                "ANTHROPIC_DEFAULT_FABLE_MODEL": "databricks-claude-fable-5",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8",
+                "ANTHROPIC_DEFAULT_FABLE_MODEL": "custom-claude-fable-5",
             },
         )
         # Same listing, second half of the vocabulary: the canonical spelling
@@ -2110,16 +1485,16 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         self.assertEqual(
             vocabulary.model_overrides,
             {
-                "claude-opus-4-8": "databricks-claude-opus-4-8",
-                "claude-fable-5": "databricks-claude-fable-5",
+                "claude-opus-4-8": "custom-claude-opus-4-8",
+                "claude-fable-5": "custom-claude-fable-5",
             },
         )
         # The listing is fetched as a gateway transport: the base URL and the
-        # auth command the CLI itself uses, not a Databricks profile.
+        # auth command the CLI itself uses.
         provider = lister.call_args.args[0]
         self.assertEqual(provider.base_url, "https://gw.example.com/anthropic")
         self.assertEqual(provider.auth_command, "printf tok")
-        self.assertIsNone(provider.profile)
+        self.assertIsNone(provider.api_key)
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9dbe096a964f26"
@@ -2194,6 +1569,7 @@ class TestGatewayModelVocabulary(unittest.TestCase):
         )
         executor = ClaudeSDKExecutor.__new__(ClaudeSDKExecutor)
         executor._gateway = True
+        executor._api_key = None
         executor._gateway_vocabulary = None
         env = {
             "ANTHROPIC_BASE_URL": "https://gw.example.com/anthropic",
@@ -2244,10 +1620,69 @@ class TestEmptyPrompt(unittest.TestCase):
 
 
 class TestSystemMessages(unittest.TestCase):
+    def test_static_gateway_key_uses_only_a_reference_in_cli_settings(self):
+        from triune.inner.claude_sdk_harness import _build_claude_sdk_executor
+
+        key = "synthetic-'$key'"
+        endpoint = "https://gateway.invalid/messages"
+        received = []
+
+        class FakeSDK(_sdk_types()):
+            class ClaudeSDKClient(_SDKClient):
+                async def connect(self):
+                    helper = json.loads(self.options.settings)["apiKeyHelper"]
+                    command, path = shlex.split(helper)
+                    key_file = Path(path)
+                    received.append((self.options, command, key_file))
+                    assert key_file.read_text() == key
+                    assert key_file.stat().st_mode & 0o777 == 0o600
+                    assert key_file.parent.stat().st_mode & 0o777 == 0o700
+                    assert "HARNESS_CLAUDE_SDK_API_KEY" not in os.environ
+                    assert "ANTHROPIC_AUTH_TOKEN" not in os.environ
+                    self.options.stderr(f"rejected {key}")
+                    raise RuntimeError(f"invalid credential {key}")
+
+        async def run():
+            executor = _build_claude_sdk_executor()
+            messages = [{"role": "user", "content": "hello"}]
+            try:
+                return [event async for event in executor.run_turn(messages, [], "")]
+            finally:
+                await executor.close()
+
+        env = {
+            "HARNESS_CLAUDE_SDK_API_KEY": key,
+            "ANTHROPIC_AUTH_TOKEN": "unrelated",
+            "HARNESS_CLAUDE_SDK_GATEWAY": "true",
+            "HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL": endpoint,
+        }
+        with (
+            patch.dict(os.environ, env),
+            patch("triune.inner.claude_sdk_executor._find_system_claude", return_value=None),
+            patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=FakeSDK),
+            patch("triune.models.model_catalog.listing_for_provider") as listing,
+            self.assertLogs("triune.inner.claude_sdk_executor", level="DEBUG") as logs,
+        ):
+            listing.return_value.models = ()
+            with self.assertRaisesRegex(RuntimeError, "invalid credential") as error:
+                _run(run())
+        provider = listing.call_args.args[0]
+        self.assertEqual(provider.api_key, key)
+        self.assertEqual(provider.base_url, endpoint)
+        self.assertIsNone(provider.auth_command)
+        ((options, command, key_file),) = received
+        self.assertNotIn("HARNESS_CLAUDE_SDK_API_KEY", options.env)
+        self.assertNotIn(key, options.env.values())
+        self.assertEqual(options.env["ANTHROPIC_BASE_URL"], endpoint)
+        self.assertEqual(command, "/bin/cat")
+        self.assertFalse(key_file.parent.exists())
+        self.assertNotIn(key, options.settings)
+        self.assertNotIn(key, str(error.exception) + "".join(logs.output))
+
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-80435c20075a69"
     )
-    def test_databricks_auth_uses_api_key_helper_settings(self):
+    def test_gateway_auth_uses_api_key_helper_settings(self):
         from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
         captured_options = []
@@ -2267,35 +1702,17 @@ class TestSystemMessages(unittest.TestCase):
                 async def receive_response(self):
                     yield _ResultMessage("default", "ok")
 
-        def _resolve_gateway_env(
-            profile=None,
-            *,
-            host_override=None,
-            base_url_override=None,
-            auth_command_override=None,
-            auth_refresh_interval_ms=None,
-        ):
-            return {
-                "ANTHROPIC_BASE_URL": base_url_override or "https://host/ai-gateway/anthropic",
-                "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token --host https://host",
-                "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
-                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-            }
-
-        shim_upstream: dict[str, str] = {}
-
         async def _t():
             with (
                 patch(
-                    "triune.inner.claude_sdk_executor._resolve_gateway_env",
-                    _resolve_gateway_env,
+                    "triune.inner.claude_sdk_executor._gateway_model_vocabulary",
+                    return_value=SimpleNamespace(alias_pins={}, model_overrides={}),
                 ),
                 patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK),
             ):
                 executor = ClaudeSDKExecutor(
                     gateway=True,
-                    gateway_host="https://host",
-                    base_url_override="https://host/ai-gateway/anthropic",
+                    base_url_override="https://gateway.example/anthropic",
                     gateway_auth_command="printf token",
                 )
                 events = [
@@ -2307,31 +1724,16 @@ class TestSystemMessages(unittest.TestCase):
                     )
                 ]
             self.assertEqual(len(events), 1)
-            # The gateway path routes the CLI through the local shim
-            # (which restores thinking.display); record its target and
-            # shut it down inside the loop that started it.
-            self.assertIsNotNone(executor._gateway_shim)
-            shim_upstream["base_url"] = executor._gateway_shim.base_url
-            shim_upstream["upstream"] = executor._gateway_shim._upstream_base_url
-            await executor._gateway_shim.aclose()
+            await executor.close()
 
         _run(_t())
 
         self.assertEqual(len(captured_options), 1)
         settings = json.loads(captured_options[0].settings)
+        self.assertEqual(settings["apiKeyHelper"], "printf token")
         self.assertEqual(
-            settings["apiKeyHelper"],
-            "databricks auth token --host https://host",
+            captured_options[0].env["ANTHROPIC_BASE_URL"], "https://gateway.example/anthropic"
         )
-        # The CLI talks to the loopback shim; the shim forwards to the
-        # real gateway. A direct gateway URL here would mean the shim was
-        # bypassed and opus thinking.display stays stripped.
-        self.assertEqual(
-            captured_options[0].env["ANTHROPIC_BASE_URL"],
-            shim_upstream["base_url"],
-        )
-        self.assertTrue(shim_upstream["base_url"].startswith("http://127.0.0.1:"))
-        self.assertEqual(shim_upstream["upstream"], "https://host/ai-gateway/anthropic")
         self.assertEqual(captured_options[0].env["CLAUDE_CODE_API_KEY_HELPER_TTL_MS"], "900000")
         self.assertEqual(captured_options[0].env["ENABLE_TOOL_SEARCH"], "true")
         self.assertNotIn("TRIUNE_CLAUDE_API_KEY_HELPER", captured_options[0].env)
@@ -2468,10 +1870,8 @@ class TestSystemMessages(unittest.TestCase):
             self.assertIn("authentication failed", events[0].message)
             self.assertIn(f"{retry_error}, status={error_status}", events[0].message)
             self.assertEqual(events[0].code, CLAUDE_AUTH_FAILED_CODE)
-            # Non-gateway executor should point at the Claude Code login, not databrickscfg
             remediation = events[0].remediation or ""
             self.assertIn("claude auth login", remediation)
-            self.assertNotIn("databrickscfg", remediation)
             self.assertIn(remediation, events[0].message)
 
         # Status alone (neutral error name) and error name alone each classify.
@@ -2482,81 +1882,6 @@ class TestSystemMessages(unittest.TestCase):
         ):
             with self.subTest(error_status=error_status, retry_error=retry_error):
                 _run(_t(error_status, retry_error))
-
-    def test_auth_retry_databricks_gateway_mentions_databrickscfg(self):
-        """Databricks-profile gateway auth errors should mention ~/.databrickscfg."""
-        from claude_agent_sdk.types import (
-            ClaudeAgentOptions as SDKClaudeAgentOptions,
-        )
-        from claude_agent_sdk.types import (
-            StreamEvent as SDKStreamEvent,
-        )
-        from claude_agent_sdk.types import (
-            SystemMessage as SDKSystemMessage,
-        )
-
-        from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-
-        class _Sentinel:
-            pass
-
-        class _FakeSDK(_sdk_types()):
-            AssistantMessage = _Sentinel
-            ResultMessage = _Sentinel
-            UserMessage = _Sentinel
-            SystemMessage = SDKSystemMessage
-            StreamEvent = SDKStreamEvent
-            ClaudeAgentOptions = SDKClaudeAgentOptions
-            messages = [
-                SDKSystemMessage(
-                    subtype="api_retry",
-                    data={
-                        "type": "system",
-                        "subtype": "api_retry",
-                        "attempt": 1,
-                        "max_retries": 10,
-                        "retry_delay_ms": 500,
-                        "error_status": 401,
-                        "error": "authentication_failed",
-                    },
-                )
-            ]
-
-            class ClaudeSDKClient(_SDKClient):
-                async def receive_response(self):
-                    for message in _FakeSDK.messages:
-                        yield message
-
-        async def _t():
-            # Create a gateway executor that uses a Databricks profile path.
-            # gateway=True + no host/base_url overrides → _gateway_uses_databricks_profile is True.
-            # Patch _resolve_gateway_env to avoid needing a real ~/.databrickscfg.
-            with patch(
-                "triune.inner.claude_sdk_executor._resolve_gateway_env",
-                return_value={
-                    "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
-                    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
-                    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-                    "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
-                },
-            ):
-                executor = ClaudeSDKExecutor(gateway=True)
-            with patch("triune.inner.claude_sdk_executor._ensure_sdk", return_value=_FakeSDK):
-                events = [
-                    e
-                    async for e in executor.run_turn(
-                        [{"role": "user", "content": "hello"}],
-                        [],
-                        "",
-                    )
-                ]
-            self.assertEqual(len(events), 1)
-            self.assertIsInstance(events[0], ExecutorError)
-            self.assertIn("authentication failed", events[0].message)
-            # Databricks gateway should mention databrickscfg
-            self.assertIn("databrickscfg", events[0].remediation or "")
-
-        _run(_t())
 
 
 # ---------------------------------------------------------------------------
@@ -2670,21 +1995,15 @@ def _default_executor(**kwargs):
     return ClaudeSDKExecutor(**kwargs)
 
 
-def _databricks_gateway_executor(**kwargs):
+def _gateway_executor(**kwargs):
     from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
-    from triune.inner.databricks_executor import DatabricksCredentials
 
-    with patch(
-        "triune.inner.databricks_executor._read_databrickscfg",
-        return_value=DatabricksCredentials(
-            host="https://example.cloud.databricks.com", token="dapi_test_token"
-        ),
-    ):
-        return ClaudeSDKExecutor(gateway=True, **kwargs)
-
-
-def _databricks_opus_executor():
-    return _databricks_gateway_executor(model="databricks-claude-opus-4-7")
+    return ClaudeSDKExecutor(
+        gateway=True,
+        base_url_override="https://gateway.example/anthropic",
+        gateway_auth_command="printf token",
+        **kwargs,
+    )
 
 
 @pytest.mark.parametrize(
@@ -2725,7 +2044,7 @@ def test_claude_user_settings_env_reads_home_settings(
     [
         (_default_executor, "none", "https://gateway.example"),
         (_default_executor, "all", None),
-        (_databricks_gateway_executor, "none", None),
+        (_gateway_executor, "none", None),
     ],
     ids=["no-setting-sources", "cli-loads-user-settings", "triune-gateway"],
 )
@@ -2783,10 +2102,10 @@ async def test_hermetic_turn_reads_relative_config_dir_from_cli_cwd(
     ("make_executor", "max_tokens", "expected_thinking"),
     [
         (_default_executor, 32, {"type": "disabled"}),
-        (_databricks_opus_executor, 32, {"type": "disabled"}),
+        (_gateway_executor, 32, {"type": "disabled"}),
         (_default_executor, 1024, {"type": "disabled"}),
         (_default_executor, 1025, None),
-        (_databricks_opus_executor, 32000, {"type": "adaptive", "display": "summarized"}),
+        (_gateway_executor, 32000, None),
     ],
     ids=[
         "title-cap",
@@ -2831,7 +2150,6 @@ class TestBundlePluginGating(unittest.TestCase):
 
         executor = ClaudeSDKExecutor(
             gateway=True,
-            gateway_host="https://gateway.example.com",
             base_url_override="https://gateway.example.com/v1",
             gateway_auth_command="printf token",
             bundle_dir=bundle_dir,
@@ -3850,31 +3168,18 @@ def test_unset_env_var_restores_on_exception(monkeypatch):
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50ba8f800367c2"
 )
-def test_databricks_model_without_routing_raises() -> None:
-    """``databricks-*`` model with ``gateway=False`` raises ``ValueError``.
-
-    Without the guard the executor silently hits ``api.anthropic.com``
-    and surfaces a confusing "model not found" error.
-    """
-    import pytest
-
+def test_retired_route_cannot_use_ambient_credentials() -> None:
+    from triune.errors import TriuneError
     from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
-    with pytest.raises(ValueError, match="Databricks-hosted model"):
-        ClaudeSDKExecutor(
-            model="databricks-claude-sonnet-4-6",
-            gateway=False,
-        )
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        ClaudeSDKExecutor(model="databricks/old")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50c44f7ca3cea0"
 )
-def test_non_databricks_model_without_routing_does_not_raise() -> None:
-    """Non-``databricks-*`` model with ``gateway=False`` must not raise.
-
-    Ensures the guard only fires on the ``databricks-`` prefix.
-    """
+def test_direct_claude_model_without_routing_does_not_raise() -> None:
     from triune.inner.claude_sdk_executor import ClaudeSDKExecutor
 
     executor = ClaudeSDKExecutor(
@@ -4676,58 +3981,25 @@ async def test_result_message_auth_failure_names_the_fix() -> None:
     assert error.remediation is not None
     assert "claude auth login" in error.remediation
     assert "setup" in error.remediation
-    assert "databrickscfg" not in error.remediation
     # Message-only clients (REPL, SDK stream) still get Claude's text and the next step.
     assert error.message.startswith(failure)
     assert error.remediation in error.message
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("executor_kwargs", "expected", "unexpected"),
-    [
-        pytest.param(
-            {"gateway": True}, "databrickscfg", "claude auth login", id="databricks-profile"
-        ),
-        pytest.param(
-            {
-                "gateway": True,
-                "gateway_host": "https://gateway.example.com",
-                "base_url_override": "https://gateway.example.com/anthropic",
-                "gateway_auth_command": "printf token",
-            },
-            "ANTHROPIC_BASE_URL",
-            "databrickscfg",
-            id="generic-gateway",
-        ),
-    ],
-)
-async def test_result_message_auth_failure_remediation_follows_the_transport(
-    executor_kwargs: dict[str, object], expected: str, unexpected: str
-) -> None:
-    """On a gateway the next step names that gateway's credential, not a claude.ai login."""
-    from unittest.mock import patch
+async def test_result_message_auth_failure_remediation_follows_the_transport() -> None:
+    """Gateway failures should point to the configured endpoint and its token helper."""
+    from triune.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE
 
-    from triune.inner.claude_sdk_executor import CLAUDE_AUTH_FAILED_CODE, ClaudeSDKExecutor
-
-    with patch(
-        "triune.inner.claude_sdk_executor._resolve_gateway_env",
-        return_value={
-            "ANTHROPIC_BASE_URL": "https://host/ai-gateway/anthropic",
-            "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "900000",
-            "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-            "TRIUNE_CLAUDE_API_KEY_HELPER": "databricks auth token ...",
-        },
-    ):
-        executor = ClaudeSDKExecutor(**executor_kwargs)
+    executor = _gateway_executor()
     error = await _only_executor_error(
         executor, _failed_result_sdk("Failed to authenticate: invalid or missing API key")
     )
 
     assert error.code == CLAUDE_AUTH_FAILED_CODE
     assert error.remediation is not None
-    assert expected in error.remediation
-    assert unexpected not in error.remediation
+    assert "ANTHROPIC_BASE_URL" in error.remediation
+    assert "claude auth login" not in error.remediation
     assert error.remediation in error.message
 
 
@@ -5133,7 +4405,7 @@ async def test_result_message_usage_none_yields_turn_complete_without_usage() ->
     """When ``ResultMessage.usage`` is ``None``, ``TurnComplete.usage`` is ``None``.
 
     The executor must not synthesize fake usage when the SDK doesn't report it
-    (e.g. Databricks gateway not returning usage). ``None`` usage causes the
+    (e.g. the provider returns no usage). ``None`` usage causes the
     REPL to fall back to its local ``count_tokens()`` estimate, which is correct
     behaviour — no invented numbers should appear in the context ring.
 

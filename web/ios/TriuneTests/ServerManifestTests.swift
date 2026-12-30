@@ -22,7 +22,7 @@ final class ServerManifestTests: XCTestCase {
     }
 
     let manifest = try await ServerManifest.fetch(
-      for: URL(string: "http://localhost:\(server.port)/triune/?o=1#chat")!)
+      for: URL(string: "http://localhost:\(server.port)/triune/?view=chat#post")!)
 
     XCTAssertEqual(
       manifest,
@@ -53,12 +53,16 @@ final class ServerManifestTests: XCTestCase {
     line: UInt = #line
   ) throws {
     let data = try Self.storeBody(version: version, auth: auth, profile: profile)
-    let manifest = ServerManifest.parse(data, serverURL: URL(string: "https://server.example")!)
+    let server = URL(string: "https://server.example")!
+    let manifest = ServerManifest.parse(data, serverURL: server)
     XCTAssertEqual(
-      manifest.allowsConnection(storeRelease: true), expected,
+      manifest.allowsConnection(to: server, storeRelease: true), expected,
       String(decoding: data, as: UTF8.self),
       file: file, line: line)
-    XCTAssertTrue(manifest.allowsConnection(storeRelease: false), file: file, line: line)
+    if expected {
+      XCTAssertTrue(
+        manifest.allowsConnection(to: server, storeRelease: false), file: file, line: line)
+    }
   }
 
   func testStoreRequiresPositiveIntegerEnvelopeAndNumericProfileVersionOne() throws {
@@ -81,10 +85,24 @@ final class ServerManifestTests: XCTestCase {
       #"{"manifest_version":1,"mobile_companion":true}"#,
       #"{"manifest_version":1,"mobile_companion":{}}"#,
     ] {
-      let manifest = ServerManifest.parse(
-        Data(body.utf8), serverURL: URL(string: "https://server.example")!)
-      XCTAssertFalse(manifest.allowsConnection(storeRelease: true))
-      XCTAssertTrue(manifest.allowsConnection(storeRelease: false))
+      let server = URL(string: "https://server.example")!
+      let manifest = ServerManifest.parse(Data(body.utf8), serverURL: server)
+      XCTAssertFalse(manifest.allowsConnection(to: server, storeRelease: true))
+      XCTAssertFalse(manifest.allowsConnection(to: server, storeRelease: false))
+    }
+  }
+
+  func testDevelopmentRequiresRecognizedRemoteAuthenticationBeforeLoading() throws {
+    let remote = URL(string: "https://server.example.test/team")!
+    let local = URL(string: "http://127.0.0.1:8000")!
+    XCTAssertTrue(ServerManifest.baseline.allowsConnection(to: local, storeRelease: false))
+    XCTAssertFalse(ServerManifest.baseline.allowsConnection(to: local, storeRelease: true))
+    XCTAssertFalse(ServerManifest.baseline.allowsConnection(to: remote, storeRelease: false))
+    for mode in ["accounts", "oidc", "none", "header", "custom", "unrecognized"] {
+      let body = try Self.storeBody(auth: ["mode": mode])
+      let manifest = ServerManifest.parse(body, serverURL: remote)
+      XCTAssertEqual(
+        manifest.allowsConnection(to: remote, storeRelease: false), mode != "unrecognized", mode)
     }
   }
 
@@ -196,9 +214,10 @@ final class ServerManifestTests: XCTestCase {
     try checkStore(false, profile: demo)
     let body = try Self.storeBody(auth: ["mode": "none"], profile: demo)
     for address in ["https://server.example", "http://127.0.0.1:6767", "http://localhost:9000"] {
-      let manifest = ServerManifest.parse(body, serverURL: URL(string: address)!)
-      XCTAssertFalse(manifest.allowsConnection(storeRelease: true))
-      XCTAssertTrue(manifest.allowsConnection(storeRelease: false))
+      let server = URL(string: address)!
+      let manifest = ServerManifest.parse(body, serverURL: server)
+      XCTAssertFalse(manifest.allowsConnection(to: server, storeRelease: true))
+      XCTAssertTrue(manifest.allowsConnection(to: server, storeRelease: false))
     }
   }
 
@@ -290,7 +309,8 @@ final class ServerManifestTests: XCTestCase {
       defer { withExtendedLifetime(server) {} }
       let manifest = try await ServerManifest.fetch(for: server.url)
       XCTAssertEqual(
-        manifest.allowsConnection(storeRelease: true), expected, "\(status) \(headers)")
+        manifest.allowsConnection(to: server.url, storeRelease: true), expected,
+        "\(status) \(headers)")
     }
   }
 

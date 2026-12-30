@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E tests for the "resume after disconnect" user journey.
 
 Simulates the browser-close-and-reopen flow: a user creates a session,
@@ -58,7 +59,6 @@ def test_resume_session_after_disconnect(
         name=f"resume-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful assistant.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

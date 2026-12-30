@@ -39,7 +39,7 @@ Usage::
 
     pytest tests/e2e/test_cursor_native_forwarder_fd_exhaustion_e2e.py -v
 
-No ``--llm-api-key``, ``--profile``, or cursor login needed — no LLM is
+No ``--llm-api-key`` or cursor login needed — no LLM is
 invoked, and the chat store is seeded in cursor's real on-disk format (a
 WAL-live SQLite ``blobs`` table, the layout ``tests/test_cursor_native_forwarder.py``
 verifies against the real TUI).
@@ -210,19 +210,17 @@ def emfile_server() -> Iterator[str]:
 
     env = os.environ.copy()
     env["OPENAI_API_KEY"] = "stub-not-used"
-    # Pin single-user header auth: the test drives headerless requests, and an
-    # ambient developer/CI shell exporting TRIUNE_AUTH_ENABLED (or OIDC vars)
-    # would boot the server in login mode and 401 every call.
-    env["TRIUNE_AUTH_PROVIDER"] = "header"
+    # Headerless loopback requests require the implicit local provider.
+    env.pop("TRIUNE_AUTH_PROVIDER", None)
+    env["TRIUNE_AUTH_ENABLED"] = "0"
     env["TRIUNE_LOCAL_SINGLE_USER"] = "1"
     for var in list(env):
         if (
-            var.startswith(("DATABRICKS_", "TRIUNE_OIDC_"))
+            var.startswith("TRIUNE_OIDC_")
             or var.endswith("_SECRET")
             or var
             in (
                 "ANTHROPIC_API_KEY",
-                "TRIUNE_AUTH_ENABLED",
                 "TRIUNE_RUNNER_TUNNEL_TOKEN",
             )
         ):

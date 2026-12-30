@@ -16,11 +16,7 @@ field, so without it every spawn scores the same placeholder and lands the
 router's default arm. An explicit ``model`` in the spawn arguments is
 forwarded as ``requested_model`` so the server can honor an in-family ask.
 
-A rewrite echoes the rest of ``tool_input`` back untouched, but ``model``
-and ``reasoning_effort`` are both rewritten: codex validates each against
-its own model catalog *before* the request leaves the CLI, so a servable
-catalog id or an out-of-ladder effort fails the spawn outright rather than
-degrading it. See :mod:`triune.models.codex_model_vocabulary`.
+A rewrite changes only the model slug. Codex validates it against its CLI catalog.
 """
 
 from __future__ import annotations
@@ -33,7 +29,7 @@ from typing import Any
 from triune.inner.hook_scripts.subagent_router import (
     run_route_subagent_main,
 )
-from triune.models.codex_model_vocabulary import clamp_spawn_effort, codex_spawn_model
+from triune.models.codex_model_vocabulary import codex_spawn_model
 
 # Codex flattens MCP-ish tool names, so the spawn tool arrives as
 # ``collaborationspawn_agent`` on 0.145.x. Both the hooks.json matcher
@@ -111,24 +107,13 @@ def finalize_spawn_input(
     tool_input: dict[str, Any] | None = None,  # type: ignore[explicit-any]  # hook payload JSON
 ) -> dict[str, Any] | None:  # type: ignore[explicit-any]  # hook output JSON
     """
-    Clamp the rewritten spawn's effort, then announce the routed model.
-
-    Two things only a rewrite needs. The effort clamp comes first because
-    codex refuses a model/effort pairing outside the model's ladder, so a
-    session default of ``xhigh`` would fail a GLM spawn the router just
-    approved. The notice comes second because a rewrite is otherwise
-    invisible: codex reports no model change of its own, so the top-level
-    ``systemMessage`` (alongside, not inside, ``hookSpecificOutput``) is the
-    only place the decision shows up. When the spawn named a model of its
-    own and the router picked another, the notice says so — otherwise the
-    parent reads its own ask back and never learns it was substituted.
+    Announce the selected model so the caller can see a substituted selection.
 
     :param output: Hook output from ``decision_to_hook_output``, or
         ``None`` for "no opinion".
     :param tool_input: The spawn's incoming ``tool_input``, whose ``model``
         is the ask the routed model replaced.
-    :returns: *output* with the effort clamped and a ``systemMessage``,
-        when it rewrote the spawn's model; otherwise *output* unchanged.
+    :returns: The rewritten output with a routing notice, or the unchanged output.
     """
     if not isinstance(output, dict):
         return output
@@ -141,14 +126,6 @@ def finalize_spawn_input(
     model = updated_input.get("model")
     if not isinstance(model, str) or not model:
         return output
-    effort = updated_input.get("reasoning_effort")
-    clamped = clamp_spawn_effort(effort if isinstance(effort, str) and effort else None, model)
-    if clamped != effort and clamped is not None:
-        hook_output = {
-            **hook_output,
-            "updatedInput": {**updated_input, "reasoning_effort": clamped},
-        }
-        output = {**output, "hookSpecificOutput": hook_output}
     return {**output, "systemMessage": _routing_notice(tool_input, model)}
 
 
@@ -183,7 +160,7 @@ def _payload_model(payload: dict[str, Any]) -> str | None:  # type: ignore[expli
 #: How codex differs from the claude-native default: its own spawn-tool
 #: name, its task-name keys, the ``message`` prompt key (delivered plaintext
 #: in hook payloads — measured, not encrypted as once assumed), its own
-#: spawn-model vocabulary, and the effort clamp plus TUI routing notice a
+#: spawn-model vocabulary, and the TUI routing notice a
 #: rewrite needs. ``requested_model_resolver_factory`` stays unset: codex
 #: spells the ask in slugs the server's bare-id comparison already lands, so
 #: the ask is forwarded verbatim.

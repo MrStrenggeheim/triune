@@ -2,7 +2,7 @@
 
 Uses Keenable's agent-optimized search endpoint (``POST /v1/search``) to
 return a list of grounded results (title, URL, description). Good for
-non-OpenAI models (Anthropic, Llama, Databricks-hosted, etc.) that cannot
+non-OpenAI models (for example, Anthropic and Llama) that cannot
 use OpenAI's native ``web_search_preview``.
 
 Unlike the other backends, Keenable works **without an API key**: with no

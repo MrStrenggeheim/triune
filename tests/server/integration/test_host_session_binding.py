@@ -693,6 +693,7 @@ async def test_managed_multipart_bundle_create_end_to_end(
     the caller owns the session (grant happens BEFORE the managed launch
     is scheduled, so a launch failure can't orphan an unowned row).
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     env = managed_session_env
     monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     monkeypatch.setattr(
@@ -1167,7 +1168,7 @@ async def test_managed_launch_action_required_reaches_snapshot_and_stream(
     from triune.server.managed_hosts import SandboxStageObserver
 
     env = managed_session_env
-    details = "Refresh your dbcert on your laptop."
+    details = "Renew your client certificate."
     subscribed = asyncio.Event()
     finish = asyncio.Event()
 
@@ -1323,6 +1324,7 @@ async def test_message_relaunches_dead_managed_sandbox(
     session's runner. Without the relaunch path, the message simply
     503s and none of the generation-2 effects below happen.
     """
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     env = managed_session_env
     monkeypatch.setattr("triune.server.managed_hosts.MANAGED_HOST_ONLINE_TIMEOUT_S", 10)
     # Let the initial create settle successfully; after that this test switches
@@ -2257,7 +2259,7 @@ async def test_runner_exited_logs_one_event_per_bound_session(
     bound to the dead runner, each carrying that session's id.
 
     The frame names only the runner, so without the server-side lookup the
-    debug-table row has no ``session_id`` and cannot be joined to a session.
+    debug event has no ``session_id`` and cannot be joined to a session.
     """
     app, conv_store = _runner_exited_app(db_uri, tmp_path)
     parent = conv_store.create_conversation(agent_id=None, runner_id="runner_crashed")

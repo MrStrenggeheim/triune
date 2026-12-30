@@ -47,11 +47,9 @@ from triune._platform import (
 )
 from triune.cli_invocation import cli_invocation
 from triune.debug_logging import (
-    ORIGIN_WORKSPACE_ID_ENV_VAR,
     PRIMARY_SESSION_ID_ENV_VAR,
     USER_ID_ENV_VAR,
     debug_event,
-    publish_origin_identity,
     runner_log_scope,
 )
 from triune.errors import (
@@ -61,7 +59,6 @@ from triune.errors import (
     category_for_code,
     phase_for_code,
 )
-from triune.gateway_inference import gateway_inference_map
 from triune.harness_aliases import canonicalize_harness, is_claude_sdk_harness_name
 from triune.harness_availability import (
     HARNESS_AUTH_PROBE_FAILED,
@@ -431,7 +428,7 @@ def _url_is_loopback(url: str) -> bool:
     """Whether ``url``'s host is loopback (``127.0.0.1`` / ``localhost`` / ``::1``).
 
     Used to distinguish a daemon-spawned local server (no proxy in
-    front) from a remote deploy behind the Databricks Apps ingress: the
+    front) from a remote deploy behind a reverse proxy. The
     reconnect loop treats an abrupt ``no close frame`` as a benign
     ingress recycle only when there IS an ingress, and bounds
     connection-refused retries only when the server is local.
@@ -491,7 +488,7 @@ _RECONNECT_OPEN_TIMEOUT_S = 3.0
 # to normal backoff. An ingress cycle is brief; sustained 502 responses are an
 # outage and shouldn't hammer the endpoint twice a second.
 _RECYCLE_PROMPT_MAX_STREAK = 10
-# Fresh hosts get a short auth-retry window for Databricks OAuth refreshes.
+# Fresh hosts get a short auth-retry window for login refreshes.
 # Established hosts retry auth failures indefinitely to preserve sessions.
 _MAX_CONSECUTIVE_AUTH_ERRORS = 3
 # Consecutive connection-refused failures against a loopback server before the
@@ -561,12 +558,6 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # and sandbox containers run as root — without it the
         # claude-sdk harness cannot start inside managed sandboxes.
         "IS_SANDBOX",
-        # Databricks config selectors are not bearer secrets. They must
-        # reach host-spawned runners so native harnesses resolve the same
-        # profile/config file the host resolved (e.g. a spec-declared
-        # executor.profile propagated into the daemon's env).
-        "DATABRICKS_CONFIG_PROFILE",
-        "DATABRICKS_CONFIG_FILE",
         # Discovery and invocation must read the same harness config directories.
         "CLAUDE_CONFIG_DIR",
         "CODEX_HOME",
@@ -576,15 +567,6 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         "GH_CONFIG_DIR",
         "XDG_CONFIG_HOME",
         "XDG_CONFIG_DIRS",
-        # DATABRICKS_AUTH_STORAGE selects the token-storage backend ("secure"
-        # OS keychain vs "plaintext" JSON cache) — also a non-secret selector.
-        # Without it a runner falls back to the ~/.databrickscfg [__settings__]
-        # auth_storage default and can resolve a DIFFERENT token store than the
-        # host/daemon (which inherits it via the daemon env's DATABRICKS_ prefix
-        # in cli.py). That mismatch makes the runner read an empty/stale store
-        # and fail to mint a token — the runner tunnel is rejected with HTTP 401
-        # even though the host authenticated fine.
-        "DATABRICKS_AUTH_STORAGE",
         # Runtime config/data-dir selection. These are filesystem PATHS, not
         # secrets, so they're safe to propagate to the host owner's own
         # daemon/runner subprocesses. They MUST propagate so the whole local
@@ -599,9 +581,6 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # cli._ensure_host_daemon), never to a (possibly hosted) runner.
         "TRIUNE_CONFIG_HOME",
         "TRIUNE_DATA_DIR",
-        # The workspace this host is bound to (cli_auth.load_databricks_org_id),
-        # so runners keep routing to it when the stored record changes.
-        "TRIUNE_DATABRICKS_ORG_PIN",
         # Auth provider selection. The env-unset default was flipped
         # to "accounts", so the whole CLI → daemon → local-server chain has
         # to agree on the mode. Without this, the daemon strips
@@ -618,22 +597,12 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # spawn the wrong auth mode while the operator set the switch on the CLI.
         # Not a secret.
         "TRIUNE_AUTH_ENABLED",
-        # Wrapper CLI name (e.g. ``isaac triune``). Runner-side hints built by
-        # cli_invocation() must name the command the user actually runs.
-        # Not a secret.
+        # Runner-side hints use the operator's wrapper command.
         "TRIUNE_WRAPPER_COMMAND",
         # Process logging controls. These are diagnostics knobs, not secrets.
         "TRIUNE_LOG_LEVEL",
         "TRIUNE_LOG_TO_STDERR",
         LOG_TTY_FD_ENV_VAR,
-        # Debug-log sink config. A secret-provider command is preferred because
-        # the uploader invokes it asynchronously and keeps its output in memory.
-        # The static secret remains supported for existing integrations.
-        "TRIUNE_DEBUG_LOG_CLIENT_ID",
-        "TRIUNE_DEBUG_LOG_CLIENT_SECRET",
-        "TRIUNE_DEBUG_LOG_CLIENT_SECRET_COMMAND",
-        "TRIUNE_DEBUG_LOG_WORKSPACE_URL",
-        "TRIUNE_DEBUG_LOG_ENDPOINT",
         # Secret-store backend selector. The CLI's `configure harnesses` stores
         # pasted API keys via the file backend when this is set (headless /
         # locked-keyring hosts), writing `keychain:<name>` refs. The runner
@@ -651,14 +620,7 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # ``TRIUNE_RUNNER_ENV_PASSTHROUGH=TRIUNE_CLAUDE_SDK_NO_SANDBOX``).
         # Safe to propagate: not a secret.
         "TRIUNE_CLAUDE_SDK_NO_SANDBOX",
-        # Native-Claude launcher plugin selector: the entry-point NAME of a
-        # launcher registered in the ``triune.claude_launcher`` group (e.g.
-        # ``isaac``). Read by triune.claude_launcher.resolve_claude_launch in
-        # the managed-host runner (``_auto_create_claude_terminal``) to wrap the
-        # Claude launch through a downstream binary (e.g. Databricks' isaac).
-        # The daemon→runner env strip would otherwise drop it, leaving the
-        # runner on the default launch. Safe to propagate: not a secret, just a
-        # plugin name.
+        # The selected native Claude launcher plugin (a name, not a credential).
         "TRIUNE_CLAUDE_LAUNCHER",
         # claude-sdk executor reads this and forwards it as CLAUDE_CODE_ENTRYPOINT;
         # the daemon→runner strip would otherwise drop it. Not a secret.
@@ -745,23 +707,7 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # Numeric tuning knobs, not secrets.
         "TRIUNE_HARNESS_IDLE_TIMEOUT_S",
         "TRIUNE_NATIVE_PANE_IDLE_TIMEOUT_S",
-        # Opaque request-routing headers (dev/test): a JSON header map folded by
-        # cli_auth.databricks_request_headers into every client→server connection
-        # so a request pins to a specific server instance/replica. Must reach the
-        # spawned runner so its tunnel + server callbacks route to the SAME
-        # instance the host registered on — otherwise the host lands on the
-        # selected instance while its runners fall back to the default one.
-        # Routing config, not a secret; unset in prod. Allowlisting it forwards it
-        # host→runner intrinsically, so the setter need not also list it in
-        # TRIUNE_RUNNER_ENV_PASSTHROUGH.
-        "TRIUNE_DATABRICKS_EXTRA_HEADERS",
-        # The operator's env-forwarding control var itself. Without it here, the
-        # var is stripped before it reaches the daemon in --server mode (the
-        # remote daemon prefixes are DATABRICKS_ + LC_/MLFLOW_/OTEL_/TRIUNE_OTEL_,
-        # not plain TRIUNE_), so _build_runner_env never sees the names it lists
-        # and the whole passthrough is a no-op remotely. It carries only env var
-        # NAMES, not secrets, so allowlisting it leaks nothing on its own.
-        # (Literal, not RUNNER_ENV_PASSTHROUGH_ENV_VAR, which is defined below.)
+        # Carry the operator-selected list of variable names to remote daemons.
         "TRIUNE_RUNNER_ENV_PASSTHROUGH",
         # Path (not a secret) to the launcher-refreshed front-door bearer, and
         # the only server it may be sent to.
@@ -777,9 +723,12 @@ _RUNNER_ENV_ALLOWLIST: frozenset[str] = frozenset(
         # This carries variable names only; their values still follow normal forwarding.
         "TRIUNE_PI_ENV_UNSET",
         "TRIUNE_ACP_ENV_UNSET",
-        # Keep host and spawned-runner routing decisions aligned when the
-        # host-slice-key kill switch is explicitly disabled.
+        # Keep host and runner replica routing and telemetry preferences aligned.
         "TRIUNE_HOST_SLICE_KEY_ENABLED",
+        "TRIUNE_DISABLE_TELEMETRY",
+        "DISABLE_TELEMETRY",
+        "TRIUNE_ANALYTICS",
+        "DO_NOT_TRACK",
     }
     # Windows system / profile constants (SYSTEMROOT is mandatory for Winsock,
     # USERPROFILE for Path.home(), etc.); a no-op on POSIX. See _platform.
@@ -853,7 +802,7 @@ _RETRYABLE_UPGRADE_STATUSES: frozenset[int] = frozenset({408, 429})
 
 # Consecutive login-page redirects tolerated on a host that has NEVER
 # completed a WS upgrade in this process. A single redirect can be a server
-# mid-restart (the Apps OAuth proxy answers before the app is ready),
+# mid-restart (a login proxy answers before the app is ready),
 # so a couple of retries rule out a blip; past that, a host with
 # no prior successful upgrade is almost certainly unauthenticated and must
 # fail loud instead of looping silently forever. A host that
@@ -868,12 +817,26 @@ _LOGIN_REDIRECT_FATAL_ATTEMPTS = 3
 _UPGRADE_BODY_MAX_CHARS = 300
 
 
+class _HostTunnelConnect(websockets.asyncio.client.connect):
+    """Keep the original handshake credentials on the configured tunnel only."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        # The default client replays all headers, even across origins or mounts.
+        if (
+            isinstance(exc, InvalidStatus)
+            and 300 <= exc.response.status_code < 400
+            and "Location" in exc.response.headers
+        ):
+            return InvalidURI(self.uri, "host tunnels cannot follow redirects")
+        return exc
+
+
 class HostConnectError(Exception):
     """A non-retryable failure while opening the host tunnel.
 
     Raised when connection setup or the server reports a failure that
-    reconnecting cannot fix — the Databricks Apps proxy bounced the connection to
-    a login page (wrong/absent workspace credentials), the server
+    reconnecting cannot fix. A proxy redirected the connection to
+    a login page, the server
     returned a permanent ``4xx`` (unauthenticated, unauthorized, or a
     build that predates the host API), or a loopback server refused a
     sustained streak of connects (nothing listens — the local server is
@@ -918,7 +881,7 @@ def _build_runner_env(
     :param base_env: Host process environment to filter, e.g.
         ``os.environ``.
     :param server_url: Triune server URL the runner connects back to, e.g.
-        ``"https://example.databricks.com"``.
+        ``"https://example.test/team"``.
     :param runner_id: Token-bound runner id, e.g. ``"runner_abc123"``.
     :param binding_token: One-time tunnel binding token.
     :param workspace: Absolute runner cwd on the host, e.g.
@@ -961,13 +924,19 @@ def _build_runner_env(
         config_env_vars |= provider_credential_env_vars(
             inference_config, include_dollar_key_refs=True
         )
+    from triune.host.identity import HOST_TOKEN_ENV_VAR
+
     forwarded = HARNESS_CREDENTIAL_ENV_VARS | extra_names | config_env_vars
     env = {
         key: value
         for key, value in base_env.items()
-        if key in _RUNNER_ENV_ALLOWLIST
-        or key.startswith(_RUNNER_ENV_ALLOWLIST_PREFIXES)
-        or key in forwarded
+        if not key.startswith("TRIUNE_DEBUG_LOG_")
+        and key not in {HOST_TOKEN_ENV_VAR, RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR}
+        and (
+            key in _RUNNER_ENV_ALLOWLIST
+            or key.startswith(_RUNNER_ENV_ALLOWLIST_PREFIXES)
+            or key in forwarded
+        )
     }
     # This binding belongs exclusively to an authenticated launch frame.
     env.pop(harness_accounts.ACCOUNT_ENV, None)
@@ -989,10 +958,7 @@ def _build_runner_env(
     for key, value in _proc.malloc_tuning_env().items():
         env.setdefault(key, value)
     if host_id:
-        # Tell the runner its host so its tunnel co-locates with the host's on
-        # one replica (turn dispatch / terminal-attach for its sessions reach it
-        # there). The runner forwards this to databricks_request_headers, which
-        # emits the routing header only on a host-sharded deployment.
+        # The runner uses this host ID only when replica routing is enabled.
         env[RUNNER_SLICE_KEY_ENV_VAR] = host_id
     if harness:
         env[RUNNER_LAUNCH_HARNESS_ENV_VAR] = harness
@@ -1227,7 +1193,9 @@ class HostProcess:
             By default the host discovers its installed shells once at startup.
         """
         self._identity = identity
-        self._server_url = server_url.rstrip("/")
+        from triune.util.server_url import ServerUrl
+
+        self._server_url = ServerUrl(api_base=server_url).api_base
         # One reader per workspace, so its registry keeps state between
         # requests (the changed-files snapshot search reuses for untracked
         # files). Each entry remembers the repository root it was built for.
@@ -1269,11 +1237,6 @@ class HostProcess:
         # to TRIUNE_USER_ID so host/runner debug-log rows carry it. None until
         # resolved, or on a single-user server / managed host where it is absent.
         self._owner_user_id: str | None = None
-        # The fronting Databricks workspace id for this server, published to
-        # DATABRICKS_WORKSPACE_ID for the host's own debug-log rows and injected
-        # into every runner this host spawns; None on a non-Databricks server.
-        # run_host_process already resolved it, so this is a cache hit there.
-        self._origin_workspace_id: str | None = publish_origin_identity(self._server_url)
         # Set on the first accepted WS upgrade. Distinguishes a host that
         # never authenticated (login redirects / 401 / 403 turn fatal) from a
         # live host hit by a transient failure — a server restart or a dropped
@@ -1285,7 +1248,6 @@ class HostProcess:
         # connection handshake. Reconnects reuse this snapshot while the live
         # refresh task keeps it current.
         self._configured_harnesses: dict[str, HarnessAvailability] | None = None
-        self._gateway_inference: dict[str, bool] | None = None
         self._capabilities_initialized = False
         # Invalidates deferred probe results when an install or credential
         # write has already produced a fresher snapshot. Capability state is
@@ -1542,43 +1504,11 @@ class HostProcess:
         return f"{scheme}://{host_part}/v1/hosts/{self._identity.host_id}/tunnel"
 
     def _login_hint_url(self) -> str:
-        """The server URL to show in ``triune login`` remedy hints.
-
-        The display form (the workspace ``/triune`` URL with ``?o=``
-        when known) rather than the internal API mount — it reads right
-        and round-trips through ``triune login`` to the same server.
-
-        :returns: The display URL, e.g.
-            ``"https://ws.databricks.com/triune?o=123"``.
-        """
-        from triune.util.server_url import display_server_url
-
-        return display_server_url(self._server_url)
-
-    def _credentials_fix_hint(self) -> str:
-        """Build the remedy for a credential failure.
-
-        Shared by the login-redirect and HTTP 401 messages.
-
-        :returns: An actionable remedy sentence naming the exact
-            command, e.g. ``"Run `triune login <url>` ..."``.
-        """
-        return (
-            f"Run `{cli_invocation()} login {self._login_hint_url()}` to authenticate (it "
-            "detects Databricks-fronted servers and logs in to the right "
-            "workspace), or check your ambient Databricks credentials."
-        )
+        """The validated server URL, including its reverse proxy path."""
+        return self._server_url
 
     def _login_fix_hint(self) -> str:
         """Suggest ``triune login`` as a remedy for an auth rejection.
-
-        The host tunnel's bearer is resolved from a stored ``triune
-        login`` record first, then ambient Databricks credentials (see
-        :func:`triune.runner._entry._make_auth_token_factory`). When
-        the server runs Triune accounts or OIDC auth, a Databricks
-        workspace token can authenticate at the proxy yet still be rejected
-        by the server itself — so the actionable fix is to log in to the
-        server directly, which stores the session token the tunnel needs.
 
         :returns: A one-sentence remedy naming the exact command, e.g.
             ``"If this server uses Triune accounts or OIDC login, run
@@ -1598,7 +1528,7 @@ class HostProcess:
 
         Login-page redirects (``InvalidURI``) are ambiguous: they mean
         missing/wrong credentials, but also occur transiently while the
-        server restarts behind the Apps OAuth proxy. They become fatal
+        server restarts behind a login proxy. They become fatal
         only on a host that has never completed an upgrade in this
         process, after :data:`_LOGIN_REDIRECT_FATAL_ATTEMPTS` consecutive
         occurrences; an already-connected host retries them forever.
@@ -1606,15 +1536,15 @@ class HostProcess:
         :param exc: The upgrade-time exception raised while opening the
             tunnel — either an :class:`~websockets.exceptions.InvalidURI`
             (redirect to a non-ws scheme) or an
-            :class:`~websockets.exceptions.InvalidStatus` carrying e.g. a
+            (redirected tunnel) or an
             ``403`` upgrade response.
         :returns: A :class:`HostConnectError` with a user-facing message
             when *exc* is non-retryable, or ``None`` when the caller
             should treat *exc* as transient and reconnect.
         """
         if isinstance(exc, InvalidURI):
-            # websockets followed a redirect whose Location wasn't ws/wss —
-            # the Apps OAuth proxy bounced the upgrade to a login page. This
+            # The tunnel refused a redirect before sending headers again —
+            # the login proxy bounced the upgrade to a login page. This
             # also happens transiently during server restarts (the proxy
             # redirects before the app is ready), so a host that has already
             # connected retries forever, while a host that never
@@ -1634,10 +1564,10 @@ class HostProcess:
                 return HostConnectError(
                     f"{cause} The redirect persisted across "
                     f"{self._login_redirect_streak} attempts. "
-                    + self._credentials_fix_hint()
+                    + self._login_fix_hint()
                     + " (If the server is mid-restart, wait a minute and retry.)"
                 )
-            _logger.warning("%s %s", cause, self._credentials_fix_hint())
+            _logger.warning("%s %s", cause, self._login_fix_hint())
             if self._login_redirect_streak == 1:
                 # The warning above lands in the CLI log file, not the
                 # terminal — print once per redirect streak so a foreground
@@ -1645,7 +1575,7 @@ class HostProcess:
                 # of sitting silent while it retries.
                 print(
                     f"⚠ {cause} Retrying — this also happens briefly while "
-                    f"the server restarts. {self._credentials_fix_hint()}",
+                    f"the server restarts. {self._login_fix_hint()}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -1728,8 +1658,6 @@ class HostProcess:
             return HostConnectError(
                 "Authentication failed (HTTP 401): the server rejected the supplied "
                 f"credentials across {_MAX_CONSECUTIVE_AUTH_ERRORS} consecutive attempts. "
-                + self._credentials_fix_hint()
-                + " "
                 + self._login_fix_hint()
             )
         if status == 403:
@@ -1762,8 +1690,7 @@ class HostProcess:
                 "registered to a different account on this server, so the "
                 "account you authenticated as cannot claim it. This usually "
                 "means the host was first registered under another identity "
-                "(e.g. an M2M service principal selected from "
-                "~/.databrickscfg, or the single-user 'local' owner before "
+                "(e.g. the single-user 'local' owner before "
                 "the server switched to accounts auth). Run "
                 f"`{cli_invocation()} host reset-id` to mint a fresh host id "
                 "for this machine and retry, or ask an administrator to "
@@ -2110,10 +2037,6 @@ class HostProcess:
         # attribution of runner-level log records.
         if self._owner_user_id:
             env[USER_ID_ENV_VAR] = self._owner_user_id
-        # The workspace id is resolved from the same server URL the runner dials,
-        # so hand it the already-resolved value rather than making it re-derive.
-        if self._origin_workspace_id:
-            env[ORIGIN_WORKSPACE_ID_ENV_VAR] = self._origin_workspace_id
 
         # Embed the session id so operators can find all logs for a session
         # with `triune debug logs --session <id>`. Cap at 32 chars to keep
@@ -3226,7 +3149,6 @@ class HostProcess:
                 status="ok",
                 configured_harnesses=configured,
                 version=version,
-                gateway_inference=gateway_inference_map(),
             )
         if not frame.update and harness_cli_installed(key):
             # Already installed — skip the slow npm re-resolve and just report
@@ -3237,7 +3159,6 @@ class HostProcess:
                 status="ok",
                 configured_harnesses=configured_harness_map(),
                 version=harness_cli_version(key)[0],
-                gateway_inference=gateway_inference_map(),
             )
         if key in VENDOR_INSTALL_KEYS:
             installed, reason = try_install_harness_cli(
@@ -3261,7 +3182,6 @@ class HostProcess:
             version=installed_harness_version(frame.harness)
             if frame.update
             else harness_cli_version(key)[0],
-            gateway_inference=gateway_inference_map(),
         )
 
     def _handle_refresh_harnesses(
@@ -3271,7 +3191,6 @@ class HostProcess:
         try:
             invalidate_harness_probe_caches()
             configured = configured_harness_map()
-            gateway = gateway_inference_map()
         except Exception as exc:  # noqa: BLE001 — keep host diagnostics off the tunnel
             _logger.warning("Forced harness readiness refresh failed (%s)", type(exc).__name__)
             return HostRefreshHarnessesResultFrame(
@@ -3283,7 +3202,6 @@ class HostProcess:
             request_id=frame.request_id,
             status="ok",
             configured_harnesses=configured,
-            gateway_inference=gateway,
         )
 
     def _handle_store_secret(self, frame: HostStoreSecretFrame) -> HostStoreSecretResultFrame:
@@ -3380,7 +3298,6 @@ class HostProcess:
             request_id=frame.request_id,
             status="ok",
             configured_harnesses=configured_harness_map(),
-            gateway_inference=gateway_inference_map(),
         )
 
     def _handle_detect_credentials(
@@ -4287,36 +4204,18 @@ class HostProcess:
                 )
             return None
 
-    async def _probe_gateway_inference(self, *, startup: bool) -> dict[str, bool] | None:
-        """Collect gateway metadata without letting a probe break the channel."""
-        try:
-            return await asyncio.to_thread(gateway_inference_map)
-        except Exception as exc:
-            _logger.exception("Host gateway-inference probe failed")
-            if startup:
-                print(
-                    "⚠ Could not inspect gateway inference; the host will "
-                    f"connect with gateway backing unknown: {exc}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            return None
-
     async def _initialize_capabilities(self) -> None:
         """Collect startup metadata before registration, with bounded fallback."""
         if self._capabilities_initialized:
             return
         generation = self._capability_generation
         try:
-            configured, gateway = await asyncio.wait_for(
-                asyncio.gather(
-                    self._probe_configured_harnesses(startup=True),
-                    self._probe_gateway_inference(startup=True),
-                ),
+            configured = await asyncio.wait_for(
+                self._probe_configured_harnesses(startup=True),
                 timeout=_HOST_CAPABILITY_INIT_TIMEOUT_S,
             )
         except TimeoutError:
-            configured = gateway = None
+            configured = None
             _logger.error(
                 "Host capability discovery exceeded %.0fs; continuing with unknown metadata",
                 _HOST_CAPABILITY_INIT_TIMEOUT_S,
@@ -4327,17 +4226,15 @@ class HostProcess:
                 flush=True,
             )
         if self._capability_generation == generation:
-            self._replace_capabilities(configured, gateway)
+            self._replace_capabilities(configured)
         self._capabilities_initialized = True
 
     def _replace_capabilities(
         self,
         configured: dict[str, HarnessAvailability] | None,
-        gateway: dict[str, bool] | None,
     ) -> None:
         """Replace the advisory snapshot and invalidate older probe results."""
         self._configured_harnesses = dict(configured) if configured is not None else None
-        self._gateway_inference = dict(gateway) if gateway is not None else None
         self._capability_generation += 1
 
     def _start_capability_discovery(self) -> None:
@@ -4568,16 +4465,16 @@ class HostProcess:
                     # Classify the disconnect to choose a reconnect cadence.
                     #
                     # 1012 "service restart" / 1001 "going away" are explicit
-                    # close codes a server (or a graceful Apps recycle) sends —
+                    # close codes a server sends during a graceful restart —
                     # always a prompt reconnect.
                     #
                     # An abrupt "no close frame" / 502 is, on a REMOTE server,
-                    # the Databricks Apps ingress cycling a long-lived WebSocket
+                    # a reverse proxy cycling a long-lived WebSocket
                     # out from under a healthy app — also a prompt reconnect, so
                     # the host tunnel isn't down long enough to drop a
                     # launch_runner frame ("runner did not connect").
                     #
-                    # But on a LOOPBACK server there is no Apps ingress — an
+                    # But on a loopback server there is no remote proxy — an
                     # abrupt drop is a real condition (the server closed our
                     # tunnel, e.g. a re-registration of the same host_id). Fast
                     # 0.5s reconnects there *fuel* a re-registration flap: the
@@ -4783,9 +4680,7 @@ class HostProcess:
         self._conn_upgrade_accepted = False
         self._conn_frame_received = False
         url = self._tunnel_url()
-        # Credential discovery may invoke the Databricks CLI. Keep it off the
-        # event loop so startup capability discovery can make progress at the
-        # same time instead of starting only after authentication completes.
+        # Keep login refresh off the event loop during capability discovery.
         headers = await self._run_host_subprocess_in_thread(self._build_connect_headers)
 
         _logger.info("Connecting to %s", url)
@@ -4795,7 +4690,7 @@ class HostProcess:
         # ``ssl=None`` for ws:// is the library default (no TLS).
         ssl_ctx = client_ssl_context() if url.startswith("wss://") else None
         try:
-            ws_cm = websockets.asyncio.client.connect(
+            ws_cm = _HostTunnelConnect(
                 url,
                 additional_headers=headers,
                 max_size=100 * 1024 * 1024,
@@ -4815,7 +4710,7 @@ class HostProcess:
             ws = await ws_cm.__aenter__()
         except (InvalidURI, InvalidStatus) as exc:
             if isinstance(exc, InvalidURI) or exc.response.status_code in (401, 403):
-                # Rediscover repaired credentials instead of reusing a rejected SDK cache.
+                # Rediscover repaired credentials after an authentication rejection.
                 self._auth_token_factory = None
                 self._auth_token_factory_resolved = False
             # The upgrade itself was rejected. Fail loud on permanent
@@ -4983,64 +4878,33 @@ class HostProcess:
         present it is sent on its dedicated header and the user-token
         path is skipped entirely (a sandbox has no user credentials).
 
-        Otherwise mints a fresh Databricks bearer token via the runner's
-        auth factory (refreshed every reconnect so long-lived hosts
-        survive token expiry). Token acquisition failures are swallowed —
-        the upgrade proceeds unauthenticated and the server/proxy
-        decides.
+        Otherwise refresh the stored login on each reconnect.
+        Single-user servers can accept a connection without credentials.
 
-        :returns: Header mapping for the WS upgrade; carries either the
-            managed-host token header or — only when a token could be
-            minted — ``{"Authorization": "Bearer <token>"}``.
+        :returns: The upgrade headers for the configured server.
         """
+        from triune.cli_auth import server_request_headers
         from triune.host.identity import HOST_TOKEN_ENV_VAR, MANAGED_HOST_TOKEN_HEADER
         from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
-        # Identify as a first-party client so the server's WebSocket origin
-        # guard (CSWSH protection) allows the handshake — the host process
-        # is not a browser. Seeded before either auth branch so it is sent
-        # on both the managed-token and Bearer paths.
-        headers: dict[str, str] = {"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
-        # Workspace routing: the tunnel handshake must name the workspace or
-        # it routes to the account. Empty for single-workspace and managed
-        # hosts (no recorded selector), so neither is affected.
-        from triune.cli_auth import databricks_request_headers
-
-        # Pin this host's tunnel to its replica via the host_id; the builder
-        # emits the routing header only on a host-sharded deployment.
-        headers.update(
-            databricks_request_headers(self._server_url, host_id=self._identity.host_id)
+        headers = server_request_headers(
+            bearer_token=self._current_auth_token(), host_id=self._identity.host_id
         )
-
-        managed_token = os.environ.get(HOST_TOKEN_ENV_VAR)
-        if managed_token:
+        headers["Origin"] = TRIUNE_INTERNAL_WS_ORIGIN
+        if managed_token := os.environ.get(HOST_TOKEN_ENV_VAR):
             headers[MANAGED_HOST_TOKEN_HEADER] = managed_token
-            # Behind an authenticating front door (Databricks Apps OAuth proxy)
-            # the launch token alone never reaches the server; the launcher-
-            # provisioned proxy bearer gets the request through the proxy.
-            from triune.util.proxy_bearer import read_proxy_bearer
-
-            proxy_bearer = read_proxy_bearer(self._server_url)
-            if proxy_bearer:
-                headers["Authorization"] = f"Bearer {proxy_bearer}"
-            return headers
-        token = self._current_auth_token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
         return headers
 
     def _current_auth_token(self, *, initialize: bool = True) -> str | None:
         """Return a bearer from the host's retained refreshable auth context.
 
-        The first call builds the same factory the host tunnel already used.
-        Later calls reuse its SDK ``Config`` and in-memory token cache, so a
-        runner launch normally performs no CLI or network authentication.
+        A managed host can only use its launcher's server-bound proxy bearer.
+        Other hosts reuse the refreshable login factory for this server.
 
         :param initialize: Build the factory when it has not been used yet.
             Runner launch passes ``False`` because it must only reuse the
             already-warm host context, never add auth work to the launch path.
-        :returns: Current bearer token, or ``None`` when credentials are not
-            available or this is a managed host authenticated by launch token.
+        :returns: Current bearer token, or ``None`` when none is configured.
         """
         from triune.host.identity import HOST_TOKEN_ENV_VAR
 
@@ -5058,11 +4922,17 @@ class HostProcess:
                 if factory is not None:
                     self._auth_token_factory = factory
                     self._auth_token_factory_resolved = True
-            if self._auth_token_factory is not None:
-                return self._auth_token_factory()
-        except Exception:
-            _logger.debug("Could not obtain auth token", exc_info=True)
-        return None
+            if self._auth_token_factory is None:
+                return None
+            token = self._auth_token_factory()
+        except Exception:  # noqa: BLE001 — never log credential details or retry anonymously
+            raise ConnectionError("Could not read the Triune server credential") from None
+        if not token:
+            message = f"Could not renew the Triune server credential. {self._login_fix_hint()}"
+            if self._ever_connected:
+                raise HostRetryableConnectionError(message)
+            raise HostConnectError(message)
+        return token
 
     def _diagnostics_for(
         self, ws: websockets.asyncio.client.ClientConnection
@@ -5086,7 +4956,7 @@ class HostProcess:
         self._start_capability_discovery()
         if self._capability_init_task is not None:
             await asyncio.shield(self._capability_init_task)
-        _tel_opt_out = False
+        _tel_opt_out = True
         try:
             from triune.telemetry.client import is_disabled as _tel_disabled
 
@@ -5117,7 +4987,6 @@ class HostProcess:
             name=self._identity.name,
             runners=self._alive_runner_ids(),
             configured_harnesses=self._configured_harnesses,
-            gateway_inference=self._gateway_inference,
             interactive_shells=self._interactive_shells,
             telemetry_opt_out=_tel_opt_out,
             installation_id=_tel_install_id,
@@ -5192,7 +5061,6 @@ class HostProcess:
     ) -> None:
         """Refresh advisory capabilities without endangering the tunnel."""
         published_configured = self._configured_harnesses
-        published_gateway = self._gateway_inference
         loop = asyncio.get_running_loop()
         next_quick = loop.time() + HARNESS_READINESS_REFRESH_INTERVAL_S
         next_full = loop.time() + HARNESS_READINESS_FULL_REFRESH_INTERVAL_S
@@ -5201,7 +5069,6 @@ class HostProcess:
             now = loop.time()
             generation = self._capability_generation
             configured = self._configured_harnesses
-            gateway = self._gateway_inference
             refresh_full = configured is None or now >= next_full
             if now >= next_quick:
                 next_quick = now + HARNESS_READINESS_REFRESH_INTERVAL_S
@@ -5214,30 +5081,17 @@ class HostProcess:
                         _logger.exception("Host harness quick readiness probe failed")
             if refresh_full:
                 latest = await self._probe_configured_harnesses(startup=False)
-                latest_gateway = await self._probe_gateway_inference(startup=False)
                 next_full = now + HARNESS_READINESS_FULL_REFRESH_INTERVAL_S
                 new_configured = latest if latest is not None else configured
-                new_gateway = latest_gateway if latest_gateway is not None else gateway
-                if self._capability_generation == generation and (
-                    new_configured != configured or new_gateway != gateway
-                ):
-                    self._replace_capabilities(new_configured, new_gateway)
+                if self._capability_generation == generation and new_configured != configured:
+                    self._replace_capabilities(new_configured)
             configured = self._configured_harnesses
-            gateway = self._gateway_inference
-            if configured is not None and (
-                configured != published_configured or gateway != published_gateway
-            ):
+            if configured is not None and configured != published_configured:
                 await self._send_text(
                     ws,
-                    encode_host_frame(
-                        HostHarnessReadinessFrame(
-                            configured_harnesses=configured,
-                            gateway_inference=gateway,
-                        )
-                    ),
+                    encode_host_frame(HostHarnessReadinessFrame(configured_harnesses=configured)),
                 )
                 published_configured = configured
-                published_gateway = gateway
 
     def _raise_connection_error(self, frame: HostConnectionErrorFrame) -> None:
         """Raise the lifecycle exception requested by a server error frame."""
@@ -5434,9 +5288,9 @@ class HostProcess:
             ):
                 updated[key] = verdict
         # A periodic probe already in flight must not overwrite this check.
-        self._replace_capabilities(updated, self._gateway_inference)
+        self._replace_capabilities(updated)
         if updated != current:
-            frame = HostHarnessReadinessFrame(updated, self._gateway_inference)
+            frame = HostHarnessReadinessFrame(updated)
             await self._send_text(ws, encode_host_frame(frame))
 
     async def _dispatch_host_frame(
@@ -5530,30 +5384,21 @@ class HostProcess:
                 lambda: self._handle_install_harness(frame)
             )
             if install_result.status == "ok":
-                self._replace_capabilities(
-                    install_result.configured_harnesses,
-                    install_result.gateway_inference,
-                )
+                self._replace_capabilities(install_result.configured_harnesses)
             await self._send_text(ws, encode_host_frame(install_result))
         elif isinstance(frame, HostRefreshHarnessesFrame):
             refresh_result = await self._run_host_subprocess_in_thread(
                 lambda: self._handle_refresh_harnesses(frame)
             )
             if refresh_result.status == "ok":
-                self._replace_capabilities(
-                    refresh_result.configured_harnesses,
-                    refresh_result.gateway_inference,
-                )
+                self._replace_capabilities(refresh_result.configured_harnesses)
             await self._send_text(ws, encode_host_frame(refresh_result))
         elif isinstance(frame, HostStoreSecretFrame):
             # The credential write touches the OS keychain / config file, so run
             # it off the event loop and reply when it completes.
             secret_result = await asyncio.to_thread(self._handle_store_secret, frame)
             if secret_result.status == "ok":
-                self._replace_capabilities(
-                    secret_result.configured_harnesses,
-                    secret_result.gateway_inference,
-                )
+                self._replace_capabilities(secret_result.configured_harnesses)
             await self._send_text(ws, encode_host_frame(secret_result))
         elif isinstance(frame, HostDetectCredentialsFrame):
             # Ambient detection may probe files / a localhost socket, so run it
@@ -5650,8 +5495,8 @@ class HostProcess:
                     for key in updated:
                         if harness_accounts.machine_login_harness(key) == "codex-native":
                             updated[key] = verdict
-                    self._replace_capabilities(updated, self._gateway_inference)
-                    readiness = HostHarnessReadinessFrame(updated, self._gateway_inference)
+                    self._replace_capabilities(updated)
+                    readiness = HostHarnessReadinessFrame(updated)
                     await self._send_text(ws, encode_host_frame(readiness))
                 await self._send_text(ws, encode_host_frame(result))
                 return
@@ -5726,80 +5571,6 @@ class HostProcess:
             await self._handle_import_local(ws, frame)
 
 
-def _generate_ucode_configs() -> None:
-    """At host boot, have ucode generate the harnesses' gateway config (OSS connect).
-
-    The OSS managed-connect gate: only when the host-only ``[triune]`` profile +
-    broker sidecar are present (the owner linked Databricks via the connect flow)
-    do we drive ucode, passing the broker command in the configure env so ucode
-    mints per request and nothing lands on disk. The reusable run lives in
-    :func:`triune.onboarding.ucode_setup.configure_ucode_for_sandbox` (a
-    background, best-effort populate of ``~/.ucode/state.json``).
-
-    Configures opencode too (alongside claude/codex/pi), overlapping host boot, so
-    the runner never has to fall back to a synchronous on-demand ``ucode
-    configure`` when opencode first launches — the slow path for opencode startup.
-    """
-    import configparser
-
-    from triune.host.databricks_credential import (
-        HOST_DATABRICKS_PROFILE,
-        broker_token_command,
-    )
-    from triune.inference_config import binding_for_harness
-    from triune.inner.databricks_executor import _read_databrickscfg_host
-    from triune.onboarding.provider_config import load_config
-    from triune.onboarding.ucode_setup import configure_ucode_for_sandbox
-
-    try:
-        workspace = _read_databrickscfg_host(HOST_DATABRICKS_PROFILE)
-    except (configparser.Error, OSError, UnicodeError):
-        _logger.warning(
-            "Skipping managed gateway configuration: repair the Databricks profile file, "
-            "then run triune setup."
-        )
-        return
-    if not workspace:
-        return
-    bearer_command = broker_token_command(workspace)
-    if not bearer_command:
-        return  # no broker sidecar → not a managed connect host
-    config = load_config()
-    providers = config.get("providers")
-    identities = {
-        "claude": ("claude-native", "claude-sdk"),
-        "codex": ("codex-native", "codex"),
-        "pi": ("pi-native", "pi"),
-        "opencode": ("opencode-native",),
-    }
-    agents: list[str] = []
-    for agent, harnesses in identities.items():
-        for harness in harnesses:
-            binding = binding_for_harness(config, harness)
-            provider = (
-                providers.get(binding.provider)
-                if binding and isinstance(providers, dict)
-                else None
-            )
-            if binding is None or (
-                isinstance(provider, dict)
-                and provider.get("kind") == "databricks"
-                and provider.get("connection") == "databricks"
-            ):
-                agents.append(agent)
-                break
-    if not agents:
-        return
-    configure_ucode_for_sandbox(
-        HOST_DATABRICKS_PROFILE,
-        agents=tuple(agents),
-        extra_env={
-            "DATABRICKS_BEARER_COMMAND": bearer_command,
-            "DATABRICKS_CONFIG_PROFILE": HOST_DATABRICKS_PROFILE,
-        },
-    )
-
-
 def run_host_process(
     server_url: str,
     config_path: Path | None = None,
@@ -5831,8 +5602,6 @@ def run_host_process(
         loopback server that is gone). The actionable cause is printed
         to stderr first.
     """
-    # Before any startup work logs, so its earliest debug-log rows are attributed.
-    publish_origin_identity(server_url)
     # The loop prints and logs to the terminal; one that stops reading must not stall it.
     restore_terminal_stdio = nonblocking_terminal_stdio()
     try:
@@ -5944,8 +5713,6 @@ def _serve_host_until_exit(
     crash_reporting.log_host_started()
     if not path.exists():
         print(f"Auto-generated {path} ({identity.host_id}, name: {identity.name})")
-    # User-facing: the display form (workspace /triune URL with ?o= when
-    # known) — the API mount is an implementation detail.
     from triune.util.server_url import display_server_url
 
     print(
@@ -5984,15 +5751,6 @@ def _serve_host_until_exit(
     # broker blip at startup can't strand a connected owner for the whole session).
     configure_host_gh(server_url, identity.host_id)
     start_host_gh_refresh(server_url, identity.host_id)
-
-    # Executor-agnostic Databricks setup: when the owner has linked a workspace,
-    # materialize their per-user token as a ``~/.databrickscfg`` profile so the
-    # agent's model serving + MCP route through their Databricks Unity Gateway.
-    # Best-effort; a no-op when Databricks isn't connected/configured.
-    from triune.host.databricks_credential import configure_host_databricks
-
-    configure_host_databricks(server_url, identity.host_id)
-    _generate_ucode_configs()
 
     if lifecycle_lock is None and daemon_target is not None:
         lifecycle_lock = DaemonLifecycleLock.for_target(daemon_target)

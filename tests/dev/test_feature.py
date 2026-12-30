@@ -109,8 +109,6 @@ def test_main_runs_the_agent_in_a_feat_worktree(
     )
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
     monkeypatch.setenv("LINEAR_API_KEY", "lin-key")
-    monkeypatch.delenv("DATABRICKS_LINEAR_API_KEY", raising=False)
-    monkeypatch.delenv("DATABRICKS_REPRO_LINEAR_TOKEN", raising=False)
     monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
 
     with pytest.raises(SystemExit) as exit_info:
@@ -125,8 +123,8 @@ def test_main_runs_the_agent_in_a_feat_worktree(
     }
     cmd, cwd, env = launch["run"]
     # --server runners only see the Linear key under its allowlisted name.
-    assert env["DATABRICKS_LINEAR_API_KEY"] == "lin-key"
-    assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
+    assert env["LINEAR_API_KEY"] == "lin-key"
+    assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "LINEAR_API_KEY"
     assert cwd == str(tmp_path)
     assert cmd[:3] == ["triune", "run", str(feature._REPO_ROOT / "dev/feature-agent")]
     assert json.loads(cmd[cmd.index("-p") + 1]) == {"feature_url": URL, "skip_push": True}

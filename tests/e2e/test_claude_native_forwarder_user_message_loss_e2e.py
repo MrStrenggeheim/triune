@@ -4,7 +4,7 @@ web conversation store while the terminal keeps it.
 
 Guarded bug
 -----------
-On a claude-native session (Databricks Apps deployment) "some user messages are
+On a claude-native session (proxied server deployment) "some user messages are
 lost on the web UI (conv store). I can continue the conversation on terminal
 view but web view is completely broken." The live terminal (the real Claude TUI)
 shows the full conversation; the web chat view -- which renders from the
@@ -28,13 +28,13 @@ re-post: a retry of a committed item is a no-op, never a duplicate bubble.
 
 Environment fidelity
 --------------------
-The report is against a **Databricks Apps** deployment, where the forwarder
+The report is against a **proxied server** deployment, where the forwarder
 posts to a remote server over an authenticated (OAuth) connection that can flake
 mid-session. This test is a **stand-in**: a local single-user ``triune server``
 subprocess with the flaky forwarder->server POST injected as a fault at the
 exact production seam. The message-loss BEHAVIOUR being asserted is product code
 and environment-independent, but the triggering flaky POST is induced here
-rather than arising from the real Databricks network -- so this reproduces the
+rather than arising from the public network -- so this reproduces the
 *likely mechanism*, not the reported environment itself.
 
 This drives the REAL user path: a real ``triune server`` subprocess (so the
@@ -55,7 +55,7 @@ Run::
     .venv/bin/python -m pytest \
         tests/e2e/test_claude_native_forwarder_user_message_loss_e2e.py -v
 
-No ``--llm-api-key`` / ``--profile`` needed -- no LLM is invoked.
+No ``--llm-api-key`` needed -- no LLM is invoked.
 """
 
 from __future__ import annotations

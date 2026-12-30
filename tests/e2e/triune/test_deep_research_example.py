@@ -67,8 +67,7 @@ def test_deep_research_skill_present(deep_research_spec: AgentSpec) -> None:
 def test_deep_research_runs_on_claude_sdk(deep_research_spec: AgentSpec) -> None:
     """
     The brain is the claude-sdk harness and no model is pinned, so it runs on
-    whatever Claude provider the user configured (a pinned Databricks-only id
-    would 404 on a plain Anthropic key).
+    whatever Claude provider the user configured.
     """
     assert deep_research_spec.executor.config.get("harness") == "claude-sdk"
     assert deep_research_spec.executor.model is None

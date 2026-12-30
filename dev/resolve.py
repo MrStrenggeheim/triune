@@ -438,7 +438,7 @@ def main() -> None:
     if args.server is not None:
         cmd += ["--server", args.server]
 
-    # A Linear key must be mirrored and named for passthrough to reach the runner.
+    # Only a validated Linear ticket needs its credential passed to the runner.
     from dev.repro import _launch_env
 
     env = _launch_env(args.bug_url or "")

@@ -1,27 +1,12 @@
 # Modified for Triune.
 # Hello World — the simplest possible Triune agent.
 #
-# Quick start:
-#
-#   1. Install the dependency:
-#      pip install openai
-#
-#   2. Set your Databricks credentials:
-#      export DATABRICKS_CONFIG_PROFILE=<your-profile>
-#
-#   3. Run it:
-#      cd triune
-#      python -m triune examples/hello_world.yaml --prompt "Hello!"
-#
-#   4. Or run interactively:
-#      python -m triune examples/hello_world.yaml
-#
-# The model name below is for Databricks-hosted Claude via the FM API.
-# If you want to use a different model, override with --model:
-#      python -m triune examples/hello_world.yaml --model databricks-meta-llama-3.3-70b-instruct
+# Configure an OpenAI provider and run from the project root.
+#   triune run tests/resources/examples/hello_world.yaml --prompt "Hello!"
+#   triune run tests/resources/examples/hello_world.yaml --model gpt-5.4-mini
 
 name: hello_world
 prompt: You are a friendly assistant. Say hello and answer questions.
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  model: gpt-5.4

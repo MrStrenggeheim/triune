@@ -57,6 +57,7 @@ from triune.harnesses.kimi_native.bridge import (
     read_hook_config,
 )
 from triune.native.native_policy_hook import (
+    PolicyHookReauth,
     evaluation_response_to_hook_output,
     fail_closed_hook_output,
     hook_payload_to_evaluation_request,
@@ -64,7 +65,9 @@ from triune.native.native_policy_hook import (
     post_evaluate_with_retry,
     read_relay_policy_config,
     relay_policy_evaluate_url,
+    server_hook_headers,
 )
+from triune.util.server_url import ServerUrl
 
 # PreToolUse evaluations are normally a quick request/reply. (Unlike
 # claude-native, a TOOL_CALL ASK does NOT park here — kimi owns the ask via
@@ -96,7 +99,7 @@ def _headers_from_config(config: dict[str, object]) -> dict[str, str]:
     raw = config.get("ap_auth_headers")
     if not isinstance(raw, dict):
         return {}
-    return {str(key): str(value) for key, value in raw.items()}
+    return server_hook_headers({str(key): str(value) for key, value in raw.items()})
 
 
 def _approval_still_pending(bridge_dir: Path | None) -> bool:
@@ -173,10 +176,14 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         config = read_hook_config(bridge_dir)
         ap_server_url = config.get("ap_server_url")
         if not isinstance(ap_server_url, str) or not ap_server_url:
-            return 0
+            return _fail_closed()
+        try:
+            ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+        except ValueError:
+            return _fail_closed("Invalid Triune server URL.")
         headers = _headers_from_config(config)
         session_component = _url_component(session_id)
-        url = f"{ap_server_url.rstrip('/')}/v1/sessions/{session_component}/policies/evaluate"
+        url = f"{ap_server_url}/v1/sessions/{session_component}/policies/evaluate"
         reauth = policy_hook_reauth(ap_server_url, headers)
 
     resp, api_error = post_evaluate_with_retry(
@@ -236,6 +243,11 @@ def _main_permission_request(argv: list[str]) -> int:
     ap_server_url = config.get("ap_server_url")
     if not isinstance(ap_server_url, str) or not ap_server_url:
         return 0
+    try:
+        ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+    except ValueError:
+        print("triune kimi permission-request hook: invalid server URL", file=sys.stderr)
+        return 0
     headers = _headers_from_config(config)
 
     tool_name = payload.get("tool_name")
@@ -251,12 +263,16 @@ def _main_permission_request(argv: list[str]) -> int:
     if isinstance(tool_input, dict):
         body["tool_input"] = tool_input
 
-    url = (
-        f"{ap_server_url.rstrip('/')}/v1/sessions/"
-        f"{_url_component(session_id)}/hooks/permission-request"
-    )
+    url = f"{ap_server_url}/v1/sessions/{_url_component(session_id)}/hooks/permission-request"
     deadline = time.monotonic() + _PERMISSION_RETRY_WINDOW_S
-    verdict = _request_web_approval(url, headers, body, bridge_dir=bridge_dir, deadline=deadline)
+    verdict = _request_web_approval(
+        url,
+        headers,
+        body,
+        bridge_dir=bridge_dir,
+        deadline=deadline,
+        reauth=policy_hook_reauth(ap_server_url, headers),
+    )
     if verdict is None:
         # No web verdict: leave kimi's own TUI prompt for manual approval.
         return 0
@@ -300,6 +316,7 @@ def _request_web_approval(
     *,
     bridge_dir: Path | None = None,
     deadline: float | None = None,
+    reauth: PolicyHookReauth | None = None,
 ) -> str | None:
     """POST the approval card and long-poll for the web verdict.
 
@@ -328,6 +345,14 @@ def _request_web_approval(
         try:
             with httpx.Client(headers=headers, timeout=timeout) as client:
                 resp = client.post(url, json=body)
+                if resp.status_code == 401 and reauth is not None:
+                    refreshed = reauth()
+                    reauth = None
+                    if refreshed and refreshed != headers:
+                        # Reuse the same bearer if the TUI needs a second poll.
+                        headers.clear()
+                        headers.update(refreshed)
+                        continue
                 resp.raise_for_status()
         except httpx.TimeoutException as exc:
             if not _approval_still_pending(bridge_dir):

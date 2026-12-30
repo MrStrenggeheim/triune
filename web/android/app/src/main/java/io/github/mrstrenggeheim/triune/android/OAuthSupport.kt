@@ -1,11 +1,27 @@
 // Modified for Triune.
 package io.github.mrstrenggeheim.triune.android
 
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-/** PKCE (RFC 7636), random values and form bodies shared by the native OAuth flows. */
+internal fun queryItems(uri: URI): List<Pair<String, String?>> {
+    val query = uri.rawQuery?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    return query.split('&').map { field ->
+        val parts = field.split('=', limit = 2)
+        decodeForm(parts[0]) to parts.getOrNull(1)?.let(::decodeForm)
+    }
+}
+
+internal fun formEncode(value: String): String =
+    URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+
+private fun decodeForm(value: String): String = URLDecoder.decode(value, Charsets.UTF_8.name())
+
+/** PKCE (RFC 7636), random values and form bodies for native sign-in. */
 internal object OAuthSupport {
     private val secureRandom = SecureRandom()
 

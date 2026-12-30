@@ -3,7 +3,7 @@
 
 Covers the two pieces the ``_record_server_metrics`` middleware and the
 exception handlers rely on: resolving the operation + session id from the
-matched route before routing, and emitting a gated, table-only audit row.
+matched route before routing, and sending audit events to an explicit callback.
 """
 
 from __future__ import annotations

@@ -13,10 +13,9 @@ import { applyCustomTheme, readCustomTheme } from "./lib/customTheme";
 import { applyThemePalette, readThemePalette } from "./lib/themePalette";
 import type { Runner } from "./pages/onboarding/RunnerStep";
 import { ServerSelectorV2, type ServerSelectorV2Setup } from "./pages/onboarding/ServerSelectorV2";
+import { INVALID_SERVER_URL, isServerTarget } from "./pages/onboarding/serverTargets";
 import { maybeMockSetup } from "./pages/onboarding/mockSetup";
 import "./index.css";
-
-const DEFAULT_URL = "http://localhost:6767";
 
 /** The `triuneSetup` preload bridge (see electron/src/preload.js). */
 interface TriuneSetup {
@@ -29,7 +28,6 @@ interface TriuneSetup {
   getServerNames?: () => Promise<Record<string, string>>;
   getRecentServers: () => Promise<string[]>;
   forgetRecentServer?: (url: string) => Promise<string[]>;
-  getRunnerOptions?: (url: string) => Promise<{ bundledCli?: boolean } | null>;
   connectRunner?: (url: string, runner: Runner) => Promise<{ ok?: boolean; error?: string }>;
   onRunnerConnectLog?: (cb: (line: string) => void) => () => void;
   checkServer?: (url: string) => Promise<{ status: "ok" | "reachable" | "unreachable" }>;
@@ -43,6 +41,8 @@ interface TriuneSetup {
     installed?: boolean;
     installSupported?: boolean;
     localServerRunning?: boolean;
+    localServerUrl?: string | null;
+    localLaunchSupported?: boolean;
   }>;
   startLocalServer: () => Promise<{ ok?: boolean; url?: string; error?: string }>;
   onLocalServerSetupLog?: (cb: (line: string) => void) => () => void;
@@ -75,9 +75,9 @@ export function BridgeSetupApp() {
   const initialStep = params.get("step") === "server" ? ("server" as const) : undefined;
 
   // Prefill: the URL that just failed (retry is the common next step), else the
-  // saved server, else the default — except in ephemeral mode, where the whole
+  // saved server, except in ephemeral mode, where the whole
   // point is connecting to a *different* server than the saved one.
-  const [initialUrl, setInitialUrl] = useState(failedUrl ?? DEFAULT_URL);
+  const [initialUrl, setInitialUrl] = useState(failedUrl);
   const [recentServers, setRecentServers] = useState<string[]>([]);
   const [managedServers, setManagedServers] = useState<string[]>([]);
   const [managedServerNames, setManagedServerNames] = useState<Record<string, string>>({});
@@ -86,11 +86,13 @@ export function BridgeSetupApp() {
   // Undefined until the probe resolves.
   const [installed, setInstalled] = useState<boolean | undefined>(undefined);
   // Whether the local server is already up → local actions "Open" vs "Start".
+  const [localServerUrl, setLocalServerUrl] = useState<string | null>(null);
   const [localServerRunning, setLocalServerRunning] = useState(false);
   // Has ever connected (returning user) — picks the welcome vs server-list start.
   const [connectedBefore, setConnectedBefore] = useState(false);
   // Whether in-app install is available on this platform (macOS only). Off →
   // connect/local must never route through an install step.
+  const [localLaunchSupported, setLocalLaunchSupported] = useState(true);
   const [installSupported, setInstallSupported] = useState(false);
   // Whether the env var pins the selector on → "Switch to legacy" can't take
   // effect, so the menu item is disabled.
@@ -106,8 +108,10 @@ export function BridgeSetupApp() {
   const activeConnect = useRef<string | null>(null);
   const refreshCliStatus = useCallback(async () => {
     const status = await setupBridge()?.getCliStatus();
+    setLocalLaunchSupported(status?.localLaunchSupported !== false);
     setInstalled(status?.installed === true);
     setInstallSupported(status?.installSupported === true);
+    setLocalServerUrl(status?.localServerUrl ?? null);
     setLocalServerRunning(status?.localServerRunning === true);
     return status?.installed === true;
   }, []);
@@ -125,9 +129,7 @@ export function BridgeSetupApp() {
     // "add" view and never switch when the lists arrive. allSettled: a single
     // failed probe degrades to its default, never blocks the wizard.
     const savedUrl =
-      !failedUrl && !isEphemeral
-        ? bridge.getServerUrl().then((saved) => setInitialUrl(saved || DEFAULT_URL))
-        : Promise.resolve();
+      !failedUrl && !isEphemeral ? bridge.getServerUrl().then(setInitialUrl) : Promise.resolve();
     const recents = bridge.getRecentServers().then(setRecentServers);
     const managed = bridge.getManagedServers().then(setManagedServers);
     // Names are cosmetic: don't hold the first paint for them.
@@ -173,19 +175,27 @@ export function BridgeSetupApp() {
     );
   }, []);
 
+  // A saved default can be missing from recents, including a mounted remote server.
+  const includeSaved =
+    initialUrl &&
+    !failedUrl &&
+    !managedServers.includes(initialUrl) &&
+    !recentServers.includes(initialUrl);
   const setup: ServerSelectorV2Setup = {
-    initialUrl,
+    initialUrl: initialUrl ?? "",
     initialStep,
     error,
-    recentServers,
+    recentServers: includeSaved && initialUrl ? [initialUrl, ...recentServers] : recentServers,
     managedServers,
     managedServerNames,
     serverNames,
     installed,
     installSupported,
+    localLaunchSupported,
     onRecheckCli: refreshCliStatus,
     connectedBefore,
     localServerRunning,
+    localServerUrl,
     onConnect: async (url, onPhase) => {
       // setServerUrl persists the URL and navigates the window to it; on success
       // the server's SPA takes over and this page goes away. A rejection (e.g.
@@ -233,6 +243,7 @@ export function BridgeSetupApp() {
       try {
         const result = await bridge.startLocalServer();
         if (result?.ok && result.url) {
+          if (!isServerTarget(result.url)) return { ok: false, error: INVALID_SERVER_URL };
           await bridge.setServerUrl(result.url);
           return { ok: true };
         }
@@ -276,13 +287,6 @@ export function BridgeSetupApp() {
     onInstallLog: setupBridge()?.onCliInstallLog
       ? (cb) => setupBridge()?.onCliInstallLog?.(cb) ?? (() => {})
       : undefined,
-    // Older shells omit it → the runner step offers this laptop only.
-    getRunnerOptions: setupBridge()?.getRunnerOptions
-      ? async (url) => {
-          const options = await setupBridge()?.getRunnerOptions?.(url);
-          return { bundledCli: options?.bundledCli === true };
-        }
-      : undefined,
     onConnectRunner: setupBridge()?.connectRunner
       ? async (url, runner) => {
           try {
@@ -300,6 +304,7 @@ export function BridgeSetupApp() {
     onRemoveServer: setupBridge()?.forgetRecentServer
       ? (url) => {
           // Optimistic: drop it locally, then reconcile with the shell's result.
+          setInitialUrl((current) => (current === url ? null : current));
           setRecentServers((prev) => prev.filter((u) => u !== url));
           setupBridge()
             ?.forgetRecentServer?.(url)

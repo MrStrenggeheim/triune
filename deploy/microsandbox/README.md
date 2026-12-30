@@ -11,14 +11,14 @@ Sandbox state lives under `~/.microsandbox` on the machine running Triune.
 Both integration surfaces are supported:
 
 - **Server-managed** - the server provisions a VM automatically when a session is created with `"host_type": "managed"`, starts `triune host` inside it, and removes it when the session is deleted.
-- **CLI bootstrap** - `triune sandbox create --provider microsandbox` builds your local wheels, boots a VM, overlays the wheels, and attaches, including the in-sandbox App OAuth flow (microsandbox is the first OSS provider with a working local port-forward).
+- **CLI bootstrap** - `create` boots a VM and installs your local wheels, then `connect` starts the host.
 
 Idle VMs drain themselves (default: after 24h), keeping their writable layer, and are resumed in place on the next use - a drained host restarts in about 100ms.
 
 ## Prerequisites
 
 ```bash
-pip install 'triune[microsandbox]'   # installs the microsandbox SDK extra (runtime bundled)
+pip install ./sdks/python-client ./sdks/ui '.[microsandbox]'  # from the repository root
 ```
 
 Hardware virtualization on the machine running the Triune server (or CLI):
@@ -40,9 +40,11 @@ Add a `sandbox:` block to your server config (`triune server -c ...` / `TRIUNE_C
 sandbox:
   provider: microsandbox
   server_url: http://host.microsandbox.internal:8799   # see below
+  microsandbox:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
-`provider` + `server_url` is a complete config: the image defaults to the official prebaked host image and VMs run locally.
+Set `sandbox.microsandbox.image` or export `TRIUNE_MICROSANDBOX_HOST_IMAGE` on the server.
 
 **`server_url` for a local server:** the in-VM host dials back to the server, and `localhost` inside the VM is the VM itself.
 When the Triune server runs on the same machine as the VMs (the usual local setup), point `server_url` at `host.microsandbox.internal` (the guest's stable name for its host machine) with the server's port.
@@ -55,7 +57,7 @@ sandbox:
   provider: microsandbox
   server_url: http://host.microsandbox.internal:8799
   microsandbox:
-    image: ghcr.io/acme/triune-host:latest  # optional; default: official image
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, GIT_TOKEN]          # optional; SERVER env var NAMES
     cpus: 2                                   # optional; default 2
     memory_mib: 4096                          # optional; default 4096
@@ -69,7 +71,7 @@ sandbox:
 | Mode | Guest can reach |
 |------|-----------------|
 | `host` (default) | Public internet plus selected ports on the host machine (`host.microsandbox.internal`), while loopback, private LANs, and cloud metadata stay blocked. |
-| `public-only` | Public internet only, for public `server_url` values that do not need local dial-back. CLI App OAuth port-forwarding still works. |
+| `public-only` | Public internet only, for public `server_url` values that do not need local dial-back. |
 | `all` | Everything, including private LANs. |
 
 Under `host` mode, VMs run untrusted agent code on the same machine as the server, so guest-to-host access is always scoped to a TCP port allowlist.
@@ -90,12 +92,25 @@ Names only, so secret values never live in the config file.
 
 ## CLI bootstrap
 
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
+
 ```bash
-triune sandbox create --provider microsandbox --server https://triune.example.com
+export TRIUNE_MICROSANDBOX_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider microsandbox --server https://triune.example.com/team
 ```
 
-Builds the local wheels, provisions a VM from the host image, overlays the wheels, runs the in-sandbox App OAuth flow when the server needs it, and holds the host open in the foreground.
-The OAuth callback binds on the local host and bridges into the guest over the SDK exec channel, so it works under every network mode and needs `python3` in the image (the official host image has it).
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+If the sandbox cannot complete the required login, use a server-managed sandbox.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
+
+```bash
+triune sandbox connect --provider microsandbox \
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
+```
+
+`connect` runs `triune host` in the VM until you press Ctrl-C.
 
 ## How it works
 

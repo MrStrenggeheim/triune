@@ -34,19 +34,12 @@ class OAuthCallbackIntentFilterTest {
     }
 
     @Test
-    fun `browser redirects reach the callback receiver only at the registered callbacks`() {
+    fun `only the registered native OIDC callback reaches the receiver`() {
         assertEquals(
             listOf(OAuthCallbackActivity::class.java.name),
             receivers("$scheme:/oauth/callback?code=c&state=s"),
         )
-        assertEquals(
-            if (DatabricksOAuthConfiguration.configured) {
-                listOf(WorkspaceCallbackActivity::class.java.name)
-            } else {
-                emptyList<String>()
-            },
-            receivers("$scheme://mobile-redirect?code=c&state=s"),
-        )
+        assertEquals(emptyList<String>(), receivers("$scheme://other-host?code=c&state=s"))
         assertEquals(emptyList<String>(), receivers("$scheme:/somewhere-else"))
         assertEquals(emptyList<String>(), receivers("$scheme://oauth/callback?code=c"))
     }

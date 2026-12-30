@@ -20,10 +20,10 @@ spawn: true
 # Orchestrator "brain": Claude Agent SDK. polly writes no code itself — it
 # delegates ALL coding work (investigation, implementation, review) to the
 # claude_code / codex / opencode / cursor / hermes / pi / agy sub-agents, doing only non-code authoring (docs /
-# Markdown / text edits, skills) itself. No model/profile is pinned, so the
+# Markdown / text edits, skills) itself. No model is pinned, so the
 # brain runs on whatever Claude provider is configured as the default
 # (`triune setup`) — an Anthropic API key, a Claude
-# subscription, an OpenAI-compatible gateway, or a Databricks workspace. With
+# subscription or an Anthropic-compatible gateway. With
 # no model named the claude-sdk harness resolves the configured provider's
 # default Claude model.
 executor:

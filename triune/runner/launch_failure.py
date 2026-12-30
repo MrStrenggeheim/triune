@@ -393,9 +393,9 @@ def diagnose_codex_compaction_model_failure(
 
     :param code: Classified failure code, e.g. ``"budget_exhausted"``.
     :param compaction_model: Model Codex compacted on, e.g.
-        ``"system.ai.gpt-6-astra"``.
+        ``"gpt-5.3"``.
     :param selected_model: Model the session selected, e.g.
-        ``"system.ai.gpt-6-1-sol"``.
+        ``"gpt-5.4"``.
     :returns: The failure diagnosis for the card.
     """
     from triune.models.codex_model_vocabulary import bare_model_id
@@ -471,9 +471,9 @@ _FAILURE_CODE_DESCRIPTIONS: dict[str, str] = {
     CODEX_COMPACTION_MODEL_FAILED: (
         "Codex couldn't compact the conversation on the previous model, so this turn didn't run."
     ),
-    "databricks_sign_in_pending": "The agent is waiting for a Databricks sign-in.",
+    "sign_in_pending": "The agent is waiting for sign-in.",
     "agent_startup_pending": "The agent is still starting in the session terminal.",
-    "databricks_sign_in_completed": "The Databricks sign-in completed and the agent is ready.",
+    "sign_in_completed": "The sign-in completed and the agent is ready.",
     "codex_thread_not_started": "Codex stopped before it could start, so this turn never ran.",
     "native_turn_error": "The agent ran into an error during this turn.",
     "rate_limit_exceeded": "The model's rate limit was reached. You can retry this turn.",

@@ -4,8 +4,7 @@
 Split from :mod:`tests.harness_bench.full_server_driver` so the *server
 lifecycle* (spawning the server/runner, registering bench agents + sessions)
 lives apart from the *driver* that runs probes against it. Credentials come from
-:func:`tests.harness_bench.runtime_env.resolve_bench_env` (the same layering
-``triune run`` uses), not a bench-local bearer mint. Two consumers use this:
+:func:`tests.harness_bench.runtime_env.resolve_bench_env` for both transports.
 
 - :class:`~tests.harness_bench.full_server_driver.FullServerDriver` — one
   harness per :class:`SharedFullServer` (solo run), or several harnesses on one
@@ -115,17 +114,15 @@ def _spawn_bench_runner(
     )
 
 
-def _wait_server_runner_ready(base_url: str, runner_id: str) -> None:
-    """Poll until the server is healthy and *runner_id* reports online."""
+def _wait_ready(base_url: str, runner_id: str | None = None) -> None:
+    """Wait for server health before launch, then for the bound runner to come online."""
     deadline = time.monotonic() + _HEALTH_TIMEOUT_S
+    path = f"/v1/runners/{runner_id}/status" if runner_id else "/health"
     while time.monotonic() < deadline:
         try:
-            health = httpx.get(f"{base_url}/health", timeout=2)
-            status = httpx.get(f"{base_url}/v1/runners/{runner_id}/status", timeout=2)
-            if (
-                health.status_code == 200
-                and status.status_code == 200
-                and status.json().get("online") is True
+            status = httpx.get(f"{base_url}{path}", timeout=2)
+            if status.status_code == 200 and (
+                not runner_id or status.json().get("online") is True
             ):
                 return
         except httpx.HTTPError:
@@ -133,13 +130,11 @@ def _wait_server_runner_ready(base_url: str, runner_id: str) -> None:
             # and runner are still coming up; keep polling until the timeout.
             pass
         time.sleep(_POLL_INTERVAL_S)
-    raise RuntimeError(
-        f"server+runner not ready within {_HEALTH_TIMEOUT_S}s; logs near {base_url}"
-    )
+    raise RuntimeError(f"{base_url}{path} not ready within {_HEALTH_TIMEOUT_S}s")
 
 
 def _build_bench_agent_config(
-    profile: BenchProfile, db_profile: str | None, *, policy_action: str | None = None
+    profile: BenchProfile, *, policy_action: str | None = None
 ) -> dict[str, Any]:
     """The agent spec for a bench harness: the harness + the read-only builtin,
     plus (when *policy_action* is set) a baked tool_call-phase policy with that
@@ -158,11 +153,6 @@ def _build_bench_agent_config(
         "model": profile.model,
         "config": {"harness": profile.harness},
     }
-    # Omit executor.profile when auth comes from the ambient env (no derived
-    # profile), so the runner uses the OPENAI_* already in its env instead of
-    # trying to resolve a profile that may not exist.
-    if db_profile:
-        executor["profile"] = db_profile
     config: dict[str, Any] = {
         "spec_version": 1,
         "name": name,
@@ -222,7 +212,6 @@ class SharedFullServer:
 
     def __init__(self, env: BenchRuntimeEnv) -> None:
         self._env = env
-        self._db_profile = env.db_profile
         self._proc: subprocess.Popen[bytes] | None = None
         self._runner: subprocess.Popen[bytes] | None = None
         self.client: httpx.Client | None = None
@@ -232,25 +221,33 @@ class SharedFullServer:
 
     def __enter__(self) -> SharedFullServer:
         self._tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            self._start()
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def _start(self) -> None:
         port = find_free_port()
         self.base_url = f"http://localhost:{port}"
         binding_token = uuid.uuid4().hex
         self.runner_id = token_bound_runner_id(binding_token)
-        # Credentials/profile were derived the way ``triune run`` does (ambient
-        # OPENAI_* wins, else resolve_databricks_workspace) in resolve_bench_env.
         base_env = dict(self._env.base_env)
+        base_env["TRIUNE_CONFIG_HOME"] = str(self._env.write_provider_config(self._tmp))
         apply_server_env(base_env, _REPO_ROOT)
         self._proc = spawn_triune_server(self._tmp, port, base_env, binding_token)
+        # A cold server can otherwise outlast the runner's initial credential retries.
+        _wait_ready(self.base_url)
         self._runner = _spawn_bench_runner(
             self._tmp, base_env, self.runner_id, binding_token, self.base_url
         )
-        _wait_server_runner_ready(self.base_url, self.runner_id)
+        _wait_ready(self.base_url, self.runner_id)
         self.client = httpx.Client(
             base_url=self.base_url,
             timeout=300.0,
             headers={"Origin": TRIUNE_INTERNAL_WS_ORIGIN},
         )
-        return self
 
     def __exit__(self, *exc: object) -> None:
         if self.client is not None:
@@ -262,6 +259,7 @@ class SharedFullServer:
                     proc.wait(timeout=8)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+                    proc.wait()
         shutil.rmtree(self._tmp, ignore_errors=True)
 
     def register_agent(self, profile: BenchProfile, *, policy_action: str | None = None) -> str:
@@ -271,7 +269,7 @@ class SharedFullServer:
         fixed-action tool_call policy into the agent spec so the policy probes can
         force each verdict deterministically."""
         assert self.client is not None
-        config = _build_bench_agent_config(profile, self._db_profile, policy_action=policy_action)
+        config = _build_bench_agent_config(profile, policy_action=policy_action)
         resp = self.client.post(
             "/v1/sessions",
             data={"metadata": json.dumps({})},

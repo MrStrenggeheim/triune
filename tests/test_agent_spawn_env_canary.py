@@ -29,8 +29,8 @@ from triune.inner.agent_env import (
 CANARY_SECRETS = {
     "AWS_SECRET_ACCESS_KEY": "canary-aws",
     "AWS_SESSION_TOKEN": "canary-aws-session",
-    "DATABRICKS_TOKEN": "canary-databricks",
-    "DATABRICKS_CONFIG_PROFILE": "canary-databricks-profile",
+    "EXAMPLE_TOKEN": "canary-unrelated",
+    "EXAMPLE_CONFIG_PROFILE": "canary-unrelated-profile",
     "ANTHROPIC_API_KEY": "canary-anthropic",
     "GEMINI_API_KEY": "canary-gemini",
     "GITHUB_TOKEN": "canary-github",
@@ -312,24 +312,15 @@ def test_deny_exact_beats_a_matching_prefix(hostile_env):
     assert env["OPENAI_BASE_URL"] == "https://x"
 
 
-def test_codex_passes_service_principal_m2m_credentials(hostile_env):
-    """codex's own builder must let the SP M2M pair through, so a
-    Databricks-gateway ``auth.command`` can mint an OAuth token on refresh.
-    The canaried DATABRICKS_CONFIG_PROFILE / DATABRICKS_TOKEN must still not."""
+def test_codex_does_not_inherit_ambient_service_credentials(hostile_env, monkeypatch):
     from triune.inner.codex_executor import _clean_codex_env
 
-    src = {
-        **hostile_env,
-        "DATABRICKS_CLIENT_ID": "sp-app-id",
-        "DATABRICKS_CLIENT_SECRET": "sp-secret",
-    }
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("os.environ", src)
-        env = _clean_codex_env()
-    assert env["DATABRICKS_CLIENT_ID"] == "sp-app-id"
-    assert env["DATABRICKS_CLIENT_SECRET"] == "sp-secret"
-    assert "DATABRICKS_CONFIG_PROFILE" not in env
-    assert "DATABRICKS_TOKEN" not in env
+    service = {"EXAMPLE_CLIENT_ID": "app", "EXAMPLE_CLIENT_SECRET": "synthetic"}
+    monkeypatch.setattr("os.environ", {**hostile_env, **service})
+    env = _clean_codex_env()
+    assert env.keys().isdisjoint(service)
+    assert "EXAMPLE_CONFIG_PROFILE" not in env
+    assert "EXAMPLE_TOKEN" not in env
 
 
 def test_source_is_never_mutated(hostile_env):
@@ -343,7 +334,7 @@ def test_base_does_not_include_identity_vars():
     and the shared base must not silently widen codex's set."""
     for name in ("USER", "LOGNAME", "SHELL", "TZ"):
         assert name not in BASE_ALLOW_EXACT
-    assert not any(p in BASE_ALLOW_PREFIXES for p in ("AWS_", "DATABRICKS_", "OPENAI_"))
+    assert not any(p in BASE_ALLOW_PREFIXES for p in ("AWS_", "EXAMPLE_", "OPENAI_"))
 
 
 def test_declared_passthrough_tolerates_a_missing_chain():

@@ -202,7 +202,7 @@ import {
 import {
   getTriuneHostConfig,
   getTriuneServerIdentity,
-  isDatabricksWorkspace,
+  isHostRoutingEnabled,
   mobileChatAllowed,
 } from "@/lib/host";
 // Routing-free emit primitive (not "@/lib/analytics", which pulls in useLocation
@@ -2261,11 +2261,8 @@ async function uploadFileBlocks(
 const FLASH_DURATION_MS = 1500;
 const WORKSPACE_INVALIDATION_DEBOUNCE_MS = 750;
 
-// Reconnect backoff for the session SSE stream. Databricks Apps' ingress
-// hard-caps a single HTTP/2 stream at ~5 min, so the client must re-subscribe
-// when it's dropped. Backoff applies only between consecutive failed opens
-// (see nextReconnectDelay); a drop after a healthy connection reconnects
-// instantly.
+// A proxy can recycle long-lived SSE connections. Reconnect immediately after
+// a healthy stream and back off only between consecutive failed opens.
 const STREAM_RECONNECT_BASE_MS = 250;
 const STREAM_RECONNECT_MAX_MS = 5_000;
 export const ACTIVE_SESSION_STATUS_RECONCILE_INTERVAL_MS = 60_000;
@@ -2347,6 +2344,7 @@ function deferQueueFlush(): boolean {
 }
 
 let waitForQueueSnapshot: ReturnType<typeof persistMessageQueue>["saved"] = () => Promise.resolve();
+let admitLocal: ReturnType<typeof persistMessageQueue>["admitLocal"] | undefined;
 let retainUntilSettled: ReturnType<typeof persistMessageQueue>["retainUntilSettled"] | undefined;
 const queueOperations = new Map<string, Promise<void>>();
 const queueRefreshes = new Map<string, Promise<void>>();
@@ -2708,6 +2706,7 @@ export function initChatStore(client: QueryClient): void {
   stopQueuedMessagePersistence?.();
   stopQueuedMessagePersistence = null;
   waitForQueueSnapshot = () => Promise.resolve();
+  admitLocal = undefined;
   retainUntilSettled = undefined;
   if (typeof indexedDB !== "undefined") {
     let previousOwner: string | null = null;
@@ -2738,6 +2737,7 @@ export function initChatStore(client: QueryClient): void {
       },
     });
     waitForQueueSnapshot = persistence.saved;
+    admitLocal = persistence.admitLocal;
     retainUntilSettled = persistence.retainUntilSettled;
     const unsubscribeIdentity = subscribeIdentity(() => {
       refreshComposerScope();
@@ -3121,6 +3121,40 @@ const createChatState = (get: () => ChatState): ChatState => ({
       sameInputPayload(retry, text, files, replyDraft)
         ? retry.stableId
         : randomUUID().replace(/-/g, "");
+    const message: QueuedMessage = {
+      queueId,
+      ...context,
+      ...(sourceDraftRevision ? { sourceDraftRevision } : {}),
+      ...(retry?.stableId === stableId ? recordedTarget(retry) : {}),
+      ...(retry?.stableId === stableId && retry.hostId ? { hostId: retry.hostId } : {}),
+      text,
+      ...(isCompactControl(sessionHarness, text, files) ? { command: "compact" as const } : {}),
+      stableId,
+      conversationId,
+      ...(boundAgentId !== null ? { agentId: boundAgentId } : {}),
+      ...(files && files.length > 0 ? { files } : {}),
+      ...(replyDraft ? { replyDraft } : {}),
+    };
+    const canSubmitToServer =
+      serverOwnsMessageQueue() && !isTempConvId(conversationId) && !holdsInitialDraft(target.state);
+    const owner = draftPersistenceScope();
+    if (onAdmitted && !canSubmitToServer) {
+      const admission = owner && admitLocal ? admitLocal(message) : Promise.resolve(false);
+      return admission.then((saved) => {
+        if (!saved || owner !== draftPersistenceScope()) {
+          toast.error("Message could not be accepted. Your draft is still here.");
+          return false;
+        }
+        rememberQuoteAnchors(conversationId, stableId, text, replyDraft);
+        const current = queueTarget(get, conversationId);
+        if (current && current.state.restoredSendDraft === retry)
+          current.write({ pendingRetryStableId: null, restoredSendDraft: null });
+        onAdmitted();
+        if (current && hasRetainedBusyTurn(current.state)) scheduleTurnStatusCheck(conversationId);
+        get().maybeFlushQueuedHead(conversationId);
+        return true;
+      });
+    }
     rememberQuoteAnchors(conversationId, stableId, text, replyDraft);
     target.write((s) => ({
       // Queueing consumes the composer like a send does: a restored failed
@@ -3129,25 +3163,8 @@ const createChatState = (get: () => ChatState): ChatState => ({
       // outlive this submission.
       pendingRetryStableId: null,
       restoredSendDraft: null,
-      queuedMessages: [
-        ...s.queuedMessages,
-        {
-          queueId,
-          ...context,
-          ...(sourceDraftRevision ? { sourceDraftRevision } : {}),
-          ...(retry?.stableId === stableId ? recordedTarget(retry) : {}),
-          ...(retry?.stableId === stableId && retry.hostId ? { hostId: retry.hostId } : {}),
-          text,
-          ...(isCompactControl(sessionHarness, text, files) ? { command: "compact" as const } : {}),
-          stableId,
-          conversationId,
-          ...(boundAgentId !== null ? { agentId: boundAgentId } : {}),
-          ...(files && files.length > 0 ? { files } : {}),
-          ...(replyDraft ? { replyDraft } : {}),
-        },
-      ],
+      queuedMessages: [...s.queuedMessages, message],
     }));
-    const owner = draftPersistenceScope();
     // Let the composer accept the next edit while uploads or earlier rows are pending.
     const backup =
       owner && retainUntilSettled
@@ -3165,12 +3182,7 @@ const createChatState = (get: () => ChatState): ChatState => ({
     // idle edge that never comes — flush now.
     const queued = get().queuedMessages.find((m) => m.queueId === queueId);
     if (queued && hasRetainedBusyTurn(target.state)) scheduleTurnStatusCheck(conversationId);
-    if (
-      queued &&
-      serverOwnsMessageQueue() &&
-      !isTempConvId(conversationId) &&
-      !holdsInitialDraft(target.state)
-    ) {
+    if (queued && canSubmitToServer) {
       return acceptServerQueuedMessage(queued).then(
         async () => {
           if (!(await backup)) onAdmitted?.();
@@ -9545,7 +9557,7 @@ if (typeof window !== "undefined") {
  * reconnecting transparently across drops.
  *
  * One connection at a time: open `/stream`, pump it via
- * `pumpStreamEvents`, and on a `"dropped"` end (the Databricks Apps ingress
+ * `pumpStreamEvents`, and on a `"dropped"` end (the reverse proxy ingress
  * recycling the long-lived HTTP/2 stream at its ~5-min cap, or any
  * connection break) re-subscribe after a jittered backoff. Stops only on
  * intentional teardown (`"aborted"` — switchTo / unmount), a conversation
@@ -9637,7 +9649,7 @@ export async function startStreamPump(
   // The host the latest open was addressed to, and that open while it is live.
   let openedHost = getSessionHost(id);
   let liveAttempt: AbortController | null = null;
-  const unsubscribeHost = isDatabricksWorkspace()
+  const unsubscribeHost = isHostRoutingEnabled()
     ? subscribeSessionHostChanges(() => {
         const host = getSessionHost(id);
         if (host !== null && host !== openedHost) {
@@ -10070,7 +10082,7 @@ export type StreamEndReason = "aborted" | "switched" | "server_closed" | "droppe
  *     changed mid-pump), ``"server_closed"`` (the server's ``[DONE]``
  *     sentinel — a deliberate close, don't reconnect), or ``"dropped"``
  *     (the byte stream ended or threw without ``[DONE]`` — a transport
- *     drop such as the Databricks Apps ~5-min stream cap, reconnect).
+ *     drop such as the reverse proxy ~5-min stream cap, reconnect).
  *     This function deliberately does NOT mark the session failed or
  *     clear `abortController`; the loop owns lifecycle so a transient
  *     drop doesn't flash a failure or trigger a redundant rebind.

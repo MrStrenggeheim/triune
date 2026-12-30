@@ -1,5 +1,5 @@
 # Modified for Triune.
-"""E2E: claude-native model picker follows its live Databricks catalog."""
+"""E2E: claude-native model picker follows its live provider catalog."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ from triune.harnesses.claude_native.bridge import (
     read_transcript_path,
 )
 from triune.harnesses.claude_native.main import (
-    ClaudeNativeUcodeConfig,
+    ClaudeNativeConfig,
     claude_native_model_options,
 )
 
@@ -68,19 +68,19 @@ def _finish_snapshot_routes(page: Page) -> Iterator[None]:
 _MODEL_OPTIONS = [
     {
         "id": "opus",
-        "model": "system.ai.claude-opus-4-10",
+        "model": "claude-opus-4-10",
         "displayName": "Opus 4.10",
         "isDefault": False,
     },
     {
         "id": "sonnet",
-        "model": "system.ai.claude-sonnet-5",
+        "model": "claude-sonnet-5",
         "displayName": "Sonnet 5",
         "isDefault": True,
     },
     {
         "id": "haiku",
-        "model": "system.ai.claude-haiku-4-5",
+        "model": "claude-haiku-4-5",
         "displayName": "Haiku 4.5",
         "isDefault": False,
     },
@@ -93,7 +93,7 @@ def _patch_session_as_claude_native(
     model_override: str | None = None,
     catalog_state: dict[str, bool] | None = None,
     model_options: list[dict] | None = None,
-    llm_model: str = "system.ai.claude-sonnet-5",
+    llm_model: str = "claude-sonnet-5",
     host_asleep: bool = False,
     permission_mode: str | None = None,
 ) -> list[dict]:
@@ -102,7 +102,7 @@ def _patch_session_as_claude_native(
     The server fixture seeds a normal ``hello_world`` session so the page can
     boot against the real app/server. This route patch changes only ``GET``
     and ``PATCH /v1/sessions/{session_id}`` responses as seen by the browser,
-    simulating a Claude-native session whose launch-time Databricks query
+    simulating a Claude-native session whose launch-time catalog query
     returned only Opus 4.10, Sonnet 5, and Haiku 4.5.
 
     :param page: Playwright page before navigation.
@@ -184,7 +184,7 @@ def _patch_session_as_claude_native(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-600706101562e8"
 )
-def test_claude_native_picker_lists_only_live_databricks_models(
+def test_claude_native_picker_lists_only_live_provider_models(
     page: Page,
     seeded_session: tuple[str, str],
 ) -> None:
@@ -214,7 +214,7 @@ def test_claude_native_picker_lists_only_live_databricks_models(
         expect(row).to_have_attribute("data-model-id", model_id)
         expect(row).to_contain_text(label)
 
-    # The bound system.ai.claude-sonnet-5 model implicitly selects the "sonnet"
+    # The bound claude-sonnet-5 model implicitly selects the "sonnet"
     # (Sonnet 5) row; fable / sonnet_5 aren't in the live catalog at all.
     sonnet_row = page.locator('[role="menuitemcheckbox"][data-model-id="sonnet"]')
     expect(sonnet_row).to_have_attribute("aria-checked", "true")
@@ -299,7 +299,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     label = page.get_by_test_id("composer-agent-config-value")
     spinner = page.get_by_test_id("composer-model-loading")
     expect(spinner).to_be_visible(timeout=15_000)
-    expect(label).not_to_contain_text("system.ai.")
+    expect(label).not_to_contain_text("claude-")
     page.screenshot(path=str(tmp_path / "session-model-cold-spinner.png"))
     gear = page.get_by_test_id("composer-config-gear")
     expect(gear).to_be_enabled()
@@ -307,7 +307,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     if viewport[0] == 390:
         page.get_by_test_id("composer-agent-edit").click()
     expect(page.get_by_test_id("composer-agent-config-menu")).to_be_visible()
-    expect(page.get_by_test_id("composer-agent-config-menu")).not_to_contain_text("system.ai.")
+    expect(page.get_by_test_id("composer-agent-config-menu")).not_to_contain_text("claude-")
 
     catalog_state["ready"] = True
     _announce_catalog(page, session_id)
@@ -322,7 +322,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     )
     log = page.evaluate("window.__modelLabelLog")
     assert any(entry["loading"] for entry in log), "never recorded the cold loading state"
-    assert not any("system.ai." in entry["text"] for entry in log), log
+    assert not any("claude-" in entry["text"] for entry in log), log
     page.wait_for_function(
         """() => Object.keys(localStorage).some(key =>
             key.startsWith('triune:session-model-label:v1:') &&
@@ -336,7 +336,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
     page.screenshot(path=str(tmp_path / "session-model-cached-reload.png"))
     page.wait_for_function("window.__modelLabelLog.some(entry => entry.text.includes('Sonnet 5'))")
     log = page.evaluate("window.__modelLabelLog")
-    assert not any(entry["loading"] or "system.ai." in entry["text"] for entry in log), log
+    assert not any(entry["loading"] or "claude-" in entry["text"] for entry in log), log
     gear.click()
     if viewport[0] == 390:
         expect(page.get_by_test_id("composer-agent-model-summary")).to_have_text("Sonnet 5")
@@ -361,7 +361,7 @@ def test_claude_native_picker_updates_after_delayed_catalog(
             "window.__modelLabelLog.some(entry => entry.text.includes('Sonnet 5'))"
         )
         log = new_tab.evaluate("window.__modelLabelLog")
-        assert not any(entry["loading"] or "system.ai." in entry["text"] for entry in log), log
+        assert not any(entry["loading"] or "claude-" in entry["text"] for entry in log), log
     finally:
         new_tab.unroute_all(behavior="wait")
         new_tab.close()
@@ -406,14 +406,14 @@ def test_cached_session_model_label_recovers_after_delayed_identity(
     page.reload()
     spinner = page.get_by_test_id("composer-model-loading")
     expect(spinner).to_be_visible(timeout=15_000)
-    expect(label).not_to_contain_text("system.ai.")
+    expect(label).not_to_contain_text("claude-")
     page.wait_for_function("typeof window.__releaseModelIdentity === 'function'")
     page.evaluate("window.__releaseModelIdentity()")
     expect(label).to_contain_text("Sonnet 5", timeout=5_000)
     expect(spinner).to_have_count(0)
     assert not catalog_state["ready"], "the label must come from cache, not a live catalog"
     log = page.evaluate("window.__modelLabelLog")
-    assert not any("system.ai." in entry["text"] for entry in log), log
+    assert not any("claude-" in entry["text"] for entry in log), log
 
 
 @pytest.mark.skipif(
@@ -592,10 +592,10 @@ def test_claude_native_unpinned_gateway_catalog_offers_only_the_routable_default
     Anthropic ids the gateway rejects at launch.
     """
     base_url, session_id = seeded_session
-    default_model = "databricks-claude-sonnet-4-5"
+    default_model = "claude-sonnet-4-5"
     catalog = claude_native_model_options(
-        ClaudeNativeUcodeConfig(
-            env={"ANTHROPIC_BASE_URL": "https://example.databricks.com/ai-gateway/anthropic"},
+        ClaudeNativeConfig(
+            env={"ANTHROPIC_BASE_URL": "https://models.example.test/anthropic"},
             model=default_model,
         )
     )
@@ -608,7 +608,7 @@ def test_claude_native_unpinned_gateway_catalog_offers_only_the_routable_default
 
     page.goto(f"{base_url}/c/{session_id}")
 
-    # Visible labels omit the catalog prefix; routing keeps the full model id.
+    # The only available label is the exact ID returned by the provider.
     expect(page.get_by_test_id("composer-agent-config-value")).to_have_text(
         "claude-sonnet-4-5", timeout=15_000
     )
@@ -633,12 +633,12 @@ _CODEX_MODEL_LABEL = "Codex Pretty 5.5"
 _CODEX_MODEL_OPTIONS = [
     {
         "id": _CODEX_MODEL_ID,
-        "model": "databricks-gpt-5-5",
+        "model": "gpt-5.5-2026-04-23",
         "displayName": _CODEX_MODEL_LABEL,
         "isDefault": True,
     }
 ]
-_CLAUDE_LLM_MODEL = "system.ai.claude-sonnet-5"
+_CLAUDE_LLM_MODEL = "claude-sonnet-5"
 # Long enough that the stale-label window is unmissable, short enough to keep
 # the test quick. Only the switch back to the Claude session is delayed.
 _SNAPSHOT_DELAY_MS = 2_000
@@ -841,7 +841,7 @@ def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
         *_MODEL_OPTIONS,
         {
             "id": "sonnet[1m]",
-            "model": "system.ai.claude-sonnet-5[1m]",
+            "model": "claude-sonnet-5[1m]",
             "displayName": "Sonnet 5 (1M context)",
             "isDefault": False,
         },
@@ -852,7 +852,7 @@ def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
         model_override="sonnet[1m]",
         catalog_state=catalog_state,
         model_options=one_m_catalog,
-        llm_model="system.ai.claude-sonnet-5[1m]",
+        llm_model="claude-sonnet-5[1m]",
     )
     _install_catalog_stream(page, session_id)
     page.add_init_script(_LABEL_RECORDER)
@@ -862,7 +862,7 @@ def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
     # Pre-catalog: loading, without inventing a name from the wire id.
     label = page.get_by_test_id("composer-agent-config-value")
     expect(page.get_by_test_id("composer-model-loading")).to_be_visible(timeout=15_000)
-    expect(label).not_to_contain_text("system.ai.")
+    expect(label).not_to_contain_text("claude-")
 
     # The catalog lands: its display name supersedes the fallback.
     catalog_state["ready"] = True
@@ -872,7 +872,7 @@ def test_claude_model_label_never_claims_a_version_the_catalog_didnt_give(
     log = page.evaluate("window.__modelLabelLog")
     labels = [entry["text"] for entry in log if entry["text"]]
     assert labels, "the recorder never saw a composer label"
-    offending = [text for text in labels if "4.6" in text or "system.ai." in text]
+    offending = [text for text in labels if "4.6" in text or "claude-" in text]
     assert not offending, (
         f"the composer painted a raw ID or a version the catalog didn't give: {offending} "
         f"(full label sequence: {labels}). Labels render the reported model — "
@@ -909,19 +909,19 @@ def test_union_catalog_pick_patches_the_row_id_verbatim(
     union_catalog = [
         {
             "id": "opus",
-            "model": "databricks-claude-opus-5",
+            "model": "claude-opus-5",
             "displayName": "Opus 5",
             "isDefault": True,
         },
         {
             "id": "sonnet",
-            "model": "databricks-claude-sonnet-5",
+            "model": "claude-sonnet-5",
             "displayName": "Sonnet 5",
             "isDefault": False,
         },
         {
             "id": "sonnet[1m]",
-            "model": "databricks-claude-sonnet-5[1m]",
+            "model": "claude-sonnet-5[1m]",
             "displayName": "Sonnet 5 (1M context)",
         },
     ]
@@ -932,7 +932,7 @@ def test_union_catalog_pick_patches_the_row_id_verbatim(
         page,
         session_id,
         model_options=union_catalog,
-        llm_model="databricks-claude-sonnet-5",
+        llm_model="claude-sonnet-5",
     )
 
     page.goto(f"{base_url}/c/{session_id}")
@@ -953,7 +953,7 @@ def test_union_catalog_pick_patches_the_row_id_verbatim(
 
     assert patch_bodies[-1] == {"model_override": "sonnet[1m]"}
     # The label keeps the reported model ("Sonnet 5" — the bound
-    # databricks-claude-sonnet-5); the request flips nothing until the
+    # claude-sonnet-5); the request flips nothing until the
     # harness confirms.
     expect(page.get_by_test_id("composer-agent-config-value")).to_contain_text("Sonnet 5")
 
@@ -1035,7 +1035,7 @@ def test_claude_native_permission_mode_switch_persists(
 
 _PINNED_CLAUDE_MODELS = {
     "sonnet": "claude-sonnet-4-20250514",
-    "opus": "system.ai.claude-opus-4-8[1m]",
+    "opus": "claude-opus-4-8[1m]",
 }
 
 

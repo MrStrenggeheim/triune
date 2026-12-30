@@ -14,13 +14,12 @@ Confirm package ownership before signing.
 This ID has separate app storage and requires a fresh connection.
 The client does not import prior settings, accounts or credentials.
 
-| Requirement         | Release                        | Debug                                    |
-| ------------------- | ------------------------------ | ---------------------------------------- |
-| Server              | Self-hosted HTTPS              | HTTPS or local development HTTP          |
-| Server manifest     | Mobile companion version 1     | Optional                                 |
-| Server picker       | Native setup and recovery menu | Also available in the web picker         |
-| Workspace OAuth     | Disabled                       | Optional with a registered public client |
-| Privacy and support | Setup → About when configured  | Web interface                            |
+| Requirement         | Release                        | Debug                                      |
+| ------------------- | ------------------------------ | ------------------------------------------ |
+| Server              | Self-hosted HTTPS              | HTTPS or local development HTTP            |
+| Server manifest     | Mobile companion version 1     | Accounts or Android OIDC on remote servers |
+| Server picker       | Native setup and recovery menu | Native setup and recovery menu             |
+| Privacy and support | Setup → About when configured  | Web interface                              |
 
 Before loading the web app or starting sign-in, Release checks `/.well-known/triune.json` on the selected HTTPS origin.
 These checks validate the server’s configuration.
@@ -48,7 +47,7 @@ Release exposes `window.triuneNative.kind === "android"` and `storeRelease === t
 The origin-pinned message listener accepts main-frame messages only.
 `getServerPicker()` returns the current origin, empty `managedServers` and `recentServers` arrays, and `canSignOut`.
 `openServerSetup()` opens native selection and `signOutOfServer()` requests native sign-out.
-Release ignores page requests to switch directly to a URL, including guesses of saved addresses.
+Both builds keep saved addresses on the device and reject direct switch requests from the page, including guesses of saved addresses.
 Android keeps its native recovery menu when the page cannot show the picker.
 Release requires Android System WebView support for origin-pinned messages and document-start scripts so the store flag is present before the page runs.
 
@@ -62,7 +61,7 @@ The Android client requests this manifest at the origin root even when the app h
 Serve the SPA and its assets under `/triune/`.
 Route `/triune/auth/login`, `/triune/auth/native-token`, `/triune/v1/me`, `/triune/oauth/token` and `/triune/oauth/revoke` to that server.
 For OIDC, advertise the exact application callback below and a supported session cookie.
-The deprecated Debug ticket flow uses origin-root routes and requires a root deployment.
+The deprecated Debug ticket flow is limited to local development hosts and requires a root deployment.
 Dedicate one origin to each independent server because session grants, cookies and the bridge use the origin as their trust boundary.
 
 ## Development
@@ -124,73 +123,26 @@ when the bridge methods are absent, so the Android shell omits them for now:
   opens from the in-page hamburger, exactly as in a browser tab.
 - **Chat/Terminal bar.** The server renders this control.
 
-## Databricks workspaces
+## Saved connections
 
-This optional development integration is unavailable without an operator-supplied registration.
-Workspace connections authenticate natively before the WebView loads: Android
-opens public-client OAuth in the system browser, keeps the grant in Keystore-backed
-encrypted storage, exchanges it for a `DBAUTH` web session, and installs that
-session into a persistent AndroidX WebKit profile scoped to the workspace origin,
-optional `o`, and client ID. Databricks Apps keep their existing inline platform
-SSO. In Debug, other OIDC servers sign in natively when their manifest lists the app's
-redirect (see [OIDC sign-in](#oidc-sign-in)), and otherwise keep the ticket/poll
-flow.
-
-The system WebView must support AndroidX WebKit's multi-profile feature; the app
-fails closed rather than putting workspace cookies in the process-wide default
-profile. Expired web sessions recover from the retained native grant, and local
-workspace sign-out clears both that grant and its profile before reconnecting.
-Build/redirect setup and the security model are documented in
-[`docs/databricks-oauth.md`](docs/databricks-oauth.md).
-
-A Databricks workspace serves its own landing page at the root and mounts the
-Triune SPA at `/triune`, so the shell rewrites a **bare** workspace root to
-that mount (`Origins.databricksWorkspaceUiUrl`):
-
-- `https://example-workspace.cloud.databricks.com` →
-  `https://example-workspace.cloud.databricks.com/triune`
-- `?o=<org>` and any fragment are preserved; a URL that already carries a path
-  (a deep link, or `/triune` itself) is left alone.
-
-The rewrite happens when the pinned server URL is read
-(`ServerStore.currentServerUrl`), and in all three `TriuneWebViewClient`
-callbacks that can observe the WebView reaching the root, because no single one
-sees every case:
-
-- `shouldOverrideUrlLoading` — link/redirect navigations. Not called for loads
-  the shell starts itself, nor for POST-driven ones.
-- `onPageStarted` — every committed main-frame load, including the login chain's
-  POST hand-back.
-- `doUpdateVisitedHistory` — in-page routing (`pushState`/`replaceState`,
-  back/forward), which loads nothing and so fires neither of the above.
-
-Bounces are budgeted at one per app-page load (`MAX_ROOT_BOUNCES`): if a
-workspace answers `/triune` with a redirect back to the root, the user stays
-on the root instead of looping, and a successful app page load re-arms the
-budget. They're also posted to the main looper — a `loadUrl` issued while
-WebView is committing a navigation can be dropped.
-
-Host matching is by domain (`*.databricks.com`, `*.azuredatabricks.net`) — no
-probe request. `*.databricksapps.com` is excluded: Apps serve their own app at
-the root and have no workspace mount. All three native shells redirect a bare
-workspace root to `/triune`.
+The app uses the selected address without adding a mount, picking a different server or applying a host-specific sign-in flow.
+An unsupported saved address returns to setup with an explanation.
+The saved choice and encrypted records remain on the device.
+Choose a compatible Triune server explicitly to replace the current selection.
 
 ## OIDC sign-in
 
-Triune servers that sign in with OIDC (`TRIUNE_AUTH_PROVIDER=oidc`) open
-their identity provider in Auth Tab, never inside the WebView. Before loading a
-server that isn't a Databricks host, the app reads its unauthenticated
-`/.well-known/triune.json`. Native sign-in applies only when `auth.mode` is
-`"oidc"`, `auth.native_redirect_uris` lists `io.github.mrstrenggeheim.triune.android:/oauth/callback`,
-and `auth.session_cookie` is set:
+For OIDC, the app opens the identity provider in Auth Tab.
+Before loading the page or resuming a callback, it reads the selected server’s unauthenticated `/.well-known/triune.json`.
+Native sign-in requires `auth.mode` set to `oidc`, a supported session cookie and `io.github.mrstrenggeheim.triune.android:/oauth/callback` in `auth.native_redirect_uris`.
 
-| Server                                    | Release with a valid disclosure | Debug                                  |
-| ----------------------------------------- | ------------------------------- | -------------------------------------- |
-| OIDC with Android redirect and cookie     | Auth Tab                        | Auth Tab                               |
-| OIDC without Android redirect or cookie   | Return to setup                 | Browser ticket flow (deprecated 0.3.0) |
-| Accounts                                  | Hosted login                    | Hosted login                           |
-| Header, custom, anonymous or missing auth | Return to setup                 | Existing web flow                      |
-| Databricks workspaces and Apps            | Unavailable                     | Detected by URL                        |
+| Server                                                          | Release with a valid disclosure | Remote Debug    |
+| --------------------------------------------------------------- | ------------------------------- | --------------- |
+| OIDC with Android redirect and cookie                           | Auth Tab                        | Auth Tab        |
+| Accounts                                                        | Hosted login                    | Hosted login    |
+| Missing manifest, unsupported authentication or incomplete OIDC | Return to setup                 | Return to setup |
+
+Only local Debug hosts can load the synthetic preview or use the deprecated browser ticket flow (removal targeted for 0.3.0).
 
 - **Connect** reuses the session cookie if `GET <mount>/v1/me` accepts it, else
   renews it from the stored refresh grant (`POST <mount>/oauth/token`). Only when
@@ -221,8 +173,7 @@ and `auth.session_cookie` is set:
   grant, clears the session cookie, stops reopening that server on launch, and
   shows "You're signed out of <host>." The grant is revoked at
   `POST <mount>/oauth/revoke` as a best effort. The browser stays signed in to
-  the identity provider, so the next sign-in may finish without a prompt. The
-  sidebar picker offers the same sign-out for Databricks workspaces.
+  the identity provider, so the next sign-in may finish without a prompt.
 
 The refresh grant is stored per server origin, and the sign-in in progress is
 stored so it survives Android stopping the app while the browser is open. Both
@@ -258,8 +209,9 @@ that falls back to a Custom Tab.
 8. Sign out from the web app's settings, the sidebar picker, and the native
    menu: "You're signed out of <host>.", and a relaunch stays on the connect
    screen.
-9. In debug, also check an accounts server and a server without a manifest.
-   Check the optional workspace flow only with a registered test client.
+9. In Debug, check an accounts server and a remote server without a manifest.
+   The first opens the hosted login.
+   The second returns to setup without starting authentication.
 
 ## Managed configuration (org-preset servers)
 

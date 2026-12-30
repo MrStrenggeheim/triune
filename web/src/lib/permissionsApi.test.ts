@@ -206,7 +206,7 @@ describe("revokePermission", () => {
   });
 
   it("url-encodes both the session id and the user id", async () => {
-    // user_ids are emails post-Databricks-Apps integration, which contain
+    // user_ids are emails in header mode, which contain
     // `@` — must be percent-encoded so the path doesn't break.
     fetchMock.mockResolvedValueOnce(mockResponse(null, { status: 204 }));
     await revokePermission("conv_abc", "alice@example.com");
@@ -320,7 +320,7 @@ describe("derivePermissionLevel — resolution order", () => {
 
   it("ignores a sidebar row whose level is null and defers to the snapshot fallback", () => {
     // A deployment whose session list is owner-only (the caller's effective
-    // level omitted, e.g. the Databricks-managed server) returns rows with
+    // level omitted) returns rows with
     // permission_level=null. That absence is NOT the permissive null sentinel:
     // we must not conclude from it, so while the single-fetch loads we return
     // null (loading, permissive) rather than reading the row's null as a

@@ -132,14 +132,14 @@ def test_pill_uses_one_tooltip_and_suppresses_it_while_picker_is_open(
         models=[
             {
                 "id": "sonnet",
-                "model": "system.ai.claude-sonnet-5",
+                "model": "claude-sonnet-5",
                 "displayName": "Sonnet 5",
                 "isDefault": True,
                 "source": {
-                    "kind": "databricks",
-                    "label": "Workspace",
-                    "name": "oss",
-                    "host": "ws.example.com",
+                    "kind": "key",
+                    "label": "API key",
+                    "name": "anthropic",
+                    "host": "models.example.test",
                 },
             }
         ],
@@ -172,7 +172,7 @@ def test_pill_uses_one_tooltip_and_suppresses_it_while_picker_is_open(
     expect(page.locator('[data-slot="tooltip-content"]')).to_have_count(1)
     expect(tooltip).to_contain_text("Harness: Claude")
     expect(tooltip).to_contain_text("Model: Default")
-    expect(tooltip).to_contain_text("Connection: Databricks · oss")
+    expect(tooltip).to_contain_text("Connection: API key · anthropic")
 
     pill.click()
     expect(picker).to_be_visible()

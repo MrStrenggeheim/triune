@@ -54,9 +54,7 @@ from tests.e2e.triune.conftest import configure_mock_llm
 from triune.testing.process_reaper import reap_leaked_triune_processes
 
 # ``openai-agents`` is picked because it honors
-# ``OPENAI_BASE_URL`` / ``OPENAI_API_KEY`` directly — no
-# ``~/.databrickscfg`` patching required (which would be
-# awkward when HOME is a tmp_path).
+# the mock's API key and endpoint.
 _MODEL = "mock-model"
 _HARNESS = "openai-agents"
 
@@ -227,7 +225,7 @@ def _isolated_env(
     pick up unrelated prior conversations (or overwrite
     them).
 
-    :param base_env: The fixture-provided env dict (PAT,
+    :param base_env: The fixture-provided env dict (mock key,
         OPENAI_BASE_URL, etc).
     :param home: Per-test tmp_path acting as the fake
         ``$HOME`` for both subprocesses in the run-pair.

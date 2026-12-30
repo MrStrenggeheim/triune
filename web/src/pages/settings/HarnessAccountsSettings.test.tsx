@@ -964,7 +964,6 @@ it.each([true, false])(
     const user = userEvent.setup();
     refreshMachine.mockResolvedValue({
       configured_harnesses: { "codex-native": ready },
-      gateway_inference: null,
     });
     renderAccounts({
       ...HOST,
@@ -1063,7 +1062,7 @@ it.each([true, false])(
 it("keeps a ready machine unnamed when the old login still verifies after an interrupted re-login", async () => {
   const user = userEvent.setup();
   const configured_harnesses = { "codex-native": true };
-  refreshMachine.mockResolvedValue({ configured_harnesses, gateway_inference: null });
+  refreshMachine.mockResolvedValue({ configured_harnesses });
   renderAccounts({ ...HOST, login_harnesses: ["codex"], configured_harnesses });
   const row = await accountRow("Codex Personal");
   expect(row.queryByRole("button", { name: /Sign in again/ })).toBeNull();

@@ -9,7 +9,7 @@ describe("hostTypeOf", () => {
     ["http://localhost:6767", "local"],
     ["http://[::1]:6767", "local"],
     ["https://triune.example.com", "remote"],
-    ["https://dbc-abc123.cloud.databricks.com", "remote"],
+    ["https://tools.example.test:8443/chat", "remote"],
     ["not a url", "unknown"],
   ])("classifies %s as %s", (url, expected) => {
     expect(hostTypeOf(url)).toBe(expected);

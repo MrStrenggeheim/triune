@@ -21,7 +21,7 @@ from triune.runner.native.orchestration import (
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ensure", [False, True], ids=["startup", "reattach"])
-@pytest.mark.parametrize("failure", ["missing-secret", "incompatible-url", "malformed-profile"])
+@pytest.mark.parametrize("failure", ["missing-secret", "incompatible-url"])
 async def test_saved_credentials_reach_runner_error_response(
     monkeypatch, tmp_path, caplog, ensure, failure
 ):
@@ -45,17 +45,6 @@ async def test_saved_credentials_reach_runner_error_response(
     if failure == "incompatible-url":
         entry["gemini"] = {"base_url": "https://api.openai.com/v1", "api_key": "fake"}
         expected = "OpenAI Responses"
-    if failure == "malformed-profile":
-        entry = {
-            "kind": "databricks",
-            "profile": "broken",
-            "native_gemini": True,
-            "default": ["gemini"],
-        }
-        profile = tmp_path / "databrickscfg"
-        profile.write_text("token = private-malformed-secret\n")
-        monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(profile))
-        expected = "Repair"
     (tmp_path / "config.yaml").write_text(yaml.safe_dump({"providers": {"selected": entry}}))
     registry = SimpleNamespace(
         terminal_registry=None,
@@ -93,11 +82,11 @@ async def test_saved_credentials_reach_runner_error_response(
         assert error["code"] == ErrorCode.HARNESS_NOT_CONFIGURED
         assert expected in error["message"]
         assert "runner log" not in error["message"]
-        assert "private-malformed-secret" not in error["message"] + caplog.text
+        assert "keychain:missing" not in error["message"] + caplog.text
         assert not any(r.exc_info for r in caplog.records)
         record = next(r for r in caplog.records if error["error_id"] in r.getMessage())
         row = record_to_row(record, source="runner")
         assert row["session_id"] == "credential-test"
         assert row["attributes"]["code"] == ErrorCode.HARNESS_NOT_CONFIGURED
-        assert "private-malformed-secret" not in json.dumps(row)
+        assert "keychain:missing" not in json.dumps(row)
         registry.launch_required_terminal.assert_not_called()

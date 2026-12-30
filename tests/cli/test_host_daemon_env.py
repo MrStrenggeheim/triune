@@ -22,7 +22,7 @@ from triune.runner.identity import (
     strip_runner_auth_secrets,
 )
 
-_REMOTE_SERVER_URL: Final = "https://example.databricksapps.com"
+_REMOTE_SERVER_URL: Final = "https://triune.example.com"
 _PROXY_ENV: Final = {
     "HTTP_PROXY": "http://upper-http-proxy.example.com:3128",
     "HTTPS_PROXY": "http://upper-https-proxy.example.com:3128",
@@ -162,7 +162,6 @@ def test_host_daemon_env_preserves_proxy_vars_and_provider_secret_split(
     monkeypatch.delenv(RUNNER_ENV_PASSTHROUGH_ENV_VAR, raising=False)
     for name, value in _PROXY_ENV.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "corp")
     monkeypatch.setenv("OPENAI_API_KEY", "local-provider-secret")
 
     # When
@@ -170,7 +169,6 @@ def test_host_daemon_env_preserves_proxy_vars_and_provider_secret_split(
 
     # Then
     assert {name: env.get(name) for name in _PROXY_ENV} == _PROXY_ENV
-    assert env["DATABRICKS_CONFIG_PROFILE"] == "corp"
     assert env.get("OPENAI_API_KEY") == (
         "local-provider-secret" if keeps_provider_secret else None
     )
@@ -614,26 +612,20 @@ def test_gemini_gateway_survives_local_daemon_and_runner(monkeypatch, tmp_path) 
         assert env["GOOGLE_GEMINI_BASE_URL"] == "https://gateway.example/gemini"
 
 
-def test_remote_daemon_and_runners_are_pinned_to_the_selected_workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("server", [None, _REMOTE_SERVER_URL])
+def test_daemon_preserves_slice_opt_in_and_telemetry_opt_outs(
+    monkeypatch: pytest.MonkeyPatch, server: str | None
 ) -> None:
-    """One account host can front many workspaces; each daemon keeps its own."""
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR, store_databricks_org_id
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    server = "https://acct.example.com/api/2.0/triune"
-
-    store_databricks_org_id(server, "111")
-    prod_env = _build_host_daemon_env(server_url=server)
-    store_databricks_org_id(server, "222")
-
-    assert prod_env[PINNED_DATABRICKS_ORG_ENV_VAR] == f"{server}?o=111"
-    runner_env = _build_runner_env(
-        prod_env,
-        server_url=server,
-        runner_id="runner_pinned_org",
-        binding_token="synthetic-binding-token",
-        workspace="/tmp/workspace",
-        parent_pid=12345,
-    )
-    assert runner_env[PINNED_DATABRICKS_ORG_ENV_VAR] == f"{server}?o=111"
+    controls = {
+        "TRIUNE_HOST_SLICE_KEY_ENABLED": "1",
+        "TRIUNE_DISABLE_TELEMETRY": "yes",
+        "TRIUNE_ANALYTICS": "0",
+        "DO_NOT_TRACK": "1",
+        "DISABLE_TELEMETRY": "1",
+    }
+    monkeypatch.setenv("TRIUNE_DEBUG_LOG_CLIENT_SECRET", "retired-secret")
+    for name, value in controls.items():
+        monkeypatch.setenv(name, value)
+    env = _build_host_daemon_env(server_url=server)
+    assert controls.items() <= env.items()
+    assert "TRIUNE_DEBUG_LOG_CLIENT_SECRET" not in env

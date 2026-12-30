@@ -1,8 +1,4 @@
 // Modified for Triune.
-// Tests for the shared desktop URL helpers (src/url.js), run with
-// `node --test` (no extra deps). Covers the scheme-defaulting that lets a
-// pasted workspace URL (including paths copied from the browser) connect, the
-// plain-http warning, and the workspace probe/expansion.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,11 +9,6 @@ const {
   normalizeRecentServers,
   serverDisplayLabel,
   isPlainHttpRemote,
-  normalizeSavedServerUrl,
-  isDatabricksManagedServerUrl,
-  databricksWorkspaceUiUrl,
-  expandDatabricksWorkspaceUrl,
-  WORKSPACE_UI_PATH,
   fetchServerManifest,
   PRE_MANIFEST_BASELINE,
   MAX_SERVER_NAME_LENGTH,
@@ -27,7 +18,7 @@ const {
 
 describe("defaultSchemeFor", () => {
   it("defaults remote hosts to https", () => {
-    assert.equal(defaultSchemeFor("dbc-x.cloud.databricks.com/triune"), "https");
+    assert.equal(defaultSchemeFor("team.example/triune"), "https");
     assert.equal(defaultSchemeFor("example.com"), "https");
   });
 
@@ -43,18 +34,14 @@ describe("defaultSchemeFor", () => {
 });
 
 describe("normalizeUrl", () => {
-  it("defaults a schemeless workspace URL to https and removes its path", () => {
-    assert.equal(
-      normalizeUrl("dbc-00000001-0001.cloud.databricks.com/triune"),
-      "https://dbc-00000001-0001.cloud.databricks.com/",
-    );
+  it("keeps the complete mount when supplying a scheme", () => {
+    assert.equal(normalizeUrl("team.example/triune"), "https://team.example/triune");
+    assert.equal(normalizeUrl("localhost:6767/apps/team/"), "http://localhost:6767/apps/team/");
+    assert.equal(normalizeUrl("https://team.example/my%20app"), "https://team.example/my%20app");
   });
 
   it("defaults a bare remote host to https", () => {
-    assert.equal(
-      normalizeUrl("example.cloud.databricks.com"),
-      "https://example.cloud.databricks.com/",
-    );
+    assert.equal(normalizeUrl("team.example"), "https://team.example/");
   });
 
   it("defaults loopback hosts to http", () => {
@@ -69,51 +56,41 @@ describe("normalizeUrl", () => {
     assert.equal(normalizeUrl("http://example.com"), "http://example.com/");
   });
 
-  it("upgrades HTTP workspace URLs before discovery and origin pinning", () => {
-    assert.equal(
-      normalizeUrl("http://workspace.cloud.databricks.com/triune?o=123"),
-      "https://workspace.cloud.databricks.com/?o=123",
-    );
-    assert.equal(normalizeUrl("http://ws.azuredatabricks.net"), "https://ws.azuredatabricks.net/");
-    assert.equal(normalizeUrl("http://notdatabricks.com"), "http://notdatabricks.com/");
-  });
-
-  it("preserves custom-port HTTP workspaces across connection, restore, and warning", () => {
-    for (const port of [8080, 443]) {
-      const origin = `http://ws.databricks.com:${port}`;
-      const saved = `${origin}/triune?o=123`;
-      assert.equal(normalizeUrl(saved), `${origin}/?o=123`);
-      assert.equal(normalizeSavedServerUrl(saved), saved);
-      assert.equal(normalizeSavedServerUrl(`${origin}/api/2.0/triune?o=123`), saved);
-      assert.equal(isPlainHttpRemote(saved), true);
+  it("refuses credentials, URL state, app routes and ambiguous mounts", () => {
+    assert.throws(() => normalizeUrl("https://user:pass@host.example"), /credentials/);
+    for (const suffix of [
+      "?o=123",
+      "?token=hidden",
+      "#hidden",
+      "?",
+      "#",
+      "/../admin",
+      "/%2e%2e/x",
+      "/c/chat",
+      "/%63/chat",
+      "/c/chat/m/1",
+      "/auth/login",
+      "/login",
+      "/settings/profile",
+      "/bad%2fpath",
+      "/bad%5cpath",
+      "/x//y",
+      "/bad%252fpath",
+      "/x\\y",
+      "/%00",
+      "/%",
+    ])
+      assert.throws(() => normalizeUrl("https://team.example/apps" + suffix));
+    for (const invalid of [
+      "//host/path",
+      "https:///host",
+      "http://host:0",
+      "http://@host",
+      "http://127.1",
+      "http://0177.0.0.1",
+    ]) {
+      assert.throws(() => normalizeUrl(invalid));
     }
-  });
-
-  it("still upgrades an explicit default HTTP port", () => {
-    const input = "http://workspace.cloud.databricks.com:80/triune?o=123";
-    assert.equal(normalizeUrl(input), "https://workspace.cloud.databricks.com/?o=123");
-    assert.equal(
-      normalizeSavedServerUrl(input),
-      "https://workspace.cloud.databricks.com/triune?o=123",
-    );
-    assert.equal(isPlainHttpRemote(input), false);
-  });
-
-  it("preserves the Databricks organization while removing other URL state", () => {
-    assert.equal(
-      normalizeUrl(
-        "  https://workspace.cloud.databricks.com/triune/c/123?view=chat&o=123#latest  ",
-      ),
-      "https://workspace.cloud.databricks.com/?o=123",
-    );
-  });
-
-  it("removes every query parameter for non-Databricks hosts", () => {
-    assert.equal(normalizeUrl("example.com/path?o=123&view=chat#latest"), "https://example.com/");
-    assert.equal(
-      normalizeUrl("https://my-app.aws.databricksapps.com/?o=123"),
-      "https://my-app.aws.databricksapps.com/",
-    );
   });
 
   it("rejects empty input", () => {
@@ -125,12 +102,12 @@ describe("normalizeUrl", () => {
     assert.throws(() => normalizeUrl("ftp://example.com"), /unsupported scheme/);
   });
 
-  it("preserves the parser error when rejecting an invalid URL", () => {
+  it("does not expose raw parser input in the error or its cause", () => {
     assert.throws(
       () => normalizeUrl("http://["),
       (error) => {
         assert.match(error.message, /invalid URL/);
-        assert.ok(error.cause instanceof TypeError);
+        assert.equal(error.cause, undefined);
         return true;
       },
     );
@@ -138,17 +115,19 @@ describe("normalizeUrl", () => {
 });
 
 describe("normalizeRecentServers", () => {
-  it("shows root URLs, preserves organizations, and deduplicates", () => {
+  it("keeps distinct mounts and drops unsupported routes", () => {
     assert.deepEqual(
       normalizeRecentServers([
-        "https://workspace.cloud.databricks.com/triune?o=123",
-        "http://workspace.cloud.databricks.com/triune?o=123",
-        "https://workspace.cloud.databricks.com/c/123?ignored=yes&o=123",
+        "https://team.example/app",
+        "https://team.example/app",
+        "https://team.example/app2",
+        "http://team.example/",
+        "https://team.example/c/123?ignored=yes",
         "http://localhost:6767/conversation/123",
         "not a URL",
         null,
       ]),
-      ["https://workspace.cloud.databricks.com/?o=123", "http://localhost:6767/"],
+      ["https://team.example/app", "https://team.example/app2", "http://team.example/"],
     );
   });
 
@@ -158,59 +137,26 @@ describe("normalizeRecentServers", () => {
 });
 
 describe("serverDisplayLabel", () => {
-  it("shows only the host and optional Databricks organization", () => {
-    assert.equal(
-      serverDisplayLabel("https://workspace.cloud.databricks.com/triune?o=123"),
-      "workspace.cloud.databricks.com/?o=123",
-    );
-    assert.equal(serverDisplayLabel("http://localhost:6767/sessions"), "localhost:6767");
+  it("shows the host, port and mount without exposing invalid targets", () => {
+    assert.equal(serverDisplayLabel("https://team.example:444/app"), "team.example:444/app");
+    assert.equal(serverDisplayLabel("https://team.example:444/app?private=1"), "Invalid server");
   });
 
-  it("does not show organization queries for non-workspace hosts", () => {
-    assert.equal(serverDisplayLabel("https://example.com/?o=123"), "example.com");
-    assert.equal(
-      serverDisplayLabel("https://my-app.aws.databricksapps.com/?o=123"),
-      "my-app.aws.databricksapps.com",
-    );
-  });
-
-  it("falls back to the raw value when the URL is invalid", () => {
-    assert.equal(serverDisplayLabel("not a URL"), "not a URL");
-  });
-});
-
-describe("isDatabricksManagedServerUrl", () => {
-  it("accepts Databricks Apps and workspace domains, https only", () => {
-    assert.equal(isDatabricksManagedServerUrl("https://triune-x-123.aws.databricksapps.com"), true);
-    assert.equal(
-      isDatabricksManagedServerUrl("https://my-workspace.cloud.databricks.com/triune"),
-      true,
-    );
-    assert.equal(isDatabricksManagedServerUrl("https://adb-1.2.azuredatabricks.net"), true);
-    // Not Databricks-hosted, https or not:
-    assert.equal(isDatabricksManagedServerUrl("https://triune.example.com"), false);
-    assert.equal(isDatabricksManagedServerUrl("http://localhost:8000"), false);
-    // A lookalike suffix must not pass, and neither may plain http:
-    assert.equal(isDatabricksManagedServerUrl("https://evildatabricks.com"), false);
-    assert.equal(isDatabricksManagedServerUrl("http://x.databricksapps.com"), false);
-    // Junk input fails closed:
-    assert.equal(isDatabricksManagedServerUrl(null), false);
-    assert.equal(isDatabricksManagedServerUrl("not a url"), false);
+  it("does not display malformed input", () => {
+    assert.equal(serverDisplayLabel("not a URL"), "Invalid server");
   });
 });
 
 describe("isPlainHttpRemote", () => {
   it("does not warn for a bare remote host (now https)", () => {
-    assert.equal(isPlainHttpRemote("example.databricks.com"), false);
-    assert.equal(isPlainHttpRemote("dbc-x.cloud.databricks.com/triune"), false);
+    assert.equal(isPlainHttpRemote("team.example"), false);
+    assert.equal(isPlainHttpRemote("team.example/triune"), false);
   });
 
   it("warns for an explicit http:// to a remote host", () => {
     assert.equal(isPlainHttpRemote("http://example.com"), true);
-  });
-
-  it("does not warn for workspace URLs that connect over HTTPS", () => {
-    assert.equal(isPlainHttpRemote("http://workspace.cloud.databricks.com/triune?o=123"), false);
+    assert.equal(isPlainHttpRemote("http://example.com/apps/team"), true);
+    assert.equal(isPlainHttpRemote("http://localhost:6767/apps/team"), false);
   });
 
   it("does not warn for loopback hosts", () => {
@@ -220,72 +166,9 @@ describe("isPlainHttpRemote", () => {
   });
 
   it("does not warn for https or empty/invalid input", () => {
-    assert.equal(isPlainHttpRemote("https://example.databricks.com"), false);
+    assert.equal(isPlainHttpRemote("https://team.example"), false);
     assert.equal(isPlainHttpRemote(""), false);
     assert.equal(isPlainHttpRemote("ht tp://nope"), false);
-  });
-});
-
-describe("normalizeSavedServerUrl", () => {
-  it("upgrades saved HTTP workspaces while preserving their paths and organization", () => {
-    for (const path of ["/", "/triune", "/triune/c/123"]) {
-      assert.equal(
-        normalizeSavedServerUrl(`http://workspace.cloud.databricks.com${path}?o=123#state`),
-        `https://workspace.cloud.databricks.com${path}?o=123#state`,
-      );
-    }
-    assert.equal(normalizeSavedServerUrl("http://localhost:6767/"), "http://localhost:6767/");
-  });
-
-  it("maps the current Databricks API mount to the UI mount", () => {
-    assert.equal(
-      normalizeSavedServerUrl("https://ws.cloud.databricks.com/api/2.0/triune"),
-      "https://ws.cloud.databricks.com/triune",
-    );
-  });
-
-  it("maps the legacy plural API mount to the current UI mount", () => {
-    assert.equal(
-      normalizeSavedServerUrl("https://ws.azuredatabricks.net/api/2.0/triune"),
-      "https://ws.azuredatabricks.net/triune",
-    );
-  });
-
-  it("handles trailing slashes while preserving port, query, and fragment", () => {
-    assert.equal(
-      normalizeSavedServerUrl(
-        "https://ws.cloud.databricks.com:8443/api/2.0/triune/?o=123#conversation",
-      ),
-      "https://ws.cloud.databricks.com:8443/triune?o=123#conversation",
-    );
-  });
-
-  it("leaves workspace roots and current or legacy UI mounts exact", () => {
-    for (const url of [
-      "https://ws.cloud.databricks.com",
-      "https://ws.cloud.databricks.com/",
-      "https://ws.cloud.databricks.com/triune?o=123#state",
-      "https://ws.cloud.databricks.com/ml/triune",
-    ]) {
-      assert.equal(normalizeSavedServerUrl(url), url);
-    }
-  });
-
-  it("does not rewrite matching paths on non-workspace hosts or nested paths", () => {
-    for (const url of [
-      "https://example.com/api/2.0/triune",
-      "https://databricks.com.example.org/api/2.0/triune",
-      "https://ws.cloud.databricks.com/prefix/api/2.0/triune",
-      "ftp://ws.cloud.databricks.com/api/2.0/triune",
-    ]) {
-      assert.equal(normalizeSavedServerUrl(url), url);
-    }
-  });
-
-  it("returns empty/undefined/invalid input unchanged", () => {
-    assert.equal(normalizeSavedServerUrl(""), "");
-    assert.equal(normalizeSavedServerUrl(undefined), undefined);
-    assert.equal(normalizeSavedServerUrl("not a url"), "not a url");
   });
 });
 
@@ -305,151 +188,6 @@ async function withFetch(stub, fn) {
     AbortSignal.timeout = realTimeout;
   }
 }
-
-/** A minimal Response stand-in exposing only `.headers.get`. */
-function fakeResponse(serverHeader) {
-  return { headers: { get: (name) => (name === "server" ? serverHeader : null) } };
-}
-
-describe("databricksWorkspaceUiUrl", () => {
-  it("maps AWS and Azure workspace roots to /triune", () => {
-    assert.equal(
-      databricksWorkspaceUiUrl("https://ws.cloud.databricks.com/"),
-      "https://ws.cloud.databricks.com/triune",
-    );
-    assert.equal(
-      databricksWorkspaceUiUrl("http://ws.azuredatabricks.net"),
-      "http://ws.azuredatabricks.net/triune",
-    );
-  });
-
-  it("preserves port, query, and fragment", () => {
-    assert.equal(
-      databricksWorkspaceUiUrl("https://ws.cloud.databricks.com:8443/?o=123#page"),
-      "https://ws.cloud.databricks.com:8443/triune?o=123#page",
-    );
-  });
-
-  it("matches domains only on a dot boundary", () => {
-    assert.equal(databricksWorkspaceUiUrl("https://databricks.com.example.org/"), null);
-    assert.equal(databricksWorkspaceUiUrl("https://notdatabricks.com/"), null);
-  });
-
-  it("does not map Databricks Apps or deliberate deep links", () => {
-    assert.equal(databricksWorkspaceUiUrl("https://my-app.aws.databricksapps.com/"), null);
-    assert.equal(databricksWorkspaceUiUrl("https://ws.cloud.databricks.com/somewhere"), null);
-  });
-
-  it("returns null for unsupported or invalid URLs", () => {
-    assert.equal(databricksWorkspaceUiUrl("ftp://ws.cloud.databricks.com/"), null);
-    assert.equal(databricksWorkspaceUiUrl("not a url"), null);
-    assert.equal(databricksWorkspaceUiUrl(null), null);
-  });
-});
-
-describe("expandDatabricksWorkspaceUrl", () => {
-  it("normalizes a pasted workspace path and expands to the canonical UI mount", async () => {
-    const calls = [];
-    await withFetch(
-      async (url, opts) => {
-        calls.push({ url, method: opts.method });
-        return fakeResponse("databricks");
-      },
-      async () => {
-        const normalized = normalizeUrl(
-          "https://ws.cloud.databricks.com/some/copied/path?o=123#fragment",
-        );
-        assert.equal(normalized, "https://ws.cloud.databricks.com/?o=123");
-        assert.equal(WORKSPACE_UI_PATH, "/triune");
-        assert.equal(
-          await expandDatabricksWorkspaceUrl(normalized),
-          "https://ws.cloud.databricks.com/triune?o=123",
-        );
-      },
-    );
-    // Probed the root with a HEAD request.
-    assert.deepEqual(calls, [{ url: "https://ws.cloud.databricks.com/", method: "HEAD" }]);
-  });
-
-  it("leaves a non-Databricks root unchanged", async () => {
-    await withFetch(
-      async () => fakeResponse("nginx"),
-      async () => {
-        assert.equal(
-          await expandDatabricksWorkspaceUrl("https://example.com"),
-          "https://example.com",
-        );
-      },
-    );
-  });
-
-  it("leaves a URL that already carries a path untouched, without probing", async () => {
-    let probed = false;
-    await withFetch(
-      async () => {
-        probed = true;
-        return fakeResponse("databricks");
-      },
-      async () => {
-        const url = "https://ws.cloud.databricks.com/triune";
-        assert.equal(await expandDatabricksWorkspaceUrl(url), url);
-      },
-    );
-    assert.equal(probed, false);
-  });
-
-  it("leaves a Databricks Apps host untouched, without probing", async () => {
-    let probed = false;
-    await withFetch(
-      async () => {
-        probed = true;
-        return fakeResponse("databricks");
-      },
-      async () => {
-        const url = "https://my-app-123.aws.databricksapps.com/";
-        assert.equal(await expandDatabricksWorkspaceUrl(url), url);
-        assert.equal(
-          await expandDatabricksWorkspaceUrl("https://databricksapps.com/"),
-          "https://databricksapps.com/",
-        );
-      },
-    );
-    assert.equal(probed, false);
-  });
-
-  it("leaves a non-https URL untouched, without probing", async () => {
-    let probed = false;
-    await withFetch(
-      async () => {
-        probed = true;
-        return fakeResponse("databricks");
-      },
-      async () => {
-        assert.equal(
-          await expandDatabricksWorkspaceUrl("http://localhost:6767/"),
-          "http://localhost:6767/",
-        );
-      },
-    );
-    assert.equal(probed, false);
-  });
-
-  it("falls back to the input when the probe fails", async () => {
-    await withFetch(
-      async () => {
-        throw new Error("ECONNREFUSED");
-      },
-      async () => {
-        const url = "https://unreachable.example.com";
-        assert.equal(await expandDatabricksWorkspaceUrl(url), url);
-      },
-    );
-  });
-
-  it("returns unparseable input unchanged", async () => {
-    assert.equal(await expandDatabricksWorkspaceUrl("not a url"), "not a url");
-  });
-});
 
 /** A JSON Response stand-in for the manifest fetch. */
 function fakeJsonResponse(body, { ok = true, contentType = "application/json" } = {}) {
@@ -635,12 +373,10 @@ describe("fetchServerManifest", () => {
     assert.deepEqual(await fetchServerManifest("not a url"), PRE_MANIFEST_BASELINE);
   });
 
-  it("requests the manifest at the origin root, ignoring any path", async () => {
-    // A workspace-mounted server (…/triune) still serves the manifest at
-    // the ORIGIN root — well-known URIs are origin-scoped by RFC 8615.
+  it("requests only the selected deployment's manifest", async () => {
     await withFetch(
       async (url) => {
-        assert.equal(url, "https://ws.example.com/.well-known/triune.json");
+        assert.equal(url, "https://ws.example.com/triune/.well-known/triune.json");
         return fakeJsonResponse({ manifest_version: 1 });
       },
       async () => {

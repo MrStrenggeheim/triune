@@ -523,7 +523,7 @@ class ErrorData(BaseModel):
         ``None`` / ``"error"`` is the destructive default and is omitted from
         the wire so existing error items are unchanged.
     :param title: Optional short headline naming the failure, e.g. ``"Codex can't
-        start until you sign in to Databricks"``. Kept so the card reads the
+        start until you sign in"``. Kept so the card reads the
         same after a reload as it did live.
     :param cause: Optional one or two sentences explaining why it failed.
     :param remediation: Optional concrete next step, e.g. the sign-in link
@@ -743,7 +743,7 @@ class RoutingDecisionData(BaseModel):
     model's context.
 
     :param model: The concrete brain model the router chose, e.g.
-        ``"databricks-claude-opus-4-8"``.
+        ``"claude-opus-4-8"``.
     :param applied: ``True`` when the brain actually ran on
         :attr:`model` this turn (optimize mode, no user pin); ``False``
         when the router only WOULD have picked it (advise/shadow mode, or
@@ -767,12 +767,12 @@ class RoutingDecisionData(BaseModel):
         servable catalog id, e.g. ``"gpt-5-6-sol"``. ``None`` when the
         pick needed no resolution.
     :param attempted_override: Model the spawning agent asked for and the
-        router overrode, e.g. ``"databricks-gpt-5-5"`` — an LLM-supplied
+        router overrode, e.g. ``"gpt-5-5"`` — an LLM-supplied
         ``args.model`` on a child session, or a native spawn's own
         ``requested_model``. ``None`` when nothing was asked for, or when
         the router's pick names the same arm as the ask.
     :param router_source: Which router produced the decision —
-        ``"databricks-aigw"`` for the external AI-Gateway ``task_v1``
+        ``"external"`` for the configured routing
         service, ``"oss-llm"`` for the built-in judge. Deliberately a
         plain ``str`` rather than a ``Literal``: a source added later
         must still round-trip through stored rows and the wire instead
@@ -807,7 +807,7 @@ class RoutingDecisionData(BaseModel):
         Validate that the router named a non-empty model.
 
         :param value: The chosen model id, e.g.
-            ``"databricks-claude-opus-4-8"``.
+            ``"claude-opus-4-8"``.
         :returns: The stripped non-empty model id.
         :raises ValueError: If the model id is empty or whitespace-only —
             a routing decision with no model is meaningless to render.
@@ -1065,7 +1065,7 @@ class ConversationItem(BaseModel):
                 "created_at": 1753900000,
                 "role": "assistant",
                 "content": [{"type": "output_text", "text": "hi"}],
-                "model": "databricks-gpt-5-4",
+                "model": "gpt-5-4",
             }
         """
         data = self.data.model_dump(exclude_none=True, by_alias=True)

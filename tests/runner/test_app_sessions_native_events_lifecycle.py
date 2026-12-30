@@ -1602,7 +1602,7 @@ async def test_codex_native_model_options_query_model_list(
     # Session create launches Codex for real, and that launch owns the bridge
     # dir: it calls clear_bridge_state, and its forwarder task rewrites both
     # the state and CODEX_HOME/config.toml after the response is returned. On
-    # a machine where Codex and a Databricks profile resolve, that wipes the
+    # a machine with a configured Codex provider, that wipes the
     # state seeded below no matter which side of create seeds it. The endpoint
     # under test stays real: it still reads bridge state and CODEX_HOME off
     # disk and still queries Codex through the fake app-server client.
@@ -1632,7 +1632,7 @@ async def test_codex_native_model_options_query_model_list(
                 "data": [
                     {
                         "id": "gpt-5.5",
-                        "model": "databricks-gpt-5-5",
+                        "model": "gpt-5-5",
                         "displayName": "GPT-5.5",
                         "defaultReasoningEffort": "high",
                         "supportedReasoningEfforts": [
@@ -1650,7 +1650,7 @@ async def test_codex_native_model_options_query_model_list(
                 "data": [
                     {
                         "id": "gpt-5.4-mini",
-                        "model": "databricks-gpt-5-4-mini",
+                        "model": "gpt-5-4-mini",
                         "displayName": "GPT-5.4 mini",
                         "defaultReasoningEffort": "medium",
                         "supportedReasoningEfforts": [
@@ -1705,7 +1705,7 @@ async def test_codex_native_model_options_query_model_list(
     expected_models: list[dict[str, object]] = [
         {
             "id": "gpt-5.5",
-            "model": "databricks-gpt-5-5",
+            "model": "gpt-5-5",
             "displayName": "GPT-5.5",
             "defaultReasoningEffort": "high",
             "supportedReasoningEfforts": [
@@ -1715,7 +1715,7 @@ async def test_codex_native_model_options_query_model_list(
         },
         {
             "id": "gpt-5.4-mini",
-            "model": "databricks-gpt-5-4-mini",
+            "model": "gpt-5-4-mini",
             "displayName": "GPT-5.4 mini",
             "defaultReasoningEffort": "medium",
             "supportedReasoningEfforts": [
@@ -1750,21 +1750,18 @@ async def test_codex_model_catalog_writeback_uses_session_provider(
         RunnerSessionInitEnvelope,
         RunnerSessionInitSnapshot,
     )
-    from triune.spec.types import DatabricksAuth
+    from triune.spec.types import ProviderAuth
 
-    cfg = tmp_path / "databrickscfg"
-    cfg.write_text("[default]\nhost = https://a.example\n[other]\nhost = https://b.example\n")
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg))
     monkeypatch.setattr(codex, "_find_codex_cli", lambda: sys.executable)
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "bridges")
-    profile = "default" if case == "default" else "other"
+    selected_provider = "default" if case == "default" else "other"
     spec = AgentSpec(
         spec_version=1,
         name="codex",
         executor=ExecutorSpec(
             type="triune",
             config={"harness": "codex-native"},
-            auth=DatabricksAuth(profile=profile),
+            auth=ProviderAuth(name=selected_provider),
         ),
     )
 
@@ -1780,26 +1777,24 @@ async def test_codex_model_catalog_writeback_uses_session_provider(
         del terminal_launch_args
         if case == "invalid-config":
             raise RuntimeError("provider configuration unavailable")
-        selected = spec.executor.auth.profile if spec is not None else "default"
-        return codex.NativeCodexLaunch([], model, selected)
+        auth = spec.executor.auth if spec else None
+        name = auth.name if isinstance(auth, ProviderAuth) else "default"
+        return codex.NativeCodexLaunch([f'model_provider="{name}"'], model)
 
     launch_resolver = Mock(side_effect=resolve_launch)
     monkeypatch.setattr(codex, "resolve_native_codex_launch", launch_resolver)
-    credentials = Mock(side_effect=AssertionError("cache reuse must not acquire credentials"))
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace", credentials
-    )
     catalogs = {}
     fingerprints = {}
     for provider in ("default", "other"):
         rows = [
-            {"id": "shared-picker", "model": f"{provider}.schema.model", "isDefault": True},
-            {"id": "second-picker", "model": f"{provider}.schema.second"},
+            {"id": "shared-picker", "model": f"{provider}-model", "isDefault": True},
+            {"id": "second-picker", "model": f"{provider}-second"},
         ]
-        fingerprint = codex.codex_catalog_fingerprint(codex.NativeCodexLaunch([], None, provider))
+        launch = codex.NativeCodexLaunch([f'model_provider="{provider}"'], None)
+        fingerprint = codex.codex_catalog_fingerprint(launch)
         model_catalog_store.write_catalog("codex-native", fingerprint, rows)
         catalogs[provider], fingerprints[provider] = rows, fingerprint
-    live_rows = [dict(row, displayName="Live model") for row in catalogs[profile]]
+    live_rows = [dict(row, displayName="Live model") for row in catalogs[selected_provider]]
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     (codex_home / "config.toml").write_text('model = "second-picker"\n')
@@ -1871,7 +1866,7 @@ async def test_codex_model_catalog_writeback_uses_session_provider(
             for provider in ("default", "other"):
                 expected = (
                     live_rows
-                    if provider == profile and case in {"default", "other"}
+                    if provider == selected_provider and case in {"default", "other"}
                     else catalogs[provider]
                 )
                 assert (
@@ -1879,20 +1874,9 @@ async def test_codex_model_catalog_writeback_uses_session_provider(
                     == expected
                 )
             catalog_dir = model_catalog_store.catalog_path(
-                "codex-native", fingerprints[profile]
+                "codex-native", fingerprints[selected_provider]
             ).parent
             assert len(list(catalog_dir.glob("*.json"))) == 2
-            for provider, host in (
-                ("default", "https://a.example"),
-                ("other", "https://b.example"),
-            ):
-                assert (
-                    codex._resolve_databricks_codex_model(
-                        host, provider, "shared-picker", codex_path=sys.executable
-                    )
-                    == f"{provider}.schema.model"
-                )
-            credentials.assert_not_called()
     if case == "missing-spec":
         launch_resolver.assert_not_called()
     else:
@@ -1916,7 +1900,7 @@ async def test_claude_native_model_options_use_session_launch_catalog(
     launch-time config resolution is shared — the spec resolves once.
     """
     from tests.runner.conftest import REAL_CLAUDE_LAUNCH_CATALOG
-    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeConfig
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.claude_launch_catalog", REAL_CLAUDE_LAUNCH_CATALOG
@@ -1924,17 +1908,17 @@ async def test_claude_native_model_options_use_session_launch_catalog(
     conv_id = "6a416804870ed618cc8908f5cebab937"
     claude_spec = _harness_spec("claude-native")
 
-    config = ClaudeNativeUcodeConfig(
+    config = ClaudeNativeConfig(
         env={
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-10",
-            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "system.ai.claude-haiku-4-5",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-10",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
         },
         api_key_helper="printf token",
-        model="system.ai.claude-opus-4-10",
+        model="claude-opus-4-10",
     )
     resolved_specs: list[AgentSpec | None] = []
 
-    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeUcodeConfig:
+    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeConfig:
         resolved_specs.append(spec)
         return config
 
@@ -1947,23 +1931,21 @@ async def test_claude_native_model_options_use_session_launch_catalog(
         del claude_config
         probe_calls.append(1)
         if empty:
-            return ClaudeModelProbe(
-                alias_rows=[], disabled_models=frozenset({"system.ai.claude-opus-4-10"})
-            )
+            return ClaudeModelProbe(alias_rows=[], disabled_models=frozenset({"claude-opus-4-10"}))
         return ClaudeModelProbe(
             alias_rows=[
                 {
                     "id": "opus",
-                    "model": "system.ai.claude-opus-4-10",
+                    "model": "claude-opus-4-10",
                     "displayName": "Opus 4.10",
                 },
                 {
                     "id": "haiku",
-                    "model": "system.ai.claude-haiku-4-5",
+                    "model": "claude-haiku-4-5",
                     "displayName": "Haiku 4.5",
                 },
             ],
-            default_model="system.ai.claude-opus-4-10",
+            default_model="claude-opus-4-10",
             default_label="Opus 4.10",
         )
 
@@ -2007,13 +1989,13 @@ async def test_claude_native_model_options_use_session_launch_catalog(
         "models": [
             {
                 "id": "opus",
-                "model": "system.ai.claude-opus-4-10",
+                "model": "claude-opus-4-10",
                 "displayName": "Opus 4.10",
                 "isDefault": True,
             },
             {
                 "id": "haiku",
-                "model": "system.ai.claude-haiku-4-5",
+                "model": "claude-haiku-4-5",
                 "displayName": "Haiku 4.5",
             },
         ]
@@ -2049,7 +2031,7 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
     """
     from tests.runner.conftest import REAL_CLAUDE_LAUNCH_CATALOG
     from triune.harnesses.claude_native import bridge as claude_bridge
-    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeConfig
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.claude_launch_catalog", REAL_CLAUDE_LAUNCH_CATALOG
@@ -2066,7 +2048,7 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.resolve_native_claude_config",
-        lambda *, spec: ClaudeNativeUcodeConfig(env={}, api_key_helper="printf token", model=None),
+        lambda *, spec: ClaudeNativeConfig(env={}, api_key_helper="printf token", model=None),
     )
 
     async def _probe(claude_config: object) -> ClaudeModelProbe:
@@ -2081,7 +2063,7 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
                     "displayName": "Opus 4.10",
                     "supportedEffortLevels": ["high"],
                 },
-                {"id": "system.ai.glm-5-3", "model": "system.ai.glm-5-3", "displayName": "GLM"},
+                {"id": "glm-5-3", "model": "glm-5-3", "displayName": "GLM"},
             ],
             disabled_models=frozenset(),
         )
@@ -2119,7 +2101,7 @@ async def test_claude_native_model_options_refresh_the_bridge_vocabulary(
         listing = await client.get(f"/v1/sessions/{conv_id}/claude-model-options")
 
     assert listing.status_code == 200, listing.text
-    picker_values = [] if empty else ["opus", "system.ai.glm-5-3"]
+    picker_values = [] if empty else ["opus", "glm-5-3"]
     record.assert_called_once_with(
         bridge_dir,
         launch_env=None,
@@ -2148,7 +2130,7 @@ async def test_claude_native_model_options_serves_probe_rows_after_pending(
     expiring — the second read joins it instead of restarting it.
     """
     from tests.runner.conftest import REAL_CLAUDE_LAUNCH_CATALOG
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.claude_launch_catalog", REAL_CLAUDE_LAUNCH_CATALOG
@@ -2157,10 +2139,10 @@ async def test_claude_native_model_options_serves_probe_rows_after_pending(
     conv_id = "9c527915981fe729dd9a19a6dfcbca49"
     claude_spec = _harness_spec("claude-native")
 
-    config = ClaudeNativeUcodeConfig(
-        env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-10"},
+    config = ClaudeNativeConfig(
+        env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-10"},
         api_key_helper="printf token",
-        model="system.ai.claude-opus-4-10",
+        model="claude-opus-4-10",
     )
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.resolve_native_claude_config",
@@ -2239,9 +2221,9 @@ async def test_claude_native_model_options_serves_probe_rows_after_pending(
         "models": [
             {"id": "sonnet[1m]", "model": "claude-sonnet-5[1m]"},
             {
-                "id": "system.ai.claude-opus-4-10",
-                "model": "system.ai.claude-opus-4-10",
-                "displayName": "system.ai.claude-opus-4-10",
+                "id": "claude-opus-4-10",
+                "model": "claude-opus-4-10",
+                "displayName": "claude-opus-4-10",
                 "isDefault": True,
             },
         ]
@@ -2267,14 +2249,14 @@ async def test_claude_native_model_options_config_error_is_not_retryable(
     """
     import click
 
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     conv_id = "7b527915981fe729dd9a19a6dfcbca48"
     claude_spec = _harness_spec("claude-native")
 
-    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeUcodeConfig:
+    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeConfig:
         del spec
-        raise click.ClickException("Databricks profile 'p' exposes no Claude model services.")
+        raise click.ClickException("The selected provider exposes no Claude model services.")
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.resolve_native_claude_config", _resolve
@@ -2332,7 +2314,7 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
     from tests.runner.conftest import REAL_CLAUDE_LAUNCH_CATALOG
     from triune.harnesses.claude_native.main import (
         ClaudeModelProbe,
-        ClaudeNativeUcodeConfig,
+        ClaudeNativeConfig,
         claude_catalog_fingerprint,
     )
     from triune.models import model_catalog_store
@@ -2344,13 +2326,13 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
     conv_id = "8c1f2e3d4a5b46c7d8e9f0a1b2c3d4e5"
     claude_spec = _harness_spec("claude-native")
 
-    config = ClaudeNativeUcodeConfig(
-        env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-10"},
+    config = ClaudeNativeConfig(
+        env={"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-10"},
         api_key_helper="printf token",
-        model="system.ai.claude-opus-4-10",
+        model="claude-opus-4-10",
     )
 
-    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeUcodeConfig:
+    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeConfig:
         del spec
         return config
 
@@ -2363,10 +2345,8 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
         del claude_config
         probe_calls.append(1)
         return ClaudeModelProbe(
-            alias_rows=[
-                {"id": "opus", "model": "system.ai.claude-opus-4-10", "displayName": "Opus 4.10"}
-            ],
-            default_model="system.ai.claude-opus-4-10",
+            alias_rows=[{"id": "opus", "model": "claude-opus-4-10", "displayName": "Opus 4.10"}],
+            default_model="claude-opus-4-10",
             default_label="Opus 4.10",
         )
 
@@ -2394,7 +2374,7 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
     refreshed = [
         {
             "id": "opus",
-            "model": "system.ai.claude-opus-5",
+            "model": "claude-opus-5",
             "displayName": "Opus 5",
             "isDefault": True,
         }
@@ -2417,7 +2397,7 @@ async def test_claude_native_model_options_expire_and_reread_the_store(
         second = await client.get(f"/v1/sessions/{conv_id}/claude-model-options")
 
     assert first.status_code == 200
-    assert [row["model"] for row in first.json()["models"]] == ["system.ai.claude-opus-4-10"]
+    assert [row["model"] for row in first.json()["models"]] == ["claude-opus-4-10"]
     assert second.status_code == 200
     assert [row["model"] for row in second.json()["models"]] == [row["model"] for row in refreshed]
     # A warm store re-read costs no new harness probe.
@@ -2438,7 +2418,7 @@ async def test_claude_native_model_options_retire_when_a_launch_records_its_conf
     one rather than serving them until the cache TTL passes.
     """
     from tests.runner.conftest import REAL_CLAUDE_LAUNCH_CATALOG
-    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeModelProbe, ClaudeNativeConfig
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.claude_launch_catalog", REAL_CLAUDE_LAUNCH_CATALOG
@@ -2446,22 +2426,22 @@ async def test_claude_native_model_options_retire_when_a_launch_records_its_conf
     conv_id = "9d2e3f4a5b6c47d8e9f0a1b2c3d4e5f6"
     claude_spec = _harness_spec("claude-native")
 
-    def _config(model: str) -> ClaudeNativeUcodeConfig:
-        return ClaudeNativeUcodeConfig(
+    def _config(model: str) -> ClaudeNativeConfig:
+        return ClaudeNativeConfig(
             env={"ANTHROPIC_DEFAULT_OPUS_MODEL": model},
             api_key_helper="printf token",
             model=model,
         )
 
-    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeUcodeConfig:
+    def _resolve(*, spec: AgentSpec | None) -> ClaudeNativeConfig:
         del spec
-        return _config("system.ai.claude-opus-4-10")
+        return _config("claude-opus-4-10")
 
     monkeypatch.setattr(
         "triune.harnesses.claude_native.main.resolve_native_claude_config", _resolve
     )
 
-    async def _probe(claude_config: ClaudeNativeUcodeConfig) -> ClaudeModelProbe:
+    async def _probe(claude_config: ClaudeNativeConfig) -> ClaudeModelProbe:
         return ClaudeModelProbe(
             alias_rows=[{"id": "opus", "model": claude_config.model, "displayName": "Opus"}],
             default_model=claude_config.model,
@@ -2500,11 +2480,11 @@ async def test_claude_native_model_options_retire_when_a_launch_records_its_conf
         assert create_resp.status_code == 201, create_resp.text
         before = await client.get(f"/v1/sessions/{conv_id}/claude-model-options")
         # The next launch resolves another provider (a re-pointed default).
-        recorders[-1](conv_id, _config("system.ai.claude-opus-5"))
+        recorders[-1](conv_id, _config("claude-opus-5"))
         after = await client.get(f"/v1/sessions/{conv_id}/claude-model-options")
 
-    assert [row["model"] for row in before.json()["models"]] == ["system.ai.claude-opus-4-10"]
-    assert [row["model"] for row in after.json()["models"]] == ["system.ai.claude-opus-5"]
+    assert [row["model"] for row in before.json()["models"]] == ["claude-opus-4-10"]
+    assert [row["model"] for row in after.json()["models"]] == ["claude-opus-5"]
 
 
 @pytest.mark.asyncio
@@ -3965,7 +3945,7 @@ async def test_events_model_change_on_pi_native_enqueues_bridge_model_change(
 
         resp = await client.post(
             f"/v1/sessions/{conv_id}/events",
-            json={"type": "model_change", "model": "databricks-claude-opus-4-1"},
+            json={"type": "model_change", "model": "claude-opus-4-1"},
         )
 
     assert resp.status_code == 204, (
@@ -3981,7 +3961,7 @@ async def test_events_model_change_on_pi_native_enqueues_bridge_model_change(
     assert len(model_changes) == 1, (
         f"pi-native model_change must enqueue exactly one payload; got {payloads!r}."
     )
-    assert model_changes[0]["model"] == "databricks-claude-opus-4-1"
+    assert model_changes[0]["model"] == "claude-opus-4-1"
     assert model_changes[0]["id"].startswith("model_change_")
 
 
@@ -5712,7 +5692,6 @@ async def test_events_rotated_codex_side_chat_uses_the_launch_directory(
 
     from triune.harnesses.codex_native import app_server as codex_native_app_server
     from triune.harnesses.codex_native import side_chat
-    from triune.inner.databricks_executor import DatabricksAuthError
     from triune.runner.native import orchestration as native_runtime
 
     conv_id = "acbeddbbce38421b921a7abbe82f7176"
@@ -5752,7 +5731,7 @@ async def test_events_rotated_codex_side_chat_uses_the_launch_directory(
             return await get(self, url, **kwargs)
         label_calls.append(url)
         if lookup == "unavailable":
-            raise DatabricksAuthError("Credential service could not supply callback credentials")
+            raise httpx.RequestError("Server credentials unavailable")
         return httpx.Response(200, json={"labels": live_labels}, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(NullServerClient, "get", labels)

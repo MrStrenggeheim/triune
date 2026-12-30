@@ -43,30 +43,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Custom Tabs handoff for a registered workspace integration only. -->
-        <activity
-            android:name=".WorkspaceCallbackActivity"
-            android:enabled="${workspaceEnabled}"
-            android:exported="true">
-            <intent-filter android:autoVerify="${databricksOAuthRedirectAutoVerify}">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="${databricksOAuthRedirectScheme}"
-                    android:host="${databricksOAuthRedirectHost}"
-                    android:path="${databricksOAuthRedirectPath}" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="${applicationId}"
-                    android:host="mobile-redirect" />
-            </intent-filter>
-        </activity>
-
         <activity
             android:name=".OAuthCallbackActivity"
             android:exported="true">

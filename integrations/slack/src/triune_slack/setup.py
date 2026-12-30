@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108,7 +107,6 @@ class SetupFlow:
         pool: TriuneClientPool,
         server_url: str,
         auth_manager: AuthManager | None = None,
-        enrollment_url: Callable[[str, str, str, str], str | None] | None = None,
         default_agent_id: str | None = None,
         default_host_type: str | None = None,
     ) -> None:
@@ -121,11 +119,6 @@ class SetupFlow:
         # offered, and never substituted for something else if unavailable.
         self._default_agent_id = default_agent_id
         self._default_host_type = default_host_type
-        # In Databricks web-auth mode, returns the signed enrollment link for a
-        # (team, user, email) or ``None`` if the web server isn't configured.
-        # ``None`` here means the historical device-grant / OIDC-ticket login
-        # is used.
-        self._enrollment_url = enrollment_url
         self._logger = logging.getLogger(__name__)
 
     def register(self, app: AsyncApp) -> None:
@@ -161,8 +154,7 @@ class SetupFlow:
         # server — connectivity is validated immediately, login is folded in
         # (an auth-enabled server shows the login link in the modal and
         # advances once approved), then the agent/host/workspace picker.
-        # ``/triune logout`` revokes every server token and clears all saved
-        # settings for the user.
+        # Logout clears credentials and settings for this Slack identity.
         await ack()
         team_id = str(command.get("team_id") or "")
         user_id = str(command.get("user_id") or "")
@@ -192,17 +184,15 @@ class SetupFlow:
     async def _handle_logout(self, *, team_id: str, user_id: str, client: Any) -> None:
         """Handle ``/triune logout`` — full reset for the user.
 
-        Revokes every delegated token the user holds and clears all their
-        saved settings (agent/host/workspace plus thread→session mappings),
-        then DMs a confirmation.
+        Clear this user's credentials, settings and thread mappings, then DM confirmation.
         """
-        revoked = 0
+        cleared = 0
         if self._auth is not None and self._auth.enabled:
-            revoked = await self._auth.logout_all(team_id, user_id)
-            # Drop any pooled clients holding the just-revoked tokens.
+            cleared = await self._auth.logout_all(team_id, user_id, server_url=self._server_url)
+            # Drop pooled clients holding the cleared tokens.
             await self._pool.invalidate_user(pack_user_key(team_id, user_id))
         await self._store.clear_user_data(team_id, user_id)
-        servers = f" and revoked {revoked} server login(s)" if revoked else ""
+        servers = f" and cleared {cleared} saved login(s)" if cleared else ""
         await self._dm_user(
             client,
             user_id,
@@ -429,15 +419,7 @@ class SetupFlow:
         view_id: str,
         context: str,
     ) -> None:
-        """Post-login/enrollment success: re-validate as the user, advance the modal.
-
-        Shared by the device-login and Databricks-enrollment success hooks. Drops
-        the tokenless client pooled during the pre-login probe so the pool rebuilds
-        it with the freshly-stored token — otherwise ``validate`` re-hits the auth
-        wall and the modal stalls. A ``views_update`` can fail if the user already
-        closed the modal — logged (with ``context``), never raised (the token is
-        stored regardless, and this runs in a background task).
-        """
+        """Validate the freshly stored token before presenting the user's hosts."""
         user_key = pack_user_key(team_id, user_id)
         await self._pool.invalidate(server_url, user_key)
         triune = await self._pool.get(server_url, user_key)
@@ -447,11 +429,6 @@ class SetupFlow:
                 _ViewUpdateAck(client, view_id), triune, server_url, validated
             )
         except Exception as exc:
-            # The token was stored (the callback/login succeeded), but validating
-            # it against the server failed — most often the granted scope doesn't
-            # satisfy the server proxy, so the browser shows success while the
-            # modal would otherwise hang. Surface it instead of swallowing it, and
-            # log with a traceback so the deployed logs pinpoint the cause.
             self._logger.warning(
                 "Post-%s modal advance failed team=%s user=%s server=%s: %s",
                 context,
@@ -465,9 +442,7 @@ class SetupFlow:
                 client,
                 view_id,
                 server_url,
-                "you're signed in, but the server rejected the sign-in when "
-                "validating it. Ask your Triune operator to confirm the OAuth "
-                "app's scopes are accepted by the server.",
+                "Triune could not verify your login.",
                 context=context.capitalize(),
             )
 
@@ -489,18 +464,8 @@ class SetupFlow:
         server_url: str,
         view_id: str,
     ) -> None:
-        """Show the login link in the modal and advance it once complete.
-
-        Dispatches on the configured login style: the Databricks web-auth
-        enrollment link (when wired) or the historical device-grant / OIDC
-        ticket flow.
-        """
+        """Show the login link and advance the same modal after approval."""
         assert self._auth is not None
-        if self._enrollment_url is not None:
-            await self._begin_databricks_enrollment(
-                client, team_id=team_id, user_id=user_id, server_url=server_url, view_id=view_id
-            )
-            return
         client_id = slack_client_id(await self._team_name(client, team_id))
         try:
             pending = await self._auth.authorize(server_url=server_url, client_id=client_id)
@@ -564,80 +529,6 @@ class SetupFlow:
             on_failure=_on_failure,
         )
 
-    async def _begin_databricks_enrollment(
-        self,
-        client: Any,
-        *,
-        team_id: str,
-        user_id: str,
-        server_url: str,
-        view_id: str,
-    ) -> None:
-        """Show the Databricks enrollment link and advance once the user signs in.
-
-        Unlike the device flow, there's no code to poll: the user completes SSO
-        in their browser and the enrollment web server stores the token. We poll
-        the shared token store (via the auth manager) for it to appear, keyed by
-        the same (team, user) the signed link is bound to.
-        """
-        assert self._auth is not None and self._enrollment_url is not None
-        # The enrollment link is bound to the Slack user's email so the callback
-        # can require the browser's X-Forwarded-Email to match — closing the
-        # confused-deputy where one user's link captures another's token. If we
-        # can't resolve the email, fail closed rather than issue an unverifiable
-        # link. (Needs the `users:read.email` Slack scope.)
-        email = await self._user_email(client, user_id)
-        if not email:
-            await client.views_update(
-                view_id=view_id,
-                view=login_failed_modal(
-                    server_url,
-                    "couldn't read your email from Slack, which is required to "
-                    "sign in securely. Ask the bot operator to grant the "
-                    "`users:read.email` scope, then run `/triune` again.",
-                ),
-            )
-            return
-        # Workspace name is display-only (shown on the enrollment success page).
-        team_name = await self._team_name(client, team_id)
-        link = self._enrollment_url(team_id, user_id, email, team_name)
-        if not link:
-            await client.views_update(
-                view_id=view_id,
-                view=login_failed_modal(
-                    server_url,
-                    "sign-in isn't fully configured (no enrollment URL). "
-                    "Contact your Triune operator.",
-                ),
-            )
-            return
-
-        await client.views_update(
-            view_id=view_id,
-            view=enrollment_waiting_modal(server_url, link),
-        )
-
-        async def _on_success() -> None:
-            await self._revalidate_and_advance(
-                client,
-                team_id=team_id,
-                user_id=user_id,
-                server_url=server_url,
-                view_id=view_id,
-                context="enrollment",
-            )
-
-        async def _on_failure(reason: str) -> None:
-            await self._fail_modal(client, view_id, server_url, reason, context="Enrollment")
-
-        self._auth.await_enrollment_in_background(
-            team_id=team_id,
-            user_id=user_id,
-            server_url=server_url,
-            on_success=_on_success,
-            on_failure=_on_failure,
-        )
-
     async def _team_name(self, client: Any, team_id: str) -> str:
         """Resolve the Slack workspace's display name via ``team.info``.
 
@@ -653,25 +544,6 @@ class SetupFlow:
             return ""
         team = resp.get("team") if hasattr(resp, "get") else None
         return str(team.get("name") or "") if isinstance(team, dict) else ""
-
-    async def _user_email(self, client: Any, user_id: str) -> str:
-        """Resolve the Slack user's email via ``users.info``.
-
-        Signed into the enrollment state and matched against the browser's
-        ``X-Forwarded-Email`` in the callback, so security depends on it — a
-        lookup failure (missing ``users:read.email`` scope, network) returns an
-        empty string and the caller fails closed rather than issuing an
-        unverifiable link.
-        """
-        try:
-            resp = await client.users_info(user=user_id)
-        except Exception as exc:
-            self._logger.info("users.info lookup failed user=%s error=%s", user_id, exc)
-            return ""
-        user = resp.get("user") if hasattr(resp, "get") else None
-        profile = user.get("profile") if isinstance(user, dict) else None
-        email = profile.get("email") if isinstance(profile, dict) else None
-        return str(email) if isinstance(email, str) and email else ""
 
     async def _resolve_default_workspace(
         self, client: TriuneClient, online_hosts: list[dict[str, Any]]
@@ -913,12 +785,7 @@ def login_waiting_modal(server_url: str, verification_url: str, user_code: str) 
     # to the agent/host picker via views_update — no DM, no re-running the
     # command. No submit button: this screen just waits.
     #
-    # The link is one-click (code prefilled). Device-grant flows still show the
-    # short user_code so the user can confirm it matches the consent page; the
-    # anti-phishing guarantee is the consent page's forced password re-auth
-    # (see designs/DEVICE_AUTH.md), not code entry. The OIDC ticket flow has no
-    # code (the IdP page needs none).
-    code_hint = f" (code `{user_code}`)" if user_code else ""
+    # Both login flows display the same code in Slack and on the consent page.
     return {
         "type": "modal",
         "callback_id": CALLBACK_SETUP_INFO,
@@ -931,8 +798,8 @@ def login_waiting_modal(server_url: str, verification_url: str, user_code: str) 
                     "type": "mrkdwn",
                     "text": (
                         f"*{server_url}* requires login.\n\n"
-                        f"1. <{verification_url}|Open the login page> and sign in"
-                        f"{code_hint}.\n"
+                        f"1. <{verification_url}|Open the login page> and sign in. "
+                        f"Approve only if the code matches `{user_code}`.\n"
                         "2. This window will continue automatically once you're done."
                     ),
                 },
@@ -941,39 +808,6 @@ def login_waiting_modal(server_url: str, verification_url: str, user_code: str) 
                 "type": "context",
                 "elements": [
                     {"type": "mrkdwn", "text": "Waiting for approval… keep this window open."}
-                ],
-            },
-        ],
-    }
-
-
-def enrollment_waiting_modal(server_url: str, enrollment_url: str) -> dict[str, Any]:
-    # Databricks web-auth variant of ``login_waiting_modal``. The user opens the
-    # enrollment link, which authenticates them through the bot's own Databricks
-    # proxy and stores an app-scoped token; the modal then advances itself to the
-    # agent/host picker once the token lands. No submit button — this just waits.
-    return {
-        "type": "modal",
-        "callback_id": CALLBACK_SETUP_INFO,
-        "title": {"type": "plain_text", "text": "Set up Triune"},
-        "close": {"type": "plain_text", "text": "Cancel"},
-        "blocks": [
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": (
-                        f"*{server_url}* is hosted on Databricks and needs a quick "
-                        "sign-in.\n\n"
-                        f"1. <{enrollment_url}|Sign in with Databricks> in your browser.\n"
-                        "2. This window will continue automatically once you're done."
-                    ),
-                },
-            },
-            {
-                "type": "context",
-                "elements": [
-                    {"type": "mrkdwn", "text": "Waiting for sign-in… keep this window open."}
                 ],
             },
         ],

@@ -15,29 +15,30 @@ from triune.models.claude_model_vocabulary import (
     served_canonical_overrides,
 )
 
-# A ucode-style launch pinning: each family alias mapped to a gateway id,
+# An explicit launch configuration: each family alias mapped to a gateway id,
 # plus the extra picker slot holding the newer sonnet generation.
 _PINNED_ENV = {
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-4-6",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "databricks-claude-haiku-4-5",
-    "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-sonnet-5",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-4-6",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "custom-claude-haiku-4-5",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "custom-claude-sonnet-5",
 }
 
 
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        ("databricks-claude-opus-4-8", "opus"),
-        ("databricks-claude-sonnet-4-6", "sonnet"),
-        ("databricks-claude-haiku-4-5", "haiku"),
+        ("custom-claude-opus-4-8", "opus"),
+        ("custom-claude-sonnet-4-6", "sonnet"),
+        ("custom-claude-haiku-4-5", "haiku"),
         # Pinned to the custom slot, and the Agent tool enum has no slot for
         # it: "sonnet" resolves to the pinned 4-6, so stepping down would run
         # a model nobody asked for.
-        ("databricks-claude-sonnet-5", None),
-        ("claude-opus-4-8[1m]", "opus"),
+        ("custom-claude-sonnet-5", None),
+        ("claude-opus-4-8[1m]", None),
+        ("custom-claude-opus-4-8[1m]", "opus"),
         ("sonnet", "sonnet"),
-        ("databricks-gpt-5-5", None),
+        ("custom-gpt-5-5", None),
     ],
 )
 def test_alias_translation_under_a_pinned_launch(model: str, expected: str | None) -> None:
@@ -46,32 +47,32 @@ def test_alias_translation_under_a_pinned_launch(model: str, expected: str | Non
 
 def test_alias_from_the_id_when_nothing_is_pinned() -> None:
     """A direct Anthropic login accepts the family alias as-is."""
-    assert claude_model_alias("databricks-claude-sonnet-5", {}) == "sonnet"
+    assert claude_model_alias("custom-claude-sonnet-5", {}) == "sonnet"
     assert claude_model_alias("mystery-model", {}) is None
 
 
 def test_unpinned_family_is_untranslatable() -> None:
     """An unpinned alias resolves to a vendor id the gateway rejects."""
-    env = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-4-8"}
-    assert claude_model_alias("databricks-claude-sonnet-5", env) is None
-    assert claude_model_alias("databricks-claude-opus-4-8", env) == "opus"
+    env = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-4-8"}
+    assert claude_model_alias("custom-claude-sonnet-5", env) is None
+    assert claude_model_alias("custom-claude-opus-4-8", env) == "opus"
 
 
 def test_alias_requires_the_pin_to_match_the_routed_id() -> None:
-    env = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5"}
-    assert claude_model_alias("databricks-claude-opus-4-8", env) is None
-    assert claude_model_alias("databricks-claude-opus-5", env) == "opus"
+    env = {"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-5"}
+    assert claude_model_alias("custom-claude-opus-4-8", env) is None
+    assert claude_model_alias("custom-claude-opus-5", env) == "opus"
 
 
 # A launch whose family pins drifted a generation ahead of the routed id, with
 # and without the extra picker slot holding that exact id.
 _DRIFTED_ENV = {
-    "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-5",
 }
 _DRIFTED_WITH_SLOT = {
     **_DRIFTED_ENV,
-    "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-opus-4-8",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "custom-claude-opus-4-8",
 }
 
 
@@ -79,19 +80,19 @@ _DRIFTED_WITH_SLOT = {
     ("model", "env", "expected"),
     [
         # Drifted pins and no custom slot: nothing spells the routed id.
-        ("databricks-claude-opus-4-8", _DRIFTED_ENV, None),
+        ("custom-claude-opus-4-8", _DRIFTED_ENV, None),
         # The slot holds it exactly, so that is the ``/model`` arg.
-        ("databricks-claude-opus-4-8", _DRIFTED_WITH_SLOT, "databricks-claude-opus-4-8"),
+        ("custom-claude-opus-4-8", _DRIFTED_WITH_SLOT, "custom-claude-opus-4-8"),
         # ``/model`` compares the custom slot byte-exactly, so the arg is the
         # env's own spelling even when the routed id differs in prefix or case.
-        ("system.ai.claude-opus-4-8", _DRIFTED_WITH_SLOT, "databricks-claude-opus-4-8"),
+        ("tenant/claude-opus-4-8", _DRIFTED_WITH_SLOT, None),
         # A pinned launch prefers the custom slot's exact id over stepping down
         # to the family alias.
-        ("databricks-claude-sonnet-5", _PINNED_ENV, "databricks-claude-sonnet-5"),
+        ("custom-claude-sonnet-5", _PINNED_ENV, "custom-claude-sonnet-5"),
         # A family pin that already matches resolves to the bare alias.
-        ("databricks-claude-sonnet-4-6", _PINNED_ENV, "sonnet"),
+        ("custom-claude-sonnet-4-6", _PINNED_ENV, "sonnet"),
         # Not a Claude id at all.
-        ("databricks-gpt-5-5", _PINNED_ENV, None),
+        ("custom-gpt-5-5", _PINNED_ENV, None),
         # Empty / whitespace-only input is never a spellable model.
         ("", _PINNED_ENV, None),
         ("   ", _PINNED_ENV, None),
@@ -105,7 +106,7 @@ _DRIFTED_WITH_SLOT = {
         ("opus", {}, "opus"),
         ("sonnet[1m]", {}, "sonnet[1m]"),
         # A gateway spelling still cannot be typed on an unpinned session.
-        ("databricks-claude-opus-4-8", {}, "opus"),
+        ("custom-claude-opus-4-8", {}, "opus"),
         # With pins, a full id no alias resolves to stays unspeakable —
         # the caller fails loud instead of switching to something else.
         ("claude-fable-5", _PINNED_ENV, None),
@@ -120,21 +121,19 @@ def test_command_arg_spells_the_routed_model_or_nothing(
 def test_model_vocabulary_env_rebuilds_the_pinning_from_picker_rows() -> None:
     env = model_vocabulary_env(
         [
-            {"id": "opus", "model": "databricks-claude-opus-5"},
-            {"id": "sonnet", "model": "databricks-claude-sonnet-5"},
-            {"id": "sonnet_5", "model": "databricks-claude-opus-4-8"},
+            {"id": "opus", "model": "custom-claude-opus-5"},
+            {"id": "sonnet", "model": "custom-claude-sonnet-5"},
+            {"id": "sonnet_5", "model": "custom-claude-opus-4-8"},
             {"id": "haiku"},
             "not-a-row",
         ]
     )
     assert env == {
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5",
-        "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-opus-4-8",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-5",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "custom-claude-sonnet-5",
+        "ANTHROPIC_CUSTOM_MODEL_OPTION": "custom-claude-opus-4-8",
     }
-    assert claude_model_command_arg("databricks-claude-opus-4-8", env) == (
-        "databricks-claude-opus-4-8"
-    )
+    assert claude_model_command_arg("custom-claude-opus-4-8", env) == ("custom-claude-opus-4-8")
     assert model_vocabulary_env([]) == {}
 
 
@@ -151,26 +150,16 @@ def test_model_vocabulary_env_ignores_rows_that_pin_nothing() -> None:
     )
 
 
-def test_normalized_model_id_strips_prefix_and_context_suffix() -> None:
-    assert normalized_model_id("databricks-claude-sonnet-5") == "claude-sonnet-5"
-    assert normalized_model_id("system.ai.claude-sonnet-5") == "claude-sonnet-5"
-    assert normalized_model_id("Claude-Opus-4-8[1M]") == "claude-opus-4-8"
+def test_alias_comparison_keeps_provider_and_ignores_context_marker() -> None:
+    assert normalized_model_id("Team/Claude-Opus-4-8[1M]") == "team/claude-opus-4-8"
+    assert normalized_model_id("custom-claude-sonnet-5") != normalized_model_id("claude-sonnet-5")
 
 
-def test_prefix_fold_strips_the_namespace_but_keeps_the_context_marker() -> None:
-    """The ``[1m]`` marker denotes a distinct request, so only the prefix folds."""
-    assert prefix_folded_model_id("system.ai.claude-opus-4-8[1m]") == "claude-opus-4-8[1m]"
-    assert prefix_folded_model_id("databricks-claude-sonnet-5") == "claude-sonnet-5"
-    assert prefix_folded_model_id("Claude-Opus-4-8[1M]") == "claude-opus-4-8[1m]"
-    assert prefix_folded_model_id("claude-haiku-4-5") == "claude-haiku-4-5"
-
-
-def test_catalog_prefixes_match_the_routing_defaults() -> None:
-    """This module duplicates the prefix list to stay stdlib-only; keep it equal."""
-    from triune.models.claude_model_vocabulary import _CATALOG_PREFIXES
-    from triune.server.smart_routing import MODEL_ID_PREFIXES
-
-    assert _CATALOG_PREFIXES == MODEL_ID_PREFIXES
+def test_picker_compares_context_marker_before_falling_back() -> None:
+    assert prefix_folded_model_id("Team/Claude-Opus-4-8[1M]") == "team/claude-opus-4-8[1m]"
+    rows = ["team/claude-opus-4-8", "team/claude-opus-4-8[1m]"]
+    assert picker_value_for_model("Team/Claude-Opus-4-8[1M]", rows) == rows[1]
+    assert picker_value_for_model("other/claude-opus-4-8", rows) is None
 
 
 @pytest.mark.parametrize(
@@ -206,11 +195,11 @@ def test_bracket_marker_on_a_non_alias_is_not_an_argument() -> None:
 
 def test_served_alias_pins_pick_the_newest_served_id_per_family() -> None:
     served = [
-        "databricks-claude-opus-4-7",
-        "databricks-claude-opus-4-8",
+        "custom-claude-opus-4-7",
+        "custom-claude-opus-4-8",
         "anthropic/claude-sonnet-5",
         "gw-claude-haiku-4-5",
-        "databricks-gpt-5-6",
+        "custom-gpt-5-6",
         "claude-opus-5[1m]",
     ]
     assert served_alias_pins(served) == {
@@ -223,7 +212,7 @@ def test_served_alias_pins_pick_the_newest_served_id_per_family() -> None:
 
 
 def test_served_alias_pins_ignore_ids_of_no_claude_family() -> None:
-    assert served_alias_pins(["databricks-gpt-5-6", "gemini-3-pro", ""]) == {}
+    assert served_alias_pins(["custom-gpt-5-6", "gemini-3-pro", ""]) == {}
 
 
 def test_served_canonical_overrides_map_canonical_ids_to_gateway_spellings() -> None:
@@ -235,18 +224,18 @@ def test_served_canonical_overrides_map_canonical_ids_to_gateway_spellings() -> 
     """
     assert served_canonical_overrides(
         [
-            "databricks-claude-opus-4-8",
-            "databricks-claude-opus-5",
+            "custom-claude-opus-4-8",
+            "custom-claude-opus-5",
             "anthropic/claude-sonnet-5",
             "gw-claude-haiku-4-5",
-            "system.ai.claude-fable-5-1",
+            "tenant/claude-fable-5-1",
         ]
     ) == {
-        "claude-opus-4-8": "databricks-claude-opus-4-8",
-        "claude-opus-5": "databricks-claude-opus-5",
+        "claude-opus-4-8": "custom-claude-opus-4-8",
+        "claude-opus-5": "custom-claude-opus-5",
         "claude-sonnet-5": "anthropic/claude-sonnet-5",
         "claude-haiku-4-5": "gw-claude-haiku-4-5",
-        "claude-fable-5-1": "system.ai.claude-fable-5-1",
+        "claude-fable-5-1": "tenant/claude-fable-5-1",
     }
 
 
@@ -257,11 +246,9 @@ def test_served_canonical_overrides_need_no_knowledge_of_a_generation() -> None:
     generation — or a family with no alias of its own, like Mythos — is
     covered without touching this module.
     """
-    assert served_canonical_overrides(
-        ["databricks-claude-opus-6", "databricks-claude-mythos-5"]
-    ) == {
-        "claude-opus-6": "databricks-claude-opus-6",
-        "claude-mythos-5": "databricks-claude-mythos-5",
+    assert served_canonical_overrides(["custom-claude-opus-6", "custom-claude-mythos-5"]) == {
+        "claude-opus-6": "custom-claude-opus-6",
+        "claude-mythos-5": "custom-claude-mythos-5",
     }
 
 
@@ -270,7 +257,7 @@ def test_served_canonical_overrides_need_no_knowledge_of_a_generation() -> None:
     [
         pytest.param(["claude-opus-4-8"], id="already-canonical"),
         pytest.param(["claude-opus-4-8[1m]"], id="context-marker-is-not-a-spelling"),
-        pytest.param(["databricks-gpt-5-6", "gemini-3-pro", ""], id="no-claude-model"),
+        pytest.param(["custom-gpt-5-6", "gemini-3-pro", ""], id="no-claude-model"),
         pytest.param([], id="empty-listing"),
     ],
 )
@@ -287,8 +274,8 @@ def test_served_canonical_overrides_stay_empty_when_there_is_nothing_to_rewrite(
 
 def test_served_canonical_overrides_keep_the_first_of_two_equal_spellings() -> None:
     """Two served ids sharing a canonical form resolve deterministically."""
-    assert served_canonical_overrides(["databricks-claude-opus-4-8", "gw-claude-opus-4-8"]) == {
-        "claude-opus-4-8": "databricks-claude-opus-4-8"
+    assert served_canonical_overrides(["custom-claude-opus-4-8", "gw-claude-opus-4-8"]) == {
+        "claude-opus-4-8": "custom-claude-opus-4-8"
     }
 
 
@@ -296,25 +283,25 @@ def test_served_canonical_overrides_keep_the_first_of_two_equal_spellings() -> N
 # family models and third-party models alike — the shape Claude Code's
 # initialize response reports for a workspace-managed Claude Code.
 _MANAGED_PICKER_VALUES = (
-    "system.ai.claude-opus-4-8[1m]",
-    "system.ai.claude-sonnet-4-6[1m]",
-    "system.ai.claude-haiku-4-5",
-    "system.ai.glm-5-3",
+    "tenant/claude-opus-4-8[1m]",
+    "tenant/claude-sonnet-4-6[1m]",
+    "tenant/claude-haiku-4-5",
+    "tenant/glm-5-3",
 )
 
 
 def test_picker_command_values_reads_the_rows_as_the_vocabulary() -> None:
     assert picker_command_values(
         [
-            {"id": "default", "model": "system.ai.claude-opus-4-8[1m]"},
-            {"id": "system.ai.glm-5-3", "model": "system.ai.glm-5-3"},
-            {"id": "system.ai.glm-5-3", "model": "system.ai.glm-5-3"},
-            {"id": "  opus  ", "model": "system.ai.claude-opus-4-8[1m]"},
+            {"id": "default", "model": "tenant/claude-opus-4-8[1m]"},
+            {"id": "tenant/glm-5-3", "model": "tenant/glm-5-3"},
+            {"id": "tenant/glm-5-3", "model": "tenant/glm-5-3"},
+            {"id": "  opus  ", "model": "tenant/claude-opus-4-8[1m]"},
             {"id": ""},
-            {"model": "system.ai.kimi-k3"},
+            {"model": "tenant/kimi-k3"},
             "not-a-row",
         ]
-    ) == ["system.ai.glm-5-3", "opus"]
+    ) == ["tenant/glm-5-3", "opus"]
     assert picker_command_values([]) == []
 
 
@@ -323,16 +310,17 @@ def test_picker_command_values_reads_the_rows_as_the_vocabulary() -> None:
     [
         # The reported bug: a managed model of no Claude family. Every alias
         # is pinned elsewhere, so only the picker's own row spells it.
-        ("system.ai.glm-5-3", "system.ai.glm-5-3"),
-        # Catalog prefix and case fold; the row's spelling is what is typed.
-        ("databricks-glm-5-3", "system.ai.glm-5-3"),
-        ("SYSTEM.AI.GLM-5-3", "system.ai.glm-5-3"),
+        ("tenant/glm-5-3", "tenant/glm-5-3"),
+        # Fold case but keep each catalog's namespace.
+        ("other/glm-5-3", None),
+        ("TENANT/GLM-5-3", "tenant/glm-5-3"),
         # A row carrying the 1M marker is that model's only spelling here,
         # so a routed id without the marker still reaches it.
-        ("system.ai.claude-opus-4-8[1m]", "system.ai.claude-opus-4-8[1m]"),
-        ("databricks-claude-opus-4-8", "system.ai.claude-opus-4-8[1m]"),
+        ("tenant/claude-opus-4-8[1m]", "tenant/claude-opus-4-8[1m]"),
+        ("tenant/claude-opus-4-8", "tenant/claude-opus-4-8[1m]"),
+        ("other/claude-opus-4-8", None),
         # Nothing in the picker serves it: the caller must fail loud.
-        ("system.ai.kimi-k3", None),
+        ("tenant/kimi-k3", None),
     ],
 )
 def test_picker_value_for_model_speaks_the_rows_the_cli_listed(
@@ -348,17 +336,17 @@ def test_command_arg_prefers_the_picker_over_an_unrelated_pin() -> None:
     switch to a model of no Claude family answered "no spelling" and left
     the session on its old model.
     """
-    assert claude_model_command_arg("system.ai.glm-5-3", _PINNED_ENV) is None
+    assert claude_model_command_arg("tenant/glm-5-3", _PINNED_ENV) is None
     assert (
         claude_model_command_arg(
-            "system.ai.glm-5-3", _PINNED_ENV, picker_values=_MANAGED_PICKER_VALUES
+            "tenant/glm-5-3", _PINNED_ENV, picker_values=_MANAGED_PICKER_VALUES
         )
-        == "system.ai.glm-5-3"
+        == "tenant/glm-5-3"
     )
     # A pin the picker does not list still resolves through the alias.
     assert (
         claude_model_command_arg(
-            "databricks-claude-sonnet-4-6", _PINNED_ENV, picker_values=("system.ai.glm-5-3",)
+            "custom-claude-sonnet-4-6", _PINNED_ENV, picker_values=("tenant/glm-5-3",)
         )
         == "sonnet"
     )
@@ -366,4 +354,4 @@ def test_command_arg_prefers_the_picker_over_an_unrelated_pin() -> None:
 
 def test_command_arg_keeps_failing_loud_when_the_picker_is_unknown() -> None:
     """No picker rows recorded yet leaves today's pinning-only answer."""
-    assert claude_model_command_arg("system.ai.glm-5-3", _PINNED_ENV, picker_values=()) is None
+    assert claude_model_command_arg("tenant/glm-5-3", _PINNED_ENV, picker_values=()) is None

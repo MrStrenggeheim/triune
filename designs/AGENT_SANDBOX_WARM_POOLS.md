@@ -4,7 +4,7 @@
 Triune supports native agent-sandbox warm allocation as an opt-in path of the
 `agent_sandbox` provider. A spare Pod boots before a session exists, then receives
 its managed-host identity and prepares the session's workspace after allocation.
-The credential store, GitHub/Databricks brokers, host tunnel, and runner launch
+The credential store, GitHub broker, host tunnel, and runner launch
 remain the existing implementations.
 
 Implementation baseline: `main` at `04c6c171c`. The upstream API contract targets
@@ -44,7 +44,7 @@ The manifest generator renders the template from this same configuration. The
 pool is static infrastructure: the application reads it, but does not create,
 resize, or update it.
 
-For deployments using the owner-bound GitHub and Databricks brokers, generate
+For deployments using the owner-bound GitHub broker, generate
 the pool with `--shared`. This explicitly permits different built-in agents,
 uploaded agents, and session harnesses to share spare inventory when their
 infrastructure settings match. The host image must support the requested
@@ -83,7 +83,7 @@ sequenceDiagram
     Server->>Pod: Exec activation helper with JSON on stdin
     Pod->>Broker: Authenticate repository preparation with host token
     Pod->>Pod: Prepare workspace and start the normal host
-    Pod->>Broker: Configure GitHub and Databricks through existing paths
+    Pod->>Broker: Configure GitHub for the allocated owner
     Pod->>Server: Register authenticated host tunnel
     Server->>Pod: Launch session runner through the normal tunnel
 ```
@@ -223,13 +223,13 @@ claim controller also reconciles their metadata from the referenced template.
 
 The encrypted connection store and provider resolvers are unchanged. After
 activation, the existing host-token-authenticated broker resolves the host's
-owner and serves that owner's GitHub or Databricks credentials. Private cloning,
-Git/gh configuration, Databricks configuration, and provider refresh use their
+owner and serves that owner's GitHub credentials. Private cloning,
+Git/gh configuration and provider refresh use their
 existing paths. Warm activation does not distribute provider refresh tokens or
 copy another user's credentials into a spare Pod.
 
 Shared mode changes which agent classifiers can consume the same infrastructure
-profile. It does not broaden GitHub or Databricks credential access: the broker
+profile. It does not broaden GitHub credential access: the broker
 still resolves credentials through the allocated host's owner. Host startup
 continues to initialize its harness configurations through the existing host
 path.
@@ -272,7 +272,7 @@ remain unprivileged and do not receive these grants.
 Generated templates set `networkPolicyManagement: Unmanaged` and
 `dnsPolicy: ClusterFirst`, preserving the direct provider's networking model.
 Operators own production network isolation, including DNS and egress to the
-Triune callback and required Git/Databricks services. The template does not
+Triune callback and required Git services. The template does not
 silently apply upstream's default private-range egress restrictions.
 
 ## Validation and remaining measurements

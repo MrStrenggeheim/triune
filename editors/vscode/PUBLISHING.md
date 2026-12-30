@@ -7,5 +7,4 @@ Start `triune server` and run **Triune: Open** to confirm that the panel shows t
 The extension uses the `triune-vscode` package name and `triune.*` commands and settings.
 See the repository [LICENSE](../../LICENSE) and [LICENSING.md](../../LICENSING.md) for distribution terms.
 
-The [upstream extension](../../NOTICE) was published separately by Databricks.
-Triune does not use its publisher credentials or release workflows.
+Publish under the Triune publisher account and include the [attribution notice](../../NOTICE).

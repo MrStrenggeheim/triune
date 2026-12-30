@@ -246,15 +246,13 @@ provide the transaction needed to create a run and advance its schedule together
 
 ## Debug-log events
 
-The scheduler writes structured events with `debug_event`, like the rest of the
-server. When the debug-log sink is enabled, they reach the same table as session
-lifecycle events, so dashboards compute scheduler KPIs with SQL. Claims, sessions,
-startup outcomes (including failures), and recovery results are logged at INFO; only
-operation failures, recovery timeouts, and recovery errors are WARNING or higher.
-The metrics therefore need an INFO log level. Every run event includes `task_id`,
-`run_id`, `task_workspace_id`, and `scheduled_at`; `claim_skipped` is an occurrence
-event with no `run_id`. Once a session exists, the row's `session_id` links the run
-to its session events.
+The scheduler emits structured events with `debug_event`.
+An application can receive batches through the `send` callback passed to `attach_debug_log_sink`.
+Use INFO to capture claims, sessions, startup outcomes and recovery results.
+Operation failures, recovery timeouts and recovery errors use WARNING or higher.
+Every run event includes `task_id`, `run_id`, `task_workspace_id` and `scheduled_at`.
+The occurrence event `claim_skipped` has no `run_id`.
+Once a session exists, `session_id` links the run to its session events.
 
 | Event | Logged when | Extra attributes |
 | --- | --- | --- |

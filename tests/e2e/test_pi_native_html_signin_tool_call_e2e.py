@@ -9,8 +9,7 @@ server. The Pi agent calls a bridged Triune tool, which the extension
 dispatches by POSTing a JSON-RPC ``tools/call`` to
 ``POST /v1/sessions/{id}/mcp``. When the caller's auth has lapsed, the proxy
 answers that route with an HTTP ``200`` **sign-in document** (``text/html``)
-instead of the runner's JSON envelope -- a common proxy behaviour, not a
-Databricks-specific one.
+instead of the runner's JSON envelope.
 
 Observed today (the bug)
 ------------------------

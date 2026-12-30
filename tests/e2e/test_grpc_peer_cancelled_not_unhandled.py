@@ -1,7 +1,7 @@
 # Modified for Triune.
 """E2E regression: a peer-cancelled gRPC call must not book an unhandled session error.
 
-Journey (Databricks agentbricks embedding): a session's client requests
+Journey (embedded client): a session's client requests
 workspace-tree data from a server route backed by a MAS gRPC call
 (``ListTreeNodeChildren`` over a barnacle channel). The backing service
 cancels the in-flight RPC (an upstream teardown/restart burst) and the raw

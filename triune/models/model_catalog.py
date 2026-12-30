@@ -6,15 +6,10 @@ of an orchestrator's spec (plus the orchestrator brain itself), resolve
 the model provider the spawn/launch paths would actually use — the same
 precedence as :func:`triune.runtime.workflow._resolve_provider_for_build`
 followed by the legacy auth fallthrough the spawn-env builders apply —
-and enumerate that provider's live model listing. The resolved provider
-*kind* is also what the ``sys_session_send`` dispatch gate consults for
-canonical→gateway-local model-id normalization
-(:func:`triune.models.model_override.normalize_model_for_provider`).
+and enumerate that provider's live model listing.
 
 Enumeration is deterministic per provider kind:
 
-- ``databricks`` → ``GET <workspace>/api/2.0/serving-endpoints`` with a
-  token minted from the profile (source ``"gateway"``).
 - ``key`` with the ``anthropic`` family → ``GET <base_url>/v1/models``
   with ``x-api-key`` headers (source ``"anthropic-api"``).
 - ``key`` (openai family) / ``gateway`` / ``local`` →
@@ -45,16 +40,17 @@ from urllib.parse import urlsplit
 import click
 import httpx
 from cachetools import TTLCache
+from triune_client._http import is_loopback_url
 
 from triune._platform import default_shell_argv
 from triune.harness_aliases import canonicalize_harness
 from triune.llms.anthropic_model_metadata import parse_anthropic_model_metadata
+from triune.llms.routing import is_retired_model_route
 from triune.models.model_metadata import (
     ModelCapability,
     ModelCostTier,
     ModelIntent,
     ModelMetadata,
-    ModelWireAPI,
 )
 from triune.models.model_override import is_codex_compatible_model, model_family_mismatch
 from triune.models.model_resolver import (
@@ -63,18 +59,18 @@ from triune.models.model_resolver import (
     ModelResolutionRequest,
     resolve_model,
 )
-from triune.models.pi_model_compatibility import unsupported_in_pi
 from triune.onboarding.provider_config import (
     ANTHROPIC_FAMILY,
     BEDROCK_KIND,
     CLI_CONFIG_KIND,
-    DATABRICKS_KIND,
+    GATEWAY_KIND,
     KEY_KIND,
+    LOCAL_KIND,
     OPENAI_FAMILY,
     SUBSCRIPTION_KIND,
     ProviderEntry,
+    valid_setup_endpoint,
 )
-from triune.runtime.credentials.databricks import resolve_databricks_workspace
 from triune.util.json_types import JsonObject as _JsonObject
 
 if TYPE_CHECKING:
@@ -96,28 +92,11 @@ _AUTH_COMMAND_TIMEOUT_S = 15.0
 # ``triune/llms/adapters/anthropic.py``).
 _ANTHROPIC_API_VERSION = "2023-06-01"
 
-# Name tokens that mark a Databricks serving endpoint as an LLM when the
-# endpoint carries no usable ``task`` field.
-_LLM_NAME_TOKENS = ("claude", "gpt", "codex", "gemini", "llama", "qwen", "kimi")
-
-# Chat-capable endpoint tasks ("llm/v1/chat"); embeddings/rerankers don't match.
-_LLM_TASK_TOKENS = ("chat", "completion")
-
-# DATABRICKS-PATCH(model-services-scoped-listing): scope + page the Unity
-# Catalog model-services listing. Mirrors
-# ``databricks_model_discovery._MODEL_SERVICES_PARENT`` /
-# ``_MODEL_SERVICES_MAX_RESULTS`` — including the parameter *name*, so both
-# callers of this endpoint ask for a page size the API actually honors.
-_MODEL_SERVICES_PARENT = "schemas/system.ai"
-_MODEL_SERVICES_MAX_RESULTS = 100
-_MODEL_SERVICES_MAX_PAGES = 100
-
 _ProviderHarness: TypeAlias = Literal[
     "claude-sdk",
     "codex",
     "pi",
     "openai-agents-sdk",
-    "antigravity",
     "kimi",
     "qwen",
     "acp",
@@ -140,9 +119,6 @@ _PROVIDER_RESOLUTION_HARNESS: dict[str, _ProviderHarness] = {
     "openai-agents": "openai-agents-sdk",
     "openai-agents-sdk": "openai-agents-sdk",
     "agents_sdk": "openai-agents-sdk",
-    "antigravity": "antigravity",
-    "agy": "antigravity",
-    "google-antigravity": "antigravity",
     # Kimi Code CLI is multi-provider; it shares no resolution path with an
     # existing harness. The identity entry keeps callers that iterate this
     # map (e.g. ``list_models_for_worker``) finding the harness so they
@@ -156,19 +132,12 @@ _PROVIDER_RESOLUTION_HARNESS: dict[str, _ProviderHarness] = {
     # models: map from the resolved entry (see acp_curated_models).
     "acp": "acp",
     "qwen": "qwen",
-    # The native agy TUI bridge resolves its provider via the SDK sibling,
-    # mirroring the claude-native -> claude-sdk rule above.
-    "antigravity-native": "antigravity",
-    "native-antigravity": "antigravity",
-    "agy-native": "antigravity",
-    "native-agy": "antigravity",
 }
 
-# cursor-agent always routes through its own stored login — there is no
-# triune-side provider config for it to resolve (or fail), so resolution
-# short-circuits to a subscription-style readout instead of reporting the
-# harness as having "no model-provider resolution".
-_CURSOR_HARNESSES: frozenset[str] = frozenset({"cursor", "cursor-native", "native-cursor"})
+# These credentials belong to their own SDK or native process. Only native
+# Cursor can use the separate cursor-agent CLI catalog.
+_HARNESS_OWNED_AUTH = frozenset({"antigravity", "antigravity-native", "cursor", "copilot"})
+_CURSOR_HARNESSES = frozenset({"cursor-native", "native-cursor"})
 
 # devin authenticates through its own ``devin auth login`` (Triune stores no
 # Devin credential), so — like cursor-agent — the CLI is the authority on which
@@ -181,7 +150,6 @@ _KEY_AUTH_FAMILY: dict[str, str] = {
     "claude-sdk": ANTHROPIC_FAMILY,
     "codex": OPENAI_FAMILY,
     "openai-agents-sdk": OPENAI_FAMILY,
-    "antigravity": OPENAI_FAMILY,
     "qwen": OPENAI_FAMILY,
 }
 
@@ -194,7 +162,7 @@ class ModelEntry:
     """One model a worker can run.
 
     :param id: Provider-local model id, e.g.
-        ``"databricks-claude-sonnet-4-6"`` or ``"gpt-5.4-mini"``.
+        ``"claude-sonnet-4-6"`` or ``"gpt-5.4-mini"``.
     :param family: Vendor family token — ``"claude"``, ``"openai"``, or
         ``"other"``.
     :param metadata: Provider-neutral capabilities and limits. Metadata fields
@@ -215,13 +183,13 @@ class ModelEntry:
 class ModelListing:
     """A worker's enumerated model list plus its provenance.
 
-    :param source: Where the list came from — ``"gateway"``,
+    :param source: Where the list came from —
         ``"openai-compatible"``, ``"anthropic-api"``, ``"cli"``,
         ``"static"``, or ``"none"``.
     :param verified: ``True`` when the list was fetched live from the
         provider; ``False`` for static/curated or empty listings.
     :param models: The enumerated models, e.g.
-        ``(ModelEntry(id="databricks-gpt-5-4", family="openai"),)``.
+        ``(ModelEntry(id="gpt-5-4", family="openai"),)``.
     :param note: Human-readable provenance / failure explanation.
     """
 
@@ -236,13 +204,11 @@ class ResolvedModelProvider:
     """The model provider a worker's spawn/launch path would route through.
 
     :param kind: Provider kind — ``"key"`` / ``"gateway"`` / ``"local"``
-        / ``"subscription"`` / ``"databricks"`` / ``"cli-config"`` from
+        / ``"subscription"`` / ``"cli-config"`` from
         the provider config layer, or ``"none"`` when no usable provider
         resolved.
     :param family: ``"anthropic"`` / ``"openai"`` for inline-family
         kinds, else ``None``.
-    :param profile: Databricks profile for ``kind="databricks"``, e.g.
-        ``"my-profile"``; ``None`` falls back to the ``[DEFAULT]`` section.
     :param base_url: Endpoint base URL for inline-family kinds, e.g.
         ``"https://openrouter.ai/api/v1"``.
     :param api_key: Resolved static credential for inline-family kinds.
@@ -259,13 +225,50 @@ class ResolvedModelProvider:
 
     kind: str
     family: str | None = None
-    profile: str | None = None
     base_url: str | None = None
-    api_key: str | None = None
-    auth_command: str | None = None
+    api_key: str | None = field(default=None, repr=False)
+    auth_command: str | None = field(default=None, repr=False)
     cli: str | None = None
     model_provider: str | None = None
     detail: str = ""
+
+
+def _validated_model_base_url(value: str) -> str:
+    """Require an unambiguous API root before using a credential or running a helper."""
+    error = "Expected an HTTP(S) model base URL without credentials, query or fragment"
+    if not valid_setup_endpoint(value) or re.search(r"[?#$]", value):
+        raise ValueError(error)
+    try:
+        url = httpx.URL(value)
+    except (ValueError, httpx.InvalidURL):
+        raise ValueError(error) from None
+    if not url.host or "%" in url.host or url.port == 0:
+        raise ValueError(error)
+    return value
+
+
+def openai_agents_base_url(override: str | None) -> str:
+    """Pin discovery and generation to the same explicit, inherited or default endpoint."""
+    from triune.onboarding.configure_models import default_base_url_for_family
+
+    # The SDK merges custom headers after its bearer header. A second auth
+    # source or a different virtual host would invalidate the selected pair.
+    for line in os.environ.get("OPENAI_CUSTOM_HEADERS", "").splitlines():
+        name, separator, _ = line.partition(":")
+        if separator and name.strip().lower() in {
+            "host",
+            "authorization",
+            "proxy-authorization",
+            "api-key",
+            "x-api-key",
+            "cookie",
+        }:
+            raise ValueError("OPENAI_CUSTOM_HEADERS cannot override host or authentication")
+    if override is None:
+        override = os.environ.get("OPENAI_BASE_URL")
+    if override is None:
+        override = default_base_url_for_family(OPENAI_FAMILY)
+    return _validated_model_base_url(override)
 
 
 def _model_configuration_host(base_url: str) -> str | None:
@@ -300,8 +303,6 @@ def model_configuration_source(
     source: dict[str, str] = {"kind": provider.kind}
     if provider.kind == SUBSCRIPTION_KIND:
         source.update(label="Subscription", name=provider.cli or "CLI login")
-    elif provider.kind == DATABRICKS_KIND:
-        source.update(label="Workspace", name=provider.profile or "DEFAULT")
     elif provider.kind in {"gateway", "local"}:
         source["label"] = "AI Gateway" if provider.kind == "gateway" else "Local"
         name = provider.detail.removeprefix("provider '").removesuffix("'")
@@ -349,23 +350,19 @@ def _credential_fingerprint(provider: ResolvedModelProvider) -> str:
     credential identity without ever storing the secret itself.
 
     :param provider: The resolved provider descriptor.
-    :returns: A sha256-prefix hex digest of the resolved credential (or
-        ``auth_command`` string), e.g. ``"9f86d081884c7d65"``; ``""``
+    :returns: A sha256-prefix hex digest of the resolved credential,
+        e.g. ``"9f86d081884c7d65"``; ``""``
         when the provider carries no inline credential.
     """
-    if provider.api_key:
-        material = f"key:{provider.api_key}"
-    elif provider.auth_command:
-        material = f"cmd:{provider.auth_command}"
-    else:
+    if not provider.api_key:
         return ""
-    return hashlib.sha256(material.encode()).hexdigest()[:16]
+    return hashlib.sha256(provider.api_key.encode()).hexdigest()[:16]
 
 
 def _listing_cache_key(provider: ResolvedModelProvider) -> tuple[str, ...]:
     """Cache identity for one provider's unfiltered listing.
 
-    Carries the full provider coordinates — kind, family, profile,
+    Carries the full provider coordinates — kind, family,
     base URL, CLI, the non-secret ``detail`` (provider name), and a
     credential fingerprint — so distinct providers never replay each
     other's listings.
@@ -376,7 +373,6 @@ def _listing_cache_key(provider: ResolvedModelProvider) -> tuple[str, ...]:
     return (
         provider.kind,
         provider.family or "",
-        provider.profile or "",
         provider.base_url or "",
         provider.cli or "",
         provider.detail,
@@ -404,7 +400,7 @@ def model_family_token(model_id: str) -> str:
     codex-compatible id (gpt/codex plus the GLM and Kimi families, which
     serve on the same Responses wire).
 
-    :param model_id: Model id, e.g. ``"databricks-claude-opus-4-8"``.
+    :param model_id: Model id, e.g. ``"claude-opus-4-8"``.
     :returns: ``"claude"``, ``"openai"``, or ``"other"``.
     """
     if "claude" in model_id.lower():
@@ -423,11 +419,13 @@ def catalog_model_entries(provider_name: str) -> tuple[ModelEntry, ...]:
     as the resolver's deterministic tie-breaker.
 
     :param provider_name: MLflow catalog provider, e.g. ``"openai"`` or
-        ``"databricks"``.
+        ``"anthropic"``.
     :returns: Normalized model entries, newest/preferred catalog entries first.
     """
     from triune.onboarding.providers import get_chat_models
 
+    if not provider_name.strip() or provider_name.strip().lower() == "databricks":
+        raise ModelResolutionError("Choose a supported catalog provider explicitly.")
     models = get_chat_models(provider_name)
     cost_tiers = _catalog_cost_tiers(models)
     entries: list[ModelEntry] = []
@@ -470,7 +468,7 @@ def resolve_catalog_model(
     """Resolve a model from the live bundled provider catalog.
 
     Default intent preserves the onboarding provider's general-purpose model
-    policy after family and gateway-routing constraints are applied. Other
+    policy after family constraints are applied. Other
     intents continue to rank all compatible catalog candidates by metadata.
 
     :param provider_name: MLflow catalog provider name.
@@ -485,9 +483,9 @@ def resolve_catalog_model(
     """
     from triune.onboarding.providers import default_chat_model
 
+    if configured_default and is_retired_model_route(configured_default):
+        raise ModelResolutionError("Unsupported model route. Choose a new default model.")
     models = list(catalog_model_entries(provider_name))
-    if provider_name.lower() == "databricks":
-        models = [model for model in models if model.id.lower().startswith("databricks-")]
 
     if configured_default is None and intent == ModelIntent.DEFAULT:
         compatible_ids = {model.id for model in models if family is None or model.family == family}
@@ -576,10 +574,8 @@ def spec_harness(spec: object) -> str | None:
 def resolve_model_provider(spec: object, harness: str | None) -> ResolvedModelProvider:
     """Resolve the model provider a worker's launch path would use.
 
-    Total by contract: callers (the dispatch gate and ``sys_list_models``)
-    must never crash on a malformed spec or broken provider config, so
-    any resolution failure collapses to ``kind="none"`` — the gate then
-    passes the model through unchanged and the tool reports the failure.
+    Report malformed settings as a provider with kind ``"none"`` so one
+    worker's configuration error does not prevent listing other workers.
 
     :param spec: The worker's (sub-)agent spec.
     :param harness: The worker's harness id, e.g. ``"claude-native"``.
@@ -588,13 +584,9 @@ def resolve_model_provider(spec: object, harness: str | None) -> ResolvedModelPr
     """
     try:
         return _resolve_model_provider_unsafe(spec, harness)
-    except Exception as exc:
-        from triune.errors import TriuneError
-
-        _logger.debug("model provider resolution failed for harness %r", harness, exc_info=True)
-        # TriuneError text is this codebase's own (secret-free); anything
-        # else is redacted to its type name — raw detail stays at DEBUG.
-        reason = str(exc) if isinstance(exc, TriuneError) else type(exc).__name__
+    except Exception as exc:  # noqa: BLE001 - isolate workers without logging raw credentials
+        reason = type(exc).__name__
+        _logger.debug("model provider resolution failed (%s)", reason)
         return ResolvedModelProvider(
             kind=NONE_KIND, detail=f"provider resolution failed: {reason}"
         )
@@ -618,6 +610,13 @@ def _resolve_model_provider_unsafe(spec: object, harness: str | None) -> Resolve
     from triune.runtime.workflow import _resolve_provider_for_build
 
     canonical_harness = canonicalize_harness(harness) or harness
+    if (
+        canonical_harness in _HARNESS_OWNED_AUTH
+        or canonicalize_harness(spec_harness(spec)) in _HARNESS_OWNED_AUTH
+    ):
+        return ResolvedModelProvider(
+            kind=NONE_KIND, detail="this harness manages its own credentials"
+        )
     if (canonical_harness or "") in _CURSOR_HARNESSES:
         return ResolvedModelProvider(
             kind=SUBSCRIPTION_KIND, cli="cursor-agent", detail="cursor-agent CLI login"
@@ -633,11 +632,15 @@ def _resolve_model_provider_unsafe(spec: object, harness: str | None) -> Resolve
         )
 
     agent_spec = cast("AgentSpec", spec)
+    is_openai_agents = harness_type == "openai-agents-sdk"
     entry = (
         _acp_provider_entry(agent_spec)
         if harness_type == "acp"
         else _resolve_provider_for_build(
-            agent_spec, harness_type=harness_type, actual_harness=harness
+            agent_spec,
+            harness_type=harness_type,
+            actual_harness=None if is_openai_agents else harness,
+            for_launch=is_openai_agents,
         )
     )
     provider = (
@@ -645,16 +648,9 @@ def _resolve_model_provider_unsafe(spec: object, harness: str | None) -> Resolve
         if entry is not None
         else _provider_from_legacy_auth(agent_spec, harness_type)
     )
-    # Managed settings own routing over a global ``auth:`` (as in
-    # ``resolve_native_claude_config``); a subscription label would strip gateway ids.
-    from_global_auth = (
-        provider.detail == "databricks auth"
-        and agent_spec.executor.auth is None
-        and not (agent_spec.executor.profile or agent_spec.executor.config.get("profile"))
-    )
     if canonical_harness in ("claude-native", "native-claude") and (
         provider.kind == SUBSCRIPTION_KIND
-        or (entry is None and (provider.kind == NONE_KIND or from_global_auth))
+        or (entry is None and provider.kind == NONE_KIND and agent_spec.executor.auth is None)
     ):
         from triune.onboarding.ambient import claude_managed_gateway_routes
 
@@ -672,189 +668,34 @@ def _resolve_model_provider_unsafe(spec: object, harness: str | None) -> Resolve
 def _provider_from_legacy_auth(
     spec: AgentSpec, harness_type: _ProviderHarness
 ) -> ResolvedModelProvider:
-    """Mirror the per-harness legacy fallthrough of ``_build_*_spawn_env``.
-
-    The builders diverge: claude-sdk consumes spec/global ``auth:``
-    blocks AND legacy profiles; openai-agents consumes ``auth:`` blocks
-    and ``config["profile"]``; codex and pi consume ONLY
-    ``config["profile"]`` plus the ``databricks-*`` model prefix — their
-    builders never read ``auth:`` blocks, so reporting one as usable
-    would list models the spawned child cannot actually reach.
-
-    :param spec: The worker's (sub-)agent spec.
-    :param harness_type: The workflow harness type, e.g. ``"codex"``.
-    :returns: A :class:`ResolvedModelProvider`.
-    """
-    if harness_type == "claude-sdk":
-        return _legacy_claude_sdk_provider(spec)
-    if harness_type == "acp":
-        # The generic-ACP spawn builder consumes no legacy auth/profile fields
-        # at all -- the vendor CLI owns its auth. Curation comes from named
-        # providers (spec/global ``providers:``), not the legacy fields.
-        return _legacy_acp_provider(spec)
-    if harness_type in ("openai-agents-sdk", "antigravity"):
-        # Both resolve spec/global ``auth:`` api-key blocks via this branch.
-        # NB: the antigravity spawn-env builder (unlike openai-agents) ignores
-        # ``config["profile"]`` — it's Gemini-native with no Databricks/gateway
-        # path — so for a profile-only antigravity spec this readout can
-        # over-report; api-key (and Vertex) specs resolve correctly.
-        return _legacy_openai_agents_provider(spec)
-    return _legacy_profile_only_provider(spec, harness_type)
-
-
-def _databricks_prefix_provider(spec: AgentSpec) -> ResolvedModelProvider | None:
-    """Map a ``databricks-*`` spec model to the runner-env-profile gateway.
-
-    Mirrors the builders' shared model-prefix heuristic; the native
-    launch paths read the same ``DATABRICKS_CONFIG_PROFILE`` fallback.
-
-    :param spec: The worker's (sub-)agent spec.
-    :returns: A databricks provider, or ``None`` when the model carries
-        no ``databricks-`` / ``databricks/`` prefix.
-    """
-    model = spec.executor.model
-    if isinstance(model, str) and model.startswith(("databricks-", "databricks/")):
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND,
-            profile=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
-            detail="databricks-* model prefix",
-        )
-    return None
-
-
-def _legacy_claude_sdk_provider(spec: AgentSpec) -> ResolvedModelProvider:
-    """Mirror ``_build_claude_sdk_spawn_env``'s legacy auth branch.
-
-    Spec ``auth:`` (databricks / api_key) → legacy profile
-    (``config["profile"]`` first, matching the builder's read order) →
-    global ``auth:`` → ``databricks-*`` model prefix → none. The
-    api_key path routes via ``apiKeyHelper`` to the vendor API, so
-    ``auth.base_url`` is NOT consumed — listings use the vendor default.
-
-    :param spec: The worker's (sub-)agent spec.
-    :returns: A :class:`ResolvedModelProvider`.
-    """
+    """Read inline API keys only for harnesses whose launch path consumes them."""
     from triune.onboarding.configure_models import default_base_url_for_family
     from triune.runtime.workflow import _load_global_auth
-    from triune.spec.types import ApiKeyAuth, DatabricksAuth
+    from triune.spec.types import ApiKeyAuth
 
     auth = spec.executor.auth
-    legacy_profile = spec.executor.config.get("profile") or spec.executor.profile
-    if auth is None and not legacy_profile:
-        auth = _load_global_auth()
-    if isinstance(auth, DatabricksAuth):
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=auth.profile or None, detail="databricks auth"
-        )
-    if isinstance(auth, ApiKeyAuth) and auth.api_key:
-        return ResolvedModelProvider(
-            kind=KEY_KIND,
-            family=ANTHROPIC_FAMILY,
-            base_url=default_base_url_for_family(ANTHROPIC_FAMILY),
-            api_key=auth.api_key,
-            detail="api_key auth",
-        )
-    if legacy_profile:
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=str(legacy_profile), detail="spec profile"
-        )
-    prefix = _databricks_prefix_provider(spec)
-    if prefix is not None:
-        return prefix
-    return ResolvedModelProvider(kind=NONE_KIND, detail="no model provider configured")
-
-
-def _legacy_openai_agents_provider(spec: AgentSpec) -> ResolvedModelProvider:
-    """Mirror ``_build_openai_agents_sdk_spawn_env``'s legacy auth branch.
-
-    Spec ``auth:`` (api_key with its base_url / databricks) → global
-    ``auth:`` (only when the spec declares no auth or legacy profile) →
-    ``config["profile"]`` → ``databricks-*`` model prefix → none.
-
-    :param spec: The worker's (sub-)agent spec.
-    :returns: A :class:`ResolvedModelProvider`.
-    """
-    from triune.onboarding.configure_models import default_base_url_for_family
-    from triune.runtime.workflow import _load_global_auth
-    from triune.spec.types import ApiKeyAuth, DatabricksAuth
-
-    spec_auth = spec.executor.auth
-    auth = spec_auth if isinstance(spec_auth, (ApiKeyAuth, DatabricksAuth)) else None
-    has_legacy_profile = bool(spec.executor.profile or spec.executor.config.get("profile"))
-    if auth is None and not has_legacy_profile:
-        auth = _load_global_auth()
-    if isinstance(auth, ApiKeyAuth) and auth.api_key:
-        return ResolvedModelProvider(
-            kind=KEY_KIND,
-            family=OPENAI_FAMILY,
-            base_url=auth.base_url or default_base_url_for_family(OPENAI_FAMILY),
-            api_key=auth.api_key,
-            detail="api_key auth",
-        )
-    if isinstance(auth, DatabricksAuth):
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=auth.profile or None, detail="databricks auth"
-        )
-    profile = spec.executor.config.get("profile")
-    if profile:
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=str(profile), detail="spec profile"
-        )
-    prefix = _databricks_prefix_provider(spec)
-    if prefix is not None:
-        return prefix
-    return ResolvedModelProvider(kind=NONE_KIND, detail="no model provider configured")
-
-
-def _legacy_profile_only_provider(
-    spec: AgentSpec, harness_type: _ProviderHarness
-) -> ResolvedModelProvider:
-    """Mirror the codex / pi builders' legacy branch (profile + prefix only).
-
-    ``_build_codex_spawn_env`` / ``_build_pi_spawn_env`` never read
-    ``auth:`` blocks or ``executor.profile`` — only ``config["profile"]``
-    and the ``databricks-*`` model prefix route anywhere.
-
-    :param spec: The worker's (sub-)agent spec.
-    :param harness_type: The workflow harness type, e.g. ``"codex"``.
-    :returns: A :class:`ResolvedModelProvider`.
-    """
-    profile = spec.executor.config.get("profile")
-    if profile:
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=str(profile), detail="spec profile"
-        )
-    prefix = _databricks_prefix_provider(spec)
-    if prefix is not None:
-        return prefix
-    if spec.executor.auth is not None or spec.executor.profile:
+    if harness_type in ("claude-sdk", "openai-agents-sdk"):
+        if auth is None:
+            auth = _load_global_auth()
+        if isinstance(auth, ApiKeyAuth) and auth.api_key:
+            family = _KEY_AUTH_FAMILY[harness_type]
+            return ResolvedModelProvider(
+                kind=KEY_KIND,
+                family=family,
+                base_url=(
+                    openai_agents_base_url(auth.base_url)
+                    if harness_type == "openai-agents-sdk"
+                    else auth.base_url or default_base_url_for_family(family)
+                ),
+                api_key=auth.api_key,
+                detail="api_key auth",
+            )
+    if auth is not None:
         return ResolvedModelProvider(
             kind=NONE_KIND,
             detail=(
-                f"the {harness_type} spawn path does not consume legacy auth:/profile "
-                "fields; configure a 'providers:' entry instead"
-            ),
-        )
-    return ResolvedModelProvider(kind=NONE_KIND, detail="no model provider configured")
-
-
-def _legacy_acp_provider(spec: AgentSpec) -> ResolvedModelProvider:
-    """Mirror the ACP builder's legacy branch: it consumes nothing legacy.
-
-    ``_build_acp_spawn_env`` never reads ``auth:`` blocks, ``executor.profile``,
-    ``config["profile"]``, or the ``databricks-*`` model prefix — the vendor
-    CLI owns its auth, so curation of the picker comes from named providers
-    (the ``providers:`` block), not from legacy fields.
-
-    :param spec: The worker's (sub-)agent spec.
-    :returns: A ``"none"`` provider naming the right config surface.
-    """
-    if spec.executor.auth is not None or spec.executor.profile:
-        return ResolvedModelProvider(
-            kind=NONE_KIND,
-            detail=(
-                "the acp spawn path does not consume legacy auth:/profile "
-                "fields; configure a 'providers:' entry instead"
+                f"the {harness_type} spawn path does not consume this auth block; "
+                "configure a 'providers:' entry instead"
             ),
         )
     return ResolvedModelProvider(kind=NONE_KIND, detail="no model provider configured")
@@ -865,8 +706,7 @@ def _acp_launch_model(spec: AgentSpec) -> str | None:
 
     :param spec: The worker's (sub-)agent spec.
     :returns: The spec model, else the embedded/configured agent's model,
-        else the explicitly selected provider's default. Uncurated sessions
-        retain the legacy filtering of inherited Databricks spec models.
+        else the explicitly selected provider's default.
     """
     model = getattr(spec.executor, "model", None)
     from triune.inference_config import (
@@ -880,8 +720,7 @@ def _acp_launch_model(spec: AgentSpec) -> str | None:
     if binding_for_harness(config, harness) is not None:
         return resolve_bound_model(config, harness, model)
     if isinstance(model, str) and model:
-        if not model.startswith(("databricks-", "databricks/")) or acp_curated_models(spec):
-            return model
+        return model
     # Imported lazily: the onboarding config read should stay off the
     # listing hot path (mirrors the cursor builder's own lazy read).
     from triune.onboarding.acp_auth import acp_agents, resolve_acp_agent
@@ -1032,15 +871,16 @@ def _provider_from_entry(entry: ProviderEntry, harness_type: str) -> ResolvedMod
     """
     from triune.errors import TriuneError
 
-    if entry.kind == DATABRICKS_KIND:
-        return ResolvedModelProvider(
-            kind=DATABRICKS_KIND, profile=entry.profile, detail=f"provider {entry.name!r}"
-        )
     if entry.kind == SUBSCRIPTION_KIND:
         return ResolvedModelProvider(
             kind=SUBSCRIPTION_KIND, cli=entry.cli, detail=f"provider {entry.name!r}"
         )
     if entry.kind == CLI_CONFIG_KIND:
+        if harness_type == "openai-agents-sdk":
+            # Only Codex can consume this config or its cached CLI catalog.
+            return ResolvedModelProvider(
+                kind=NONE_KIND, detail="OpenAI Agents requires an API provider"
+            )
         # The provider table (base_url + credential) lives in the CLI's own
         # config file and the CLI resolves it at launch — there is nothing
         # to resolve statically here, so the entry is usable as-is. Falling
@@ -1074,7 +914,11 @@ def _provider_from_entry(entry: ProviderEntry, harness_type: str) -> ResolvedMod
         return ResolvedModelProvider(
             kind=entry.kind,
             family=family_name,
-            base_url=family.base_url,
+            base_url=(
+                openai_agents_base_url(family.base_url or "")
+                if harness_type == "openai-agents-sdk"
+                else family.base_url
+            ),
             api_key=family.api_key,
             auth_command=family.auth_command,
             detail=f"provider {entry.name!r}",
@@ -1109,7 +953,15 @@ def list_models_for_worker(
         the HTTP boundary; ``None`` uses the default transport.
     :returns: The worker's :class:`ModelListing`.
     """
-    if canonicalize_harness(harness) == "acp":
+    canonical = canonicalize_harness(harness)
+    if canonical in _HARNESS_OWNED_AUTH:
+        return ModelListing(
+            source="static",
+            verified=False,
+            models=(),
+            note=f"{canonical} model discovery is unavailable before launch.",
+        )
+    if canonical == "acp":
         curated = acp_curated_models(spec)
         if curated:
             return ModelListing(
@@ -1122,34 +974,13 @@ def list_models_for_worker(
                 note="Configured ACP provider model shortlist; vendor CLI owns authentication.",
             )
     provider = resolve_model_provider(spec, harness)
-    # Pi harnesses use system.ai.* ids (via the Unity Catalog model-services API)
-    # so supervisors see the ids Pi can actually route. Other harnesses use the
-    # serving-endpoints listing which returns databricks-* ids.
-    _pi_harnesses = frozenset({"pi", "pi-native", "native-pi"})
-    canonical = (harness or "").lower().replace("-", "").replace("_", "")
-    use_uc = canonical in {h.replace("-", "").replace("_", "") for h in _pi_harnesses}
-    if use_uc and provider.kind == DATABRICKS_KIND:
-        uc_key = ("uc", *_listing_cache_key(provider))
-        with _listing_cache_lock:
-            cached = cast(ModelListing | None, _listing_cache.get(uc_key))
-        if cached is not None:
-            listing = cached
-        else:
-            try:
-                listing = _fetch_databricks_uc_listing(provider, transport=transport)
-                with _listing_cache_lock:
-                    _listing_cache[uc_key] = listing
-            except (httpx.HTTPError, OSError):
-                _logger.debug(
-                    "UC model listing failed for pi harness, falling back", exc_info=True
-                )
-                listing = _listing_for_provider(provider, transport=transport)
-    else:
-        listing = _listing_for_provider(provider, transport=transport)
+    listing = _listing_for_provider(provider, transport=transport)
     if harness is None:
         return listing
     from triune.inference_config import binding_for_harness, load_runtime_inference_config
 
+    if harness == "agents_sdk":
+        harness = "openai-agents"
     binding = binding_for_harness(load_runtime_inference_config(), harness)
     if binding is not None:
         if binding.model_allowlist is None:
@@ -1206,8 +1037,8 @@ def _worker_row(
     harness = spec_harness(spec)
     try:
         listing = list_models_for_worker(spec, harness, transport=transport)
-    except Exception as exc:
-        _logger.debug("worker model enumeration failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - one broken worker must not hide sibling rows
+        _logger.debug("worker model enumeration failed (%s)", type(exc).__name__)
         listing = ModelListing(
             source=NONE_KIND,
             verified=False,
@@ -1266,7 +1097,7 @@ def _redacted_failure_reason(exc: Exception) -> str:
     Raw exception text can embed secrets — ``CalledProcessError`` /
     ``TimeoutExpired`` stringify the full ``auth_command`` — and the
     note flows into ``sys_list_models`` output (LLM-visible, persisted
-    in the transcript). Callers log the raw exception at DEBUG.
+    in the transcript). Logs use the same redaction boundary.
 
     :param exc: The enumeration failure.
     :returns: A redacted human-readable category, e.g.
@@ -1277,17 +1108,15 @@ def _redacted_failure_reason(exc: Exception) -> str:
     if isinstance(exc, subprocess.SubprocessError):
         return "provider auth command failed"
     if isinstance(exc, click.ClickException):
-        return exc.message
+        return "CLI model listing failed"
     if isinstance(exc, httpx.HTTPStatusError):
         return f"listing endpoint returned HTTP {exc.response.status_code}"
     if isinstance(exc, httpx.HTTPError):
         return "listing endpoint unreachable"
     if isinstance(exc, json.JSONDecodeError):
         return "listing endpoint returned malformed JSON"
-    if isinstance(exc, ValueError):
-        # The remaining ValueErrors are this module's own static,
-        # secret-free messages (no credential / no base_url / empty token).
-        return str(exc)
+    if isinstance(exc, (ValueError, httpx.InvalidURL)):
+        return "invalid model listing configuration or response"
     if isinstance(exc, OSError):
         return "provider credentials or network unavailable"
     return type(exc).__name__
@@ -1337,34 +1166,48 @@ def _listing_for_provider(
     if provider.kind == CLI_CONFIG_KIND:
         return _static_cli_config_listing(provider)
 
-    cache_key = _listing_cache_key(provider)
-    with _listing_cache_lock:
-        cached = cast(ModelListing | None, _listing_cache.get(cache_key))
-    if cached is not None:
-        return cached
     try:
+        if provider.kind in (KEY_KIND, GATEWAY_KIND, LOCAL_KIND):
+            if provider.family not in (OPENAI_FAMILY, ANTHROPIC_FAMILY):
+                raise ValueError("Unsupported model listing family")
+            # A command can mint tokens for different accounts between calls.
+            # Fingerprint the actual token and use it for this request only.
+            if provider.auth_command is not None:
+                _validated_model_base_url(provider.base_url or "")
+                provider = replace(
+                    provider, api_key=_resolve_bearer_token(provider), auth_command=None
+                )
+        cache_key = _listing_cache_key(provider)
+        with _listing_cache_lock:
+            cached = cast(ModelListing | None, _listing_cache.get(cache_key))
+        if cached is not None:
+            return cached
         if provider.kind == SUBSCRIPTION_KIND:
             listing = (
                 _fetch_devin_cli_listing(provider)
                 if provider.cli == "devin"
                 else _fetch_cursor_cli_listing(provider)
             )
-        elif provider.kind == DATABRICKS_KIND:
-            listing = _fetch_databricks_listing(provider, transport=transport)
         elif provider.kind == KEY_KIND and provider.family == ANTHROPIC_FAMILY:
             listing = _fetch_anthropic_listing(provider, transport=transport)
-        else:
+        elif provider.kind in (KEY_KIND, GATEWAY_KIND, LOCAL_KIND):
             listing = _fetch_openai_compatible_listing(provider, transport=transport)
+        else:
+            return ModelListing(
+                source=NONE_KIND,
+                verified=False,
+                models=(),
+                note=f"Model enumeration is unsupported for provider kind {provider.kind!r}",
+            )
     except (
         click.ClickException,
         httpx.HTTPError,
+        httpx.InvalidURL,
         OSError,
         ValueError,
         subprocess.SubprocessError,
     ) as exc:
-        _logger.debug(
-            "model enumeration failed for %s", provider.detail or provider.kind, exc_info=True
-        )
+        _logger.debug("model enumeration failed (%s)", _redacted_failure_reason(exc))
         if provider.kind == SUBSCRIPTION_KIND:
             # A failed cursor-agent listing probe says nothing about
             # dispatchability: the CLI brings its own stored login, so the
@@ -1481,7 +1324,6 @@ def _static_cli_config_listing(provider: ResolvedModelProvider) -> ModelListing:
         launch = NativeCodexLaunch(
             config_overrides=[f"model_provider={json.dumps(provider.model_provider)}"],
             model=None,
-            profile=None,
         )
         probe = ("codex-native", codex_catalog_fingerprint(launch), "Codex")
     if probe is not None:
@@ -1514,293 +1356,6 @@ def _static_cli_config_listing(provider: ResolvedModelProvider) -> ModelListing:
     )
 
 
-def _is_llm_endpoint(name: str, task: str) -> bool:
-    """Decide whether a serving endpoint is a chat-capable LLM.
-
-    :param name: Endpoint name, e.g. ``"databricks-claude-opus-4-8"``.
-    :param task: Endpoint ``task`` field, e.g. ``"llm/v1/chat"`` —
-        empty when the API omits it.
-    :returns: ``True`` for chat-capable LLM endpoints; embeddings and
-        other non-chat tasks are excluded.
-    """
-    task_lower = task.lower()
-    if task_lower:
-        # An explicit task is authoritative: only chat/completions
-        # endpoints qualify (embeddings carry "llm/v1/embeddings").
-        return any(token in task_lower for token in _LLM_TASK_TOKENS)
-    name_lower = name.lower()
-    return any(token in name_lower for token in _LLM_NAME_TOKENS)
-
-
-def _fetch_databricks_listing(
-    provider: ResolvedModelProvider,
-    *,
-    transport: httpx.BaseTransport | None,
-) -> ModelListing:
-    """List LLM serving endpoints on the provider's Databricks workspace.
-
-    :param provider: A ``kind="databricks"`` provider descriptor.
-    :param transport: Optional httpx transport override for tests.
-    :returns: A ``source="gateway"`` listing of LLM endpoint names.
-    :raises httpx.HTTPError: On transport/HTTP failures.
-    :raises OSError: When the profile resolves no credentials.
-    """
-    creds = resolve_databricks_workspace(provider.profile)
-    with httpx.Client(transport=transport, timeout=_HTTP_TIMEOUT_S) as client:
-        resp = client.get(
-            f"{creds.host}/api/2.0/serving-endpoints",
-            headers={"Authorization": f"Bearer {creds.token}"},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-    endpoints = payload.get("endpoints") if isinstance(payload, dict) else None
-    models: list[ModelEntry] = []
-    for endpoint in endpoints if isinstance(endpoints, list) else []:
-        if not isinstance(endpoint, dict):
-            continue
-        name = endpoint.get("name")
-        if not isinstance(name, str) or not name:
-            continue
-        task = endpoint.get("task")
-        if not _is_llm_endpoint(name, task if isinstance(task, str) else ""):
-            continue
-        state = endpoint.get("state")
-        ready = state.get("ready") if isinstance(state, dict) else None
-        # Only an explicitly non-READY endpoint is skipped; an absent
-        # state field stays included (the API may omit it).
-        if isinstance(ready, str) and ready and ready.upper() != "READY":
-            continue
-        models.append(ModelEntry(id=name, family=model_family_token(name)))
-    return ModelListing(
-        source="gateway",
-        verified=True,
-        models=tuple(models),
-        note=(
-            "LLM serving endpoints on the Databricks workspace gateway "
-            f"(profile {provider.profile or 'DEFAULT'!r})"
-        ),
-    )
-
-
-def _fetch_databricks_uc_listing(
-    provider: ResolvedModelProvider,
-    *,
-    transport: httpx.BaseTransport | None,
-) -> ModelListing:
-    """List LLM model services via the Unity Catalog model-services API.
-
-    Returns ``system.ai.*`` model ids directly — the ids that work with the
-    Unity Gateway — avoiding the ``databricks-*`` → ``system.ai.*`` translation.
-
-    :param provider: A ``kind="databricks"`` provider descriptor.
-    :param transport: Optional httpx transport override for tests.
-    :returns: A ``source="gateway"`` listing of model service names.
-    :raises httpx.HTTPError: On transport/HTTP failures.
-    :raises OSError: When the profile resolves no credentials.
-    """
-    creds = resolve_databricks_workspace(provider.profile)
-    models = tuple(
-        model
-        for model in fetch_databricks_model_service_entries(
-            creds.host,
-            creds.token,
-            transport=transport,
-        )
-        if not unsupported_in_pi(model.id.lower())
-    )
-    return ModelListing(
-        source="gateway",
-        verified=True,
-        models=models,
-        note=(
-            "LLM model services on the Databricks workspace "
-            f"(profile {provider.profile or 'DEFAULT'!r})"
-        ),
-    )
-
-
-def fetch_databricks_model_service_entries(
-    workspace_url: str,
-    token: str,
-    *,
-    transport: httpx.BaseTransport | None = None,
-) -> tuple[ModelEntry, ...]:
-    """Fetch normalized Unity Catalog model-service metadata.
-
-    This is the shared parser for worker model enumeration and Pi gateway
-    configuration. It reports provider wire surfaces without deciding which
-    one a harness should prefer.
-
-    :param workspace_url: Databricks workspace base URL.
-    :param token: Workspace bearer token.
-    :param transport: Optional httpx transport override for tests.
-    :returns: LLM model-service entries with normalized wire metadata.
-    :raises httpx.HTTPError: On transport or HTTP failures.
-    """
-    # DATABRICKS-PATCH(model-services-scoped-listing)
-    # The listing must be scoped to the `system.ai` schema and paged. Unscoped,
-    # the endpoint walks the WHOLE metastore and returns one page of whatever
-    # schemas sort first — on a busy workspace that is a slice of unrelated user
-    # schemas with a `next_page_token` this call never followed, so a workspace
-    # serving 53 Databricks models reported 2 and zero Claude entries. Same
-    # scoping `databricks_model_discovery._list_model_service_ids` already uses.
-    services: list[object] = []
-    page_token: str | None = None
-    seen_tokens: set[str] = set()
-    with httpx.Client(transport=transport, timeout=_HTTP_TIMEOUT_S) as client:
-        for _ in range(_MODEL_SERVICES_MAX_PAGES):
-            params = {
-                "parent": _MODEL_SERVICES_PARENT,
-                "max_results": str(_MODEL_SERVICES_MAX_RESULTS),
-            }
-            if page_token is not None:
-                params["page_token"] = page_token
-            resp = client.get(
-                f"{workspace_url.rstrip('/')}/api/2.1/unity-catalog/model-services",
-                headers={"Authorization": f"Bearer {token}"},
-                params=params,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            page = payload.get("model_services") if isinstance(payload, dict) else None
-            if isinstance(page, list):
-                services.extend(page)
-            raw_next = payload.get("next_page_token") if isinstance(payload, dict) else None
-            if not isinstance(raw_next, str) or not raw_next:
-                break
-            if raw_next in seen_tokens:
-                # A repeated token means the endpoint is looping. Keep the pages
-                # already collected instead of raising (which is what the
-                # sibling ``_list_model_service_ids`` does): every caller here
-                # treats an exception as "no listing" and falls back to the
-                # bundled catalog's retired ``databricks-`` ids, so failing loud
-                # would reintroduce the 501 this patch exists to remove. A
-                # partial ``system.ai`` list still launches.
-                _logger.warning(
-                    "Databricks model-services pagination repeated a page token; "
-                    "returning the %d entries collected so far",
-                    len(services),
-                )
-                break
-            seen_tokens.add(raw_next)
-            page_token = raw_next
-        else:
-            _logger.warning(
-                "Databricks model-services listing truncated after %d pages; "
-                "the model list may be incomplete",
-                _MODEL_SERVICES_MAX_PAGES,
-            )
-    models: list[ModelEntry] = []
-    for service in services:
-        if not isinstance(service, dict):
-            continue
-        raw_name = service.get("name")
-        if not isinstance(raw_name, str):
-            continue
-        name = (
-            raw_name.replace("model-services/", "")
-            if raw_name.startswith("model-services/")
-            else raw_name
-        )
-        if not name:
-            continue
-        api_types = service.get("supported_api_types")
-        normalized_api_types = {
-            api_type.lower()
-            for api_type in (api_types if isinstance(api_types, list) else [])
-            if isinstance(api_type, str)
-        }
-        wire_apis: set[ModelWireAPI] = set()
-        if any("chat/completions" in api_type for api_type in normalized_api_types):
-            wire_apis.add(ModelWireAPI.OPENAI_CHAT)
-        if "openai/v1/responses" in normalized_api_types:
-            wire_apis.add(ModelWireAPI.OPENAI_RESPONSES)
-        if any(
-            "anthropic" in api_type and "messages" in api_type for api_type in normalized_api_types
-        ):
-            wire_apis.add(ModelWireAPI.ANTHROPIC_MESSAGES)
-        if not wire_apis:
-            continue
-        models.append(
-            ModelEntry(
-                id=name,
-                family=model_family_token(name),
-                metadata=ModelMetadata(wire_apis=frozenset(wire_apis)),
-            )
-        )
-    return tuple(models)
-
-
-# A value no endpoint will honor, so the request trips the output-token
-# validator before the model generates anything.
-_PROBE_OUTPUT_TOKENS = 100_000_000
-
-# Databricks serving endpoints report an exceeded output limit in one of two
-# shapes: "max_tokens (N) cannot exceed CAP" or "max_new_tokens N cannot be
-# greater than max_output_tokens CAP". Capture CAP from either.
-_OUTPUT_CAP_RE = re.compile(r"cannot exceed (\d+)|max_output_tokens\D*?(\d+)")
-
-
-def probe_output_token_cap(
-    base_url: str,
-    token: str,
-    model_id: str,
-    *,
-    api_type: str = "openai-completions",
-    transport: httpx.BaseTransport | None = None,
-) -> int | None:
-    """Discover a serving endpoint's enforced per-request output-token cap.
-
-    The Unity Catalog model-services listing carries no token limits, and a
-    model's native ceiling (its catalog ``max_output_tokens``) can exceed what
-    the Databricks serving endpoint accepts — requesting the native value then
-    fails at runtime. Sending an oversized request trips the endpoint's
-    validator, which names the real cap in its 400 body. The model never
-    generates, so this is a single cheap round-trip that also tracks any future
-    increase to the cap.
-
-    :param base_url: Surface base, e.g. ``https://ws/ai-gateway/mlflow/v1``.
-    :param token: Workspace bearer token.
-    :param model_id: Served model id, e.g. ``system.ai.kimi-k3``.
-    :param api_type: ``"openai-responses"`` or ``"openai-completions"`` —
-        selects the request shape and path.
-    :param transport: Optional httpx transport override for tests.
-    :returns: The cap in tokens, or ``None`` when the endpoint accepts the
-        probe (no cap below it) or the limit cannot be read (network/parse
-        failure). ``None`` means "keep the catalog value".
-    """
-    if api_type == "openai-responses":
-        path = "/responses"
-        body: dict[str, object] = {
-            "model": model_id,
-            "input": "cap probe",
-            "max_output_tokens": _PROBE_OUTPUT_TOKENS,
-        }
-    else:
-        path = "/chat/completions"
-        body = {
-            "model": model_id,
-            "messages": [{"role": "user", "content": "cap probe"}],
-            "max_tokens": _PROBE_OUTPUT_TOKENS,
-        }
-    try:
-        with httpx.Client(transport=transport, timeout=_HTTP_TIMEOUT_S) as client:
-            resp = client.post(
-                f"{base_url.rstrip('/')}{path}",
-                headers={"Authorization": f"Bearer {token}"},
-                json=body,
-            )
-    except httpx.HTTPError:
-        return None
-    if resp.status_code < 400:
-        return None
-    match = _OUTPUT_CAP_RE.search(resp.text or "")
-    if match is None:
-        return None
-    cap = match.group(1) or match.group(2)
-    return int(cap) if cap else None
-
-
 def _models_url(base_url: str) -> str:
     """Derive the model-listing URL from a provider base URL.
 
@@ -1828,9 +1383,11 @@ def _resolve_bearer_token(provider: ResolvedModelProvider) -> str:
         ``auth_command`` prints nothing.
     :raises subprocess.SubprocessError: When the ``auth_command`` fails.
     """
-    if provider.api_key:
+    if provider.api_key is not None:
+        if provider.auth_command is not None or not provider.api_key.strip():
+            raise ValueError("Expected one nonempty provider credential")
         return provider.api_key
-    if provider.auth_command:
+    if provider.auth_command and provider.auth_command.strip():
         # Same trust model as the harness executors, which run the
         # user-configured auth_command to mint gateway tokens.
         result = subprocess.run(
@@ -1862,12 +1419,13 @@ def _fetch_openai_compatible_listing(
     :raises ValueError: When the provider has no base URL or credential.
     :raises httpx.HTTPError: On transport/HTTP failures.
     """
-    if not provider.base_url:
-        raise ValueError("provider has no base_url to list models from")
+    base_url = _validated_model_base_url(provider.base_url or "")
     token = _resolve_bearer_token(provider)
-    with httpx.Client(transport=transport, timeout=_HTTP_TIMEOUT_S) as client:
+    with httpx.Client(
+        transport=transport, timeout=_HTTP_TIMEOUT_S, trust_env=not is_loopback_url(base_url)
+    ) as client:
         resp = client.get(
-            _models_url(provider.base_url),
+            _models_url(base_url),
             headers={"Authorization": f"Bearer {token}"},
         )
         resp.raise_for_status()
@@ -1894,7 +1452,7 @@ def _fetch_openai_compatible_listing(
         source="openai-compatible",
         verified=True,
         models=tuple(models),
-        note=f"models reported by {_models_url(provider.base_url)}",
+        note=f"models reported by {_model_configuration_host(base_url)}",
     )
 
 
@@ -1912,12 +1470,13 @@ def _fetch_anthropic_listing(
     :raises httpx.HTTPError: On transport/HTTP failures (subscription
         OAuth tokens are rejected here — only real API keys work).
     """
-    if not provider.base_url:
-        raise ValueError("provider has no base_url to list models from")
+    base_url = _validated_model_base_url(provider.base_url or "")
     token = _resolve_bearer_token(provider)
-    with httpx.Client(transport=transport, timeout=_HTTP_TIMEOUT_S) as client:
+    with httpx.Client(
+        transport=transport, timeout=_HTTP_TIMEOUT_S, trust_env=not is_loopback_url(base_url)
+    ) as client:
         resp = client.get(
-            _models_url(provider.base_url),
+            _models_url(base_url),
             headers={"x-api-key": token, "anthropic-version": _ANTHROPIC_API_VERSION},
         )
         resp.raise_for_status()
@@ -1941,5 +1500,5 @@ def _fetch_anthropic_listing(
         source="anthropic-api",
         verified=True,
         models=tuple(models),
-        note=f"models reported by {_models_url(provider.base_url)}",
+        note=f"models reported by {_model_configuration_host(base_url)}",
     )

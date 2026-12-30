@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   SMART_ROUTING_ARMS,
-  hostBacksHarnessWithGateway,
   smartRoutingDroppedMessage,
   smartRoutingSourceFor,
   smartRoutingUnavailableReason,
@@ -54,29 +53,13 @@ describe("smartRoutingUnavailableReason", () => {
     ).toEqual({ kind: "harnesses-unready", harnesses: ["claude-native", "codex-native"] });
   });
 
-  // TRIUNE-FULL-AUDIT-5ce425cd03ffd3
-  it.skip("names the arms the host doesn't back with the gateway", () => {
-    expect(
-      smartRoutingUnavailableReason({
-        routingEnabled: true,
-        wrappersRegistered: true,
-        unreadyHarnesses: [],
-        notGatewayBackedHarnesses: ["codex-native"],
-      }),
-    ).toEqual({ kind: "not-gateway-backed", harnesses: ["codex-native"] });
-  });
-
-  // Picking the harness is the external router's job. A deployment whose only
-  // source is the built-in judge keeps per-harness routing and loses this row,
-  // and it says so rather than blaming the host.
   // TRIUNE-FULL-AUDIT-3a630853a8d2a8
-  it.skip("reports the missing external router, gateway backing notwithstanding", () => {
+  it.skip("reports the missing external router", () => {
     expect(
       smartRoutingUnavailableReason({
         routingEnabled: true,
         wrappersRegistered: true,
         unreadyHarnesses: [],
-        notGatewayBackedHarnesses: [],
         externalRoutingAvailable: false,
       }),
     ).toEqual({ kind: "external-router-required" });
@@ -130,108 +113,34 @@ describe("smartRoutingUnavailableReason", () => {
     expect(
       smartRoutingUnavailableReason({
         ...inputs,
-        notGatewayBackedHarnesses: ["codex-native"],
         externalRoutingAvailable: false,
       }),
     ).toEqual({ kind: "external-router-required" });
   });
-
-  // The built-in judge does not cover an off-gateway arm here — it can't pick
-  // the harness — so the gateway cause stands even with the judge configured.
-  // TRIUNE-FULL-AUDIT-17493df600de19
-  it.skip("still reports an off-gateway arm with the external router present", () => {
-    expect(
-      smartRoutingUnavailableReason({
-        routingEnabled: true,
-        wrappersRegistered: true,
-        unreadyHarnesses: [],
-        notGatewayBackedHarnesses: SMART_ROUTING_ARMS,
-        externalRoutingAvailable: true,
-      }),
-    ).toEqual({ kind: "not-gateway-backed", harnesses: ["claude-native", "codex-native"] });
-  });
-
-  // An arm that isn't installed can't have an inference config to judge, so
-  // "set up the CLI" is the actionable line.
-  // TRIUNE-FULL-AUDIT-c1604a73060433
-  it.skip("reports an unready arm ahead of a non-gateway-backed one", () => {
-    expect(
-      smartRoutingUnavailableReason({
-        routingEnabled: true,
-        wrappersRegistered: true,
-        unreadyHarnesses: ["claude-native"],
-        notGatewayBackedHarnesses: ["codex-native"],
-      }),
-    ).toEqual({ kind: "harnesses-unready", harnesses: ["claude-native"] });
-  });
-
-  // TRIUNE-FULL-AUDIT-fa048b7eac1b11
-  it.skip("reports routing being off ahead of the gateway backing", () => {
-    expect(
-      smartRoutingUnavailableReason({
-        routingEnabled: false,
-        wrappersRegistered: true,
-        unreadyHarnesses: [],
-        notGatewayBackedHarnesses: SMART_ROUTING_ARMS,
-      }),
-    ).toEqual({ kind: "routing-disabled" });
-  });
-
-  // TRIUNE-FULL-AUDIT-aba704e11d9779
-  it.skip("is null when the gateway list is empty or omitted", () => {
-    const inputs = { routingEnabled: true, wrappersRegistered: true, unreadyHarnesses: [] };
-    expect(smartRoutingUnavailableReason({ ...inputs, notGatewayBackedHarnesses: [] })).toBeNull();
-    expect(smartRoutingUnavailableReason(inputs)).toBeNull();
-  });
 });
 
 describe("smartRoutingSourceFor", () => {
-  // The full truth table of the three booleans. The external AI-Gateway router
-  // wins whenever it can answer (the family is on the gateway); the built-in
-  // judge is the fallback and needs no gateway backing at all.
+  it("prefers an explicit router while keeping a judge-only deployment usable", () => {
+    expect(smartRoutingSourceFor({ externalConfigured: true, ossConfigured: true })).toBe(
+      "external",
+    );
+    expect(smartRoutingSourceFor({ externalConfigured: false, ossConfigured: true })).toBe(
+      "oss-llm",
+    );
+    expect(smartRoutingSourceFor({ externalConfigured: false, ossConfigured: false })).toBeNull();
+  });
   // TRIUNE-FULL-AUDIT-b6a6e218317307
   it.skip.each([
-    [true, true, true, "databricks-aigw"],
-    [true, false, true, "databricks-aigw"],
-    [true, true, false, "oss-llm"],
-    [true, false, false, null],
-    [false, true, true, "oss-llm"],
-    [false, true, false, "oss-llm"],
-    [false, false, true, null],
-    [false, false, false, null],
+    [true, true, "external"],
+    [true, false, "external"],
+    [false, true, "oss-llm"],
+    [false, false, null],
   ] as const)(
-    "external %s + oss %s + gatewayBacked %s routes via %s",
-    (externalConfigured, ossConfigured, gatewayBacked, expected) => {
-      expect(smartRoutingSourceFor({ externalConfigured, ossConfigured, gatewayBacked })).toBe(
-        expected,
-      );
+    "external %s + oss %s routes via %s",
+    (externalConfigured, ossConfigured, expected) => {
+      expect(smartRoutingSourceFor({ externalConfigured, ossConfigured })).toBe(expected);
     },
   );
-});
-
-describe("hostBacksHarnessWithGateway", () => {
-  const hostWith = (gateway: Record<string, boolean> | null | undefined) => ({
-    gateway_inference: gateway,
-  });
-
-  // TRIUNE-FULL-AUDIT-3ad0420d3f4289
-  it.skip("withholds only on an explicit false", () => {
-    const testHost = hostWith({ "claude-native": true, "codex-native": false });
-    expect(hostBacksHarnessWithGateway(testHost, "claude-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway(testHost, "codex-native")).toBe(false);
-  });
-
-  // TRIUNE-FULL-AUDIT-8f5079805dfee3
-  it.skip("reads unknown as backed", () => {
-    // Older host / server (no map), a spelling the host didn't report, and a
-    // sandbox with no host row at all.
-    expect(hostBacksHarnessWithGateway(hostWith(null), "codex-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway(hostWith(undefined), "codex-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway({}, "codex-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway(hostWith({ codex: false }), "codex-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway(undefined, "codex-native")).toBe(true);
-    expect(hostBacksHarnessWithGateway(null, "codex-native")).toBe(true);
-  });
 });
 
 describe("smartRoutingDroppedMessage", () => {
@@ -250,7 +159,7 @@ describe("smartRoutingDroppedMessage", () => {
   it.skip("blames the server's router set when only the built-in judge is configured", () => {
     const message = smartRoutingDroppedMessage({ kind: "external-router-required" }, context);
     expect(message).toBe(
-      "Smart Routing across harnesses needs the workspace Unity Gateway router on this server — switched to Claude Code.",
+      "Smart Routing across harnesses needs an external router on this server — switched to Claude Code.",
     );
     expect(message).not.toContain("machine-2");
   });
@@ -281,30 +190,6 @@ describe("smartRoutingDroppedMessage", () => {
       ),
     ).toBe(
       "Smart Routing needs Claude Code and Codex ready on machine-2 — switched to Claude Code.",
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-d6835334d85106
-  it.skip("names the arm that isn't on the workspace Unity Gateway", () => {
-    expect(
-      smartRoutingDroppedMessage(
-        { kind: "not-gateway-backed", harnesses: ["codex-native"] },
-        context,
-      ),
-    ).toBe(
-      "Smart Routing needs Codex running on the workspace Unity Gateway on machine-2 — switched to Claude Code.",
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-927d1d8e022dd7
-  it.skip("names both arms when neither is on the workspace Unity Gateway", () => {
-    expect(
-      smartRoutingDroppedMessage(
-        { kind: "not-gateway-backed", harnesses: ["claude-native", "codex-native"] },
-        context,
-      ),
-    ).toBe(
-      "Smart Routing needs Claude Code and Codex running on the workspace Unity Gateway on machine-2 — switched to Claude Code.",
     );
   });
 

@@ -32,6 +32,8 @@ from typing import Any, TypeGuard
 
 import cachetools
 
+from triune.llms.routing import is_retired_model_route, validate_model_route
+
 _logger = logging.getLogger(__name__)
 
 
@@ -409,7 +411,6 @@ def _list_provider_names() -> list[str]:
             "cohere",
             "cohere_chat",
             "dashscope",
-            "databricks",
             "deepinfra",
             "deepseek",
             "featherless_ai",
@@ -499,7 +500,6 @@ def _normalize_provider(provider: str) -> str:
 COMMON_PROVIDERS: list[str] = [
     "openai",
     "anthropic",
-    "databricks",
     "bedrock",
     "gemini",
     "vertex_ai",
@@ -568,8 +568,8 @@ def get_models(provider: str) -> list[ModelInfo]:
             if model_name.startswith(f"{provider}/"):
                 model_name = model_name.removeprefix(f"{provider}/")
 
-            # Skip fine-tuned variants
-            if model_name.startswith("ft:"):
+            # A catalog update must not reintroduce a retired route as a default.
+            if model_name.startswith("ft:") or is_retired_model_route(model_name):
                 continue
 
             if model_name in seen:
@@ -625,13 +625,11 @@ _BEDROCK_ANTHROPIC_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Databricks Unity Catalog system models (``system.ai.<model>``): the same
-# model the workspace serves as its ``databricks-<model>`` endpoint.
-_DATABRICKS_SYSTEM_AI_PREFIX = "system.ai."
-
 
 def _catalog_lookup_targets(model: str) -> list[tuple[str, str]]:
     """Return bounded provider/id pairs for a model catalog lookup."""
+    if is_retired_model_route(model):
+        return []
     normalized = model.split(":", 1)[0].strip()
     known_providers = set(get_all_providers())
     targets: list[tuple[str, str]] = []
@@ -648,32 +646,17 @@ def _catalog_lookup_targets(model: str) -> list[tuple[str, str]]:
         _add("openrouter", normalized)
         return targets
 
-    if normalized.lower().startswith(_DATABRICKS_SYSTEM_AI_PREFIX):
-        bare = normalized[len(_DATABRICKS_SYSTEM_AI_PREFIX) :]
-        _add("databricks", f"databricks-{bare}")
-        _add(_inferred_catalog_provider(bare), bare)
-        _add("openrouter", bare)
-        return targets
-
     if "/" in normalized:
         namespace, bare = normalized.split("/", 1)
         provider = namespace.lower()
         if provider in known_providers:
             _add(provider, bare)
-            if provider == "databricks" and bare.lower().startswith("databricks-"):
-                base = bare[len("databricks-") :]
-                _add(_inferred_catalog_provider(base), base)
         else:
             _add("openrouter", normalized)
             _add(_inferred_catalog_provider(bare), bare)
         return targets
 
-    if normalized.lower().startswith("databricks-"):
-        _add("databricks", normalized)
-        base = normalized[len("databricks-") :]
-        _add(_inferred_catalog_provider(base), base)
-    else:
-        _add(_inferred_catalog_provider(normalized), normalized)
+    _add(_inferred_catalog_provider(normalized), normalized)
     _add("openrouter", normalized)
     return targets
 
@@ -1007,27 +990,6 @@ _PROVIDER_AUTH_MODES: dict[str, dict[str, dict[str, Any]]] = {
             ],
         },
     },
-    "databricks": {
-        "pat_token": {
-            "display_name": "Personal Access Token",
-            "description": "Use Databricks Personal Access Token",
-            "default": True,
-            "fields": [
-                {
-                    "name": "api_key",
-                    "description": "Databricks Personal Access Token",
-                    "secret": True,
-                    "required": True,
-                },
-                {
-                    "name": "api_base",
-                    "description": "Databricks workspace URL",
-                    "secret": False,
-                    "required": True,
-                },
-            ],
-        },
-    },
     "sagemaker": {
         "access_keys": {
             "display_name": "Access Keys",
@@ -1068,7 +1030,6 @@ _PROVIDER_DISPLAY_NAMES: dict[str, str] = {
     "vertex_ai": "Google Vertex AI",
     "azure": "Azure OpenAI",
     "groq": "Groq",
-    "databricks": "Databricks",
     "xai": "xAI",
     "cohere": "Cohere",
     "mistral": "Mistral AI",
@@ -1133,12 +1094,13 @@ def get_provider_config(provider: str) -> ProviderConfig:
     Return the auth configuration for a provider.
 
     For providers with multiple auth modes (bedrock, azure, vertex_ai,
-    databricks, sagemaker), returns the full structure. For simple
+    sagemaker), returns the full structure. For simple
     API-key providers, returns a single default auth mode.
 
     :param provider: Provider name, e.g. ``"openai"`` or ``"bedrock"``.
     :returns: :class:`ProviderConfig` with available auth modes.
     """
+    validate_model_route(f"{provider.strip()}/")
     if provider in _PROVIDER_AUTH_MODES:
         modes: list[AuthMode] = []
         default_mode_id: str | None = None

@@ -4,43 +4,51 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  DATABRICKS_INTERNAL_FEATURES_KEY,
   MAX_SERVER_URLS,
   SERVER_URLS_KEY,
   excludingManagedServers,
-  getDatabricksInternalFeaturesEnabled,
   getManagedServerNames,
   getManagedServerUrls,
   parseManagedServerUrls,
 } = require("../src/managed_preferences");
 
 describe("managed server preferences", () => {
-  it("keeps server presets independent of the internal feature switch", () => {
-    const preferences = { serverUrls: ["https://team.example.com/"] };
-    const options = { platform: "darwin", getUserDefault: (key) => preferences[key] };
-    assert.deepEqual(getManagedServerUrls(options), preferences.serverUrls);
-    assert.equal(getDatabricksInternalFeaturesEnabled(options), false);
-    preferences.databricksInternalFeaturesEnabled = true;
-    assert.equal(getDatabricksInternalFeaturesEnabled(options), true);
-    preferences.databricksInternalFeaturesEnabled = false;
-    assert.equal(getDatabricksInternalFeaturesEnabled(options), false);
+  it("accepts HTTPS presets and rejects a list containing embedded credentials", () => {
+    const url = "https://team.example/tools/";
+    assert.deepEqual(parseManagedServerUrls([url]), [url]);
+    assert.deepEqual(parseManagedServerUrls([url + "?triuneServerName=Team"]), [url]);
+    for (const suffix of [
+      "?o=42",
+      "?triuneServerName=Team&token=secret",
+      "#secret",
+      "../root",
+      "c/123",
+    ]) {
+      assert.deepEqual(parseManagedServerUrls([url + suffix]), []);
+    }
+    assert.deepEqual(parseManagedServerUrls(["http://localhost/team"]), []);
+    assert.deepEqual(excludingManagedServers([url, url + "other"], [url]), [url + "other"]);
+    assert.deepEqual(parseManagedServerUrls([url, "https://user:pass@team.example/"]), []);
   });
 
   // TRIUNE-FULL-AUDIT-2608a5e56de53a
-  it.skip("reads the macOS serverUrls array and preserves workspace paths", () => {
+  it.skip("reads the macOS serverUrls array and preserves configured paths", () => {
     const calls = [];
     const urls = getManagedServerUrls({
       platform: "darwin",
       getUserDefault: (...args) => {
         calls.push(args);
-        return ["triune.example.com", "https://workspace.example.com/ml/triune?o=123"];
+        return [
+          "triune.example.com",
+          "https://workspace.example.com/ml/triune?triuneServerName=Team",
+        ];
       },
     });
 
     assert.deepEqual(calls, [[SERVER_URLS_KEY, "array"]]);
     assert.deepEqual(urls, [
       "https://triune.example.com/",
-      "https://workspace.example.com/ml/triune?o=123",
+      "https://workspace.example.com/ml/triune",
     ]);
   });
 
@@ -96,78 +104,35 @@ describe("managed server preferences", () => {
     );
   });
 
-  // TRIUNE-FULL-AUDIT-269c2ab7fd618d
-  it.skip("reads the Databricks-internal-features boolean on macOS", () => {
-    const calls = [];
-    const enabled = getDatabricksInternalFeaturesEnabled({
-      platform: "darwin",
-      getUserDefault: (...args) => {
-        calls.push(args);
-        return true;
-      },
-    });
-
-    assert.deepEqual(calls, [[DATABRICKS_INTERNAL_FEATURES_KEY, "boolean"]]);
-    assert.equal(enabled, true);
-  });
-
-  // TRIUNE-FULL-AUDIT-7045bc78aea673
-  it.skip("fails the internal-features flag closed", () => {
-    // Non-darwin platforms never read preferences.
-    let reads = 0;
-    assert.equal(
-      getDatabricksInternalFeaturesEnabled({
-        platform: "linux",
-        getUserDefault: () => {
-          reads += 1;
-          return true;
-        },
-      }),
-      false,
-    );
-    assert.equal(reads, 0);
-    // Only an explicit boolean true enables; truthy junk does not.
-    for (const value of [undefined, null, "true", 1, [true]]) {
-      assert.equal(
-        getDatabricksInternalFeaturesEnabled({
-          platform: "darwin",
-          getUserDefault: () => value,
-        }),
-        false,
-      );
-    }
-    // A read error also reads as disabled.
-    assert.equal(
-      getDatabricksInternalFeaturesEnabled({
-        platform: "darwin",
-        getUserDefault: () => {
-          throw new Error("NSUserDefaults unavailable");
-        },
-      }),
-      false,
-    );
-  });
-
   // TRIUNE-FULL-AUDIT-4801cdc63c7eb0
   it.skip("reads display names from an triuneServerName query parameter", () => {
     const calls = [];
     const getUserDefault = (...args) => {
       calls.push(args);
       return [
-        "https://workspace.example.com/?o=123&triuneServerName=%20Team%20A%20",
+        "https://workspace.example.com/?triuneServerName=%20Team%20A%20",
         "https://other.example.com/ml?triuneServerName=",
         "plain.example.com",
       ];
     };
     // The parameter never reaches the server URL.
     assert.deepEqual(getManagedServerUrls({ platform: "darwin", getUserDefault }), [
-      "https://workspace.example.com/?o=123",
+      "https://workspace.example.com/",
       "https://other.example.com/ml",
       "https://plain.example.com/",
     ]);
     assert.deepEqual(getManagedServerNames({ platform: "darwin", getUserDefault }), {
-      "https://workspace.example.com/?o=123": "Team A",
+      "https://workspace.example.com/": "Team A",
     });
+    const unsupported = {
+      platform: "darwin",
+      getUserDefault: () => [
+        "https://plain.example.com/",
+        "https://workspace.example.com/?view=team&triuneServerName=Team",
+      ],
+    };
+    assert.deepEqual(getManagedServerUrls(unsupported), []);
+    assert.deepEqual(getManagedServerNames(unsupported), {});
     assert.deepEqual(calls, [
       [SERVER_URLS_KEY, "array"],
       [SERVER_URLS_KEY, "array"],
@@ -196,6 +161,7 @@ describe("managed server preferences", () => {
     assert.deepEqual(
       excludingManagedServers(
         [
+          "https://workspace.example.com/ml/triune",
           "https://workspace.example.com/old-mount",
           "https://personal.example.com/",
           "hand-edited-invalid-value",
@@ -203,7 +169,11 @@ describe("managed server preferences", () => {
         ],
         ["https://workspace.example.com/ml/triune"],
       ),
-      ["https://personal.example.com/", "hand-edited-invalid-value"],
+      [
+        "https://workspace.example.com/old-mount",
+        "https://personal.example.com/",
+        "hand-edited-invalid-value",
+      ],
     );
   });
 });

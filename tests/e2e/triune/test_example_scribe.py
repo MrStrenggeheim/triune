@@ -11,8 +11,7 @@ What breaks if this fails:
   fact-check),
 - the reviewer collapses onto claude-sdk (the cross-model fact-check stops being
   independent),
-- a sub-agent silently pins a model (re-coupling it to one provider — a
-  Databricks-only id would 404 on a plain Anthropic / OpenAI key),
+- a sub-agent pins a model to one provider,
 - a doc skill (changelog / migration-guide / api-docs) is dropped or renamed,
 - the ``os_env`` block disappears (Scribe loses the file/shell tools it reads
   context and writes docs with).
@@ -64,15 +63,11 @@ def test_scribe_sub_agents_are_unpinned(scribe_spec: AgentSpec) -> None:
     """
     Neither sub-agent pins a model: each inherits whatever Claude / OpenAI
     provider the user configured.
-
-    Un-pinning is load-bearing for OSS — a Databricks-specific model id would
-    404 on a plain Anthropic / OpenAI key. Re-introducing a pin re-couples a
-    sub-agent to one provider, so fail here if a model reappears.
     """
     by_name = {a.name: a for a in scribe_spec.sub_agents}
     for name in ("researcher", "reviewer"):
         assert by_name[name].executor.model is None, name
-        assert by_name[name].executor.profile is None, name
+        assert by_name[name].executor.auth is None, name
 
 
 def test_scribe_doc_skills_present(scribe_spec: AgentSpec) -> None:

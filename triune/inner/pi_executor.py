@@ -14,21 +14,13 @@ features work exactly as they do with the Claude SDK and Codex harnesses.
 When ``os_env`` is set, the Pi subprocess is wrapped in the same
 sandbox used for other harnesses.
 
-Databricks support: a temporary ``models.json`` is generated with three
-providers (OpenAI Responses for GPT, Anthropic Messages for Claude, and
-OpenAI Completions for others) and ``PI_CODING_AGENT_DIR`` is set so Pi
-picks it up.
+Explicit endpoints use a temporary Pi models.json and a per-request credential helper.
 
 Requirements:
     The ``pi`` CLI must be installed and on PATH. Pi >= 0.80.4 reports
     ``agent_settled``, which this executor uses as the turn boundary; older
     builds end a turn at ``agent_end`` and can return before an automatic
     retry or compaction finishes.
-
-Environment (Databricks):
-    DATABRICKS_CONFIG_PROFILE — optional Databricks profile selector
-    ~/.databrickscfg          — host + token profile for workspace access
-    (or ~/.databrickscfg with a profile containing host + token)
 """
 
 # Modified for Triune.
@@ -53,33 +45,19 @@ import tempfile
 import time
 from asyncio import Queue, Task
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from importlib.resources import files
 from typing import Any, NotRequired, Protocol, TypeAlias, TypedDict, cast
-from urllib.parse import urlparse as _urlparse
 
-from triune.databricks_ai_gateway import PI_AGENT, gateway_attribution_headers, is_ug_route
-from triune.harnesses.pi_native.credentials import (
-    _databricks_workspace_url_for_gateway,
-    _is_databricks_ai_gateway_url,
-)
 from triune.inner.agent_env import clean_agent_env
 from triune.inner.native_attachments import parse_data_uri
 from triune.inner.prompt_history import render_blocks, render_history
 from triune.inner.resume import needs_replay
 from triune.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
-from triune.models import model_catalog
-from triune.models.model_metadata import ModelWireAPI
+from triune.llms.routing import validate_model_route
 from triune.models.pi_model_compatibility import (
-    SYSTEM_AI_RESPONSES_KEYWORDS,
-    PiModelEntry,
-    databricks_model_aliases,
-    enrich_databricks_model_catalog,
     pi_generic_model_json_entry,
-    pi_model_is_reasoning,
-    pi_model_json_entry,
     pi_model_with_thinking_defaults,
-    unsupported_in_pi,
 )
 from triune.onboarding.provider_config import CHAT_WIRE_API, RESPONSES_WIRE_API
 from triune.pi_prompt import pi_prompt_args
@@ -98,7 +76,6 @@ from triune.util.reasoning_effort import (
 
 from ._subprocess_lifecycle import close_subprocess_transport
 from .async_utils import run_sync_on_thread
-from .databricks_executor import _read_databrickscfg
 from .datamodel import OSEnvSandboxSpec, OSEnvSpec
 from .executor import (
     Executor,
@@ -480,7 +457,6 @@ def _sanitize_schema(schema: ToolSpec) -> ToolSpec:
     ``additionalProperties``, and ``$ref``.  Union keywords are collapsed
     to the first ``object`` branch when one exists (it carries the
     structured properties the model needs), else the first typed branch.
-    This ensures the schema is accepted by Databricks serving endpoints.
     """
     if not isinstance(schema, dict):
         return schema
@@ -690,17 +666,10 @@ def _find_pi_cli() -> str | None:
     return shutil.which("pi")
 
 
-# ---------------------------------------------------------------------------
-# Databricks models.json generation
-# ---------------------------------------------------------------------------
-
-# Databricks exposes API styles at different URL paths. Live Unity Catalog
-# model services populate each provider; MLflow metadata adds token limits.
-
 # Prefix-matched env var names allowed into the Pi subprocess. Only
 # known-safe categories pass: Pi's own config knobs, proxy settings,
 # TLS trust overrides, Node.js runtime knobs (Pi is a Node CLI), and
-# locale. Credential families (``DATABRICKS_*``, ``AWS_*``, LLM
+# locale. Credential families (``AWS_*``, LLM
 # provider API keys, ...) deliberately do NOT match.
 _PI_ENV_ALLOW_PREFIXES: tuple[str, ...] = (
     "PI_",
@@ -791,336 +760,67 @@ def _redact_argv_for_log(args: Sequence[str]) -> list[str]:
     return redacted
 
 
-def _build_models_json(
-    host: str,
-    token: str,
-    base_urls: dict[str, str] | None = None,
-    model: str | None = None,
-    catalog_models: Sequence[model_catalog.ModelEntry] = (),
-    model_wire_apis: Mapping[str, frozenset[ModelWireAPI]] | None = None,
-    openai_wire_api: str | None = None,
-) -> _PiModelsConfig:
-    # Pi's models.json mixes str/int/bool/list/dict across provider configs;
-    """Build a Pi ``models.json`` with protocol-specific gateway providers.
-
-    Each provider targets a different API gateway path and wire format so
-    the correct protocol is used for each model family. Live catalog models
-    populate Pi's picker; *model* additionally registers the resolved run
-    model so an offline catalog or generic gateway still launches. Pi only
-    accepts ``provider/<model>`` selectors whose id is registered there.
-
-    :param host: Databricks workspace URL used for legacy profile-only
-        defaults.
-    :param token: Pi API-key configuration value (literal or ``!command``).
-    :param base_urls: Optional provider base URLs keyed by model family,
-        e.g. ``{"claude": "...", "openai": "..."}`` — from ucode state or
-        a generic (OpenRouter/LiteLLM) provider entry.
-    :param model: The resolved model id this run will select, e.g.
-        ``"moonshotai/kimi-k2.6"``; registered (bare ``{"id": ...}``, the
-        same shape ucode writes) under the provider
-        :func:`_pi_provider_for_model` routes it to when absent from the
-        catalog. ``None`` skips registration (Pi picks its default).
-    :param catalog_models: Live Databricks model-service entries, optionally
-        enriched with MLflow limits. Empty leaves only *model* registered.
-    :param model_wire_apis: Databricks model ids mapped to catalog-reported
-        wire surfaces. Missing GPT metadata defaults to Responses.
-    :param openai_wire_api: Configured wire for a generic OpenAI-compatible
-        provider. ``None`` defaults generic providers to Chat Completions.
-    :returns: Pi ``models.json`` contents.
-    """
-    h = host.rstrip("/")
-    serving_endpoints_url = f"{h}/serving-endpoints"
-    codex_gateway_url = f"{h}/ai-gateway/codex/v1"
-    mlflow_gateway_url = f"{h}/ai-gateway/mlflow/v1"
-    raw_openai_base_url = (base_urls or {}).get("openai")
-    is_databricks_openai_gateway = bool(
-        raw_openai_base_url and _is_databricks_gateway_base_url(raw_openai_base_url)
-    )
-    # Databricks Codex URLs only accept Responses; Chat uses the workspace.
-    if raw_openai_base_url and is_databricks_openai_gateway:
-        openai_base_url = serving_endpoints_url
-    else:
-        openai_base_url = raw_openai_base_url or serving_endpoints_url
-    # For non-Databricks providers (e.g. OpenAI API key, LiteLLM) the
-    # /ai-gateway/* paths don't exist — use the generic base URL for all paths.
-    is_generic_provider = bool(raw_openai_base_url and not is_databricks_openai_gateway)
-    generic_openai_wire_api = openai_wire_api or CHAT_WIRE_API if is_generic_provider else None
-    wire_catalog = model_wire_apis or {}
-    if is_databricks_openai_gateway:
-        assert raw_openai_base_url is not None
-        codex_gateway_url = raw_openai_base_url
-    elif is_generic_provider:
-        codex_gateway_url = openai_base_url
-        mlflow_gateway_url = openai_base_url
-    claude_base_url = (base_urls or {}).get("claude") or f"{h}/serving-endpoints/anthropic"
-    _openai_responses_compat: _JsonObject = {
-        "supportsDeveloperRole": False,
-        "supportsStore": False,
-        "supportsStrictMode": False,
-    }
-    provider_models: dict[str, list[_JsonObject]] = {
-        "databricks-openai": [],
-        "databricks": [],
-        "databricks-anthropic": [],
-        "databricks-mlflow": [],
-        "databricks-completions": [],
-    }
-    for catalog_model in catalog_models:
-        model_id = catalog_model.id
-        if unsupported_in_pi(model_id.lower()):
-            continue
-        wire_apis = wire_catalog.get(model_id.lower(), catalog_model.metadata.wire_apis)
-        provider_name = _pi_provider_for_model(model_id, wire_apis)
-        registered_model = catalog_model
-        if model is not None and model.lower() in databricks_model_aliases(model_id):
-            registered_model = replace(catalog_model, id=model)
-        # ``JsonObject`` is the open bag this builder assembles; a TypedDict is
-        # not assignable to it (dict value types are invariant), so copy.
-        model_entry: PiModelEntry = pi_model_json_entry(registered_model)
-        if provider_name == "databricks-anthropic":
-            model_entry = pi_model_with_thinking_defaults(model_entry)
-        entry: _JsonObject = dict(model_entry)
-        provider_models[provider_name].append(entry)
-    config: _PiModelsConfig = {
-        "providers": {
-            # Models advertising Responses support use the Unity Gateway's Codex
-            # surface, including tool-result chaining on subsequent turns.
-            "databricks-openai": {
-                "baseUrl": codex_gateway_url,
-                "apiKey": token,
-                "api": "openai-responses",
-                "authHeader": True,
-                "compat": _openai_responses_compat,
-                "models": provider_models["databricks-openai"],
-            },
-            # Older GPT models → OpenAI Chat Completions at serving-endpoints.
-            "databricks": {
-                "baseUrl": openai_base_url,
-                "apiKey": token,
-                "api": "openai-completions",
-                # Generic (non-Databricks) OpenAI-compatible gateways expect
-                # ``Authorization: Bearer <token>``; the Databricks workspace
-                # endpoint uses a different auth scheme so authHeader is omitted
-                # on the native path.
-                **({"authHeader": True} if is_generic_provider else {}),
-                "compat": _openai_responses_compat,
-                "models": provider_models["databricks"],
-            },
-            # Claude models → Anthropic Messages API.
-            # ``authHeader`` sends ``Authorization: Bearer <token>`` instead
-            # of the default Anthropic ``x-api-key`` header.
-            "databricks-anthropic": {
-                "baseUrl": claude_base_url,
-                "apiKey": token,
-                "api": "anthropic-messages",
-                "authHeader": True,
-                "models": provider_models["databricks-anthropic"],
-            },
-            # system.ai.* models not needing Responses API (Gemini, Llama) → mlflow gateway.
-            "databricks-mlflow": {
-                "baseUrl": mlflow_gateway_url,
-                "apiKey": token,
-                "api": "openai-completions",
-                "authHeader": True,
-                "compat": {
-                    "supportsDeveloperRole": False,
-                    "supportsStore": False,
-                    "supportsStrictMode": False,
-                    "supportsUsageInStreaming": False,
-                },
-                "models": provider_models["databricks-mlflow"],
-            },
-            # Everything else (Llama, etc.) → same endpoint, same API
-            "databricks-completions": {
-                "baseUrl": openai_base_url,
-                "apiKey": token,
-                "api": "openai-completions",
-                # Same rationale as the "databricks" entry above.
-                **({"authHeader": True} if is_generic_provider else {}),
-                "compat": {
-                    "supportsDeveloperRole": False,
-                    "supportsStore": False,
-                    "supportsStrictMode": False,
-                    # Gemini/Qwen/Llama/inkling models reject stream_options
-                    # (which carries include_usage) with 400 "unknown field".
-                    "supportsUsageInStreaming": False,
-                },
-                "models": provider_models["databricks-completions"],
-            },
-        },
-    }
-    if model is not None:
-        # Explicit selections must launch even when picker compatibility
-        # filtering hides the equivalent discovered entry.
-        provider = config["providers"][
-            _pi_provider_for_model(
-                model,
-                wire_catalog.get(model.lower()),
-                generic_openai_wire_api=generic_openai_wire_api,
-                only_family=_only_configured_family(base_urls),
-            )
-        ]
-        if not any(entry.get("id") == model for entry in provider["models"]):
-            # Declare image input: Pi's transformMessages drops every image
-            # block ("model does not support images") unless the model entry
-            # advertises it, so a dynamically-registered vision model would
-            # silently lose its images (#515). We assert capability for ALL
-            # dynamically-routed ids (no per-model vision metadata here): for a
-            # genuinely text-only model this turns a silent image drop into a
-            # provider-side 400 on image turns — a deliberate trade (loud error
-            # over silent loss), since most current gateway models are
-            # multimodal and text-only turns are unaffected.
-            if any(
-                url == provider["baseUrl"] and not _is_databricks_gateway_base_url(url)
-                for url in (base_urls or {}).values()
-            ):
-                model_entry = pi_generic_model_json_entry(model)
-            else:
-                model_entry = {"id": model, "input": ["text", "image"]}
-                if pi_model_is_reasoning(model) or (
-                    provider["api"] == "anthropic-messages"
-                    and model_catalog.model_family_token(model) == "claude"
-                ):
-                    model_entry["reasoning"] = True
-            if provider["api"] == "anthropic-messages":
-                model_entry = pi_model_with_thinking_defaults(model_entry)
-            entry = dict(model_entry)
-            provider["models"] = [*provider["models"], entry]
-    for provider_config in config["providers"].values():
-        if _is_databricks_ai_gateway_url(provider_config["baseUrl"]):
-            provider_config["headers"] = gateway_attribution_headers(
-                PI_AGENT, via_ug=is_ug_route(provider_config["baseUrl"])
-            )
-    return config
-
-
-# Model-id fragments of completions-gateway models that stream their output on
-# the ``reasoning_content`` channel (DeepSeek-R1, ...). Pi's openai-completions
-# parser only consumes that channel when the model entry declares
-# ``reasoning: true``; without it the stream carries no ``content`` and the
-# turn dies with "Stream ended without finish_reason".
-# Note: GLM, kimi, and inkling now route via Responses API (system.ai.* ids)
-# so they no longer need this flag.
-def _pi_needs_responses_api(
-    model: str,
-    wire_apis: frozenset[ModelWireAPI] | None = None,
-) -> bool:
-    """Return whether Pi should use the Databricks Responses surface.
-
-    Catalog metadata is authoritative when available. The system-model family
-    fallback remains for endpoints whose documented chat surface omits the
-    finish reason Pi requires. Unknown GPT metadata fails toward Responses,
-    which is the forward-compatible tool-capable surface.
-    """
-    lower = model.lower()
-    if lower.startswith("system.ai.") and any(
-        keyword in lower for keyword in SYSTEM_AI_RESPONSES_KEYWORDS
-    ):
-        return True
-    if wire_apis is not None:
-        return ModelWireAPI.OPENAI_RESPONSES in wire_apis
-    return "gpt" in lower
-
-
-def _is_databricks_gateway_base_url(base_url: str) -> bool:
-    """Return whether a family base URL fronts a Databricks Unity Gateway.
-
-    The one generic-provider vs. Databricks-gateway distinction this module
-    makes: a workspace-hosted ``/ai-gateway/`` path or a canonical gateway
-    host (:func:`_is_databricks_ai_gateway_url`). Shared by the openai-family
-    wire selection and by :func:`_only_configured_family` so that model
-    registration and the launch selector reach the same answer.
-
-    :param base_url: A provider family's configured base URL.
-    :returns: ``True`` for a Databricks gateway URL, ``False`` for a generic
-        (OpenAI-compatible / Anthropic-compatible) vendor URL.
-    """
-    return "/ai-gateway/" in base_url or _is_databricks_ai_gateway_url(base_url)
-
-
 def _only_configured_family(base_urls: Mapping[str, str] | None) -> str | None:
-    """Return the lone family key when a generic provider configures exactly one.
-
-    An empty URL counts as unconfigured — the reading
-    :func:`_build_models_json` itself gives the dict — so a lone family with
-    an empty URL is not "configured" and never pins routing.
-
-    A lone *Databricks gateway* URL never pins either: one serialized family
-    does not mean one served surface there. The cli-config path emits only
-    the gateway's Anthropic surface (``{"claude": ".../ai-gateway/anthropic"}``)
-    while the same workspace serves GPT / Gemini / OSS models on the sibling
-    ``/ai-gateway/codex/v1``, ``/ai-gateway/mlflow/v1`` and
-    ``/serving-endpoints`` surfaces :func:`_build_models_json` derives, so an
-    explicit GPT override must keep its Responses routing.
-
-    :param base_urls: Provider base URLs keyed by family (``"claude"`` /
-        ``"openai"``), from ucode state or a provider entry.
-    :returns: The single configured family of a generic provider, or
-        ``None`` when both families (or neither) carry a URL or the lone URL
-        is a Databricks gateway.
-    """
-    configured = {family: url for family, url in (base_urls or {}).items() if url}
-    if len(configured) != 1:
-        return None
-    ((family, url),) = configured.items()
-    if _is_databricks_gateway_base_url(url):
-        return None
-    return family
+    """A provider with a single endpoint uses that protocol for every model."""
+    configured = [family for family, url in (base_urls or {}).items() if url]
+    return configured[0] if len(configured) == 1 else None
 
 
 def _pi_provider_for_model(
     model: str,
-    wire_apis: frozenset[ModelWireAPI] | None = None,
     *,
     generic_openai_wire_api: str | None = None,
     only_family: str | None = None,
 ) -> str:
-    """Return the Pi provider name to use for a given Databricks model.
-
-    :param model: Model id to route.
-    :param wire_apis: Catalog-reported wire surfaces, when known.
-    :param generic_openai_wire_api: Configured wire for a generic
-        (non-Databricks) OpenAI-compatible provider.
-    :param only_family: The lone family a *generic* provider entry
-        configures, from :func:`_only_configured_family` (``None`` for a
-        Databricks gateway, whose sibling surfaces are real). A one-family
-        generic provider has no other real endpoint, so every
-        dynamically-registered model routes to that family's surface
-        regardless of name tokens; name heuristics would otherwise pick a
-        provider whose base URL was fabricated for the Databricks workspace
-        host and 404 at the vendor.
-    """
-    lower = model.lower()
-    if "claude" in lower and only_family != "openai":
-        return "databricks-anthropic"
-    # A claude-only provider fronts non-Claude-named ids (e.g. moonshot
-    # serving kimi) on its anthropic wire, so they route there too.
-    if only_family == "claude":
-        return "databricks-anthropic"
-    if generic_openai_wire_api is not None:
-        if generic_openai_wire_api == RESPONSES_WIRE_API:
-            return "databricks-openai"
-        return "databricks-completions"
-    if lower.startswith("system.ai."):
-        return (
-            "databricks-openai"
-            if _pi_needs_responses_api(model, wire_apis)
-            else "databricks-mlflow"
-        )
-    if "gpt" in lower:
-        return "databricks-openai" if _pi_needs_responses_api(model, wire_apis) else "databricks"
-    return "databricks-completions"
+    """Select the configured wire before applying model-family heuristics."""
+    validate_model_route(model)
+    if only_family == "claude" or (only_family is None and "claude" in model.lower()):
+        return "triune"
+    if generic_openai_wire_api == RESPONSES_WIRE_API:
+        return "triune-openai"
+    if generic_openai_wire_api not in (None, CHAT_WIRE_API):
+        raise ValueError(f"unsupported Pi OpenAI wire API: {generic_openai_wire_api!r}")
+    return "triune-completions"
 
 
-def _databricks_model_wire_catalog(
-    models: Sequence[model_catalog.ModelEntry],
-) -> dict[str, frozenset[ModelWireAPI]]:
-    """Index UC wire metadata by both system and serving-endpoint aliases."""
-    catalog: dict[str, frozenset[ModelWireAPI]] = {}
-    for model in models:
-        for alias in databricks_model_aliases(model.id):
-            catalog[alias] = model.metadata.wire_apis
-    return catalog
+def _build_models_json(
+    token: str,
+    base_urls: Mapping[str, str],
+    model: str,
+    openai_wire_api: str | None = None,
+) -> _PiModelsConfig:
+    """Register the selected model only on its explicit endpoint."""
+    if not model.strip() or not base_urls or set(base_urls) - {"claude", "openai"}:
+        raise ValueError("Pi requires a model and a configured OpenAI or Anthropic endpoint")
+    if any(not url.strip() for url in base_urls.values()):
+        raise ValueError("Pi gateway endpoints must not be empty")
+    provider_id = _pi_provider_for_model(
+        model,
+        generic_openai_wire_api=openai_wire_api,
+        only_family=_only_configured_family(base_urls),
+    )
+    anthropic = provider_id == "triune"
+    entry = pi_generic_model_json_entry(model)
+    if anthropic:
+        entry = pi_model_with_thinking_defaults(entry)
+    provider: _PiProviderConfig = {
+        "baseUrl": base_urls["claude" if anthropic else "openai"],
+        "apiKey": token,
+        "api": "anthropic-messages" if anthropic else "openai-completions",
+        "authHeader": True,
+        "models": [dict(entry)],
+    }
+    if not anthropic:
+        provider["compat"] = {
+            "supportsDeveloperRole": False,
+            "supportsStore": False,
+            "supportsStrictMode": False,
+        }
+        if openai_wire_api == RESPONSES_WIRE_API:
+            provider["api"] = "openai-responses"
+        else:
+            provider["compat"]["supportsUsageInStreaming"] = False
+    return {"providers": {provider_id: provider}}
 
 
 async def _create_subprocess_exec(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:  # type: ignore[explicit-any]
@@ -1205,12 +905,12 @@ class _PiRpcSession:
         :param env: The COMPLETE subprocess environment. Deliberately
             not merged with ``os.environ`` — the caller builds it from
             the :func:`_clean_pi_env` allowlist so host/server secrets
-            (e.g. ``DATABRICKS_TOKEN``) never leak into the (possibly
+            (e.g. ``AWS_SECRET_ACCESS_KEY``) never leak into the (possibly
             sandboxed) Pi process.
         :param cwd: Working directory for the subprocess, or ``None``
             to inherit the parent's.
         :param model: Pi model selector, e.g.
-            ``"databricks-anthropic/gateway-model-id"``.
+            ``"triune/gateway-model-id"``.
             ``None`` lets Pi pick its default.
         :param system_prompt: Triune's composed instructions. ``None`` skips
             injection in append mode; replace mode requires non-empty text.
@@ -1224,15 +924,7 @@ class _PiRpcSession:
         """
         args = [pi_path, "--mode", "rpc", "--no-session"]
         if model:
-            pi_coding_agent_dir = env.get("PI_CODING_AGENT_DIR")
-            args.extend(
-                [
-                    "--model",
-                    f"databricks/{model}"
-                    if pi_coding_agent_dir is not None and "databricks" in pi_coding_agent_dir
-                    else model,
-                ]
-            )
+            args.extend(["--model", model])
         if thinking:
             args.extend(["--thinking", thinking])
         args.extend(pi_prompt_args(system_prompt, system_prompt_mode))
@@ -1439,7 +1131,7 @@ class PiSubprocessConfig:
 
     :param env: The complete environment for the Pi process — the
         :func:`_clean_pi_env` allowlist base, plus
-        ``PI_CODING_AGENT_DIR`` when Databricks model routing is in use.
+        ``PI_CODING_AGENT_DIR`` when explicit endpoint routing is in use.
     :param tmp_dir: Temp directory that owns any ``models.json`` /
         ``triune_tools.js`` files generated for this subprocess.  The
         caller is responsible for cleaning it up on shutdown.
@@ -2061,9 +1753,6 @@ class PiExecutor(Executor):
         model: str | None = None,
         pi_path: str | None = None,
         gateway: bool = False,
-        databricks_profile: str | None = None,
-        gateway_host: str | None = None,
-        base_url_override: str | None = None,
         base_urls_override: dict[str, str] | None = None,
         openai_wire_api: str | None = None,
         gateway_auth_command: str | None = None,
@@ -2092,33 +1781,10 @@ class PiExecutor(Executor):
         :param pi_path: Absolute path to a ``pi`` CLI binary.  When ``None``
             the executor searches ``PATH``.
         :param gateway: When ``True``, write a ``models.json`` pointing Pi
-            at a vendor-neutral gateway. The Databricks Unity Gateway is one
-            producer of this transport; generic providers are another.
-        :param databricks_profile: Databricks-specific config profile from
-            ``~/.databrickscfg``, e.g. ``"<your-profile>"``.  Only used on the
-            Databricks producer path. ``None`` falls back to
-            ``DATABRICKS_CONFIG_PROFILE`` then the first valid profile.
-        :param gateway_host: Gateway workspace host origin, e.g.
-            ``"https://example.databricks.com"``.  Set from
-            ``HARNESS_PI_GATEWAY_HOST`` (written by the Triune workflow layer).
-            When set, skips profile host lookup.
-        :param base_url_override: Override the workspace host used when
-            building Pi's ``models.json``.  Expected to be the Anthropic
-            gateway URL from ucode state.json (``base_urls.claude``), e.g.
-            ``"https://example.databricks.com/ai-gateway/anthropic"``.
-            The host portion is extracted and used as the base for all
-            Pi provider URLs.  ``None`` falls back to deriving the host from
-            the Databricks profile credentials.
-        :param base_urls_override: ucode-provided Pi gateway URLs keyed by
-            model family, e.g. ``{"claude": "...", "openai": "..."}``.
-        :param openai_wire_api: Configured generic-provider OpenAI wire,
-            ``"responses"`` or ``"chat"``. Databricks ignores this and uses
-            live Unity Catalog metadata.
-        :param gateway_auth_command: Shell command that prints a bearer token,
-            e.g.
-            ``"databricks auth token --host https://example.databricks.com ..."``
-            or ``"printf %s sk-..."``. Set from
-            ``HARNESS_PI_GATEWAY_AUTH_COMMAND``.
+            at the configured model endpoint.
+        :param base_urls_override: Endpoints keyed by "claude" or "openai".
+        :param openai_wire_api: OpenAI protocol, "responses" or "chat".
+        :param gateway_auth_command: Command that prints a bearer token.
         :param gateway_auth_refresh_interval_ms: Token cache lifetime in milliseconds;
             defaults to 15 minutes. Zero resolves credentials on every request.
         :param retry_policy: The spec's ``llm.retry`` budget. Threads
@@ -2162,15 +1828,24 @@ class PiExecutor(Executor):
         self._model_override = model
         self._preserve_model_ids = preserve_model_ids
         self._gateway = gateway
-        self._databricks_profile = databricks_profile
-        self._gateway_host_override = gateway_host.rstrip("/") if gateway_host else None
-        self._base_url_override = base_url_override
-        self._base_urls_override = base_urls_override
+        if model:
+            validate_model_route(model)
+        self._gateway_api_key = os.environ.get("HARNESS_PI_API_KEY") if gateway else None
+        if self._gateway_api_key is not None and (
+            gateway_auth_command is not None or not self._gateway_api_key.strip()
+        ):
+            raise OSError("Pi gateway requires exactly one nonempty API key or auth command")
+        if gateway and (
+            not base_urls_override
+            or not (self._gateway_api_key or gateway_auth_command or "").strip()
+        ):
+            raise OSError("Pi gateway requires an endpoint and an API key or auth command")
+        if not gateway and (base_urls_override or gateway_auth_command or openai_wire_api):
+            raise ValueError("Pi provider settings require gateway mode")
+        self._base_urls_override = base_urls_override or {}
         if openai_wire_api not in (None, RESPONSES_WIRE_API, CHAT_WIRE_API):
             raise ValueError(f"unsupported Pi OpenAI wire API: {openai_wire_api!r}")
         self._openai_wire_api = openai_wire_api
-        self._gateway_model_entries: tuple[model_catalog.ModelEntry, ...] | None = None
-        self._gateway_model_wire_apis: dict[str, frozenset[ModelWireAPI]] | None = None
         self._gateway_auth_command = gateway_auth_command
         interval = (
             int(gateway_auth_refresh_interval_ms)
@@ -2198,9 +1873,7 @@ class PiExecutor(Executor):
         # tools by default; we re-enable just the bridged tool names per
         # turn via ``--tools <comma-list>`` in :meth:`_build_env_and_dir`.
         # The combined effect is: pi's native read/bash/edit/write stay
-        # off (they don't route through Triune policies / history and
-        # can 400 against the Databricks Responses API), and the bridge
-        # extension's tools are explicitly allowlisted.
+        # off because they bypass Triune policies and history.
         from triune.harnesses.pi_native.main import (
             PI_AGENT_SETTLED_MIN_VERSION,
             PI_APPROVE_MIN_VERSION,
@@ -2247,28 +1920,7 @@ class PiExecutor(Executor):
         self._tool_executor: ToolExecutor | None = None
         self._form_elicitation_handler: FormElicitationHandler | None = None
 
-        self._databricks_host = self._gateway_host_override or ""
-        self._databricks_token = ""
-        if gateway:
-            if self._gateway_host_override is not None and gateway_auth_command is None:
-                raise OSError(
-                    "PiExecutor(gateway=True) with a gateway workspace host "
-                    "requires a gateway auth command."
-                )
-            if self._gateway_host_override is None and base_url_override:
-                parsed = _urlparse(base_url_override)
-                self._databricks_host = f"{parsed.scheme}://{parsed.netloc}"
-
-        # True when the gateway transport was derived from a ~/.databrickscfg
-        # profile (no gateway host or base URL supplied directly). Gates the
-        # Databricks default model in :meth:`_resolve_model`; on the ucode /
-        # generic-provider paths the producer resolves a concrete model.
-        self._gateway_uses_databricks_profile = bool(
-            gateway and self._gateway_host_override is None and base_url_override is None
-        )
-        self._gateway_workspace_url = (
-            self._gateway_model_service_workspace_url() if gateway else None
-        )
+        self._gateway_token = ""
 
         # Apply sandbox.
         # ``PI_CODING_AGENT_DIR`` is added per-spawn by
@@ -2382,109 +2034,17 @@ class PiExecutor(Executor):
         return "__default__"
 
     async def _resolve_model(self, config: ExecutorConfig | None) -> str | None:
-        """
-        Determine the model name to pass to Pi.
-
-        ``cfg.model`` (per-request /model override) wins over the spec
-        default (``HARNESS_PI_MODEL`` → ``self._model_override``). On the
-        Databricks-profile gateway path a missing model resolves from the
-        Databricks Claude catalog — Pi's own default may be a direct-provider
-        id the gateway rejects. Elsewhere ``None`` lets Pi pick its own default.
-
-        :param config: Optional :class:`ExecutorConfig` whose ``model``
-            takes precedence when set.
-        :returns: The resolved model string, or ``None`` when both
-            sources are unset off the Databricks-profile gateway path.
-        """
+        """Per-request model overrides take precedence over the configured default."""
         cfg = config or ExecutorConfig()
         model = cfg.model or self._model_override
-        if model is None and self._gateway_uses_databricks_profile:
-            # DATABRICKS-PATCH(pi-live-model-discovery): resolve from the
-            # workspace, not the bundled catalog whose legacy `databricks-` ids
-            # the gateway answers with `501 … Use Unity Catalog model services`.
-            from triune.inner.claude_sdk_executor import _resolve_databricks_claude_model
-
-            model_id = await run_sync_on_thread(
-                _resolve_databricks_claude_model, self._databricks_profile
-            )
-            if not isinstance(model_id, str):
-                raise TypeError("Databricks model resolution returned a non-string model id")
-            return model_id
-        # Strip bracket suffixes (e.g. "[1m]") — context-window hints accepted
-        # by the direct Anthropic API but not by the Databricks Unity Gateway.
+        if model:
+            validate_model_route(model)
+        elif self._gateway:
+            raise ValueError("Pi gateway requires an explicit model")
+        # Strip context hints only for providers without exact model IDs.
         if model and self._gateway and not self._preserve_model_ids:
             model = re.sub(r"\[.*?\]$", "", model)
         return model
-
-    def _generic_openai_wire_api(self) -> str | None:
-        """Return the configured wire only for a non-Databricks gateway."""
-        openai_base_url = (self._base_urls_override or {}).get("openai")
-        if openai_base_url and not _is_databricks_gateway_base_url(openai_base_url):
-            return self._openai_wire_api or CHAT_WIRE_API
-        return None
-
-    def _gateway_model_service_workspace_url(self) -> str | None:
-        """Return the workspace API origin for Databricks catalog discovery."""
-        if self._gateway_uses_databricks_profile:
-            return self._databricks_host
-        candidates = [
-            *(self._base_urls_override or {}).values(),
-            self._base_url_override,
-            self._gateway_host_override,
-        ]
-        for candidate in candidates:
-            if not candidate:
-                continue
-            workspace_url = _databricks_workspace_url_for_gateway(
-                candidate,
-                profile=self._databricks_profile,
-            )
-            if workspace_url is not None:
-                return workspace_url
-        return None
-
-    async def _load_gateway_model_wire_apis(self) -> dict[str, frozenset[ModelWireAPI]]:
-        """Fetch and cache the live Databricks model catalog."""
-        if self._gateway_model_wire_apis is not None:
-            return self._gateway_model_wire_apis
-        if self._gateway:
-            await self._get_gateway_token()
-        workspace_url = self._gateway_workspace_url if self._gateway else None
-        if workspace_url is None:
-            self._gateway_model_entries = ()
-            self._gateway_model_wire_apis = {}
-            return self._gateway_model_wire_apis
-        try:
-            models = await run_sync_on_thread(
-                model_catalog.fetch_databricks_model_service_entries,
-                workspace_url,
-                self._databricks_token,
-            )
-        except Exception:  # catalog outage uses conservative routing
-            logger.warning(
-                "Pi could not fetch Databricks model metadata; "
-                "the picker will show only the selected model",
-                exc_info=True,
-            )
-            self._gateway_model_entries = ()
-            self._gateway_model_wire_apis = {}
-            return self._gateway_model_wire_apis
-        try:
-            metadata_models = await run_sync_on_thread(
-                model_catalog.catalog_model_entries,
-                "databricks",
-            )
-            models = await run_sync_on_thread(
-                enrich_databricks_model_catalog, models, metadata_models
-            )
-        except Exception:  # live availability remains authoritative
-            logger.info(
-                "Pi could not enrich the live Databricks model list with MLflow metadata",
-                exc_info=True,
-            )
-        self._gateway_model_entries = tuple(models)
-        self._gateway_model_wire_apis = _databricks_model_wire_catalog(models)
-        return self._gateway_model_wire_apis
 
     async def _ensure_tool_server(self, tools: list[ToolSpec]) -> int | None:
         """Start the authenticated bridge for tools or gateway credentials."""
@@ -2500,22 +2060,17 @@ class PiExecutor(Executor):
 
     async def _get_gateway_token(self) -> str:
         """Refresh expired credentials under a lock; never fall back after failure."""
+        if self._gateway_api_key is not None:
+            return self._gateway_api_key
         async with self._gateway_auth_lock:
             if time.monotonic() < self._gateway_refresh_after:
-                return self._databricks_token
+                return self._gateway_token
             self._gateway_refresh_after = 0.0
             try:
                 async with asyncio.timeout(_GATEWAY_BRIDGE_TIMEOUT_S):
-                    if self._gateway_host_override is not None:
-                        assert self._gateway_auth_command is not None
-                        token = await _fetch_shell_command_token(self._gateway_auth_command)
-                    else:
-                        creds = await run_sync_on_thread(
-                            _read_databrickscfg, self._databricks_profile
-                        )
-                        token = creds.token if creds is not None else None
-                        if creds is not None and not self._databricks_host:
-                            self._databricks_host = creds.host
+                    if not self._gateway_auth_command:
+                        raise _GatewayAuthError("Missing Pi gateway auth command")
+                    token = await _fetch_shell_command_token(self._gateway_auth_command)
                     if not isinstance(token, str) or not token.strip():
                         raise _GatewayAuthError("Pi gateway authentication returned no token")
             except _GatewayAuthError:
@@ -2524,8 +2079,7 @@ class PiExecutor(Executor):
                 raise _GatewayAuthError("Pi gateway credential refresh timed out") from None
             except Exception:  # noqa: BLE001 — SDK/helper exceptions may contain credentials
                 raise _GatewayAuthError("Pi gateway credential refresh failed") from None
-            self._databricks_token = token
-            self._gateway_workspace_url = self._gateway_model_service_workspace_url()
+            self._gateway_token = token
             self._gateway_refresh_after = time.monotonic() + self._gateway_auth_refresh_interval_s
             return token
 
@@ -2610,10 +2164,6 @@ class PiExecutor(Executor):
                 pathlib.Path(tmp_dir),
                 overlay=self._retry_policy.pi.settings(),
             )
-            from triune.inner.pi_gateway import pi_gateway_extension_args
-
-            assert models_json is not None
-            extra_args.extend(pi_gateway_extension_args(pathlib.Path(tmp_dir), models_json))
 
         # Pi natively supports retry config via ``.pi/settings.json``
         # (see ``RetryPolicy.pi.settings()`` for schema). On the non-gateway
@@ -2776,17 +2326,15 @@ class PiExecutor(Executor):
         ):
             return state.rpc
 
-        wire_catalog = await self._load_gateway_model_wire_apis()
         models_json = None
         if self._gateway:
+            if not effective_model:
+                raise ValueError("Pi gateway requires an explicit model")
             models_json = await run_sync_on_thread(
                 _build_models_json,
-                self._gateway_workspace_url or self._databricks_host,
                 "",  # The session's credential helper is attached when writing models.json.
                 self._base_urls_override,
                 model=effective_model,
-                catalog_models=self._gateway_model_entries or (),
-                model_wire_apis=wire_catalog,
                 openai_wire_api=self._openai_wire_api,
             )
 
@@ -2805,16 +2353,8 @@ class PiExecutor(Executor):
         rpc = _PiRpcSession()
         rpc._tmp_dir = tmp_dir
 
-        # For Databricks models, prefix with the provider name so Pi resolves
-        # the model from our custom provider in models.json.
-        pi_model: str | None
-        if self._gateway and effective_model:
-            provider = _pi_provider_for_model(
-                effective_model,
-                wire_catalog.get(effective_model.lower()),
-                generic_openai_wire_api=self._generic_openai_wire_api(),
-                only_family=_only_configured_family(self._base_urls_override),
-            )
+        if models_json is not None:
+            (provider,) = models_json["providers"]
             pi_model = f"{provider}/{effective_model}"
         else:
             pi_model = effective_model
@@ -2843,17 +2383,13 @@ class PiExecutor(Executor):
         system_prompt: str,
         config: ExecutorConfig | None = None,
     ) -> AsyncIterator[ExecutorEvent]:
-        if self._gateway:
-            try:
-                await self._get_gateway_token()
-            except OSError as exc:
-                yield ExecutorError(message=str(exc), retryable=False)
-                return
         session_key = self._session_key(messages)
-        model = await self._resolve_model(config)
         try:
+            model = await self._resolve_model(config)
             thinking = _pi_thinking_from_config(config)
-        except ValueError as exc:
+            if self._gateway:
+                await self._get_gateway_token()
+        except (ValueError, OSError) as exc:
             yield ExecutorError(message=str(exc), retryable=False)
             return
 

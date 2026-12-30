@@ -204,20 +204,11 @@ struct ConnectView: View {
     isConnecting = true
     message = nil
 
-    Task {
-      do {
-        let normalized = try ServerURL.connectionURL(serverURL)
-        let expanded = await WorkspaceURLExpander.expandIfNeeded(normalized)
-        await MainActor.run {
-          isConnecting = false
-          onConnect(expanded)
-        }
-      } catch {
-        await MainActor.run {
-          isConnecting = false
-          message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
-        }
-      }
+    do {
+      onConnect(try ServerURL.connectionURL(serverURL))
+    } catch {
+      isConnecting = false
+      message = error.localizedDescription
     }
   }
 }

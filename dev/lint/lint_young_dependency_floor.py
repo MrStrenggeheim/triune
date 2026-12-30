@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RULE_NAME = "young-dependency-floor"
 HINT = (
     "A declared floor needs a release younger than the uv cooldown, so mirrors that\n"
-    "embargo young releases (e.g. the Databricks PyPI proxy) cannot install triune.\n"
+    "embargo young releases cannot install triune.\n"
     "Keep the floor below that release and let uv.lock pin it. For an urgent bump\n"
     "(e.g. a security fix), confirm the mirror serves it with\n"
     "`just check-internal-mirror`, then add above the requirement:\n"

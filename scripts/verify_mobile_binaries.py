@@ -38,6 +38,8 @@ PUBLISHER_CONFIG = ROOT / "web/platform-assets/mobile-site.json"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 POLICY = "xml/network_security_config"
 MAX_METADATA = 2 * 1024 * 1024
+# The server supplies the OIDC configuration for the selected connection.
+FIXED_OAUTH = re.compile(r"(?:oauth|oidc)_?(?:client_?(?:id|secret)|redirect_?ur[il])", re.I)
 
 
 class Invalid(ValueError):
@@ -145,8 +147,7 @@ def check_ipa(archive: zipfile.ZipFile, expected_build: str = DEFAULT_BUILD) -> 
                 ),
                 "unexpected iOS transport exception",
             )
-        if key in {"DatabricksOAuthClientID", "DatabricksOAuthRedirectURL"}:
-            require(value == "", "unexpected iOS workspace OAuth default")
+        require(not FIXED_OAUTH.search(key), "unexpected fixed iOS sign-in configuration")
     check_legal(archive, root, flat=True)
     check_site(archive, root)
     return any(
@@ -233,7 +234,7 @@ def check_policy(data: bytes) -> None:
     require(attr == {2: b"cleartextTrafficPermitted", 3: b"false"}, message)
 
 
-def check_android_callback(app: ElementTree.Element) -> None:
+def check_android_callback(app: ElementTree.Element, scheme: str = ANDROID_APP_ID) -> None:
     activity_name = ".OAuthCallbackActivity"
     callbacks = [
         activity
@@ -242,8 +243,19 @@ def check_android_callback(app: ElementTree.Element) -> None:
     ]
     require(len(callbacks) == 1, "expected one Android sign-in callback activity")
     callback = callbacks[0]
+    for component in app:
+        if component is callback or component.tag not in ("activity", "activity-alias"):
+            continue
+        require(
+            not component.get(ANDROID + "name", "").endswith("CallbackActivity")
+            and not component.findall(
+                f"intent-filter/category[@{ANDROID}name='android.intent.category.BROWSABLE']"
+            )
+            and not component.findall(f"intent-filter/data[@{ANDROID}scheme]"),
+            "unexpected secondary Android callback",
+        )
     filters = callback.findall("intent-filter")
-    message = "unexpected Android sign-in callback registration"
+    message = "unexpected Android sign-in callback registration (VIEW, DEFAULT, BROWSABLE)"
     require(
         callback.get(ANDROID + "exported") == "true"
         and callback.get(ANDROID + "enabled", "true") == "true"
@@ -257,7 +269,7 @@ def check_android_callback(app: ElementTree.Element) -> None:
         and {category.get(ANDROID + "name") for category in intent.findall("category")}
         == {"android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"}
         and [entry.attrib for entry in intent.findall("data")]
-        == [{ANDROID + "scheme": ANDROID_APP_ID, ANDROID + "sspPrefix": "/oauth/callback"}],
+        == [{ANDROID + "scheme": scheme, ANDROID + "sspPrefix": "/oauth/callback"}],
         message,
     )
 
@@ -273,9 +285,6 @@ def check_manifest(data: bytes, expected_build: str = DEFAULT_BUILD) -> str:
     app = apps[0]
     for key in ("debuggable", "testOnly", "usesCleartextTraffic"):
         require(app.get(ANDROID + key, "false") == "false", f"unexpected Android {key}")
-    for activity in app.findall("activity"):
-        if activity.get(ANDROID + "name", "").endswith(".WorkspaceCallbackActivity"):
-            require(activity.get(ANDROID + "enabled") == "false", "workspace receiver enabled")
     check_android_callback(app)
     reference = app.get(ANDROID + "networkSecurityConfig", "")
     require(

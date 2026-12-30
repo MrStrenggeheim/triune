@@ -348,9 +348,9 @@ const DISABLED_QUERY_RESULT = {
 const CLAUDE_MODEL_OPTIONS_RESULT = {
   ...SUCCESS_QUERY_STATE,
   data: [
-    { id: "opus", model: "system.ai.claude-opus-4-8[1m]", displayName: "Opus 4.8" },
-    { id: "sonnet", model: "system.ai.claude-sonnet-4-6[1m]", displayName: "Sonnet 4.6" },
-    { id: "haiku", model: "system.ai.claude-haiku-4-5", displayName: "Haiku 4.5" },
+    { id: "opus", model: "team.claude-opus-4-8[1m]", displayName: "Opus 4.8" },
+    { id: "sonnet", model: "team.claude-sonnet-4-6[1m]", displayName: "Sonnet 4.6" },
+    { id: "haiku", model: "team.claude-haiku-4-5", displayName: "Haiku 4.5" },
   ],
 };
 // Devin's catalog carries per-model effort rungs, which the effort picker derives
@@ -386,7 +386,7 @@ const CODEX_MODEL_OPTIONS_RESULT = {
   ...SUCCESS_QUERY_STATE,
   data: [
     {
-      id: "databricks-gpt-5-5",
+      id: "gpt-5-5",
       displayName: "GPT-5.5",
       isDefault: true,
       // Codex's catalog advertises a per-model effort ladder; the config
@@ -398,7 +398,7 @@ const CODEX_MODEL_OPTIONS_RESULT = {
       ],
     },
     {
-      id: "databricks-gpt-5-6",
+      id: "gpt-5-6",
       displayName: "GPT-5.6",
       // A deliberately different ladder so tests can observe the row follow
       // the drafted model (xhigh only here; low only on 5.5).
@@ -1403,10 +1403,7 @@ function renderLanding(
     public_sharing_enabled: true,
     server_version: null,
     smart_routing_enabled: false,
-    // Default stub: the external AI-Gateway router alone, which is the world the
-    // gateway-gating cases below were written against (off-gateway family → no
-    // routing). Cases that exercise the built-in judge pass the field
-    // explicitly.
+    // Tests for the built-in judge supply their own routing sources.
     smart_routing_sources: { external: infoOverrides.smart_routing_enabled === true, oss: false },
     features: { harness_install: infoOverrides.harness_install_enabled === true },
     harness_install_enabled: false,
@@ -1446,9 +1443,9 @@ describe("prompt URL handoff", () => {
 
   it("prefills prompt without starting a session", () => {
     const prompt = 'src/example.ts\nExplain a + b & fix "λ" <script> as plain text';
-    renderLanding({}, `/?${new URLSearchParams({ prompt, o: "123" })}#composer`);
+    renderLanding({}, `/?${new URLSearchParams({ prompt, view: "123" })}#composer`);
     expect(screen.getByTestId("new-chat-landing-input")).toHaveValue(prompt);
-    expect(screen.getByTestId("landing-location")).toHaveTextContent("/?o=123#composer");
+    expect(screen.getByTestId("landing-location")).toHaveTextContent("/?view=123#composer");
     expect(authenticatedFetchMock).not.toHaveBeenCalled();
   });
 
@@ -1511,10 +1508,10 @@ describe("prompt URL handoff", () => {
 
   // TRIUNE-FULL-AUDIT-8e69d21fe92916
   it.skip("preserves a deployment prefix and project context", () => {
-    renderLanding({}, "/triune/?project=docs&prompt=Review+this&o=123#composer");
+    renderLanding({}, "/triune/?project=docs&prompt=Review+this&view=123#composer");
     expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("Review this");
     expect(screen.getByTestId("landing-location")).toHaveTextContent(
-      "/triune/?project=docs&o=123#composer",
+      "/triune/?project=docs&view=123#composer",
     );
   });
 });
@@ -1575,9 +1572,10 @@ describe("model picker hotkey", () => {
 
     fireEvent.keyDown(input, { code: "KeyM", ctrlKey: true, altKey: true });
     expect(screen.getByTestId("new-chat-landing-agent-model-value")).toHaveTextContent("GPT-5.6");
-    expect(
-      await screen.findByTestId("new-chat-landing-agent-model-databricks-gpt-5-6"),
-    ).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByTestId("new-chat-landing-agent-model-gpt-5-6")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     for (const effort of ["Medium", "High", "xHigh"]) {
       fireEvent.keyDown(input, { code: "KeyE", ctrlKey: true, altKey: true });
       expect(screen.getByTestId("new-chat-landing-agent-effort-value")).toHaveTextContent(effort);
@@ -1597,7 +1595,7 @@ describe("model picker hotkey", () => {
     await act(async () => fireEvent.submit(screen.getByTestId("new-chat-landing-composer")));
     expect((await readCreateBody()).body).toMatchObject({
       agent_id: "a2",
-      model_override: "databricks-gpt-5-6",
+      model_override: "gpt-5-6",
       reasoning_effort: "medium",
     });
   });
@@ -1812,7 +1810,7 @@ describe("NewChatLandingScreen initial picker loading", () => {
       { id: "opus", displayName: "Opus 4.8", isDefault: true },
       {
         id: "fable",
-        model: "system.ai.claude-fable-5-1[1m]",
+        model: "team.claude-fable-5-1[1m]",
         displayName: "Fable 5.1 (1M context)",
       },
     ],
@@ -2615,7 +2613,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
 
       if (switchAgent) selectAgent("a2");
       openAgentModels("a2");
-      fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-6"));
+      fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-6"));
       fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-xhigh"));
       closeMenu();
       pickPermissionOption("bypass");
@@ -2638,7 +2636,7 @@ describe("NewChatLandingScreen cached picker preview", () => {
       fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
       const { body } = await readCreateBody();
       expect(body).toMatchObject({
-        model_override: "databricks-gpt-5-6",
+        model_override: "gpt-5-6",
         reasoning_effort: "xhigh",
         labels: { "triune.codex_native.bypass_sandbox": "1" },
       });
@@ -4037,7 +4035,7 @@ describe("NewChatLandingScreen", () => {
   // TRIUNE-FULL-AUDIT-e3a895a8a266c1
   it.skip("uses the host's advertised display name in the landing picker", () => {
     mockClaudeModels([
-      { id: "opus", model: "system.ai.claude-opus-4-6", displayName: "Opus", isDefault: true },
+      { id: "opus", model: "team.claude-opus-4-6", displayName: "Opus", isDefault: true },
     ]);
     renderLanding();
     const picker = screen.getByTestId("new-chat-landing-agent-select");
@@ -4047,7 +4045,7 @@ describe("NewChatLandingScreen", () => {
     expect(screen.getByTestId("new-chat-landing-agent-models")).toHaveTextContent("Opus");
     expect(screen.getByTestId("new-chat-landing-agent-model-opus")).toHaveAttribute(
       "title",
-      "system.ai.claude-opus-4-6",
+      "team.claude-opus-4-6",
     );
   });
 
@@ -4055,7 +4053,7 @@ describe("NewChatLandingScreen", () => {
   it.skip.each([true, false])(
     "honors the catalog display name without changing selection semantics (default=%s)",
     (isDefault) => {
-      const modelId = "system.ai.claude-opus-5";
+      const modelId = "team.claude-opus-5";
       if (!isDefault)
         localStorage.setItem(
           HARNESS_OPTIONS_KEY,
@@ -4064,7 +4062,7 @@ describe("NewChatLandingScreen", () => {
       mockClaudeModels([
         {
           id: "opus",
-          model: "system.ai.claude-opus-4-8[1m]",
+          model: "team.claude-opus-4-8[1m]",
           displayName: "Opus 4.8 (1M context)",
           isDefault: !isDefault,
         },
@@ -4073,7 +4071,7 @@ describe("NewChatLandingScreen", () => {
       renderLanding();
       const picker = screen.getByTestId("new-chat-landing-agent-select");
       expect(picker).toHaveTextContent("Preferred team model");
-      expect(picker).not.toHaveTextContent("system.ai");
+      expect(picker).not.toHaveTextContent("team.");
       expect(picker).not.toHaveTextContent("Opus 4.8");
       fireEvent.pointerDown(picker, { button: 0 });
       fireEvent.click(getAgentRow("a1"));
@@ -4087,11 +4085,11 @@ describe("NewChatLandingScreen", () => {
     mockClaudeModels([
       {
         id: "opus",
-        model: "system.ai.claude-opus-4-8[1m]",
+        model: "team.claude-opus-4-8[1m]",
         displayName: "Opus 4.8",
         isDefault: true,
       },
-      { id: "sonnet", model: "system.ai.claude-sonnet-4-6[1m]", displayName: "Sonnet 4.6" },
+      { id: "sonnet", model: "team.claude-sonnet-4-6[1m]", displayName: "Sonnet 4.6" },
     ]);
     renderLanding();
 
@@ -4303,7 +4301,7 @@ describe("NewChatLandingScreen", () => {
     );
     expect(screen.getByTestId("new-chat-landing-agent-effort-value")).toHaveTextContent("High");
 
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-6"));
+    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-6"));
     expect(screen.queryByTestId("new-chat-landing-agent-effort-low")).toBeNull();
     expect(screen.getByTestId("new-chat-landing-agent-effort-xhigh")).toBeTruthy();
     expect(screen.getByTestId("new-chat-landing-agent-effort-high")).toHaveAttribute(
@@ -4313,7 +4311,7 @@ describe("NewChatLandingScreen", () => {
     closeMenu();
     const { body } = await submitAndReadBody();
     expect(body.reasoning_effort).toBe("high");
-    expect(body.model_override).toBe("databricks-gpt-5-6");
+    expect(body.model_override).toBe("gpt-5-6");
   });
 
   it.each(["priority", "default", undefined])(
@@ -4338,9 +4336,9 @@ describe("NewChatLandingScreen", () => {
       fireEvent.click(fast);
       if (tier === "default") fireEvent.click(screen.getByText("Standard"));
       if (!tier) {
-        fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-6"));
+        fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-6"));
         expect(screen.queryByTestId("codex-service-tier-fast")).toBeNull();
-        fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-5"));
+        fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-5"));
       }
       closeMenu();
       const { body } = await submitAndReadBody();
@@ -4400,10 +4398,10 @@ describe("NewChatLandingScreen", () => {
     renderLanding();
     openHarnessList();
     fireEvent.click(getAgentRow("a2"));
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-6"));
+    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-6"));
     fireEvent.click(screen.getByTestId("new-chat-landing-agent-effort-xhigh"));
     expect(screen.getByTestId("new-chat-landing-agent-effort-value")).toHaveTextContent("xHigh");
-    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-5"));
+    fireEvent.click(screen.getByTestId("new-chat-landing-agent-model-gpt-5-5"));
     expect(screen.getByTestId("new-chat-landing-agent-effort-default")).toHaveAttribute(
       "aria-checked",
       "true",
@@ -4747,7 +4745,7 @@ describe("NewChatLandingScreen", () => {
     mockClaudeModels([
       {
         id: "long",
-        model: "system.ai.claude-extraordinarily-long-model-name[1m]",
+        model: "team.claude-extraordinarily-long-model-name[1m]",
         displayName: "Extraordinarily Long Claude Model Name",
         isDefault: true,
       },
@@ -5023,8 +5021,8 @@ describe("NewChatLandingScreen", () => {
     expect(picker).not.toHaveTextContent("Models unavailable");
 
     openAgentModels("a2");
-    expect(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-5")).toBeVisible();
-    expect(screen.getByTestId("new-chat-landing-agent-model-databricks-gpt-5-6")).toBeVisible();
+    expect(screen.getByTestId("new-chat-landing-agent-model-gpt-5-5")).toBeVisible();
+    expect(screen.getByTestId("new-chat-landing-agent-model-gpt-5-6")).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-aa402ae17b679f
@@ -5112,15 +5110,15 @@ describe("NewChatLandingScreen", () => {
             ...SUCCESS_QUERY_STATE,
             data: [
               {
-                id: "triune/system.ai.claude-opus-5",
-                model: "triune/system.ai.claude-opus-5",
-                displayName: "system.ai.claude-opus-5",
+                id: "triune/team.claude-opus-5",
+                model: "triune/team.claude-opus-5",
+                displayName: "team.claude-opus-5",
                 isDefault: false,
               },
               {
-                id: "triune-openai/system.ai.gpt-5-5-pro",
-                model: "triune-openai/system.ai.gpt-5-5-pro",
-                displayName: "system.ai.gpt-5-5-pro",
+                id: "triune-openai/team.gpt-5-5-pro",
+                model: "triune-openai/team.gpt-5-5-pro",
+                displayName: "team.gpt-5-5-pro",
                 isDefault: true,
               },
             ],
@@ -5131,7 +5129,7 @@ describe("NewChatLandingScreen", () => {
     selectAgent("a4");
 
     const picker = screen.getByTestId("new-chat-landing-agent-select");
-    expect(picker).toHaveAccessibleName("Pi, Model gpt-5-5-pro");
+    expect(picker).toHaveAccessibleName("Pi, Model team.gpt-5-5-pro");
     expect(within(picker).getByTestId("new-chat-landing-agent-model-value")).toHaveTextContent(
       "gpt-5-5-pro",
     );
@@ -5952,7 +5950,7 @@ describe("NewChatLandingScreen", () => {
     await waitFor(() => expect(authenticatedFetchMock).toHaveBeenCalledTimes(1));
     const [, init] = authenticatedFetchMock.mock.calls[0];
     const body = JSON.parse((init as RequestInit).body as string) as Record<string, unknown>;
-    expect(body.model_override).toBe("databricks-gpt-5-6");
+    expect(body.model_override).toBe("gpt-5-6");
     expect(body.reasoning_effort).toBeUndefined();
     expect(useHostModelOptionsMock).toHaveBeenCalledWith(
       "host_1",
@@ -7665,25 +7663,6 @@ describe("NewChatLandingScreen", () => {
     ).toBeNull();
   });
 
-  it("shows host-provided git credentials tooltip content in the sandbox repo popover", async () => {
-    setTriuneHostConfig({
-      docsLinks: { databricksGitCredentials: "Use Databricks Git credentials before cloning." },
-    });
-    renderLanding({ managed_sandboxes_enabled: true });
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("new-chat-landing-workspace-chip").getAttribute("aria-label"),
-      ).toContain("New Sandbox"),
-    );
-    fireEvent.click(screen.getByTestId("new-chat-landing-repo-chip"));
-    const helpButton = screen.getByLabelText("How to set up Databricks git credentials");
-    expect(helpButton).toBeTruthy();
-    await userEvent.hover(helpButton);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Use Databricks Git credentials before cloning.",
-    );
-  });
-
   // TRIUNE-FULL-AUDIT-35408db5db1cc9
   it.skip("gates the add-repository button on a valid URL; submit stays enabled", async () => {
     renderLanding({ managed_sandboxes_enabled: true });
@@ -8850,8 +8829,8 @@ describe("NewChatLandingScreen agent picker + Edit settings", () => {
   });
 
   // TRIUNE-FULL-AUDIT-5bd0af206e797e
-  it.skip("hides Codex's transport namespace in the new-session model label", () => {
-    const wireModel = "system.ai.gpt-6-astra";
+  it.skip("preserves Codex's transport namespace in the new-session model label", () => {
+    const wireModel = "team.gpt-6-astra";
     useHostModelOptionsMock.mockImplementation(
       (_hostId, harness) =>
         (harness === "codex-native"
@@ -8874,10 +8853,9 @@ describe("NewChatLandingScreen agent picker + Edit settings", () => {
     selectAgent("a2");
 
     const picker = screen.getByTestId("new-chat-landing-agent-select");
-    expect(picker).toHaveAccessibleName("Codex, Model gpt-6-astra");
-    expect(picker).not.toHaveTextContent("system.ai");
+    expect(picker).toHaveAccessibleName(`Codex, Model ${wireModel}`);
     openAgentModels("a2");
-    expect(screen.getByRole("menuitemcheckbox", { name: "gpt-6-astra" })).toBeVisible();
+    expect(screen.getByRole("menuitemcheckbox", { name: wireModel })).toBeVisible();
   });
 
   // TRIUNE-FULL-AUDIT-d897d79eb61eac
@@ -9276,49 +9254,13 @@ describe("NewChatLandingScreen smart routing", () => {
     expect(screen.queryByRole("menuitem", { name: "Smart Routing" })).toBeNull();
   });
 
-  // Per-family gateway gating: the apply layer rewrites the model through the
-  // workspace Unity Gateway, so a family the host doesn't back there can't be
-  // routed — and each dialog gates on its OWN family only.
-  // TRIUNE-FULL-AUDIT-7cf3306c1ec01b
-  it.skip.each([
-    ["Claude Code", "a1", { "claude-native": false }, false],
-    ["Claude Code", "a1", { "claude-native": true }, true],
-    ["Claude Code", "a1", { "codex-native": false }, true],
-    ["Codex", "a2", { "codex-native": false }, false],
-    ["Codex", "a2", { "codex-native": true }, true],
-    ["Codex", "a2", { "claude-native": false }, true],
-  ] as const)(
-    "%s Model dropdown with gateway_inference %j offers Smart Routing: %s",
-    (_label, agentId, gateway, offered) => {
-      mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-      renderLanding({ smart_routing_enabled: true });
-      openAgentModels(agentId);
-      if (offered) {
-        expect(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" })).toBeTruthy();
-      } else {
-        // The row stays — it still names the harness's own models — but the
-        // routing sentinel is gone.
-        expect(screen.queryByRole("menuitemcheckbox", { name: "Smart Routing" })).toBeNull();
-        expect(
-          screen.getByRole("menuitemcheckbox", {
-            name: agentId === "a2" ? "GPT-5.6" : "Opus 4.8",
-          }),
-        ).toBeTruthy();
-      }
-    },
-  );
-
-  // The gateway only gates the EXTERNAL router. With the built-in judge
-  // configured it answers for the off-gateway family instead, so the option the
-  // cases above hid comes back.
   // TRIUNE-AUDIT-20261203-174
   it.skip.each([
-    ["Claude Code", "a1", { "claude-native": false }],
-    ["Codex", "a2", { "codex-native": false }],
+    ["Claude Code", "a1"],
+    ["Codex", "a2"],
   ] as const)(
-    "%s Model dropdown offers Smart Routing off the gateway when the built-in judge can answer",
-    (_label, agentId, gateway) => {
-      mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
+    "%s Model dropdown offers Smart Routing when both sources are available",
+    (_label, agentId) => {
       renderLanding({
         smart_routing_enabled: true,
         smart_routing_sources: { external: true, oss: true },
@@ -9328,14 +9270,8 @@ describe("NewChatLandingScreen smart routing", () => {
     },
   );
 
-  // No external router at all: the judge alone still routes both families,
-  // gateway backing or not.
   // TRIUNE-FULL-AUDIT-7977c22d8ac09d
-  it.skip.each([
-    ["a family the host keeps off the gateway", { "claude-native": false }],
-    ["a host that reports nothing", undefined],
-  ] as const)("offers Smart Routing from the built-in judge alone with %s", (_case, gateway) => {
-    mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
+  it.skip("offers Smart Routing from the built-in judge alone", () => {
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: false, oss: true },
@@ -9344,16 +9280,8 @@ describe("NewChatLandingScreen smart routing", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" })).toBeTruthy();
   });
 
-  // Neither source can answer, so the option goes even on a gateway-backed
-  // host — the row follows the sources, not the gateway map.
   // TRIUNE-FULL-AUDIT-8600bbb630da28
   it.skip("offers no Smart Routing when the server reports neither source", () => {
-    mockHosts([
-      {
-        ...host("online"),
-        gateway_inference: { "claude-native": true, "codex-native": true },
-      } as Host,
-    ]);
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: false, oss: false },
@@ -9363,8 +9291,7 @@ describe("NewChatLandingScreen smart routing", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Opus 4.8" })).toBeTruthy();
   });
 
-  it("offers Smart Routing on a host that reports no gateway_inference at all", () => {
-    // Older host / server: unknown must not gate the option away.
+  it("offers Smart Routing when the server enables routing", () => {
     renderLanding({ smart_routing_enabled: true });
     openAgentModels("a1");
     expect(screen.getByRole("menuitemcheckbox", { name: "Smart Routing" })).toBeTruthy();
@@ -9579,7 +9506,7 @@ describe("NewChatLandingScreen smart routing", () => {
     // already-model-pinned server-side — routing then never runs.
     localStorage.setItem(
       HARNESS_OPTIONS_KEY,
-      JSON.stringify({ "codex-native": { model: "databricks-gpt-5-5", effort: "high" } }),
+      JSON.stringify({ "codex-native": { model: "gpt-5-5", effort: "high" } }),
     );
     authenticatedFetchMock.mockResolvedValue({
       ok: true,
@@ -9627,7 +9554,7 @@ describe("NewChatLandingScreen smart routing", () => {
       expect(screen.getByTestId("new-chat-landing-workspace-chip").textContent).toContain("repo"),
     );
     useHostModelOptionsMock.mockReturnValue({
-      data: [{ id: "opus", model: "system.ai.claude-opus-4-8[1m]", displayName: "Opus 4.8" }],
+      data: [{ id: "opus", model: "team.claude-opus-4-8[1m]", displayName: "Opus 4.8" }],
       isLoading: false,
       isError: false,
     } as unknown as ReturnType<typeof useHostModelOptions>);
@@ -9847,83 +9774,18 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
     expect(screen.getByTestId(SMART_ROUTING_ROW)).toBeTruthy();
   });
 
-  // The five-arm menu needs both families on the workspace Unity Gateway, so
-  // either one the host doesn't back takes the whole row away.
-  // TRIUNE-FULL-AUDIT-bfa790c438c0ba
-  it.skip.each([
-    ["codex isn't gateway-backed", { "claude-native": true, "codex-native": false }],
-    ["claude isn't gateway-backed", { "claude-native": false, "codex-native": true }],
-    ["neither is gateway-backed", { "claude-native": false, "codex-native": false }],
-  ])("hides the row and its separator when %s", (_case, gateway) => {
-    mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-    renderLanding({ smart_routing_enabled: true });
+  // TRIUNE-FULL-AUDIT-af1de7bcb7220d
+  it.skip("hides the row and its separator on a judge-only server", () => {
+    renderLanding({
+      smart_routing_enabled: true,
+      smart_routing_sources: { external: false, oss: true },
+    });
     openPicker();
     expectSmartRoutingHidden();
   });
 
-  // TRIUNE-FULL-AUDIT-3b5c11851414aa
-  it.skip.each([
-    ["both families gateway-backed", { "claude-native": true, "codex-native": true }],
-    ["the host reports nothing", undefined],
-    ["the host reports another family only", { "claude-sdk": false }],
-  ])("shows the row when %s", (_case, gateway) => {
-    mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-    renderLanding({ smart_routing_enabled: true });
-    openPicker();
-    expect(screen.getByTestId(SMART_ROUTING_ROW)).toBeTruthy();
-  });
-
-  // The row launches a native pane whose harness the EXTERNAL router picks, so
-  // the built-in judge cannot stand in for an off-gateway arm the way it does
-  // for a per-harness model pick.
-  // TRIUNE-FULL-AUDIT-e25412a8b4e79a
-  it.skip.each([
-    ["codex isn't gateway-backed", { "claude-native": true, "codex-native": false }],
-    ["claude isn't gateway-backed", { "claude-native": false, "codex-native": true }],
-    ["neither is gateway-backed", { "claude-native": false, "codex-native": false }],
-  ] as const)(
-    "hides the row and its separator when the judge is configured and %s",
-    (_case, gateway) => {
-      mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-      renderLanding({
-        smart_routing_enabled: true,
-        smart_routing_sources: { external: true, oss: true },
-      });
-      openPicker();
-      expectSmartRoutingHidden();
-    },
-  );
-
-  // The judge-only deployment: no external router, so the pane's harness pick
-  // has nobody to make it. Gateway backing is beside the point.
-  // TRIUNE-FULL-AUDIT-af1de7bcb7220d
-  it.skip.each([
-    ["both families gateway-backed", { "claude-native": true, "codex-native": true }],
-    ["the host reports nothing", undefined],
-  ] as const)(
-    "hides the row and its separator on a judge-only server with %s",
-    (_case, gateway) => {
-      mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-      renderLanding({
-        smart_routing_enabled: true,
-        smart_routing_sources: { external: false, oss: true },
-      });
-      openPicker();
-      expectSmartRoutingHidden();
-    },
-  );
-
-  // Both sources, both arms on the gateway: the one shape that keeps the row —
-  // and the shape a legacy server (no `smart_routing_sources`, just
-  // `smart_routing_enabled: true`) resolves to, so it loses nothing.
   // TRIUNE-FULL-AUDIT-d012cb51b7465a
   it.skip("shows the row when the external router is configured alongside the judge", () => {
-    mockHosts([
-      {
-        ...host("online"),
-        gateway_inference: { "claude-native": true, "codex-native": true },
-      } as Host,
-    ]);
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: true, oss: true },
@@ -9935,45 +9797,12 @@ describe("NewChatLandingScreen Smart Routing harness row", () => {
   // Neither source: the row goes, same as judge-only.
   // TRIUNE-FULL-AUDIT-1c2cc5d18bebb7
   it.skip("hides the row and its separator when the server reports neither source", () => {
-    mockHosts([
-      {
-        ...host("online"),
-        gateway_inference: { "claude-native": true, "codex-native": true },
-      } as Host,
-    ]);
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: false, oss: false },
     });
     openPicker();
     expectSmartRoutingHidden();
-  });
-
-  // TRIUNE-FULL-AUDIT-f4552a5e0c6b23
-  it.skip("announces the gateway as the cause when a host switch takes the row away", async () => {
-    mockHosts([
-      { ...host("online", 1), gateway_inference: { "claude-native": true, "codex-native": true } },
-      { ...host("online", 2), gateway_inference: { "claude-native": true, "codex-native": false } },
-    ] as Host[]);
-    renderLanding({ smart_routing_enabled: true });
-    selectSmartRoutingHarness();
-    expect(screen.queryByTestId("new-chat-landing-smart-routing-dropped")).toBeNull();
-
-    fireEvent.pointerDown(screen.getByTestId("new-chat-landing-host-chip"), { button: 0 });
-    const target = screen
-      .getAllByText("machine-2")
-      .find((el) => el.closest('[role="menuitem"]') !== null);
-    fireEvent.click(target!);
-    await waitFor(() =>
-      expect(screen.getByTestId("new-chat-landing-host-chip").getAttribute("aria-label")).toContain(
-        "machine-2",
-      ),
-    );
-
-    const notice = await screen.findByTestId("new-chat-landing-smart-routing-dropped");
-    expect(notice.textContent).toContain(
-      "needs Codex running on the workspace Unity Gateway on machine-2",
-    );
   });
 
   // TRIUNE-FULL-AUDIT-72f9e5fc3d3205
@@ -10485,69 +10314,30 @@ describe("NewChatLandingScreen bundle-agent Smart Routing", () => {
     expect(screen.getByTestId("new-chat-landing-harness-codex")).toBeTruthy();
   });
 
-  // The fully-auto brain routes across the same two arms as the top-level
-  // row, so it needs both on the workspace Unity Gateway — a codex pane running
-  // off a personal subscription cannot run a routed pick.
-  // TRIUNE-FULL-AUDIT-332def5f263f10
-  it.skip.each([
-    ["codex isn't gateway-backed", { "claude-native": true, "codex-native": false }],
-    ["claude isn't gateway-backed", { "claude-native": false, "codex-native": true }],
-  ])("offers no Smart Routing brain when %s", (_case, gateway) => {
-    mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-    renderLanding({ smart_routing_enabled: true });
-    openAgentConfig("ag_debby");
-    openSelect("new-chat-landing-config-harness");
-    expect(screen.queryByTestId("new-chat-landing-harness-auto")).toBeNull();
-    // The explicit brains stay — only the routed option needs the gateway.
-    expect(screen.getByTestId("new-chat-landing-harness-codex")).toBeTruthy();
-    expect(screen.getByTestId("new-chat-landing-harness-claude-sdk")).toBeTruthy();
-  });
-
   // TRIUNE-FULL-AUDIT-785824d8c1f2be
-  it.skip("keeps the Smart Routing brain when both arms are gateway-backed", () => {
-    mockHosts([
-      {
-        ...host("online"),
-        gateway_inference: { "claude-native": true, "codex-native": true },
-      } as Host,
-    ]);
-    renderLanding({ smart_routing_enabled: true });
+  it.skip("keeps the Smart Routing brain with an external router", () => {
+    renderLanding({
+      smart_routing_enabled: true,
+      smart_routing_sources: { external: true, oss: false },
+    });
     openAgentConfig("ag_debby");
     openSelect("new-chat-landing-config-harness");
     expect(screen.getByTestId("new-chat-landing-harness-auto")).toBeTruthy();
   });
 
-  // The split-credential states — one family on the workspace gateway, the other
-  // on a personal subscription. The external router can't reach the off-gateway
-  // arm, but the built-in judge can, so the fully-auto brain survives both.
   // TRIUNE-FULL-AUDIT-90e8c8b3978de4
-  it.skip.each([
-    ["codex is off the gateway", { "claude-native": true, "codex-native": false }],
-    ["claude is off the gateway", { "claude-native": false, "codex-native": true }],
-  ])(
-    "keeps the Smart Routing brain when %s and the built-in judge can answer",
-    (_case, gateway) => {
-      mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
-      renderLanding({
-        smart_routing_enabled: true,
-        smart_routing_sources: { external: true, oss: true },
-      });
-      openAgentConfig("ag_debby");
-      openSelect("new-chat-landing-config-harness");
-      expect(screen.getByTestId("new-chat-landing-harness-auto")).toBeTruthy();
-    },
-  );
+  it.skip("keeps the Smart Routing brain when both sources are configured", () => {
+    renderLanding({
+      smart_routing_enabled: true,
+      smart_routing_sources: { external: true, oss: true },
+    });
+    openAgentConfig("ag_debby");
+    openSelect("new-chat-landing-config-harness");
+    expect(screen.getByTestId("new-chat-landing-harness-auto")).toBeTruthy();
+  });
 
-  // The judge-only deployment. A bundle agent's routed brain runs the judge's
-  // harness pick, so this surface must NOT follow the native-pane row off a
-  // server with no external router — whatever the gateway map says.
   // TRIUNE-FULL-AUDIT-0805a181ca614e
-  it.skip.each([
-    ["both arms gateway-backed", { "claude-native": true, "codex-native": true }],
-    ["neither arm gateway-backed", { "claude-native": false, "codex-native": false }],
-    ["the host reports nothing", undefined],
-  ])("keeps the Smart Routing brain on a judge-only server with %s", (_case, gateway) => {
-    mockHosts([{ ...host("online"), gateway_inference: gateway } as Host]);
+  it.skip("keeps the Smart Routing brain on a judge-only server", () => {
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: false, oss: true },
@@ -10557,16 +10347,8 @@ describe("NewChatLandingScreen bundle-agent Smart Routing", () => {
     expect(screen.getByTestId("new-chat-landing-harness-auto")).toBeTruthy();
   });
 
-  // Sources decide, not the gateway map: with neither router configured the
-  // fully-auto brain goes even on a fully gateway-backed host.
   // TRIUNE-FULL-AUDIT-0f058b1b2b456a
   it.skip("offers no Smart Routing brain when the server reports neither source", () => {
-    mockHosts([
-      {
-        ...host("online"),
-        gateway_inference: { "claude-native": true, "codex-native": true },
-      } as Host,
-    ]);
     renderLanding({
       smart_routing_enabled: true,
       smart_routing_sources: { external: false, oss: false },
@@ -11054,24 +10836,6 @@ describe("managed sandbox inference models", () => {
     fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "start" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Gateway unavailable");
     expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
-    expect(screen.queryByTestId("sandbox-catalog-error-integrations-link")).toBeNull();
-  });
-
-  it("offers Integrations when Unity requires an account connection", () => {
-    preview({
-      ...catalog,
-      models: [],
-      status: "unavailable",
-      error: "Connect Databricks before using this harness's Unity Gateway provider.",
-    });
-    renderConfiguredSandbox({ managed_sandboxes_enabled: true, sandbox_provider: "agent_sandbox" });
-    fireEvent.change(screen.getByTestId("new-chat-landing-input"), { target: { value: "start" } });
-    expect(screen.getByRole("alert")).toHaveTextContent("Connect Databricks");
-    expect(screen.getByTestId("sandbox-catalog-error-integrations-link")).toHaveTextContent(
-      "Go to Integrations",
-    );
-    expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
-    expect(authenticatedFetchMock).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-9c29f5bb9ceb0d
@@ -11101,7 +10865,7 @@ describe("managed sandbox gateway preview", () => {
   beforeEach(setupLandingMocks);
 
   const astra = {
-    id: "system.ai.gpt-6-astra",
+    id: "team.gpt-6-astra",
     displayName: "Astra 6",
     supportedReasoningEfforts: ["low", "medium", "high", "max"].map((reasoningEffort) => ({
       reasoningEffort,
@@ -11116,7 +10880,7 @@ describe("managed sandbox gateway preview", () => {
     default_model: null,
   };
   const claude = {
-    id: "system.ai.claude-opus-4-8",
+    id: "team.claude-opus-4-8",
     displayName: "Gateway Opus",
     supportedReasoningEfforts: [{ reasoningEffort: "high" }],
   };
@@ -11465,7 +11229,7 @@ describe("managed sandbox gateway preview", () => {
   // TRIUNE-FULL-AUDIT-38e1fe745e4cab
   it.skip("drops an effort unsupported by the newly selected model", async () => {
     const glm = {
-      id: "system.ai.glm-5-2",
+      id: "team.glm-5-2",
       displayName: "Gateway GLM",
       supportedReasoningEfforts: [{ reasoningEffort: "high" }],
     };

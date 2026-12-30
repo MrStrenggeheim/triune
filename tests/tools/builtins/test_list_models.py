@@ -99,7 +99,7 @@ def test_invoke_lists_acp_curated_models_without_gateway_credentials(
         "      base_url: https://gateway.example.com/v1\n"
         "      api_key: $ACP_TEST_CATALOG_API_KEY\n"
         "      models:\n"
-        "        default: databricks-gpt-5-4\n"
+        "        default: vendor/custom-a\n"
         "        alternate: vendor/custom-b\n"
     )
     child = AgentSpec(
@@ -116,7 +116,7 @@ def test_invoke_lists_acp_curated_models_without_gateway_credentials(
     parsed = json.loads(SysListModelsTool(spec=parent).invoke("{}", _ctx()))
 
     assert [model["id"] for model in parsed["acp_worker"]["models"]] == [
-        "databricks-gpt-5-4",
+        "vendor/custom-a",
         "vendor/custom-b",
     ]
     assert parsed["acp_worker"]["source"] == "static"

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote
 
 from triune_slack.models import ThreadKey
 from triune_slack.text import GENERIC_FAILURE_TEXT, truncate_for_slack
@@ -247,22 +247,4 @@ class SlackNotifier:
         await self.post_ephemeral(client, key, user_id, text)
 
     def _session_web_link(self, session_id: str) -> str:
-        # Link to the session's conversation page in the Triune web UI, where a
-        # user can continue a thread that's mid-turn in Slack (the web UI accepts
-        # concurrent input and shows any pending actions).
-        #
-        # A Databricks workspace-hosted server is configured by its API proxy
-        # mount (``https://<ws>/api/2.0/triune``), but the web UI lives on the
-        # workspace SPA mount (``https://<ws>/triune``) — linking to the API
-        # mount answers JSON, not the UI. Map the path and keep any ``?o=<org>``
-        # workspace selector from the configured URL so multi-workspace (SPOG)
-        # hosts open in the right workspace. (This bot is standalone — it can't
-        # import ``triune.util.server_url`` — so the mount mapping is mirrored
-        # here.)
-        parts = urlsplit(self._server_url.rstrip("/"))
-        if parts.path == "/api/2.0/triune":
-            return urlunsplit(
-                (parts.scheme, parts.netloc, f"/triune/c/{session_id}", parts.query, "")
-            )
-        base = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-        return f"{base}/c/{session_id}"
+        return f"{self._server_url.rstrip('/')}/c/{quote(session_id, safe='')}"

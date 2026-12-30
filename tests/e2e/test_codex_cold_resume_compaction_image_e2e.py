@@ -294,7 +294,7 @@ def _codex_subprocess_env(codex_home: Path) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI"))
+        if not k.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "OPENAI"))
     }
     env.update(
         {

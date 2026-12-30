@@ -79,7 +79,7 @@ class Host:
         ``~/.triune/config.yaml``, e.g. ``"host_a1b2c3d4..."``.
     :param name: Daemon-reported name used to match host identity rotations.
     :param display_name: Optional name assigned by the owner on this server.
-    :param user_id: User ID from the Databricks auth Bearer token,
+    :param user_id: Authenticated user ID,
         e.g. ``"alex@example.com"``.
     :param status: ``"online"`` or ``"offline"``.
     :param created_at: Unix epoch seconds of first registration.

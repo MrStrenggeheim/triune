@@ -154,8 +154,7 @@ def test_usage_client_routing(monkeypatch: pytest.MonkeyPatch, configured: str |
     assert result.exit_code == 0, result.output
     resolve.assert_called_once_with(None, configured)
     assert startup.call_count == (1 if configured is None else 0)
-    assert headers.call_args.kwargs["server_url"] == (configured or local)
-    assert headers.call_args.kwargs.get("org_id") is None
+    headers.assert_called_once_with(server_url=configured or local, host_id=None)
     client.assert_called_once_with(
         base_url=configured or local,
         headers={"X-Test": "usage"},

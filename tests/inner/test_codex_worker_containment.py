@@ -17,7 +17,6 @@ import pytest
 
 from triune.inner.codex_executor import _CodexAppServerSession
 from triune.inner.codex_worker import (
-    _BROKERED_AUTH_SECRET_ENV,
     prepare_codex_catalog_probe,
     prepare_codex_worker,
 )
@@ -438,7 +437,10 @@ def test_signer_readiness_adds_only_relay_and_public_ca(
     monkeypatch.setattr("triune.inner.codex_worker.get_backend", Mock(return_value=backend))
     monkeypatch.setattr("triune.inner.codex_worker.create_exec_launcher", _create_launcher)
     secret_env = {
-        name: f"host-secret-{index}" for index, name in enumerate(_BROKERED_AUTH_SECRET_ENV)
+        name: f"host-secret-{index}"
+        for index, name in enumerate(
+            ("OPENAI_API_KEY", "OTHER_BEARER", "PROVIDER_TOKEN", "CLIENT_SECRET")
+        )
     }
     worker_env = {
         "PATH": os.environ["PATH"],
@@ -765,7 +767,7 @@ def test_real_seatbelt_worker_reads_only_public_signer_state_and_relay_network(
         for value in (
             "/var/run/docker.sock",
             os.environ.get("SSH_AUTH_SOCK"),
-            os.environ.get("DATABRICKS_SDK_SERVICE"),
+            os.environ.get("PRIVATE_SERVICE_TOKEN"),
         )
         if value and Path(value).exists()
     ]

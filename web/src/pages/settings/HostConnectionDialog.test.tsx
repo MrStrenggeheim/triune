@@ -79,9 +79,9 @@ afterEach(() => {
 
 it("copies host and install commands with the deployment URL", async () => {
   window.__TRIUNE_BASE_PATH__ = "/private/preview";
-  setTriuneHostConfig({ cliServerUrlSuffix: "/api?o=42&label=it's" });
+  setTriuneHostConfig({ cliServerUrlSuffix: "/api?view=42&label=it's" });
   const user = await openSetup();
-  const server = `'${window.location.origin}/private/preview/api?o=42&label=it'"'"'s'`;
+  const server = `'${window.location.origin}/private/preview/api?view=42&label=it'"'"'s'`;
   await user.click(await screen.findByTestId("connect-host-copy"));
   expect(await navigator.clipboard.readText()).toBe(`triune host --server ${server}`);
 

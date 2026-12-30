@@ -22,7 +22,7 @@ from triune.inference_config import (
     resolve_bound_provider,
     snapshot_runtime_config,
 )
-from triune.spec.types import ApiKeyAuth, DatabricksAuth, ProviderAuth
+from triune.spec.types import ApiKeyAuth, ProviderAuth
 
 
 @pytest.fixture(autouse=True)
@@ -259,7 +259,7 @@ def test_unavailable_bound_provider_does_not_fall_back() -> None:
     [
         ProviderAuth(name="unity"),
         ApiKeyAuth(api_key="synthetic-test-token", base_url="https://other.example/v1"),
-        DatabricksAuth(profile="synthetic-profile"),
+        {"type": "profile", "profile": "retired"},
         {"type": "provider", "name": "bifrost"},
     ],
 )

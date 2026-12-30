@@ -22,7 +22,7 @@ from tests.server.integration.test_host_runner_launch_worktree import (
 )
 from tests.server.integration.test_message_queue import message
 from tests.server.integration.test_sessions_harness_override import _stub_late_runner_bind
-from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, databricks_request_headers
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, server_request_headers
 from triune.host.frames import HostLaunchRunnerFrame, decode_host_frame
 from triune.runner.identity import token_bound_runner_id
 from triune.runner.routing import RoutedRunner
@@ -248,9 +248,7 @@ async def test_conditional_host_switch(
         assert WORKTREE_ROOT_LABEL_KEY not in current.labels
         alternate_case = TRIUNE_SLICE_KEY_HEADER.lower()
         monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
-        current_headers = databricks_request_headers(
-            "http://127.0.0.1", host_id=origin, org_id="123"
-        )
+        current_headers = server_request_headers(host_id=origin)
         assert current_headers["X-Triune-Slice-Key"] == origin
         assert alternate_case not in current_headers
         captured = _stub_late_runner_bind(monkeypatch)

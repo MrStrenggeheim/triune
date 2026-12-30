@@ -137,12 +137,6 @@ import {
   fetchGithubStatus,
   type GithubConnectionStatus,
 } from "@/lib/githubIntegration";
-import {
-  beginDatabricksConnect,
-  disconnectDatabricks,
-  fetchDatabricksStatus,
-  type DatabricksConnectionStatus,
-} from "@/lib/databricksIntegration";
 import { getCurrentIsAdmin, resolveIdentity } from "@/lib/identity";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { FALLBACK_SERVER_INFO, isSingleUserMode } from "@/lib/capabilities";
@@ -1503,7 +1497,6 @@ function GithubMark({ className }: { className?: string }) {
  */
 const CONNECTION_PANELS: Record<string, ComponentType> = {
   github: GithubIntegrationControl,
-  databricks: DatabricksIntegrationControl,
 };
 
 /**
@@ -1708,117 +1701,6 @@ function DeleteWorktreesOnArchiveControl() {
         className="mt-0.5 shrink-0"
         componentId="settings.git.delete_worktrees_on_archive"
       />
-    </div>
-  );
-}
-
-/**
- * Connect / disconnect a Databricks workspace. Once connected, a managed
- * sandbox launched by this user reaches the Databricks Unity Gateway (MCP + model
- * serving) as them, using their per-user OAuth token. Databricks is
- * multi-workspace, so the user supplies their workspace URL. The connect action
- * is a full-page redirect to the workspace OAuth consent; on return the callback
- * lands here with ``?databricks=connected|error``.
- */
-function DatabricksIntegrationControl() {
-  const [status, setStatus] = useState<DatabricksConnectionStatus | null | "loading">("loading");
-  const [busy, setBusy] = useState(false);
-  const [workspace, setWorkspace] = useState("");
-
-  const refresh = useCallback(async () => {
-    try {
-      setStatus(await fetchDatabricksStatus());
-    } catch {
-      setStatus(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const params = new URLSearchParams(window.location.search);
-    const outcome = params.get("databricks");
-    if (outcome === "connected" || outcome === "error") {
-      if (outcome === "connected") toast.success("Databricks workspace connected.");
-      else toast.error("Couldn't connect your Databricks workspace. Please try again.");
-      params.delete("databricks");
-      const qs = params.toString();
-      window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
-    }
-  }, [refresh]);
-
-  const onDisconnect = useCallback(async () => {
-    setBusy(true);
-    try {
-      await disconnectDatabricks();
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }, [refresh]);
-
-  const returnTo = `${window.location.pathname}${window.location.search}`;
-
-  // Feature not configured on this server: render nothing (like a build without it).
-  if (status !== "loading" && status !== null && !status.enabled) {
-    return null;
-  }
-  if (status === "loading") {
-    return <ContentSkeleton label="Checking connection…" rows={2} />;
-  }
-  if (status === null) {
-    return <p className="text-sm text-muted-foreground">Databricks status is unavailable.</p>;
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <SettingsLabel
-          label="Databricks"
-          labelClassName="text-sm"
-          className="flex-1"
-          description={
-            status.connected && status.workspace_host
-              ? `Connected to ${status.workspace_host}${status.databricks_user ? ` as ${status.databricks_user}` : ""}. New sandboxes reach the Databricks Unity Gateway (MCP + model serving) as you.`
-              : "Connect your Databricks workspace so new sandboxes reach its Unity Gateway (MCP + model serving) as you."
-          }
-        />
-        <div className="flex shrink-0 items-center gap-2">
-          {status.connected ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-9"
-              disabled={busy}
-              loading={busy}
-              data-testid="databricks-disconnect"
-              onClick={() => void onDisconnect()}
-            >
-              Disconnect
-            </Button>
-          ) : (
-            <>
-              <Input
-                type="text"
-                inputMode="url"
-                placeholder="workspace-host.cloud.databricks.com"
-                className="h-9 w-64"
-                value={workspace}
-                onChange={(e) => setWorkspace(e.target.value)}
-                data-testid="databricks-workspace"
-              />
-              <Button
-                size="sm"
-                className="h-9"
-                disabled={busy || workspace.trim() === ""}
-                data-testid="databricks-connect"
-                onClick={() => beginDatabricksConnect(workspace.trim(), returnTo)}
-              >
-                Connect Databricks
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -2601,32 +2483,24 @@ function LocalCliSection() {
               </div>
             )}
 
-            {status.customizationDisabled ? (
-              <p className="text-sm text-muted-foreground">
-                Managed by your organization. Host enrollment uses <code>isaac triune</code>.
-              </p>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  For security, a custom path can only be set from the connect screen — this
-                  prevents a connected server from pointing the app at a different binary. Open it
-                  from the Server menu (Change Server…) and use the settings gear.
-                </p>
+            <p className="text-sm text-muted-foreground">
+              For security, a custom path can only be set from the connect screen — this prevents a
+              connected server from pointing the app at a different binary. Open it from the Server
+              menu (Change Server…) and use the settings gear.
+            </p>
 
-                {status.source === "configured" && (
-                  <div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      loading={busy}
-                      onClick={() => void onReset()}
-                    >
-                      Reset to auto-detected
-                    </Button>
-                  </div>
-                )}
-              </>
+            {status.source === "configured" && (
+              <div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  loading={busy}
+                  onClick={() => void onReset()}
+                >
+                  Reset to auto-detected
+                </Button>
+              </div>
             )}
           </div>
         )}

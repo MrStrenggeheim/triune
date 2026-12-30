@@ -14,7 +14,6 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import SimpleNamespace
 
 import pexpect
 import pyte
@@ -25,8 +24,6 @@ from triune.harnesses.pi_native.credentials import (
     pi_native_provider_launch,
     resolve_pi_native_provider,
 )
-from triune.models.model_catalog import ModelEntry
-from triune.models.model_metadata import ModelCapability, ModelMetadata, ModelWireAPI
 from triune.onboarding.providers import ModelInfo
 
 pytestmark = [
@@ -72,7 +69,6 @@ def _managed_pi(
     base_url: str = "http://127.0.0.1:9/v1",
     wire_api: str = "chat",
     reasoning_effort: str | None = None,
-    databricks: bool = False,
 ) -> Iterator[_PiTui]:
     global_dir = tmp_path / "global-agent"
     global_dir.mkdir()
@@ -80,36 +76,20 @@ def _managed_pi(
     settings_path = global_dir / "settings.json"
     settings_path.write_text(json.dumps(settings), encoding="utf-8")
     monkeypatch.setattr("triune.inner.pi_settings.DEFAULT_PI_AGENT_DIR", global_dir)
-    if databricks:
-        config = {
-            "providers": {"demo": {"kind": "databricks", "default": True, "profile": "PI_TEST"}}
-        }
-        monkeypatch.setattr(
-            "triune.inner.databricks_executor._read_databrickscfg_host", lambda _: base_url
-        )
-        monkeypatch.setattr(
-            "triune.inner.codex_executor._databricks_codex_auth_command",
-            lambda *_: "printf %s synthetic-model-scope-key",
-        )
-        monkeypatch.setattr(
-            "triune.harnesses.pi_native.credentials.resolve_databricks_workspace",
-            lambda _: SimpleNamespace(host=base_url, token="synthetic-model-scope-key"),
-        )
-    else:
-        config = {
-            "providers": {
-                "demo": {
-                    "kind": "gateway",
-                    "default": True,
-                    "anthropic" if wire_api == "anthropic" else "openai": {
-                        "base_url": base_url,
-                        "api_key": "synthetic-model-scope-key",
-                        **({"wire_api": wire_api} if wire_api != "anthropic" else {}),
-                        "models": models,
-                    },
-                }
+    config = {
+        "providers": {
+            "demo": {
+                "kind": "gateway",
+                "default": True,
+                "anthropic" if wire_api == "anthropic" else "openai": {
+                    "base_url": base_url,
+                    "api_key": "synthetic-model-scope-key",
+                    **({"wire_api": wire_api} if wire_api != "anthropic" else {}),
+                    "models": models,
+                },
             }
         }
+    }
     provider = resolve_pi_native_provider(model=models["default"], config_loader=lambda: config)
     assert provider is not None
     launch = pi_native_provider_launch(
@@ -191,13 +171,12 @@ def test_default_only_provider_preserves_existing_pi_scope(
 
 
 @pytest.mark.parametrize(
-    ("wire_api", "databricks", "reasoning"),
+    ("wire_api", "repeat_tool_id", "reasoning"),
     [
         ("chat", False, True),
         ("responses", False, True),
         ("anthropic", False, True),
         ("chat", True, True),
-        ("responses", True, True),
         ("chat", True, False),
     ],
 )
@@ -206,60 +185,33 @@ def test_generic_provider_delivers_effort_through_native_tool_turn(
     monkeypatch: pytest.MonkeyPatch,
     mock_llm_server_url: str,
     wire_api: str,
-    databricks: bool,
+    repeat_tool_id: bool,
     reasoning: bool,
 ) -> None:
     """Generated model capability and selected effort reach the actual API."""
     model = f"demo-fast-{wire_api}"
-    if databricks:
-        model = f"system.ai.{model}"
-        entry = ModelEntry(
-            id=model,
-            family="other",
-            metadata=ModelMetadata(
-                supported_capabilities=frozenset({ModelCapability.REASONING})
-                if reasoning
-                else frozenset(),
-                unsupported_capabilities=frozenset({ModelCapability.REASONING})
-                if not reasoning
-                else frozenset(),
-                wire_apis=frozenset(
-                    {
-                        ModelWireAPI.OPENAI_CHAT
-                        if wire_api == "chat"
-                        else ModelWireAPI.OPENAI_RESPONSES
-                    }
-                ),
-            ),
-        )
-        monkeypatch.setattr(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            lambda *_: [entry],
-        )
-        monkeypatch.setattr("triune.models.model_catalog.catalog_model_entries", lambda *_: [])
     monkeypatch.setattr(
         "triune.onboarding.providers.find_catalog_models",
-        lambda _: [ModelInfo(name=model, provider="openai", supports_reasoning=True)],
+        lambda _: [ModelInfo(name=model, provider="openai", supports_reasoning=reasoning)],
     )
-    gateway_chat = databricks and wire_api == "chat"
     # The gateway deliberately repeats the tool name as its call ID across turns.
     tool = {
-        "call_id": "bash" if gateway_chat else "effort-tool",
+        "call_id": "bash" if repeat_tool_id else "effort-tool",
         "name": "bash",
         "arguments": '{"command":"printf PI_EFFORT_TOOL_RESULT"}',
-        **({"thoughtSignature": "first-tool-signature"} if gateway_chat else {}),
+        **({"thoughtSignature": "first-tool-signature"} if repeat_tool_id else {}),
     }
     responses = [
         {"tool_calls": [tool]},
         {"text": "NATIVE_EFFORT_FIRST_ANSWER", "stream": True},
         *(
             [{"tool_calls": [{**tool, "thoughtSignature": "second-tool-signature"}]}]
-            if gateway_chat
+            if repeat_tool_id
             else []
         ),
         {"text": "NATIVE_EFFORT_SECOND_ANSWER", "stream": True},
     ]
-    if gateway_chat:
+    if repeat_tool_id:
         for response in responses:
             if "text" in response:
                 response["chat_content"] = [
@@ -276,19 +228,16 @@ def test_generic_provider_delivers_effort_through_native_tool_turn(
         tmp_path,
         monkeypatch,
         models={"default": model},
-        base_url=mock_llm_server_url
-        if databricks or wire_api == "anthropic"
-        else f"{mock_llm_server_url}/v1",
+        base_url=mock_llm_server_url if wire_api == "anthropic" else f"{mock_llm_server_url}/v1",
         wire_api=wire_api,
         reasoning_effort="high",
-        databricks=databricks,
     ) as tui:
         tui.send("Run the tool, then answer.\r")
         tui.wait_for(lambda text: "NATIVE_EFFORT_FIRST_ANSWER" in text)
         tui.send("Reply again.\r")
         tui.wait_for(lambda text: "NATIVE_EFFORT_SECOND_ANSWER" in text)
     requests = get_mock_requests(mock_llm_server_url, key=model)
-    assert len(requests) == (4 if gateway_chat else 3)
+    assert len(requests) == (4 if repeat_tool_id else 3)
     efforts = [
         r.get("reasoning_effort")
         if wire_api == "chat"
@@ -299,7 +248,7 @@ def test_generic_provider_delivers_effort_through_native_tool_turn(
     history = json.dumps(requests[-1].get("messages", requests[-1].get("input")))
     assert "PI_EFFORT_TOOL_RESULT" in history and "NATIVE_EFFORT_FIRST_ANSWER" in history
 
-    if gateway_chat:
+    if repeat_tool_id:
         calls = [
             call for message in requests[-1]["messages"] for call in message.get("tool_calls", [])
         ]

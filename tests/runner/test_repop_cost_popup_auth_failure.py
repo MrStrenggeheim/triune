@@ -10,10 +10,10 @@ import os
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from tests.runner.helpers import NullServerClient
-from triune.inner.databricks_executor import DatabricksAuthError
 from triune.runner import app as runner_app
 from triune.runner import create_runner_app
 from triune.spec.types import AgentSpec, ExecutorSpec
@@ -21,14 +21,14 @@ from triune.spec.types import AgentSpec, ExecutorSpec
 
 class _AuthFailingServerClient(NullServerClient):
     async def get(self, *args: Any, **kwargs: Any) -> Any:
-        raise DatabricksAuthError("host credential service unavailable")
+        raise httpx.RequestError("Server credentials unavailable")
 
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-137359a9581414"
 )
-async def test_repop_swallows_databricks_auth_error(
+async def test_repop_handles_request_auth_error(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     captured: dict[str, Any] = {}

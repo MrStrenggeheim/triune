@@ -39,19 +39,7 @@ def polly_spec() -> AgentSpec:
 
 def test_orchestrator_executor(polly_spec: AgentSpec) -> None:
     """
-    The orchestrator runs on claude-sdk with a 1M window and **no pinned
-    model or profile**, so it inherits whatever Claude provider the user
-    configured via ``triune setup`` (Anthropic key,
-    subscription, gateway, or Databricks) and resolves that provider's
-    default Claude model.
-
-    Un-pinning is load-bearing for OSS (a Databricks-specific model id would
-    404 on a plain Anthropic key). The old ``databricks-gpt-5-4`` fallback
-    crash that a pin papered over is fixed at the root in
-    ``chat.py`` ``_spec_declares_harness_or_model``, which recognizes the
-    nested ``executor.config.harness`` and so never injects the ad-hoc
-    default. Re-pinning a ``model`` here would re-couple polly to one
-    provider — fail here so that regression is caught.
+    The claude-sdk orchestrator inherits the configured provider's default model.
 
     Reads ``executor.config.harness`` (not a flat ``harness:``) because this
     is a bundle: a regression that drops the harness into a flat key would
@@ -61,10 +49,8 @@ def test_orchestrator_executor(polly_spec: AgentSpec) -> None:
     ex = polly_spec.executor
     assert ex.config.get("harness") == "claude-sdk"
     # No model pin — the configured provider's default Claude model is used.
-    # Re-introducing a pin (Databricks or otherwise) fails here.
     assert ex.model is None
-    # Profile is intentionally NOT pinned either.
-    assert ex.profile is None
+    assert ex.auth is None
     assert ex.context_window == 1000000
 
 
@@ -124,7 +110,7 @@ def test_polly_preflights_host_harness_readiness() -> None:
 def test_pi_subagent_is_headless_scaffold_worker(polly_spec: AgentSpec) -> None:
     """
     The ``pi`` sub-agent is a headless scaffold-harness child: pi harness,
-    no pinned model/profile (so ``args.model`` per dispatch — and otherwise
+    no pinned model or credentials (so ``args.model`` per dispatch — and otherwise
     the provider default — decides), and an ``os_env`` block so the bridged
     ``sys_os_*`` tools register and every shell call crosses the policy
     layer (``blast_radius`` matches ``sys_os_shell``).
@@ -136,7 +122,7 @@ def test_pi_subagent_is_headless_scaffold_worker(polly_spec: AgentSpec) -> None:
     pi = next(a for a in polly_spec.sub_agents if a.name == "pi")
     assert pi.executor.config.get("harness") == "pi"
     assert pi.executor.model is None
-    assert pi.executor.profile is None
+    assert pi.executor.auth is None
     # No native bypass knobs — pi is not a terminal harness.
     assert pi.executor.config.get("permission_mode") is None
     assert pi.executor.config.get("yolo") is None

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end coverage for sub-agent inbox recovery after runner restart.
 
 This test uses the real server and runner subprocesses with the mock LLM. It
@@ -106,7 +107,6 @@ def test_subagent_inbox_survives_real_runner_process_restart(
         name=f"restart-parent-{suffix}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Dispatch the researcher and use sys_read_inbox when explicitly asked.",
         mock_llm_base_url=mock_base_url,
         extra_config={

@@ -115,7 +115,6 @@ def test_claude_sdk_credential_proxy_survives_transport_and_renews(
         name=model,
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt="Execute the requested shell probe, then report completion.",
         mock_llm_base_url=mock_llm_server_url,
         extra_config={

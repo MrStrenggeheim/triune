@@ -5,7 +5,7 @@ Reproduces the user-reported bug: resuming a **large** claude-native
 conversation starts a **blank** Claude session when the server's
 ``GET /v1/sessions/<id>/items?limit=1000`` fails on a large page while the
 same history paginates fine at smaller page sizes. Observed in production
-(Databricks Apps / Lakebase Postgres): pages with ``limit<=400`` return 200,
+(proxied PostgreSQL): pages with ``limit<=400`` return 200,
 ``limit>=500`` return ``500 internal_error``. The client chain then:
 
 * ``_fetch_all_session_items_for_claude_resume`` hardcodes ``limit=1000`` and
@@ -63,7 +63,7 @@ _http = httpx.Client(trust_env=False)
 # the REAL app-level exception handler then produce the production
 # ``500 {"error":{"code":"internal_error",...}}`` body — while smaller pages
 # (the reporter's working ``limit=100`` probe) keep succeeding. This mirrors
-# the exact signature observed on the Databricks Apps deployment (200 at
+# the exact signature observed on the proxied server deployment (200 at
 # <=400, 500 at >=500) without needing that Postgres stack in CI.
 _SERVER_BOOTSTRAP = """
 import triune.stores.conversation_store.sqlalchemy_store as _s

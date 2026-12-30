@@ -218,7 +218,7 @@ def chat_response_to_response(
     message = choice["message"]
 
     # Text content — content may be a plain string or a list of typed
-    # blocks (Claude via Databricks, Kimi, etc.). Flatten via the shared
+    # blocks (e.g. Kimi). Flatten via the shared
     # helper so list-shaped content is joined into a string rather than
     # stored raw.
     if raw_content := message.get("content"):
@@ -273,7 +273,7 @@ def _extract_delta_content(
     Extract text and reasoning from a Chat Completions delta content value.
 
     Handles both plain string content (most providers) and list-of-blocks
-    content (Kimi / some Databricks-served models that emit typed content
+    content (models that emit typed content
     blocks in the streaming delta).
 
     :param content: The ``delta.content`` value from a streaming chunk.
@@ -369,7 +369,7 @@ async def chat_stream_to_response_events(
             yield ResponseReasoningTextDeltaEvent(delta=reasoning_content)
 
         # Content delta — may be a plain string or a list of typed blocks
-        # (Kimi and some Databricks models use typed blocks).
+        # (some models use typed blocks).
         content = delta.get("content")
         if content is not None:
             text, reasoning = _extract_delta_content(content)

@@ -9,7 +9,7 @@
 #
 # Usage:
 #   cd your-project/
-#   .venv/bin/python -m triune examples/coding_supervisor_with_forks.yaml
+#   triune run tests/resources/agents/coding_supervisor_with_forks/coding_supervisor_with_forks.yaml
 #
 # Example prompts:
 #
@@ -70,7 +70,8 @@ prompt: |
   Prefer delegating substantial work to workers rather than doing it yourself.
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  harness: claude-sdk
+  model: claude-sonnet-4-6
 
 async: true
 cancellable: true
@@ -91,7 +92,8 @@ tools:
       what you did. Your environment is an isolated copy — edit freely.
     max_sessions: 4
     executor:
-      model: databricks-claude-sonnet-4-6
+      harness: claude-sdk
+      model: claude-sonnet-4-6
     os_env:
       type: caller_process
       fork: true
@@ -107,7 +109,8 @@ tools:
       what you did. Your environment is an isolated copy — edit freely.
     max_sessions: 4
     executor:
-      model: databricks-claude-sonnet-4-6
+      harness: claude-sdk
+      model: claude-sonnet-4-6
     os_env:
       type: caller_process
       fork: true

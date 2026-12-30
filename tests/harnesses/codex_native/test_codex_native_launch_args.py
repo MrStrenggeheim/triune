@@ -719,7 +719,6 @@ def test_build_codex_native_server_rejects_transport_args_before_cli_discovery(
             codex_home=tmp_path / "codex-home",
             cwd=tmp_path,
             model=None,
-            profile=None,
             bridge_dir=tmp_path / "bridge",
             ap_server_url=None,
             ap_auth_headers={},

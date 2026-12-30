@@ -235,7 +235,7 @@ external launcher startup and plugin housekeeping require that launcher's
 integration recipe.
 
 For a human check, use temporary homes and `TRIUNE_CONFIG_HOME` directories
-against an isolated enabled server. Strip ambient `TRIUNE_*` and `DATABRICKS_*`
+against an isolated enabled server. Strip ambient `TRIUNE_*`
 settings and use a private harness temp root. Record the exact source revision,
 interpreter, server identity/auth mode and database; use synthetic settings.
 
@@ -446,11 +446,7 @@ In Codex, request an operation by name and confirm the selected tool is found ev
   account-deletion batches. At 10,000 consumed operations, new edits and conflict
   resolutions stop permanently; reads and identical retries still work. The
   configuration snapshot uses one bounded row and has no receipt history.
-- Requests have bounded bodies and worker admission. Managed rollout and task
-  ownership still require deployment wiring; the self-hosted process recipe does not
-  validate managed authentication or MySQL concurrency.
-- Managed deployment, Universe wiring, Arclet startup, automatic outbox/reconnect,
-  and native plugin isolation remain unverified follow-ups.
+- The isolated process check does not verify MySQL concurrency, automatic reconnect or native plugin isolation.
 - `--global` means this machine's user YAML, not a shared workspace write.
   Reading or editing YAML does not opt into shared preferences.
 - `config list` displays user and project defaults under their file paths;

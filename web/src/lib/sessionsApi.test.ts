@@ -789,7 +789,7 @@ describe("createSideChat", () => {
   it.each(["triune.side_chat.source_id", "triune.fork.source_id"])(
     "routes the initial runner bind using %s without making the fork a sub-agent",
     async (sourceLabel) => {
-      vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
+      vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
       const side = {
         ...fork,
         labels: { "triune.side_chat": "1", [sourceLabel]: source.id },

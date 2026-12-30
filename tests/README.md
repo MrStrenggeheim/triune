@@ -39,11 +39,11 @@ examples, including ownership and configuration limits.
 ## Temporary test audit
 
 Run `python3 dev/test_audit.py status` from the repository root to check the December 2026 audit inventory.
-The inventory covers 18,762 marked declarations in 1,681 files.
+The inventory covers 18,286 marked declarations in 1,655 files.
 Of these, 76 run by default and remain active in both audit modes.
 For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1` without editing any tests.
 
-Use `python3 dev/test_audit.py enable` to activate the other 18,686 declarations.
+Use `python3 dev/test_audit.py enable` to activate the other 18,210 declarations.
 Use `python3 dev/test_audit.py disable` to restore the checked-in defaults.
 Changes stay unstaged.
 The tool checks the digest of all path and marker pairs before writing and rejects duplicate IDs, skipped defaults and partial switches.

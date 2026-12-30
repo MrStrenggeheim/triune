@@ -135,7 +135,6 @@ def test_manifest_checks_the_exported_callback_receiver():
     manifest = """<manifest xmlns:a="http://schemas.android.com/apk/res/android">
       <application a:label="@string/app_name" a:allowBackup="false" a:icon="@mipmap/ic_launcher"
                    a:networkSecurityConfig="@xml/network_security_config">
-        <activity a:name=".WorkspaceCallbackActivity" a:enabled="${workspaceEnabled}"/>
         <activity a:name=".OAuthCallbackActivity" a:exported="true">
           <intent-filter>
             <action a:name="android.intent.action.VIEW"/>
@@ -146,6 +145,13 @@ def test_manifest_checks_the_exported_callback_receiver():
         </activity>
       </application></manifest>"""
     release.android_manifest(manifest)
+    with pytest.raises(ValueError, match="secondary"):
+        release.android_manifest(
+            manifest.replace(
+                "</application>",
+                '<activity a:name=".OtherCallbackActivity" a:enabled="false"/></application>',
+            )
+        )
     with pytest.raises(ValueError, match="callback"):
         release.android_manifest(manifest.replace("${applicationId}", "other"))
     with pytest.raises(ValueError, match="BROWSABLE"):
@@ -181,6 +187,11 @@ def test_plist_rejects_debug_transport_in_release():
     }
     data = plistlib.dumps(info).decode()
     release.ios_plist(data, "Debug")
+    with pytest.raises(ValueError, match="fixed iOS"):
+        release.ios_plist(
+            plistlib.dumps({**plistlib.loads(data.encode()), "OAuthClientID": ""}).decode(),
+            "Debug",
+        )
     with pytest.raises(ValueError, match="transport"):
         release.ios_plist(data, "Release")
 

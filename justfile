@@ -202,7 +202,7 @@ electron-run *flags:
         open -n "$app"
     fi
 
-#   set <url>[,<url>...] [--internal]   offer servers; --internal sets databricksInternalFeaturesEnabled
+#   set <url>[,<url>...]               offer servers
 #   import                              copy this Mac's MDM values for the release app
 #   show | clear
 # Relaunch to apply. Real MDM profiles and release builds are untouched.
@@ -215,28 +215,18 @@ electron-mdm cmd="show" *args:
     [ "$(uname)" = "Darwin" ] || { echo "electron-mdm is macOS-only."; exit 1; }
     domain=io.github.mrstrenggeheim.triune.desktop-dev
     managed="/Library/Managed Preferences/io.github.mrstrenggeheim.triune.desktop.plist"
-    usage="usage: just electron-mdm [set <url>[,<url>...] [--internal] | import | show | clear]"
+    usage="usage: just electron-mdm [set <url>[,<url>...] | import | show | clear]"
     unset_all() {
         defaults delete "$domain" serverUrls 2>/dev/null || true
-        defaults delete "$domain" databricksInternalFeaturesEnabled 2>/dev/null || true
     }
     cmd="${1:-show}"
     shift || true
     case "$cmd" in
         set)
-            [ $# -ge 1 ] || { echo "$usage"; exit 2; }
+            [ $# -eq 1 ] || { echo "$usage"; exit 2; }
             IFS=',' read -ra urls <<< "$1"
-            shift
-            internal=0
-            for f in "$@"; do
-                case "$f" in
-                    --internal) internal=1 ;;
-                    *) echo "unknown flag: $f"; echo "$usage"; exit 2 ;;
-                esac
-            done
             unset_all
             defaults write "$domain" serverUrls -array "${urls[@]}"
-            [ "$internal" = 0 ] || defaults write "$domain" databricksInternalFeaturesEnabled -bool true
             ;;
         import)
             [ -r "$managed" ] || { echo "No managed preferences for io.github.mrstrenggeheim.triune.desktop on this Mac."; exit 1; }
@@ -248,10 +238,8 @@ electron-mdm cmd="show" *args:
         show) ;;
         *) echo "$usage"; exit 2 ;;
     esac
-    for key in serverUrls databricksInternalFeaturesEnabled; do
-        printf '%s = ' "$key"
-        defaults read "$domain" "$key" 2>/dev/null || echo "(unset)"
-    done
+    printf "%s = " serverUrls
+    defaults read "$domain" serverUrls 2>/dev/null || echo "(unset)"
 
 # --- Lint ---
 

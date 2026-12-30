@@ -3284,9 +3284,8 @@ async def run_reader_with_bridge(
     :param base_url: Triune server base URL, e.g. ``"http://127.0.0.1:6767"``.
     :param headers: Auth headers for the Triune client (best-effort static
         bearer; ``auth`` carries any refresh-capable flow).
-    :param auth: Refresh-capable httpx auth flow, or ``None`` when unauthenticated
-        (the local-server runner path and the CLI attach fallback, which have no
-        token to refresh — the bearer in ``headers``, if any, is used as-is).
+    :param auth: Refresh-capable HTTPX auth for the runner or remote CLI reader,
+        or ``None`` for an unauthenticated local server.
     :param session_id: Triune conversation id to mirror into, e.g.
         ``"conv_abc123"``.
     :param bridge_dir: Native Antigravity bridge directory for this session.

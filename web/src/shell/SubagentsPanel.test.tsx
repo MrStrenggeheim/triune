@@ -1608,7 +1608,7 @@ describe("SubagentsPanel", () => {
         childInfo({
           id: "conv_routed",
           tool: "researcher",
-          routed_model: "databricks-claude-sonnet-5",
+          routed_model: "claude-sonnet-5",
         }),
         childInfo({ id: "conv_plain", tool: "researcher" }),
       ],

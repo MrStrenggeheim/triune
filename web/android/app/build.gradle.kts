@@ -90,33 +90,6 @@ val appVersionCode = buildProperty("versionCode")?.toInt() ?: 1
 require(appVersionCode in 1..2100000000) { "Android versionCode must be in 1..2100000000." }
 val appVersionName = buildProperty("versionName") ?: "0.2.0"
 
-// Workspace OAuth is opt-in. The manifest needs a syntactically valid scheme even
-// when the workspace receiver is disabled.
-val databricksOAuthClientId = buildProperty("databricksOAuthClientId").orEmpty()
-val databricksOAuthRedirectUrl = buildProperty("databricksOAuthRedirectUrl").orEmpty()
-val workspaceEnabled = databricksOAuthClientId.isNotEmpty()
-require(workspaceEnabled == databricksOAuthRedirectUrl.isNotEmpty()) {
-    "Supply both the registered Databricks public client ID and its redirect URL, or neither."
-}
-val privateRedirect = "$triuneAppId://mobile-redirect"
-val databricksOAuthRedirectUri = URI(databricksOAuthRedirectUrl.ifEmpty { privateRedirect })
-if (workspaceEnabled) {
-    require(databricksOAuthClientId.none { it.isWhitespace() || it.isISOControl() })
-    with(databricksOAuthRedirectUri) {
-        require(
-            databricksOAuthRedirectUrl == privateRedirect ||
-                (
-                    scheme == "https" && !host.isNullOrBlank() && !path.isNullOrBlank() &&
-                        port in listOf(-1, 443) && rawUserInfo == null &&
-                        rawQuery == null && rawFragment == null
-                ),
-        ) { "Use the registered Android private callback or an HTTPS app link with a path." }
-    }
-}
-
-fun quotedBuildConfig(value: String): String =
-    "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
-
 // Copy verbatim from the checkout so every APK and bundle carries the same notices.
 val distributionAssets = layout.buildDirectory.dir("generated/triuneAssets")
 val stageDistributionLicenses =
@@ -150,25 +123,6 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
-        buildConfigField(
-            "String",
-            "DATABRICKS_OAUTH_CLIENT_ID",
-            quotedBuildConfig(databricksOAuthClientId),
-        )
-        buildConfigField(
-            "String",
-            "DATABRICKS_OAUTH_REDIRECT_URL",
-            quotedBuildConfig(databricksOAuthRedirectUrl),
-        )
-        manifestPlaceholders["workspaceEnabled"] = workspaceEnabled.toString()
-        manifestPlaceholders["databricksOAuthRedirectScheme"] =
-            databricksOAuthRedirectUri.scheme
-        manifestPlaceholders["databricksOAuthRedirectHost"] =
-            databricksOAuthRedirectUri.host
-        manifestPlaceholders["databricksOAuthRedirectPath"] =
-            databricksOAuthRedirectUri.path
-        manifestPlaceholders["databricksOAuthRedirectAutoVerify"] =
-            (databricksOAuthRedirectUri.scheme == "https").toString()
 
         // Instrumented (androidTest) runner — required for UI Automator / Espresso
         // screenshot tests. Mirrors the androidx.test stable line pinned below.
@@ -192,9 +146,6 @@ android {
         }
         release {
             buildConfigField("boolean", "STORE_RELEASE", "true")
-            manifestPlaceholders["workspaceEnabled"] = "false"
-            buildConfigField("String", "DATABRICKS_OAUTH_CLIENT_ID", quotedBuildConfig(""))
-            buildConfigField("String", "DATABRICKS_OAUTH_REDIRECT_URL", quotedBuildConfig(""))
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(

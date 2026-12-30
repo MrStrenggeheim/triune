@@ -131,7 +131,6 @@ def _create_bound_session(
     client: httpx.Client,
     *,
     live_runner_id: str,
-    databricks_workspace_host: str | None,
     initial_text: str | None = None,
     mock_llm_server_url: str | None = None,
 ) -> str:
@@ -141,8 +140,6 @@ def _create_bound_session(
     :param client: HTTP client pointed at the live server.
     :param live_runner_id: Runner id registered by the live server,
         e.g. ``"runner_abc123"``.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     :param initial_text: Optional first user message to enqueue
         after binding.
     :param mock_llm_server_url: Mock LLM server URL. When set, injects
@@ -155,7 +152,6 @@ def _create_bound_session(
     else:
         bundle = build_agent_bundle(
             _WORKSPACE_WRITER_DIR,
-            rewrite_model_for_databricks=databricks_workspace_host is not None,
         )
     create_resp = post_session_bundle(client.post, "/v1/sessions", bundle)
     create_resp.raise_for_status()
@@ -258,14 +254,13 @@ def fs_workspace(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def fs_ws_stack(
-    llm_api_key: str,
     mock_llm_server_url: str,
     tmp_path_factory: pytest.TempPathFactory,
     fs_workspace: Path,
 ) -> Iterator[ServerRunner]:
     """Run both processes in the workspace observed by the filesystem registry."""
     env = {
-        "OPENAI_API_KEY": llm_api_key,
+        "OPENAI_API_KEY": "mock-key",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "TRIUNE_SKIP_ONBOARD": "1",
         "TRIUNE_NO_UPDATE_CHECK": "1",
@@ -277,7 +272,6 @@ def fs_ws_stack(
         server_env=env,
         health_timeout=HEALTH_TIMEOUT_S,
         poll_interval=POLL_INTERVAL_S,
-        wait_ready=False,
     ) as stack:
         stack.start_runner(cwd=fs_workspace, env=env)
         yield stack
@@ -310,7 +304,6 @@ def fs_ws_client(fs_ws_server: str) -> Iterator[httpx.Client]:
 def test_filesystem_listing_shape(
     http_client: httpx.Client,
     live_runner_id: str,
-    databricks_workspace_host: str | None,
 ) -> None:
     """GET .../filesystem returns a well-formed list envelope.
 
@@ -323,13 +316,10 @@ def test_filesystem_listing_shape(
 
     :param http_client: HTTP client pointed at the live server.
     :param live_runner_id: Runner id registered by the live server.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     """
     session_id = _create_bound_session(
         http_client,
         live_runner_id=live_runner_id,
-        databricks_workspace_host=databricks_workspace_host,
     )
 
     resp = http_client.get(_fs_root_url(session_id))
@@ -351,7 +341,6 @@ def test_filesystem_listing_shape(
 def test_filesystem_download_returns_complete_file_past_read_cap(
     http_client: httpx.Client,
     live_runner_id: str,
-    databricks_workspace_host: str | None,
 ) -> None:
     """``?download=true`` streams a file larger than the read cap intact.
 
@@ -362,15 +351,12 @@ def test_filesystem_download_returns_complete_file_past_read_cap(
 
     :param http_client: HTTP client pointed at the live server.
     :param live_runner_id: Runner id registered by the live server.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     """
     from triune.runner.environment_filesystem import _MAX_READ_BYTES
 
     session_id = _create_bound_session(
         http_client,
         live_runner_id=live_runner_id,
-        databricks_workspace_host=databricks_workspace_host,
     )
     listing = http_client.get(_fs_root_url(session_id))
     listing.raise_for_status()
@@ -391,7 +377,6 @@ def test_filesystem_download_returns_complete_file_past_read_cap(
 def test_filesystem_user_write_put_round_trip(
     http_client: httpx.Client,
     live_runner_id: str,
-    databricks_workspace_host: str | None,
 ) -> None:
     """User PUT write round-trips: create -> read-back -> overwrite -> read-back.
 
@@ -413,8 +398,6 @@ def test_filesystem_user_write_put_round_trip(
 
     :param http_client: HTTP client pointed at the live server.
     :param live_runner_id: Runner id registered by the live server.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     """
     # UUID suffix so parallel workers don't collide on the same path.
     filename = f"e2e_user_write_{uuid.uuid4().hex[:8]}.md"
@@ -424,7 +407,6 @@ def test_filesystem_user_write_put_round_trip(
     session_id = _create_bound_session(
         http_client,
         live_runner_id=live_runner_id,
-        databricks_workspace_host=databricks_workspace_host,
     )
 
     # 1. Write a brand-new file via the user-facing PUT endpoint.
@@ -491,7 +473,6 @@ def test_filesystem_user_write_put_round_trip(
 def test_filesystem_changes_appear_after_agent_write(
     fs_ws_client: httpx.Client,
     fs_ws_runner_id: str,
-    databricks_workspace_host: str | None,
     mock_llm_server_url: str,
 ) -> None:
     """Agent write surfaces in the directory listing with a non-null status.
@@ -520,8 +501,6 @@ def test_filesystem_changes_appear_after_agent_write(
 
     :param fs_ws_client: HTTP client pointed at the workspace-rooted server.
     :param fs_ws_runner_id: Runner id for the workspace-rooted runner.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     :param mock_llm_server_url: Mock LLM server URL.
     """
     # Use a UUID suffix so parallel test runs don't collide.
@@ -549,7 +528,6 @@ def test_filesystem_changes_appear_after_agent_write(
     session_id = _create_bound_session(
         fs_ws_client,
         live_runner_id=fs_ws_runner_id,
-        databricks_workspace_host=databricks_workspace_host,
         initial_text=(
             f"Write a file named '{filename}' containing exactly: "
             f"'{file_content}'. Use sys_os_write."
@@ -627,7 +605,6 @@ def test_diff_endpoint_shows_git_diff_for_modified_file(
     fs_ws_client: httpx.Client,
     fs_ws_runner_id: str,
     fs_workspace: Path,
-    databricks_workspace_host: str | None,
     mock_llm_server_url: str,
 ) -> None:
     """The diff endpoint returns the git HEAD content as ``before`` and the modified
@@ -657,8 +634,6 @@ def test_diff_endpoint_shows_git_diff_for_modified_file(
     :param fs_ws_client: HTTP client pointed at the workspace-rooted server.
     :param fs_ws_runner_id: Runner id for the workspace-rooted runner.
     :param fs_workspace: The isolated git workspace the runner is rooted at.
-    :param databricks_workspace_host: Workspace host URL when the
-        test suite routes LLM calls through Databricks model serving.
     :param mock_llm_server_url: Mock LLM server URL.
     """
     # The seed file tracked in the workspace's initial commit (see the
@@ -696,7 +671,6 @@ def test_diff_endpoint_shows_git_diff_for_modified_file(
     session_id = _create_bound_session(
         fs_ws_client,
         live_runner_id=fs_ws_runner_id,
-        databricks_workspace_host=databricks_workspace_host,
         initial_text=(
             f"Overwrite the file '{target_rel}' with exactly this content "
             f"(no trailing newline): '{modified_content}'. Use sys_os_write."

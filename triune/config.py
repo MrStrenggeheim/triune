@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -41,14 +42,34 @@ def global_config_path(default_path: Path | None = None) -> Path:
     return default_path or _GLOBAL_CONFIG_PATH
 
 
+class ConfigError(ValueError):
+    """A user or project configuration error safe to display and log."""
+
+
+def _read_config(path: Path) -> _Config:
+    """Apply the same strict on-disk read to setup, launch and read-modify-write."""
+    from triune.errors import TriuneError
+    from triune.onboarding.provider_config import load_setup_config
+
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        raise ConfigError(f"Cannot inspect configuration at {path}.") from None
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise ConfigError(f"Configuration at {path} must be a regular file.")
+        return load_setup_config(path)
+    except (OSError, OverflowError, TriuneError):
+        raise ConfigError(
+            f"Cannot load {path}. Check file access and use a YAML mapping with unique keys."
+        ) from None
+
+
 def load_global_config(path: Path | None = None) -> _Config:
     """Load the user-level config, returning an empty mapping when absent."""
-    resolved_path = path or global_config_path()
-    if not resolved_path.exists():
-        return {}
-    with resolved_path.open() as config_file:
-        raw: _Config = yaml.safe_load(config_file) or {}
-        return raw
+    return _read_config(path or global_config_path())
 
 
 def load_local_config(path: Path | None = None) -> _Config:
@@ -65,11 +86,7 @@ def load_local_config(path: Path | None = None) -> _Config:
             return {}
     else:
         resolved_path = path
-    if not resolved_path.exists():
-        return {}
-    with resolved_path.open() as config_file:
-        raw: _Config = yaml.safe_load(config_file) or {}
-        return raw
+    return _read_config(resolved_path)
 
 
 def _ignored_project_harness_keys(cfg: _Config) -> list[str]:
@@ -323,6 +340,7 @@ def set_github_account_preference(
 
 
 __all__ = [
+    "ConfigError",
     "github_account_preference",
     "global_config_path",
     "load_effective_config",

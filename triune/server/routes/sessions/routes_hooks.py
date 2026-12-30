@@ -95,7 +95,6 @@ from triune.server.routes._sessions.helpers import (
 from triune.server.routes._sessions.orchestration import (
     _hold_native_ask_gate,
     _publish_and_wait_for_harness_elicitation,
-    _spawn_gateway_backed,
     _spawn_native_blocked_notice_forward,
 )
 from triune.server.scheduling_permissions import scheduling_full_access
@@ -1750,7 +1749,6 @@ def register_hooks_routes(
             store_persister,
             subagent_routing_enabled,
         )
-        from triune.server.smart_routing import AUTO_NATIVE_ROUTING_HARNESSES
 
         user_id = _get_user_id(request, auth_provider)
         # LEVEL_EDIT, like POST /events: a routed verdict mutates the session
@@ -1813,17 +1811,6 @@ def register_hooks_routes(
         # harness families; everyone else is offered their own family, so a
         # Claude Code session never gets a Codex suggestion.
         cross_harness = auto_harness_session(conv, parent)
-        # Which families the spawn may land on decides which router can serve it:
-        # off the Unity Gateway the built-in judge answers, from the live catalog
-        # alone (the static table's databricks-* ids are unreachable there).
-        gateway_backed = await _spawn_gateway_backed(
-            request,
-            conv,
-            (AUTO_NATIVE_ROUTING_HARNESSES if cross_harness else (route_request.harness,)),
-        )
-        # Offer the live catalog: the static table lags model generations, and
-        # a pick the workspace serves must not look unservable and get
-        # substituted down a tier.
         catalog = await _route_subagent_catalog(session_id)
         decision = await resolve_subagent_route(
             session_id,
@@ -1831,8 +1818,6 @@ def register_hooks_routes(
             caps=get_caps(),
             catalog=catalog,
             cross_harness=cross_harness,
-            gateway_backed=gateway_backed,
-            allow_static_fallback=gateway_backed,
             persist=store_persister(session_id, conversation_store),
         )
         return Response(
@@ -1931,15 +1916,6 @@ def register_hooks_routes(
                     exc_info=True,
                 )
 
-        # This pane's own family decides which router can serve its first turn.
-        # A create off the Unity Gateway now succeeds (the built-in judge answers),
-        # so this hook must make the same choice the composer path does.
-        turn_gateway_backed = (
-            await _spawn_gateway_backed(request, conv, (route_request.harness,))
-            if conv is not None
-            else True
-        )
-
         async def _route(
             harness: str | None, prompt: str
         ) -> tuple[str | None, dict[str, Any] | None]:
@@ -1949,8 +1925,6 @@ def register_hooks_routes(
                 session_id=session_id,
                 runner_client=runner_client,
                 catalog=catalog,
-                gateway_backed=turn_gateway_backed,
-                allow_static_fallback=turn_gateway_backed,
             )
 
         async def _pin(model: str) -> bool:

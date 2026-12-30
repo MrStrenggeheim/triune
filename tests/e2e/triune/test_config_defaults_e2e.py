@@ -14,6 +14,7 @@ next invocation reads back correctly?
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -91,8 +92,8 @@ def test_global_config_write_then_list_roundtrips(
             "set",
             "--global",
             "default_agent=tests/resources/examples/hello_world.yaml",
-            "model=databricks-claude-sonnet-4-6",
-            "server=https://example.databricks.com",
+            "model=claude-sonnet-4-6",
+            "server=https://server.example.test/team",
         ],
     )
     assert write.returncode == 0, (
@@ -111,10 +112,10 @@ def test_global_config_write_then_list_roundtrips(
     assert listed.returncode == 0, (
         f"config list failed: stdout={listed.stdout!r} stderr={listed.stderr!r}"
     )
-    assert "model=databricks-claude-sonnet-4-6" in listed.stdout, (
+    assert "model=claude-sonnet-4-6" in listed.stdout, (
         f"model not in --list output; got {listed.stdout!r}"
     )
-    assert "server=https://example.databricks.com" in listed.stdout, (
+    assert "server=https://server.example.test/team" in listed.stdout, (
         f"server not in --list output; got {listed.stdout!r}"
     )
     assert "default_agent=" in listed.stdout, (
@@ -144,7 +145,7 @@ def test_global_config_write_then_list_roundtrips(
     assert "server=" not in listed_after.stdout, (
         f"server key should be gone after unset; got {listed_after.stdout!r}"
     )
-    assert "model=databricks-claude-sonnet-4-6" in listed_after.stdout
+    assert "model=claude-sonnet-4-6" in listed_after.stdout
     assert "default_agent=" in listed_after.stdout
 
 
@@ -213,6 +214,9 @@ def test_global_config_default_agent_drives_bare_triune(
     home.mkdir()
     env = dict(mock_credentials_env)
     env["HOME"] = str(home)
+    # The mock provider is session-scoped, but this test writes global defaults.
+    config_home = shutil.copytree(env["TRIUNE_CONFIG_HOME"], home / ".triune")
+    env["TRIUNE_CONFIG_HOME"] = str(config_home)
 
     yaml_path = triune_repo_root / "tests" / "resources" / "examples" / "hello_world.yaml"
     write = _run_triune(

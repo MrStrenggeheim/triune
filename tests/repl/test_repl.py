@@ -1329,13 +1329,13 @@ def test_render_startup_banner_fits_under_80_columns() -> None:
     an example agent name grows long enough on its own, the box
     overflows the terminal and prompt_toolkit re-flows the row,
     producing the starfish mascot drifting to a second line.
-    ``databricks coding agent`` (the humanized form of the
+    ``long example coding agent`` (the humanized form of the
     longest shipped example agent name) is the canonical
     regression input from the 2026-05-26 user report.
     """
     import re
 
-    for label in ("databricks coding agent", "hello world", "agent"):
+    for label in ("long example coding agent", "hello world", "agent"):
         ansi = _render_startup_banner_ansi(label)
         plain = re.sub(r"\x1b\[[0-9;]*m", "", ansi)
         widths = [len(line) for line in plain.split("\n")]
@@ -1360,7 +1360,7 @@ def test_render_startup_banner_shows_remote_server_url() -> None:
     banner. A user running ``triune run`` against a freshly
     spawned local server doesn't get the noise.
     """
-    remote = "https://example.databricks.com"
+    remote = "https://chat.example.test"
     assert remote in _render_startup_banner_ansi("agent", server_url=remote)
 
     for local in ("http://127.0.0.1:18439", "http://localhost:8000", "http://[::1]:8080"):
@@ -1560,17 +1560,8 @@ def test_startup_header_shows_local_server_url_with_version() -> None:
     assert "server 0.3.0.dev0" in url_line
 
 
-def test_startup_header_shows_databricks_workspace_url_not_api_mount() -> None:
-    """A Databricks server shows the ``/triune`` SPA URL and NO version.
-
-    What this proves two things for a workspace mount: (1) the header maps
-    the internal ``/api/2.0/triune`` proxy mount to the recognizable
-    workspace ``/triune`` URL — a regression rendering the raw
-    ``server_url`` would leak the API path; and (2) the server-version row
-    is suppressed even when a version is passed, because a workspace build
-    has no meaningful version string to show (its ``/api/version`` returns a
-    placeholder like ``"source"``).
-    """
+def test_startup_header_preserves_the_server_mount_and_version() -> None:
+    """An authenticated server on a subpath has the same URL in the banner and client."""
     import re
 
     header = _StartupHeader(
@@ -1580,22 +1571,16 @@ def test_startup_header_shows_databricks_workspace_url_not_api_mount() -> None:
         credential="Subscription",
         creds_line=None,
     )
-    api_mount = "https://workspace.staging.example.com/api/2.0/triune"
+    api_mount = "https://chat.example.test/team"
     plain = re.sub(
         r"\x1b\[[0-9;]*m",
         "",
-        # Pass a version to prove the renderer suppresses it for a workspace
-        # mount regardless of what the caller hands in.
         _render_startup_banner_ansi(
             "polly", server_url=api_mount, server_version="0.3.0.dev0", header=header
         ),
     )
-    # The clean workspace URL is shown, the internal API path is NOT.
-    assert "https://workspace.staging.example.com/triune" in plain
-    assert "/api/2.0/triune" not in plain
-    # No version row for a Databricks workspace server.
-    assert "server " not in plain
-    assert "0.3.0.dev0" not in plain
+    assert api_mount in plain
+    assert "server 0.3.0.dev0" in plain
 
 
 def test_startup_header_omits_server_version_when_unresolved() -> None:
@@ -1844,14 +1829,7 @@ def test_build_startup_header_creds_line_hints_first_available(tmp_path, monkeyp
     """
     A surface with no default names the credential the launch will fall back to.
 
-    The Databricks-only GPT-head scenario: a multi-family agent (anthropic +
-    openai) where the ``openai`` surface has NO default, but a Databricks
-    workspace that serves openai is configured. The creds line must not read a
-    bare "not configured" — the head WILL launch through that workspace (the
-    runtime spawn-env fallback), so the header names it: "no default → will use
-    …". Header and launch resolve it through the same
-    :func:`first_available_provider`, so the readout cannot disagree with what
-    actually launches.
+    The only configured OpenAI-compatible provider is an explicit gateway.
     """
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
@@ -1864,22 +1842,24 @@ def test_build_startup_header_creds_line_hints_first_available(tmp_path, monkeyp
         "    kind: subscription\n"
         "    cli: claude\n"
         "    default: anthropic\n"
-        "  databricks:\n"  # serves openai, but is NOT marked the openai default
-        "    kind: databricks\n"
-        "    profile: gtm-ws\n"
+        "  team_gateway:\n"
+        "    kind: gateway\n"
+        "    openai:\n"
+        "      base_url: https://gateway.example.test/v1\n"
+        "      api_key: synthetic\n"
     )
     # Hermetic: ignore a dev machine's ambient providers. A running local Ollama
     # (TCP-probed at localhost:11434) serves openai and would outrank the
-    # Databricks fallback under test, so pin detection to none.
+    # gateway fallback under test, so pin detection to none.
     monkeypatch.setattr("triune.onboarding.detected.detect_providers", list)
     header = _build_startup_header(
         "claude-sdk", "Two-headed brainstorming partner.", ["anthropic", "openai"]
     )
     assert header.creds_line is not None
     # anthropic has its explicit default; openai has none → the hint names the
-    # first-available credential the launch falls back to (the Databricks ws).
+    # first-available credential the launch falls back to.
     assert "Claude → Subscription" in header.creds_line
-    assert "Codex → no default → will use 🧱 Databricks (gtm-ws)" in header.creds_line
+    assert "Codex → no default → will use 🌐 Team Gateway" in header.creds_line
 
 
 def test_build_startup_header_creds_line_includes_pi_surface(tmp_path, monkeypatch) -> None:
@@ -1890,7 +1870,7 @@ def test_build_startup_header_creds_line_includes_pi_surface(tmp_path, monkeypat
     sub-agents → surfaces ``["anthropic", "openai", "pi"]``) shows what
     EACH harness would actually use — the family surfaces show their
     subscriptions, while the Pi segment shows the explicit pi-scoped
-    Databricks default, NOT the anthropic subscription (which pi can't
+    gateway default, NOT the anthropic subscription (which pi can't
     consume). A regression that resolves pi via the plain per-family
     lookup renders "pi → not configured" (no "pi" family exists) or leaks
     the subscription into the Pi segment.
@@ -1910,9 +1890,11 @@ def test_build_startup_header_creds_line_includes_pi_surface(tmp_path, monkeypat
         "    kind: subscription\n"
         "    cli: codex\n"
         "    default: openai\n"
-        "  databricks:\n"
-        "    kind: databricks\n"
-        "    profile: my-ws\n"
+        "  team_gateway:\n"
+        "    kind: gateway\n"
+        "    openai:\n"
+        "      base_url: https://gateway.example.test/v1\n"
+        "      api_key: synthetic\n"
         "    default: pi\n"
     )
     header = _build_startup_header(
@@ -1920,16 +1902,16 @@ def test_build_startup_header_creds_line_includes_pi_surface(tmp_path, monkeypat
     )
     assert header.creds_line is not None
     # Each surface resolves its own effective credential. Subscriptions
-    # render glyphless in the header; other kinds keep their glyph (🧱).
+    # render glyphless in the header; other kinds keep their glyph.
     assert "Claude → Subscription" in header.creds_line
     assert "Codex → Subscription" in header.creds_line
-    assert "Pi → 🧱 Databricks (my-ws)" in header.creds_line
+    assert "Pi → 🌐 Team Gateway" in header.creds_line
     # The ticket glyph never reaches the header creds line.
     assert "🎟" not in header.creds_line
     # The box's launch-harness row follows the same pi resolution: the
-    # explicit pi-scoped Databricks default, not the subscription.
+    # explicit pi-scoped gateway default, not the subscription.
     assert header.credential is not None
-    assert "Databricks" in header.credential
+    assert "Team Gateway" in header.credential
 
 
 # ── Ctrl+O overlay: paginated conversation_items fetch ──────

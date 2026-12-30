@@ -1670,7 +1670,7 @@ describe("automatic reconnect", () => {
   });
 
   it("retries a rollout routing miss with the same OSS host key", async () => {
-    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
+    vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
     setSessionHost("conv_abc", "host_oss");
     await renderAndAttach();
     const firstUrl = terminalSessionMock.instances[0].url;
@@ -1804,7 +1804,7 @@ describe("automatic reconnect", () => {
   it.each([1006, 4400])(
     "re-dials a hidden terminal after exhausting retries for close %s",
     async (code) => {
-      vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
+      vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
       setSessionHost("conv_abc", "host_oss");
       // A warm surface parked behind another session's view: the transport
       // flaps with nobody watching and the background reconnect loop burns

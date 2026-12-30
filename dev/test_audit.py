@@ -12,7 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 # SHA-256 of sorted repository-relative path, tab, audit marker, newline.
-INVENTORY = "f6c689d7dffc2fd2c369ac836b7fab5623f5d94263c2c3c5fe354696c535a859"
+INVENTORY = "591a22ec5c1fa7ad0103c51e53251f09e18b13d35ab934ec96b68df1c37a9f10"
 
 # Keep the prefix separate so the scanner ignores this list of marker IDs.
 DEFAULT_ENABLED = frozenset(

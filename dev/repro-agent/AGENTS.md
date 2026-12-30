@@ -50,27 +50,11 @@ session and logs are things you *produce*, not inputs:
   or `https://linear.app/example/issue/ENG-1234`). Read the report to get the
   bug description, steps, and version:
   - **GitHub** → `gh issue view <url> --comments` (the CLI is on the machine).
-  - **Linear** → query the GraphQL API with `sys_os_shell`, using the Linear key
-    from your environment. It arrives as `LINEAR_API_KEY` locally or as
-    `DATABRICKS_LINEAR_API_KEY` under `--server` (the CLI→runner env strip only
-    forwards the `DATABRICKS_`-prefixed name), so read whichever is set. A local
-    Linear API key is sent directly as `Authorization: <key>`. A secretless
-    credential proxy instead injects an `oa_cred_*` placeholder, which must be
-    sent as `Authorization: Bearer <placeholder>` so the proxy can recognize and
-    replace it. Fetch the ticket by its identifier, e.g.:
-    ```bash
-    KEY="${LINEAR_API_KEY:-$DATABRICKS_LINEAR_API_KEY}"
-    AUTH="$KEY"
-    [[ "$KEY" == oa_cred_* ]] && AUTH="Bearer $KEY"
-    curl -s https://api.linear.app/graphql \
-      -H "Authorization: $AUTH" -H 'Content-Type: application/json' \
-      -d '{"query":"{ issue(id: \"ENG-1234\") { identifier title description url state { name } comments(first: 50) { nodes { body } } attachments(first: 20) { nodes { url } } } }"}'
-    ```
-    If neither `LINEAR_API_KEY` nor `DATABRICKS_LINEAR_API_KEY` is set (or the
-    fetch fails auth), you cannot read the ticket body. Stop and report the
-    authentication/configuration failure rather than guessing the bug from the
-    URL slug or emitting `needs_more_info`: missing tracker access is an
-    infrastructure failure, not missing information in the report.
+  - **Linear** → read the issue through the configured Linear connector or client.
+    The local maintainer launcher can forward `LINEAR_API_KEY` to an authorized runner for an HTTPS issue URL.
+    Never print credentials or include them in commands.
+    Retrieve the title, description, state, comments and linked attachments.
+    If authentication fails, report the access problem and stop.
   - **Linear → linked GitHub issue.** A Linear ticket often links a GitHub issue
     (in its `attachments`, description, or comments). If you find one, **always
     fetch that GitHub issue too** (`gh issue view <url> --comments`) and treat it
@@ -122,7 +106,7 @@ Your first turn is a fixed checklist — do all of it before Step 1:
    In headless CI, do not call them, including as a preflight probe. A missing
    desktop renderer is expected and does not block the Playwright lane.
    Confirm you can read the report: `gh` is available for a GitHub issue, or a Linear key
-   (`LINEAR_API_KEY` or `DATABRICKS_LINEAR_API_KEY`) is set for a Linear ticket
+   (`LINEAR_API_KEY`) is set for a Linear ticket
    (if it isn't, stop and report an infrastructure/configuration failure without
    emitting a verdict handoff; the workflow must retry it). Also note — without failing —
    whether the recorders are available (Playwright browsers for

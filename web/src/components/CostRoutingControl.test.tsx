@@ -124,14 +124,14 @@ describe("isSubagentRoutingSession", () => {
 describe("shortModelName", () => {
   // TRIUNE-FULL-AUDIT-e011d5e11222fb
   it.skip("collapses Claude ids to their family token", () => {
-    expect(shortModelName("databricks-claude-haiku-4-5")).toBe("haiku");
-    expect(shortModelName("databricks-claude-sonnet-4-6")).toBe("sonnet");
+    expect(shortModelName("claude-haiku-4-5")).toBe("haiku");
+    expect(shortModelName("claude-sonnet-4-6")).toBe("sonnet");
     expect(shortModelName("claude-opus-4-7")).toBe("opus");
   });
 
   // TRIUNE-FULL-AUDIT-a6de2ee9918d00
-  it.skip("strips the databricks- prefix from non-Claude ids", () => {
-    expect(shortModelName("databricks-gpt-5-4-mini")).toBe("gpt-5-4-mini");
+  it.skip("keeps qualified non-Claude ids intact", () => {
+    expect(shortModelName("team/gpt-5-4-mini")).toBe("team/gpt-5-4-mini");
   });
 
   // TRIUNE-FULL-AUDIT-5ce2f1a090d16f

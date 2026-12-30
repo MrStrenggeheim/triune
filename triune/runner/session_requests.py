@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, databricks_request_headers
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, server_request_headers
 from triune.stores.conversation_store import SIDE_CHAT_LABEL_KEY, SIDE_CHAT_SOURCE_LABEL_KEY
 from triune.util.uuid import uuid_to_bytes
 
@@ -23,7 +23,7 @@ async def post_on_host(
     """Address one POST without changing the shared client's routing or credentials."""
     request = client.build_request("POST", path, **kwargs)
     request.headers.pop(TRIUNE_SLICE_KEY_HEADER, None)
-    request.headers.update(databricks_request_headers(str(client.base_url), host_id=host_id or ""))
+    request.headers.update(server_request_headers(host_id=host_id or ""))
     request.extensions[REQUEST_HOST_EXTENSION] = host_id or ""
     return await client.send(request)
 

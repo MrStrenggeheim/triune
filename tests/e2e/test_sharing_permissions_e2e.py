@@ -15,7 +15,7 @@ policy ever changes, these tests are the tripwire.
 
 Run::
 
-    pytest tests/e2e/test_sharing_permissions_e2e.py --llm-api-key $KEY --profile <name> -v
+    pytest tests/e2e/test_sharing_permissions_e2e.py --llm-api-key $KEY -v
 """
 
 from __future__ import annotations
@@ -112,7 +112,6 @@ def owner_session(
         name=f"sharing-e2e-{suffix}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse assistant. Follow instructions exactly.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

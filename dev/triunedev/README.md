@@ -195,20 +195,20 @@ These subcommands manage the global tool and work from **any directory**
 (no checkout needed).
 
 ```
-triunedev install     # uv tool install triune from git (databricks extra, main)
+triunedev install     # install Triune and its SDKs from main
 triunedev update      # reinstall the latest of the tracked ref/extras
 triunedev check       # check for an update; prompt to update on a TTY
 triunedev refresh     # refresh the check cache from the network (usually detached)
 triunedev shell-hook  # print the daily-check snippet for your shell rc
 ```
 
-`install` options: `--ref <branch/tag/sha>` (default `main`), `--extra <name>`
-(repeatable; defaults to `databricks`), `--no-default-extra` (install with no
-extras), `--repo <url>`. The choice is saved to
+Choose a branch, tag or commit with `--ref` (default `main`) and a repository with `--repo`.
+Specify optional packages by repeating `--extra`.
+The base installation includes no extras.
+A successful install saves your selection to
 `${XDG_CONFIG_HOME:-~/.config}/triunedev/install.toml` so `update` reuses it.
 
-Installing from git **builds the web UI from source**, so Node 22+/pnpm must be
-on PATH (the PyPI wheel ships the UI prebuilt; the git install does not).
+A Git installation builds the web UI from source and needs Node 22.13+ and pnpm on PATH.
 `triunedev install` fails early with a clear message if `uv` or `pnpm` is missing.
 
 ### Daily update check

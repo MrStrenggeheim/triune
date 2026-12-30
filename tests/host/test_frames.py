@@ -778,7 +778,7 @@ def test_model_options_frames_round_trip() -> None:
                 models=[
                     {
                         "id": "sonnet",
-                        "model": "system.ai.claude-sonnet-4-6[1m]",
+                        "model": "claude-sonnet-4-6[1m]",
                         "displayName": "Sonnet 4.6",
                     }
                 ],
@@ -789,7 +789,7 @@ def test_model_options_frames_round_trip() -> None:
     assert result.models == [
         {
             "id": "sonnet",
-            "model": "system.ai.claude-sonnet-4-6[1m]",
+            "model": "claude-sonnet-4-6[1m]",
             "displayName": "Sonnet 4.6",
         }
     ]
@@ -801,14 +801,14 @@ def test_model_options_frames_round_trip() -> None:
             HostModelOptionsResultFrame(
                 request_id="req_models",
                 status="ok",
-                routable_models=["system.ai.claude-opus-5", "system.ai.claude-opus-4-8"],
+                routable_models=["claude-opus-5", "claude-opus-4-8"],
             )
         )
     )
     assert isinstance(with_routable, HostModelOptionsResultFrame)
     assert with_routable.routable_models == [
-        "system.ai.claude-opus-5",
-        "system.ai.claude-opus-4-8",
+        "claude-opus-5",
+        "claude-opus-4-8",
     ]
 
 
@@ -1002,7 +1002,7 @@ def test_launch_runner_preserves_the_full_saved_inference_profile() -> None:
                     "api_key_ref": "env:BIFROST_KEY",
                 },
             },
-            "unity": {"kind": "databricks", "connection": "databricks"},
+            "alternate": {"kind": "key", "claude": {"api_key_ref": "env:OTHER_KEY"}},
         },
         "inference": {
             "harnesses": {
@@ -1011,7 +1011,7 @@ def test_launch_runner_preserves_the_full_saved_inference_profile() -> None:
                     "default_model": "private/model[large]",
                     "model_allowlist": ["private/model[large]"],
                 },
-                "claude-native": {"provider": "unity"},
+                "claude-native": {"provider": "alternate"},
             }
         },
     }
@@ -1027,6 +1027,8 @@ def test_launch_runner_preserves_the_full_saved_inference_profile() -> None:
     assert decoded == frame
     assert isinstance(decoded, HostLaunchRunnerFrame)
     assert decoded.inference_config == config
+    assert "runner-binding" not in repr(decoded)
+    assert "BIFROST_KEY" not in repr(decoded)
 
 
 @pytest.mark.parametrize("inference_config", [[], "invalid", False, 1])
@@ -1139,85 +1141,6 @@ def test_harness_readiness_frame_round_trip() -> None:
     decoded = decode_host_frame(encode_host_frame(original))
     assert isinstance(decoded, HostHarnessReadinessFrame)
     assert decoded.configured_harnesses == {"pi": True, "codex": "needs-auth"}
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a1e970a997ce0d"
-)
-def test_hello_frame_gateway_inference_round_trip() -> None:
-    original = HostHelloFrame(
-        version="0.1.0",
-        frame_protocol_version=1,
-        name="corey-laptop",
-        configured_harnesses={"claude-native": True},
-        gateway_inference={"claude-native": True, "codex": False},
-    )
-    decoded = decode_host_frame(encode_host_frame(original))
-    assert isinstance(decoded, HostHelloFrame)
-    assert decoded.gateway_inference == {"claude-native": True, "codex": False}
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b34b471e979c19"
-)
-def test_hello_frame_absent_gateway_inference_decodes_to_none() -> None:
-    encoded = json.dumps(
-        {
-            "kind": "host.hello",
-            "version": "0.1.0",
-            "frame_protocol_version": 1,
-            "name": "corey-laptop",
-        }
-    )
-    decoded = decode_host_frame(encoded)
-    assert isinstance(decoded, HostHelloFrame)
-    assert decoded.gateway_inference is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d3b9237357509"
-)
-def test_hello_frame_drops_non_bool_gateway_inference_values() -> None:
-    encoded = json.dumps(
-        {
-            "kind": "host.hello",
-            "version": "0.1.0",
-            "frame_protocol_version": 1,
-            "name": "corey-laptop",
-            "gateway_inference": {"codex": "maybe", "claude-native": True},
-        }
-    )
-    decoded = decode_host_frame(encoded)
-    assert isinstance(decoded, HostHelloFrame)
-    assert decoded.gateway_inference == {"claude-native": True}
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d13150fab7a150"
-)
-def test_harness_readiness_frame_gateway_inference_round_trip() -> None:
-    original = HostHarnessReadinessFrame(
-        configured_harnesses={"codex": True},
-        gateway_inference={"codex": True, "native-codex": True},
-    )
-    decoded = decode_host_frame(encode_host_frame(original))
-    assert isinstance(decoded, HostHarnessReadinessFrame)
-    assert decoded.gateway_inference == {"codex": True, "native-codex": True}
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5ee18637739bec"
-)
-def test_harness_readiness_frame_without_gateway_inference_is_none() -> None:
-    encoded = json.dumps(
-        {
-            "kind": "host.harness_readiness",
-            "configured_harnesses": {"codex": True},
-        }
-    )
-    decoded = decode_host_frame(encoded)
-    assert isinstance(decoded, HostHarnessReadinessFrame)
-    assert decoded.gateway_inference is None
 
 
 def test_harness_readiness_frame_rejects_unknown_availability() -> None:
@@ -2379,7 +2302,6 @@ def test_install_harness_result_failure_round_trip() -> None:
     assert decoded.status == "failed"
     assert decoded.configured_harnesses is None
     assert decoded.version is None
-    assert decoded.gateway_inference is None
     assert decoded.error == "npm not found"
 
 
@@ -2399,35 +2321,11 @@ def test_refresh_harnesses_frames_round_trip() -> None:
                 request_id="refresh-1",
                 status="ok",
                 configured_harnesses={"codex-native": True},
-                gateway_inference={"codex-native": False},
             )
         )
     )
     assert isinstance(result, HostRefreshHarnessesResultFrame)
     assert result.configured_harnesses == {"codex-native": True}
-    assert result.gateway_inference == {"codex-native": False}
-
-
-def test_result_frames_round_trip_gateway_inference() -> None:
-    install = HostInstallHarnessResultFrame(
-        request_id="req_install_4",
-        status="ok",
-        configured_harnesses={"claude-native": True},
-        gateway_inference={"claude-native": False},
-    )
-    decoded_install = decode_host_frame(encode_host_frame(install))
-    assert isinstance(decoded_install, HostInstallHarnessResultFrame)
-    assert decoded_install.gateway_inference == {"claude-native": False}
-
-    secret = HostStoreSecretResultFrame(
-        request_id="req_cred_2",
-        status="ok",
-        configured_harnesses={"codex": True},
-        gateway_inference={"codex": True},
-    )
-    decoded_secret = decode_host_frame(encode_host_frame(secret))
-    assert isinstance(decoded_secret, HostStoreSecretResultFrame)
-    assert decoded_secret.gateway_inference == {"codex": True}
 
 
 def test_store_secret_key_frame_round_trip() -> None:
@@ -2466,6 +2364,7 @@ def test_store_secret_gateway_and_adopt_round_trip() -> None:
     )
     decoded_gw = decode_host_frame(encode_host_frame(gateway))
     assert isinstance(decoded_gw, HostStoreSecretFrame)
+    assert "gw-TOKEN" not in repr(decoded_gw)
     assert decoded_gw.kind == "gateway"
     assert decoded_gw.base_url == "https://openrouter.ai/api/v1"
     assert decoded_gw.wire_api == "chat"

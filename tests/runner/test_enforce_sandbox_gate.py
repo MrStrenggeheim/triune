@@ -155,7 +155,7 @@ def _spec_with_enforce_sandbox(
         name="sandbox-test-agent",
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         ),
         os_env=OSEnvSpec(
             type="caller_process",
@@ -272,7 +272,7 @@ async def test_enforce_sandbox_no_policy_leaves_spec_unchanged() -> None:
         name="no-policy-agent",
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         ),
         os_env=OSEnvSpec(
             type="caller_process",
@@ -381,7 +381,7 @@ async def test_create_session_seeds_model_override_into_spawn_env() -> None:
         name="model-seed-agent",
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         ),
         os_env=OSEnvSpec(
             type="caller_process",
@@ -496,7 +496,7 @@ async def test_create_session_seeds_model_override_from_envelope() -> None:
         name="model-seed-agent",
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         ),
         os_env=OSEnvSpec(
             type="caller_process",
@@ -557,7 +557,7 @@ async def test_reinit_after_model_switch_seeds_fresh_override() -> None:
         name="model-seed-agent",
         executor=ExecutorSpec(
             config={"harness": "claude-sdk"},
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         ),
         os_env=OSEnvSpec(
             type="caller_process",

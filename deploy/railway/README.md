@@ -26,24 +26,17 @@ across redeploys). For persistence, add a Railway Volume mounted at
 
 The default `accounts` provider supports multiple users without an external identity provider.
 
-1. **Deploy from the repo** — connect your checkout and select the revision to build.
-   Railway reads `railway.toml` to locate the Dockerfile.
-   Add a Postgres plugin to the project.
-2. **Add the `DATABASE_URL` reference on the app service** (required before the
-   first successful boot). Adding the Postgres plugin does **not** inject its
-   `DATABASE_URL` into the triune service. Open the **triune** service →
-   **Variables**, add a variable named `DATABASE_URL`, and set its value to a
-   reference to the Postgres service: `${{Postgres.DATABASE_URL}}`. If your
-   database service is named something other than `Postgres`, match that name
-   (for example `${{my-db.DATABASE_URL}}`). Until this reference is set, the
-   deploy errors with `DATABASE_URL is required` on every boot, so add it, then
-   **redeploy**.
-3. **Create the first admin.** No credentials are auto-generated. The
-   first-boot **Deploy logs** print a "No admin yet" line pointing at your
-   `*.up.railway.app` URL (printed once; idempotent — later boots don't
-   reprint). Open that URL and use the web Create-admin form to pick your own
-   username + password.
-4. Log in with the admin you just created, invite teammates from **Members**.
+1. Connect the repository, select your revision and add Postgres.
+   Keep the service private until setup is complete.
+   Anyone who reaches an uninitialized accounts database can claim the first admin.
+2. Before first boot, set these values together in the **triune** service's **Variables**.
+   - Set `TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME` to `admin`.
+   - Store a strong, unique `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` as a secret.
+   - Set `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`, substituting your database service name for `Postgres`.
+3. Deploy and sign in as `admin`.
+   Remove `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` from **Variables** and redeploy against the same Postgres database.
+   The account keeps its password.
+   Invite teammates from **Members**.
 
 > **`HOST` is handled automatically.** Railway injects `HOST=[::]`, which a
 > socket bind can't use and which Railway's IPv4 edge can't reach; the
@@ -53,16 +46,8 @@ The default `accounts` provider supports multiple users without an external iden
 > Settings → Networking and set the domain's target port to the `PORT` Railway
 > injected (shown in the boot log as `Uvicorn running on …:<port>`).
 
-> The cookie secret is auto-minted and `TRIUNE_ACCOUNTS_BASE_URL` is
-> auto-detected from `RAILWAY_PUBLIC_DOMAIN`, so those don't need setting. To
-> pin a known admin password, set `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`
-> before first boot.
-
-> **Security note for public deployments:** `POST /auth/setup` is
-> unauthenticated while no password-bearing account exists, so an instance
-> exposed before you reach the Create-admin form can be claimed by the first
-> visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
-> promptly after the deploy goes live.
+> Triune detects the base URL from `RAILWAY_PUBLIC_DOMAIN` when available.
+> To preserve sessions across redeploys without a volume, set a stable `TRIUNE_ACCOUNTS_COOKIE_SECRET` from `openssl rand -hex 32`.
 
 ## Release features
 
@@ -75,6 +60,9 @@ their host/runners and launch fresh terminals. See [`designs/FEATURE_FLAGS.md`](
 keys.
 
 ## Use your own IdP instead (OIDC)
+
+For OIDC from first boot, supply the OIDC variables in step 2 in place of the initial accounts username and password.
+Keep the database reference.
 
 Prefer GitHub / Google / Okta login over built-in accounts? Switch the provider
 in the service Variables. OIDC requires HTTPS — Railway provides it

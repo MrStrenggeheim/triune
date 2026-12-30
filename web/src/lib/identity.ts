@@ -18,12 +18,7 @@
 
 import { stripBasePath, withBasePath } from "./basePath";
 import { getCachedServerInfo } from "./capabilities";
-import {
-  getTriuneHostConfig,
-  hostFetch,
-  isDatabricksWorkspace,
-  isHostRoutingEnabled,
-} from "./host";
+import { getTriuneHostConfig, hostFetch, isHostRoutingEnabled } from "./host";
 import {
   clearHostKeyless,
   getSessionHost,
@@ -166,9 +161,8 @@ const SESSION_SUBPATH_RE = /\/v1\/sessions\/([^/?#]+)\/[^?#]/;
  * keys correctly on the first attempt. Returns the in-flight resolve to await,
  * or `null` when there's nothing to do — callers only await a non-null result.
  *
- * Normal lookups require an embedded fetcher or OSS host routing and run once
- * per session/page. A routing miss may force a fresh hostless lookup, including
- * workspace dev mode. Known hosts are reused; resolver failures are ignored.
+ * Normal lookups require host routing and run once
+ * per session/page. A routing miss may force a fresh hostless lookup, after provisioning. Known hosts are reused; resolver failures are ignored.
  * Guarded standalone transcript startup can also resolve a known child's
  * ancestry before capturing the routing scope for history.
  *
@@ -183,11 +177,8 @@ export function resolveSessionHost(
   options: SessionHostResolveOptions = {},
 ): Promise<void> | null {
   const canResolve =
-    getTriuneHostConfig().fetcher != null ||
-    (isDatabricksWorkspace()
-      ? options.force === true
-      : isHostRoutingEnabled() ||
-        (options.routingGuard !== undefined && getSessionParent(sessionId) !== null));
+    isHostRoutingEnabled() ||
+    (options.routingGuard !== undefined && getSessionParent(sessionId) !== null);
   if (_sessionHostResolver === null || !canResolve) return null;
   if (getSessionHost(sessionId) !== null) return null;
   // Guarded bindings share QueryClient reads, not another binding's fence.
@@ -215,10 +206,7 @@ export function resolveSessionHost(
       })
       .catch(() => {
         // Best-effort — leave the map unseeded and fall through to modal/keyless.
-        // Keep managed lookups one-shot; OSS retries on the next request.
-        if (isDatabricksWorkspace()) {
-          _hostResolveAttempted.add(sessionId);
-        }
+        // Retry failed lookups on the next request.
       })
       .finally(() => {
         pending.delete(sessionId);
@@ -577,7 +565,7 @@ export async function authenticatedFetch(
   }
   // Route host-scoped requests with that host's key; other requests may use
   // the modal host for cache affinity. An explicit caller header wins.
-  // OSS ingress deployments opt in to this routing.
+  // Deployments opt in to host routing at build time.
   const url = typeof input === "string" ? input : input.toString();
   // Resolve this session's host BEFORE deriving the slice key below, so a fresh
   // session sub-path request keys to the right replica on the first attempt
@@ -585,15 +573,18 @@ export async function authenticatedFetch(
   // Null (the common case: warm map, non-session route, or standalone) means no
   // bootstrap is needed — we skip the await so the fetch still dispatches in the
   // same tick, exactly as before the gate.
-  const hostResolve = beginSessionHostResolve(url);
+  const hostResolve = isHostRoutingEnabled() ? beginSessionHostResolve(url) : null;
   if (hostResolve !== null) await hostResolve;
   // Whether WE (not the caller) stamped the slice key on this request; only then
   // is a keyless re-address meaningful on a wrong-replica (wrong_replica) response.
+  const routedEmbed = isHostRoutingEnabled() && getTriuneHostConfig().fetcher != null;
   let stampedSliceKey = false;
   // The host this request is FOR, even when we deliberately send it keyless
   // (demoted). Lets the retry logic below demote/un-demote the right host.
   let derivedHostId: string | null = null;
-  if (!headers.has(SLICE_KEY_HEADER) && isHostRoutingEnabled()) {
+  if (!isHostRoutingEnabled()) {
+    headers.delete(SLICE_KEY_HEADER);
+  } else if (!headers.has(SLICE_KEY_HEADER)) {
     // Key by the request's OWN host when it's host-scoped; otherwise (a
     // cross-host / DB-backed read) fall back to the modal host as a
     // cache-affinity hint. The distinction matters: a host-scoped request whose
@@ -620,7 +611,7 @@ export async function authenticatedFetch(
     // server-side wrong-replica guard: once demoted, every request for this host
     // goes keyless from the start and reaches the tunnel first try. A demoted
     // host that still returns wrong_replica keyless is un-demoted below.
-    if (derivedHostId && (!isDatabricksWorkspace() || !isHostKeyless(derivedHostId))) {
+    if (derivedHostId && (!routedEmbed || !isHostKeyless(derivedHostId))) {
       headers.set(SLICE_KEY_HEADER, derivedHostId);
       stampedSliceKey = true;
     }
@@ -643,7 +634,7 @@ export async function authenticatedFetch(
   // the host registered under, so we can't know up front — try keyed, then fall
   // back). Only when WE stamped the key; a genuinely-offline runner returns
   // runner_unavailable and is not re-addressed here.
-  if (isDatabricksWorkspace() && stampedSliceKey && (await _isWrongReplica(res))) {
+  if (routedEmbed && stampedSliceKey && (await _isWrongReplica(res))) {
     // Fresh Headers for the retry — mutating the first request's `headers`
     // object in place would also clear the key on the already-sent request
     // (callers/tests hold it by reference).
@@ -662,13 +653,13 @@ export async function authenticatedFetch(
   } else if (
     derivedHostId === null &&
     !headers.has(SLICE_KEY_HEADER) &&
-    isDatabricksWorkspace() &&
+    isHostRoutingEnabled() &&
     (await _isWrongReplica(res))
   ) {
     // The first managed message can outlive provisioning and acquire a host.
     // Refresh its original hostless lookup, then retry once on that host.
     const sessionId = sessionIdForHostResolve(url);
-    if (sessionId !== null) {
+    if (sessionId !== null && (routedEmbed || _hostResolveAttempted.has(sessionId))) {
       init?.signal?.throwIfAborted();
       await resolveSessionHost(sessionId, { force: true });
       init?.signal?.throwIfAborted();
@@ -685,7 +676,7 @@ export async function authenticatedFetch(
       }
     }
   } else if (
-    isDatabricksWorkspace() &&
+    routedEmbed &&
     derivedHostId &&
     !stampedSliceKey &&
     isHostKeyless(derivedHostId) &&
@@ -700,7 +691,7 @@ export async function authenticatedFetch(
 
   if (
     // When embedded, the host owns auth (e.g. cookie/session via
-    // workspaceFetch) and a 401 should surface to the caller, not
+    // the host fetcher) and a 401 should surface to the caller, not
     // trigger web's standalone OIDC redirect.
     !getTriuneHostConfig().fetcher &&
     res.status === 401 &&

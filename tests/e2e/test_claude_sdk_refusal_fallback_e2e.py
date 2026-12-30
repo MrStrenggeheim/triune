@@ -10,9 +10,7 @@ ids, that env is only set if Triune pins it: unpinned, the alias resolves to
 a **canonical** vendor id (``claude-opus-4-8``) the gateway does not serve, so
 the fallback request fails ``model_not_found`` and the whole turn dies with
 ``inner executor error: There's an issue with the selected model
-(claude-opus-4-8)`` while the UI shows ``<synthetic>`` for the model. (Reported
-on the Databricks gateway, whose ids are ``databricks-claude-*``; any gateway
-with its own spellings has the same failure.)
+(claude-opus-4-8)`` while the UI shows ``<synthetic>`` for the model.
 
 Pinning the ``opus`` alias is not enough on its own. The alias should track the
 newest Opus the gateway serves, while the CLI's refusal route table names an

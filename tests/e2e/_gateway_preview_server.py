@@ -17,7 +17,7 @@ from triune.host.identity import HOST_ID_ENV_VAR, HOST_NAME_ENV_VAR, HOST_TOKEN_
 from triune.onboarding.sandboxes.base import SandboxHostLauncher
 from triune.server.managed_hosts import ManagedSandboxConfig, ManagedSandboxDeployment
 
-MODEL = "system.ai.gpt-6-astra"
+MODEL = "gpt-6-astra"
 
 
 class _LocalSandbox(SandboxHostLauncher):

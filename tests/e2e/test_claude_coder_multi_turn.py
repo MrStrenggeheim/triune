@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: Claude SDK executor multi-turn tool call awareness (mock LLM).
 
 Verifies that the Claude SDK subprocess persists across tasks and
@@ -67,7 +68,6 @@ def test_claude_coder_remembers_tool_calls(
         name=f"multiturn-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt=("You are a coding assistant. You can run shell commands using the Bash tool."),
         mock_llm_base_url=mock_llm_server_url,
     )
@@ -83,14 +83,14 @@ def test_claude_coder_remembers_tool_calls(
                         "call_id": f"call_{uuid.uuid4().hex[:8]}",
                         "name": "Bash",
                         "arguments": json.dumps(
-                            {"command": "gh repo view mlflow/mlflow --json stargazerCount"}
+                            {"command": "gh repo view pallets/flask --json stargazerCount"}
                         ),
                     }
                 ]
             },
             # Turn 1, message 2: report the result
             {
-                "text": ("The mlflow/mlflow repository has approximately 19,500 GitHub stars."),
+                "text": ("The pallets/flask repository has approximately 19,500 GitHub stars."),
             },
             # Turn 2: respond about tools used
             {
@@ -111,7 +111,7 @@ def test_claude_coder_remembers_tool_calls(
         http_client,
         session_id=session_id,
         content=(
-            "How many GitHub stars does the mlflow/mlflow "
+            "How many GitHub stars does the pallets/flask "
             "repository have? Use the gh CLI to find out."
         ),
     )

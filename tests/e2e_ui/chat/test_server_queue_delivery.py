@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Verify durable follow-ups from the real composer with the sending browser closed.
 
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -69,7 +70,6 @@ def test_composer_delivers_after_browser_exit(
             name=model,
             harness="openai-agents",
             model=model,
-            profile="",
             prompt="Answer briefly.",
             mock_llm_base_url=f"{mock}/v1",
         )

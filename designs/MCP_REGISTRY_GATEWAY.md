@@ -331,8 +331,8 @@ callbacks redirect to sign-in error so the user can start a new flow.
 
 The credential store supplies persistence and encryption; the resolver owns the
 provider's refresh protocol. Generic OAuth supports explicit endpoints, PKCE,
-scopes and an optional resource. `auth: github` and `auth: databricks` instead
-delegate to the existing provider credential resolvers and their refresh logic.
+scopes and an optional resource.
+`auth: github` delegates to the GitHub credential resolver.
 Reuse is valid only for an upstream trusted to receive that provider token with
 the appropriate audience and permissions; it performs no new token exchange.
 
@@ -370,9 +370,7 @@ flowchart LR
 ```
 
 Generic `mcp:<service-id>` grants are not registered as credential-vending
-providers. Existing GitHub/Databricks broker behavior is unchanged. This prototype
-does not add a separate permission for “use via gateway” versus “retrieve the raw
-token” for those existing providers, nor a dedicated gateway-only session token.
+providers. GitHub broker permissions still govern access to raw GitHub credentials.
 
 ## Integration boundaries and prototype limits
 
@@ -392,7 +390,7 @@ An enterprise IdP is relevant, but there are three separate decisions:
 | --- | --- | --- |
 | Who is using Triune? | Existing OIDC login, trusted-header authentication or injected `AuthProvider`. | Map enterprise identity to a stable Triune user and workspace. |
 | Can that user access the MCP service? | Per-service OAuth with explicit endpoints, scopes and optional resource, plus stored grants and refresh. | Register the OAuth client and obtain enterprise consent for that resource. The authorization server may be the same IdP used for login. |
-| Does a gateway require delegated enterprise identity? | Existing GitHub/Databricks resolvers can be reused where their tokens are accepted. | An audience-specific or on-behalf-of exchange needs a server-side deployment adapter. It is not implemented by this prototype. |
+| Does a gateway require delegated enterprise identity? | Reuse GitHub credentials only when the upstream accepts their audience and permissions. | An audience-specific exchange requires a separate server adapter. |
 
 ```mermaid
 flowchart LR
@@ -447,7 +445,7 @@ Start with [registry and OAuth resolution](../triune/server/mcp_registry.py),
 [gateway backend](../triune/server/mcp_gateway.py),
 [policy adapter](../triune/server/mcp_policy_adapter.py),
 [session selection](../triune/server/routes/session_mcp_servers.py) and
-[launch picker](../web/src/shell/McpRegistryLaunchPicker.tsx).
+[registry controls](../web/src/components/McpRegistry.tsx).
 
 The walkthrough lists runnable tests and manual checks. Verify discovery **and**
 an allowed call, OAuth reuse across execution hosts, expiry refresh, a denied call,

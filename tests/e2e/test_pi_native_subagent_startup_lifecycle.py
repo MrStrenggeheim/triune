@@ -177,9 +177,7 @@ def pi_startup_rig(tmp_path: Path) -> Iterator[PiRig]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(
-            ("TRIUNE_", "RUNNER_", "DATABRICKS_", "PI_", "OPENAI_", "ANTHROPIC_")
-        )
+        if not key.startswith(("TRIUNE_", "RUNNER_", "PI_", "OPENAI_", "ANTHROPIC_"))
         and key not in ("TMUX", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
     }
     env.update(
@@ -327,7 +325,6 @@ def test_real_pi_child_startup_cannot_complete_or_timeout_running_work(
         name="pi-startup-parent",
         harness="openai-agents",
         model=_PARENT_MODEL,
-        profile="",
         prompt="Reply briefly; wait for the worker.",
         mock_llm_base_url=f"{model_url}/v1",
         extra_config={

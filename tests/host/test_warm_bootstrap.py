@@ -116,6 +116,8 @@ def test_missing_pod_uid_fails_closed(
         {"prepare_command": [None]},
         {"prepare_command": ["bash", "\0"]},
         {"token": ""},
+        {"server_url": f"https://owner:{_TOKEN}@server.example/team"},
+        {"server_url": "file:///tmp/host"},
         {"generation": "generation\nwith-newline"},
         {"extra_field": _TOKEN},
     ],

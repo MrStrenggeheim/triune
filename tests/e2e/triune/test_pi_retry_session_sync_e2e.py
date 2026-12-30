@@ -28,8 +28,6 @@ from triune.inner.executor import (
     TurnComplete,
 )
 from triune.inner.pi_harness import _build_pi_executor
-from triune.models.model_catalog import ModelEntry
-from triune.models.model_metadata import ModelCapability, ModelMetadata, ModelWireAPI
 from triune.onboarding.providers import ModelInfo
 
 _FIRST_ANSWER = "PI_RETRY_FIRST_ANSWER_RECOVERED"
@@ -54,15 +52,10 @@ _TOOLS = [
 # not leak in from the developer's shell or an earlier test.
 _STALE_HARNESS_ENV = (
     "HARNESS_PI_OS_ENV",
-    "HARNESS_PI_DATABRICKS_PROFILE",
-    "HARNESS_PI_GATEWAY_BASE_URL",
     "HARNESS_PI_GATEWAY_OPENAI_WIRE_API",
     "HARNESS_PI_BUNDLE_DIR",
     "HARNESS_PI_SKILLS_FILTER",
     "HARNESS_PI_PRESERVE_MODEL_IDS",
-    "DATABRICKS_CONFIG_PROFILE",
-    "DATABRICKS_HOST",
-    "DATABRICKS_TOKEN",
 )
 
 
@@ -136,14 +129,13 @@ def rotating_gateway(
 
 @pytest.mark.timeout(300)
 @pytest.mark.parametrize(
-    ("wire_api", "sandboxed", "databricks", "reasoning"),
+    ("wire_api", "sandboxed", "repeat_tool_id", "reasoning"),
     [
         ("chat", False, False, True),
         ("chat", True, False, True),
         ("responses", False, False, True),
         ("anthropic", False, False, True),
         ("chat", False, True, True),
-        ("responses", False, True, True),
         ("chat", False, True, False),
     ],
     ids=[
@@ -151,9 +143,8 @@ def rotating_gateway(
         "chat-sandboxed",
         "responses",
         "anthropic",
-        "gateway-chat",
-        "gateway-responses",
-        "gateway-nonreasoning",
+        "chat-repeated-tool-id",
+        "chat-nonreasoning",
     ],
 )
 async def test_pi_session_stays_in_sync_after_retry_recovery(
@@ -163,7 +154,7 @@ async def test_pi_session_stays_in_sync_after_retry_recovery(
     rotating_gateway: tuple[str, Path, list[bool]],
     sandboxed: bool,
     wire_api: str,
-    databricks: bool,
+    repeat_tool_id: bool,
     reasoning: bool,
 ) -> None:
     """Effort changes, retries and credential rotation preserve process and history."""
@@ -177,47 +168,16 @@ async def test_pi_session_stays_in_sync_after_retry_recovery(
     workspace.mkdir()
 
     mock_model = "mock-pi-retry-session-sync"
-    if databricks:
-        mock_model = f"system.ai.{mock_model}"
-        entry = ModelEntry(
-            id=mock_model,
-            family="other",
-            metadata=ModelMetadata(
-                supported_capabilities=frozenset({ModelCapability.REASONING})
-                if reasoning
-                else frozenset(),
-                unsupported_capabilities=frozenset({ModelCapability.REASONING})
-                if not reasoning
-                else frozenset(),
-                wire_apis=frozenset(
-                    {
-                        ModelWireAPI.OPENAI_CHAT
-                        if wire_api == "chat"
-                        else ModelWireAPI.OPENAI_RESPONSES
-                    }
-                ),
-            ),
-        )
-        monkeypatch.setattr(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            lambda *_: [entry],
-        )
-        monkeypatch.setattr("triune.models.model_catalog.catalog_model_entries", lambda *_: [])
-        monkeypatch.setattr(
-            "triune.inner.pi_executor._databricks_workspace_url_for_gateway",
-            lambda *_args, **_kwargs: gateway_url,
-        )
     monkeypatch.setattr(
         "triune.onboarding.providers.find_catalog_models",
-        lambda _: [ModelInfo(name=mock_model, provider="openai", supports_reasoning=True)],
+        lambda _: [ModelInfo(name=mock_model, provider="openai", supports_reasoning=reasoning)],
     )
-    gateway_chat = databricks and wire_api == "chat"
     # The gateway deliberately repeats the tool name as its call ID across turns.
     tool = {
-        "call_id": "remember" if gateway_chat else "remember-1",
+        "call_id": "remember" if repeat_tool_id else "remember-1",
         "name": "remember",
         "arguments": "{}",
-        **({"thoughtSignature": "first-tool-signature"} if gateway_chat else {}),
+        **({"thoughtSignature": "first-tool-signature"} if repeat_tool_id else {}),
     }
     responses = [
         {"error": _RETRYABLE_ERROR, "status_code": 503},
@@ -226,11 +186,11 @@ async def test_pi_session_stays_in_sync_after_retry_recovery(
         {"text": _SECOND_ANSWER, "stream": True},
         {"text": "THIRD_ANSWER", "stream": True},
         {"tool_calls": [{**tool, "thoughtSignature": "second-tool-signature"}]}
-        if gateway_chat
+        if repeat_tool_id
         else {"tool_calls": [{"call_id": "remember-2", "name": "remember", "arguments": "{}"}]},
         {"text": "AUTH_RECOVERED", "stream": True},
     ]
-    if gateway_chat:
+    if repeat_tool_id:
         for response in responses:
             if "text" in response:
                 response["chat_content"] = [
@@ -246,16 +206,9 @@ async def test_pi_session_stays_in_sync_after_retry_recovery(
     monkeypatch.setenv(
         "HARNESS_PI_GATEWAY_BASE_URLS",
         json.dumps(
-            {"claude": gateway_url}
-            if wire_api == "anthropic"
-            else {
-                "openai": f"{gateway_url}/ai-gateway/codex/v1"
-                if databricks
-                else f"{gateway_url}/v1"
-            }
+            {"claude": gateway_url} if wire_api == "anthropic" else {"openai": f"{gateway_url}/v1"}
         ),
     )
-    monkeypatch.setenv("HARNESS_PI_GATEWAY_HOST", gateway_url)
     monkeypatch.setenv("HARNESS_PI_GATEWAY_AUTH_COMMAND", f"cat {shlex.quote(str(token_file))}")
     monkeypatch.setenv("HARNESS_PI_GATEWAY_AUTH_REFRESH_INTERVAL_MS", "100")
     monkeypatch.setenv("HARNESS_PI_CWD", str(workspace))
@@ -380,7 +333,7 @@ async def test_pi_session_stays_in_sync_after_retry_recovery(
         assert _TOOL_RESULT in history
 
     history = json.dumps(requests[-1].get("messages", requests[-1].get("input")))
-    if gateway_chat:
+    if repeat_tool_id:
         wire_calls = [
             call for message in requests[-1]["messages"] for call in message.get("tool_calls", [])
         ]

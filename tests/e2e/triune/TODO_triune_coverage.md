@@ -30,7 +30,7 @@ were migrated in the same change.
 ### Fixed — Gap 1: harness auto-selection based on model name
 
 Pure triune' CLI auto-picks a harness from the model's
-prefix: `databricks-claude-*` → `claude-sdk`, `databricks-gpt-*`
+prefix: `claude-*` → `claude-sdk`, `gpt-*`
 → `openai-agents`, etc. The `--triune` adapter's validator refused
 specs without an explicit `harness:` field, so every YAML that
 relied on pure-triune auto-selection failed at spec-load:
@@ -75,7 +75,7 @@ Inline AgentTools in `coding_supervisor_with_forks.yaml` /
 `agent_with_subagent_session.yaml` declare `prompt:`, `os_env:`,
 `tools:` but omit `executor:`, expecting the parent's harness
 to flow down. The adapter's `_agent_tool_to_sub_spec`
-propagated `parent_profile` and `parent_os_env` but NOT
+propagated `parent_os_env` but NOT
 harness. Each sub-spec tripped the `harness-required` validator:
 
 ```
@@ -89,7 +89,7 @@ now accept `parent_harness`. The harness resolution order is
 (3) `_infer_harness_from_model` on the resolved model.
 Importantly, the **effective** parent harness (post auto-pick)
 is propagated — not the raw YAML value — so a parent that
-declares only `model: databricks-gpt-5-4-mini` auto-picks
+declares only `model: gpt-5.4-mini` auto-picks
 `openai-agents` and passes that concrete harness down to its
 children.
 
@@ -106,12 +106,6 @@ Not an adapter bug: the example ships with `sandbox:
 linux_bwrap` which only works on Linux hosts with bwrap
 installed. Orthogonal to `--triune`. Needs either an
 environment-aware example or a per-OS test override.
-
-### Gap 4 — `agent_with_uc_tools.yaml` untested
-
-UC catalog functions may or may not round-trip through the
-adapter cleanly. Needs a minimal real-UC-function fixture
-before an e2e can land.
 
 ### Gap 5 — `terminal_workers.yaml` harness unknown
 
@@ -186,4 +180,4 @@ Verified by:
   never appears in output — the tool was short-circuited, not
   dispatched).
 - The full rejection + happy-path e2e sweep: 11/11 passing in
-  ~125s against the real Databricks gateway.
+  ~125s against the live model service.

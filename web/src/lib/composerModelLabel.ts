@@ -10,8 +10,6 @@
 import { fusionModelLabel, isFusionModelUid } from "@/lib/devinFusion";
 import type { NativeModelOption } from "@/lib/types";
 
-const DISPLAY_ONLY_CATALOG_PREFIXES = ["databricks-", "system.ai."] as const;
-
 /** The native-catalog fields a model label is built from. A superset like
  *  {@link NativeModelOption} is assignable to this. */
 export interface NativeModelLabelFields {
@@ -22,17 +20,7 @@ export interface NativeModelLabelFields {
 }
 
 export function nativeModelLabel(option: NativeModelLabelFields): string {
-  const label = option.displayName ?? option.model ?? option.id;
-  // Some provider catalogs repeat the transport id as their display name.
-  // Hide its mechanical namespace while preserving real advertised labels.
-  const isTransportLabel = [option.id, option.model].some(
-    (id) => id != null && (label === id || label === id.slice(id.indexOf("/") + 1)),
-  );
-  if (option.displayName != null && !isTransportLabel) return label;
-  for (const prefix of DISPLAY_ONLY_CATALOG_PREFIXES) {
-    if (label.startsWith(prefix)) return label.slice(prefix.length);
-  }
-  return label;
+  return option.displayName ?? option.model ?? option.id;
 }
 
 /** Hover text for a picker row: the exact model id it launches, which a family

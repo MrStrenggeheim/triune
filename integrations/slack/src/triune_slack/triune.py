@@ -93,11 +93,7 @@ class RunnerUnavailableError(TriuneError):
 
 
 class AuthRequiredError(TriuneError):
-    """The Triune server rejected an unauthenticated request (HTTP 401).
-
-    The Slack bot has no way to authenticate yet, so callers surface this as a
-    "not supported" message during setup rather than retrying.
-    """
+    """A missing or rejected bearer requires the Slack user to sign in."""
 
 
 class ServerUnreachableError(TriuneError):
@@ -124,9 +120,7 @@ class StreamInterruptedError(TriuneError):
 
     Distinct from ``ServerUnreachableError``: the ``GET .../stream`` response
     connected (``200 OK``) and then the connection was severed mid-body — the
-    signature of a proxy max-duration cap on a long-lived chunked response
-    (e.g. the ~5-minute cutoff on Databricks-App-hosted servers), not a server
-    that is actually down. The turn keeps running server-side, so the client
+    signature of a proxy time limit. The turn keeps running server-side, so the client
     reconnects transparently rather than reporting the server unreachable.
     """
 
@@ -149,12 +143,8 @@ class HarnessNotConfiguredError(TriuneError):
     """
 
 
-# A long-lived turn stream is severed by a proxy max-duration cap (e.g. the
-# ~5-minute cutoff fronting Databricks-App-hosted servers) while the turn keeps
-# running server-side. Reconnect transparently rather than reporting the server
-# unreachable. Bounded so a genuinely dead server can't spin forever: once these
-# are exhausted the drop surfaces as ``StreamInterruptedError``.
-#
+# A proxy can close a long-lived stream while the turn keeps running.
+# Reconnect transparently, with a limit for repeated failures.
 # The attempt counter bounds *consecutive* reconnects that make no new progress —
 # a leg that forwards a genuinely new (non-replay) event resets it, so a long,
 # healthy turn riding through many proxy caps is never abandoned. A separate hard
@@ -186,9 +176,7 @@ _RESPONSE_TERMINAL_EVENT_TYPES = frozenset(
     }
 )
 
-# Path fragments that mark a redirect Location as an auth/login bounce (the
-# Databricks Apps proxy 302s an unauthenticated request to its OAuth authorize
-# endpoint). Used to tell an auth wall apart from a benign canonical redirect.
+# Identify a login redirect without following it or forwarding credentials.
 _AUTH_REDIRECT_MARKERS = ("/oidc/", "/oauth", "/authorize", "/login", "/.auth/")
 
 
@@ -314,14 +302,8 @@ class TriuneClient:
     def _is_auth_wall(response: httpx.Response) -> bool:
         """Whether a response means "the token was rejected, refresh it".
 
-        A 401 is the direct signal. A Databricks-App proxy instead returns a 3xx
-        redirect to its OAuth login for an expired/invalid token (the client has
-        ``follow_redirects=False``, so it surfaces as a raw 3xx) — but only a
-        redirect whose ``Location`` points at an auth/login endpoint counts, not a
-        benign canonical-URL/trailing-slash 3xx. Narrowing this avoids
-        double-submitting a non-idempotent request (and burning a single-use
-        refresh token) on a legitimate redirect, while still catching the
-        proxy login bounce that would otherwise strand the session at token expiry.
+        Retry only a 401 or a redirect to login. A canonical redirect
+        must never replay a non-idempotent request or consume a refresh token.
         """
         if response.status_code == 401:
             return True
@@ -348,9 +330,7 @@ class TriuneClient:
             response = await self._client.request(method, url, headers=headers, **kwargs)
         except httpx.HTTPError as exc:
             raise self._unreachable(exc) from exc
-        # A delegated token expires within the hour; on an auth wall (401, or a
-        # Databricks proxy 3xx→login) refresh once and retry so long-lived threads
-        # keep working without re-login.
+        # Refresh at most once on an authentication failure.
         if self._auth is not None and self._is_auth_wall(response):
             try:
                 new_token = await self._auth.refresh(used_token)
@@ -1257,40 +1237,18 @@ async def _raise_for_status(response: httpx.Response) -> None:
             with contextlib.suppress(Exception):
                 await response.aread()
         error_code, error_message = _extract_error(response)
-        # The raw server body can carry internal paths/stack traces; log it for
-        # operators but keep it out of the exception message, which surfaces to
-        # the Slack channel (visible to everyone in the thread). Guard the body
-        # access: if the stream couldn't be read, classify on status alone.
-        body = "<unread>"
-        with contextlib.suppress(Exception):
-            body = response.text
-        # Log whether a bearer was actually attached (not its value). On an auth
-        # wall (302→login / 401) this is the fact that separates "the bot didn't
-        # send a token" from "the server rejected the token it was sent".
-        had_bearer = "authorization" in response.request.headers
+        # Keep server bodies and query strings out of logs.
         _logger.warning(
-            "Triune request failed status=%s url=%s had_bearer=%s body=%r",
+            "Triune request failed status=%s path=%s had_bearer=%s",
             response.status_code,
-            response.request.url,
-            had_bearer,
-            body,
+            response.request.url.path,
+            "authorization" in response.request.headers,
         )
         if response.status_code == 503 and error_code == "runner_unavailable":
             raise RunnerUnavailableError("Triune runner is unavailable.") from exc
-        # A 3xx redirect means an auth proxy in front of the server is bouncing
-        # an unauthenticated request to its login page — the triune API itself
-        # never redirects its own endpoints. This is how a Databricks-App-hosted
-        # server signals "no credentials" (its proxy 302s to /oidc/... rather
-        # than returning 401), so treat it the same as 401 → the setup flow then
-        # starts the per-user login/enrollment instead of reporting "unreachable".
-        if response.is_redirect:
-            raise AuthRequiredError(
-                f"Triune server requires authentication for {response.request.url}"
-            ) from exc
-        if response.status_code == 401:
-            raise AuthRequiredError(
-                f"Triune server requires authentication for {response.request.url}"
-            ) from exc
+        # Never follow a redirect with the user's bearer token.
+        if response.is_redirect or response.status_code == 401:
+            raise AuthRequiredError("Triune server requires authentication.") from exc
         if response.status_code == 412 and error_code == "harness_not_configured":
             # A precondition failure the user CAN act on (the harness isn't set up
             # on the host — run `triune setup` there). The server's structured

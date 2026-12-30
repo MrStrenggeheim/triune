@@ -1,3 +1,4 @@
+# Modified for Triune.
 """The bench orchestrator: run probes across harnesses into a matrix.
 
 Probes *within* a harness are sequential — they share one driver/session with
@@ -196,8 +197,7 @@ async def run_harness(
     profile: BenchProfile,
     *,
     probes: list[CapabilityProbe] | None = None,
-    databricks_profile: str | None = None,
-    live: bool = True,
+    live: bool = False,
     transport: str | None = None,
     fast: bool = False,
     progress: Progress | ProgressSink | None = None,
@@ -207,8 +207,6 @@ async def run_harness(
 
     :param profile: The harness under test.
     :param probes: Probes to run; defaults to :data:`ALL_PROBES`.
-    :param databricks_profile: Gateway profile for live turns. Required
-        for ``live=True``; its absence skips the whole harness.
     :param live: When ``False``, produce a declared-only report (applicable
         cells ``SKIPPED`` with an "offline" note; others ``NOT_APPLICABLE``)
         without spawning anything — used for a fast ``--list``/dry render.
@@ -236,7 +234,7 @@ async def run_harness(
 
     driver_cls = resolve_driver_class(profile, override=transport, fast=fast)
     resolved_transport = driver_cls.transport
-    unavailable = driver_cls.unavailable(profile, databricks_profile=databricks_profile)
+    unavailable = driver_cls.unavailable(profile)
     if unavailable is not None:
         _emit(sink, HarnessSkipped(profile.harness, unavailable, resolved_transport))
         return _uniform_report(
@@ -250,11 +248,9 @@ async def run_harness(
     _emit(sink, HarnessStarted(profile.harness, driver_cls.transport, profile.model))
     cells: list[CellResult] = []
     if shared_full_server is not None and driver_cls.transport == "full-server":
-        driver_cm = driver_cls(
-            profile, databricks_profile=databricks_profile, shared=shared_full_server
-        )
+        driver_cm = driver_cls(profile, shared=shared_full_server)
     else:
-        driver_cm = driver_cls(profile, databricks_profile=databricks_profile)
+        driver_cm = driver_cls(profile)
     try:
         entered = await driver_cm.__aenter__()
     except Exception as exc:
@@ -320,8 +316,7 @@ async def run_bench(
     profiles: list[BenchProfile],
     *,
     probes: list[CapabilityProbe] | None = None,
-    databricks_profile: str | None = None,
-    live: bool = True,
+    live: bool = False,
     transport: str | None = None,
     fast: bool = False,
     progress: Progress | ProgressSink | None = None,
@@ -344,7 +339,6 @@ async def run_bench(
     """
     async with _maybe_shared_full_server(
         profiles,
-        databricks_profile=databricks_profile,
         live=live,
         transport=transport,
         fast=fast,
@@ -355,7 +349,6 @@ async def run_bench(
                 await run_harness(
                     p,
                     probes=probes,
-                    databricks_profile=databricks_profile,
                     live=live,
                     transport=transport,
                     fast=fast,
@@ -373,7 +366,6 @@ async def run_bench(
                 return await run_harness(
                     p,
                     probes=probes,
-                    databricks_profile=databricks_profile,
                     live=live,
                     transport=transport,
                     fast=fast,
@@ -389,7 +381,6 @@ async def run_bench(
 async def _maybe_shared_full_server(
     profiles: list[BenchProfile],
     *,
-    databricks_profile: str | None,
     live: bool,
     transport: str | None,
     fast: bool,
@@ -409,8 +400,8 @@ async def _maybe_shared_full_server(
             for p in profiles
             if resolve_driver_class(p, override=transport, fast=fast).transport == "full-server"
         ]
-        if len(full) > 1 and bench_creds_skip_reason(databricks_profile) is None:
-            shared = SharedFullServer(resolve_bench_env(databricks_profile))
+        if len(full) > 1 and all(bench_creds_skip_reason(p) is None for p in full):
+            shared = SharedFullServer(resolve_bench_env(*full))
             await asyncio.to_thread(shared.__enter__)
     try:
         yield shared

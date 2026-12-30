@@ -15,6 +15,8 @@ Installing the new release does not switch existing services or external clients
    Use `triune`, the `triune` Python package, matching SDKs and `TRIUNE_*` settings.
    Start with fresh state under `~/.triune` by default and configure credentials and hosts again.
    If existing history is required, defer the switch until a separate transfer plan has been tested on copies.
+   Check the [server login and host URL](../feature-map/login-and-host-auth.md), including any reverse proxy path.
+   Verify [model credentials and routing](AGENT_YAML_SPEC.md#server-routing) and restore the [connector encryption key](../designs/CREDENTIAL_STORE.md) separately when testing a database restore.
 4. Update callers and service definitions together, including API routes, protocol identifiers, browser storage keys and editor preferences.
    Reload the service manager after replacing units.
    Keep the previous installation stopped and its storage separate.
@@ -24,6 +26,65 @@ Installing the new release does not switch existing services or external clients
 
 For rollback, stop Triune and its timers, preserve any new data separately and restore the previous release, units, callers and matching backup together.
 Never point both installations at the same state.
+
+## Moving from the retired integrations
+
+This build removes the built-in Databricks integrations.
+A deployment that used them must be reconfigured before users reconnect.
+Back up the old installation first.
+Triune does not move stored files, convert identities or reuse a credential for a different endpoint.
+
+| Previous dependency | Replacement | Verify before switching |
+| --- | --- | --- |
+| Company sign-in, workspace selectors or profiles | Use [accounts, OIDC or a trusted identity proxy](../deploy/README.md#auth) and the exact HTTPS mount. | Log in from each client and check account and workspace isolation. |
+| Model gateway or inferred model names | Configure a provider in `triune setup` with its exact endpoint, credentials and model IDs. | Confirm which endpoint receives requests and check model and reasoning choices. |
+| Managed inference routing | Configure an [external router or local judge](AGENT_YAML_SPEC.md#server-routing) explicitly. | Verify available models and test a disabled router with `routing.provider: none`. |
+| Automatic database token exchange | Provision a supported database connection and install the matching driver. | Remove `TRIUNE_LAKEBASE_INSTANCE` after provisioning and verify [restored data](#cutover-checklist). |
+| Volume-backed artifacts | Copy artifacts to local or [S3-compatible storage](#s3-artifact-storage), preserving keys. | Compare counts, hashes, permissions and representative downloads. |
+| Workspace sandbox, tools or functions | Register a [supported host or sandbox](../deploy/README.md#run-hosts-in-cloud-sandboxes) and configure any required MCP tools. | Test an authorized and an unauthorized action in isolation. |
+| Automated diagnostic delivery | Use [local diagnostics or an explicit sender](runner-recovery-measurement.md). | Check the destination and retention of any exported data. |
+| Managed desktop setup | Review [desktop upgrade behavior](../web/electron/README.md#upgrading-an-existing-desktop) and confirm the server URL. | Test the explicit laptop connection choice and launch only supported components. |
+
+Store a separate credential for each provider destination.
+Review access logs and rotate any credentials that may have been used at an unintended destination.
+Re-enter old model selections before saving or applying a cloud snapshot.
+Replace obsolete launcher flags and remove retired install extras from automation.
+
+### S3 artifact storage
+
+The standalone `triune server` command requires a local `artifact_location`.
+For S3, use the [Docker entrypoint](../deploy/docker/entrypoint.py) and build the server with the `s3` extra.
+Keep `artifact_location` local for scratch files.
+In the container's `/data/config.yaml`, set `artifact_store_uri: s3://your-bucket/triune` to the destination prefix.
+
+For Compose, merge the following into the [operator override](../deploy/docker/README.md#optional-compose-settings).
+Keep any other required extras in the comma-separated build argument.
+Supply credentials through the server environment and omit the key lines if using an AWS role.
+For another S3-compatible service, also forward `AWS_ENDPOINT_URL_S3` with its HTTPS endpoint.
+
+```yaml
+services:
+  triune:
+    build:
+      args:
+        TRIUNE_EXTRAS: s3
+    environment:
+      AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION:?set bucket region}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:?set access key}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:?set secret key}"
+```
+
+Rebuild with the override and test against a copy before cutover.
+Download an existing attachment, upload a disposable file, confirm its object appears under the expected prefix and download it again after restarting.
+
+### Container access
+
+The [Compose example](../deploy/docker/README.md) publishes to loopback by default.
+For remote access, configure the intended proxy and verify which headers it sets.
+In trusted-header mode, prevent direct client access to the application port and strip incoming identity headers on both HTTP and WebSocket requests.
+An explicitly configured server YAML file must exist, be readable and contain a valid mapping.
+A missing optional default file remains valid.
+Keep first-admin setup private.
 
 ## Managed updater checks
 

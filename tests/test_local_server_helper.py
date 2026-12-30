@@ -70,13 +70,15 @@ def test_stack_startup_failure_closes_started_processes(
     monkeypatch.setenv("TRIUNE_PROCESS_LOG_FILE", str(tmp_path / "parent.log"))
     monkeypatch.setenv("REMOVE_TEST_SETTING", "parent")
     monkeypatch.setenv("OPENAI_API_KEY", "ambient-test-marker")
+    monkeypatch.setenv("INHERITED_TEST_SETTING", "ambient-test-marker")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "ambient-imports"))
     fail = f"""
 import os
 assert os.environ.get("TRIUNE_RUNNER_ID") != "parent-must-not-leak"
 assert "TRIUNE_RUNNER_ZYGOTE_HARNESS_FD" not in os.environ
 assert "TRIUNE_PROCESS_LOG_FILE" not in os.environ
-assert (os.environ.get("OPENAI_API_KEY") == "ambient-test-marker") is {inherit_env}
+assert "OPENAI_API_KEY" not in os.environ
+assert (os.environ.get("INHERITED_TEST_SETTING") == "ambient-test-marker") is {inherit_env}
 assert ("ambient-imports" in os.environ["PYTHONPATH"]) is {inherit_env}
 assert os.environ["EXPLICIT_TEST_SETTING"] == "kept"
 assert "REMOVE_TEST_SETTING" not in os.environ
@@ -163,3 +165,19 @@ print('stdout-after-logger-marker', flush=True)
     assert handles[0].proc.poll() is not None
     if exit_early:
         assert handles[0].proc.returncode == 23
+
+
+def test_local_server_env_requires_explicit_credentials():
+    from tests._helpers.live_server import local_server_env
+
+    ambient = {
+        "EXAMPLE_API_KEY": "ambient",
+        "EXAMPLE_TOKEN": "ambient",
+        "EXAMPLE_CLIENT_SECRET": "ambient",
+        "TRIUNE_OIDC_ISSUER": "https://issuer.example.test",
+        "TRIUNE_DEBUG_LOG_ENDPOINT": "https://logs.example.test",
+        "EXAMPLE_CONFIG_PROFILE": "old",
+    }
+    clean = local_server_env({"EXAMPLE_API_KEY": "fixture"}, base_env=ambient)
+    assert clean["EXAMPLE_API_KEY"] == "fixture"
+    assert clean.keys() & ambient.keys() == {"EXAMPLE_API_KEY"}

@@ -50,8 +50,8 @@ const TERMINAL_ERROR = [
 
 const RATE_LIMIT_ERROR = [
   "API Error: Request rejected (429) · REQUEST_LIMIT_EXCEEDED: Exceeded workspace",
-  "input tokens per minute rate limit for databricks-test-model. Work with your",
-  "Databricks account team to request a higher FMAPI rate limit tier.",
+  "input tokens per minute rate limit for test-model. Work with your",
+  "provider to request a higher rate limit tier.",
 ].join(" ");
 
 describe("ErrorBanner", () => {
@@ -306,18 +306,18 @@ describe("ErrorBanner", () => {
 
   // TRIUNE-FULL-AUDIT-326fa9c11b28eb
   it.skip("copies structured provider recovery commands without diagnostics", async () => {
-    const remediation = "ucode configure";
+    const remediation = "triune setup";
     render(
       <ErrorBanner
         message="Provider authentication required."
         source="harness"
         code="PROVIDER_AUTH_REQUIRED"
-        title="Databricks authentication required"
-        cause="Databricks authentication is missing or expired."
+        title="Provider authentication required"
+        cause="Provider authentication is missing or expired."
         remediation={remediation}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Databricks authentication required/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Provider authentication required/i }));
     fireEvent.click(screen.getByRole("button", { name: "Copy recovery command" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Recovery command copied" })).toBeTruthy(),
@@ -327,7 +327,7 @@ describe("ErrorBanner", () => {
 
   // TRIUNE-FULL-AUDIT-9ea4ef7b9ceadc
   it.skip.each([
-    ["databricks_sign_in_pending", "The agent is waiting for a Databricks sign-in."],
+    ["sign_in_pending", "The agent is waiting for sign-in."],
     ["agent_startup_pending", "The agent is still starting in the session terminal."],
     ["codex_thread_not_started", "Codex stopped before it could start, so this turn never ran."],
     [
@@ -376,8 +376,8 @@ describe("ErrorBanner", () => {
       <ErrorBanner
         message="Codex is waiting for a sign-in in this session's terminal."
         source="harness"
-        code="databricks_sign_in_pending"
-        title="Codex can't start until you sign in to Databricks"
+        code="sign_in_pending"
+        title="Codex can't start until you sign in to the provider"
         remediation={SIGN_IN_REMEDIATION}
       />,
     );
@@ -436,12 +436,12 @@ describe("ErrorBanner", () => {
       <ErrorBanner
         message="Codex is ready. Send your message again."
         source="harness"
-        code="databricks_sign_in_completed"
-        title="Signed in to Databricks"
+        code="sign_in_completed"
+        title="Signed in to the provider"
         level="info"
       />,
     );
-    expect(screen.getByTestId("error-headline")).toHaveTextContent("Signed in to Databricks");
+    expect(screen.getByTestId("error-headline")).toHaveTextContent("Signed in to the provider");
     expect(screen.getByTestId("error-notice-body")).toHaveTextContent(
       "Codex is ready. Send your message again.",
     );
@@ -482,11 +482,11 @@ describe("ErrorBanner", () => {
       <ErrorBanner
         message="raw diagnostics"
         source="harness"
-        code="databricks_sign_in_pending"
+        code="sign_in_pending"
         remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD."
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /waiting for a Databricks sign-in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /waiting for sign-in/i }));
     const content = screen.getByTestId("error-message-content");
     expect(within(content).getByRole("link")).toHaveAttribute(
       "href",
@@ -1140,7 +1140,7 @@ describe("RoutingDecisionCard — session-level auto-routing", () => {
   it.skip("applied verdict: shows model pill with tier and rationale", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-opus-4-8"
+        model="claude-opus-4-8"
         applied
         rationale="Multi-file refactor needs deep reasoning."
       />,
@@ -1158,7 +1158,7 @@ describe("RoutingDecisionCard — session-level auto-routing", () => {
   it.skip("advisory verdict: shows '· advisory' and the model that would have been picked", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-haiku-4-5"
+        model="claude-haiku-4-5"
         applied={false}
         rationale="Trivial question."
       />,
@@ -1173,7 +1173,7 @@ describe("RoutingDecisionCard — session-level auto-routing", () => {
   it.skip("shows agent name as row label when mirrored into parent session", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-haiku-4-5"
+        model="claude-haiku-4-5"
         applied
         rationale="Simple task."
         agent="claude_code"
@@ -1189,11 +1189,7 @@ describe("RoutingDecisionCard — session-level auto-routing", () => {
   // TRIUNE-FULL-AUDIT-6f7f9d220bcc71
   it.skip("expands raw verdict JSON behind the chevron", () => {
     render(
-      <RoutingDecisionCard
-        model="databricks-claude-opus-4-8"
-        applied
-        rationale="Deep reasoning required."
-      />,
+      <RoutingDecisionCard model="claude-opus-4-8" applied rationale="Deep reasoning required." />,
     );
     // Collapsed by default — raw JSON not visible.
     expect(screen.queryByText(/"rationale"/)).toBeNull();
@@ -1216,7 +1212,7 @@ describe("routing decision — harness / scope / raw pick", () => {
   ] as const)("card: %s scope renders the sub-agent badge as %s", (scope, badge) => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
+        model="claude-sonnet-5"
         applied
         rationale="short task"
         agent="researcher"
@@ -1237,7 +1233,7 @@ describe("routing decision — harness / scope / raw pick", () => {
   it.skip("card: names the task the decision governed, in place of the shared type row", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-4-6"
+        model="claude-sonnet-4-6"
         applied={false}
         rationale="Routing unavailable; spawn allowed unchanged"
         agent="general-purpose"
@@ -1259,7 +1255,7 @@ describe("routing decision — harness / scope / raw pick", () => {
     (taskDescription) => {
       render(
         <RoutingDecisionCard
-          model="databricks-claude-sonnet-4-6"
+          model="claude-sonnet-4-6"
           applied={false}
           rationale="x"
           agent="general-purpose"
@@ -1280,12 +1276,7 @@ describe("routing decision — harness / scope / raw pick", () => {
     ["claude-sonnet-5", null],
   ] as const)("card: raw pick %s is disclosed as %s", (rawModel, shown) => {
     render(
-      <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
-        applied
-        rationale="x"
-        routing={{ rawModel }}
-      />,
+      <RoutingDecisionCard model="claude-sonnet-5" applied rationale="x" routing={{ rawModel }} />,
     );
     expect(screen.getByTestId("routing-decision-card")).toHaveTextContent("sonnet");
     if (shown === null) {
@@ -1299,7 +1290,7 @@ describe("routing decision — harness / scope / raw pick", () => {
   it.skip("card: renders harness, scope badge, raw pick, and the extras in the raw JSON", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
+        model="claude-sonnet-5"
         applied
         rationale="short task"
         agent="researcher"
@@ -1308,7 +1299,7 @@ describe("routing decision — harness / scope / raw pick", () => {
           scope: "child_session",
           decisionId: "dec_123",
           rawModel: "gpt-5-6-sol",
-          attemptedOverride: "databricks-claude-opus-4-8",
+          attemptedOverride: "claude-opus-4-8",
         }}
       />,
     );
@@ -1330,15 +1321,15 @@ describe("routing decision — harness / scope / raw pick", () => {
   // visible without expanding the verdict.
   // TRIUNE-FULL-AUDIT-3870d2c2cb1e3d
   it.skip.each([
-    ["databricks-claude-opus-4-8", "opus"],
+    ["claude-opus-4-8", "opus"],
     // Same short name as the pill — a struck-through duplicate reads as a bug.
-    ["system.ai.claude-sonnet-5", null],
+    ["team.claude-sonnet-5", null],
   ] as const)("card: attempted override %s is disclosed as %s", (attemptedOverride, shown) => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
+        model="claude-sonnet-5"
         applied
-        rationale="Spawn requested databricks-claude-opus-4-8; overridden."
+        rationale="Spawn requested claude-opus-4-8; overridden."
         routing={{ attemptedOverride }}
       />,
     );
@@ -1357,10 +1348,10 @@ describe("routing decision — harness / scope / raw pick", () => {
   it.skip("card: the attempted override takes ml-auto ahead of the raw pick", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
+        model="claude-sonnet-5"
         applied
         rationale="x"
-        routing={{ attemptedOverride: "databricks-claude-opus-4-8", rawModel: "gpt-5-6-sol" }}
+        routing={{ attemptedOverride: "claude-opus-4-8", rawModel: "gpt-5-6-sol" }}
       />,
     );
     expect(screen.getByTestId("routing-decision-attempted-override").className).toContain(
@@ -1372,9 +1363,7 @@ describe("routing decision — harness / scope / raw pick", () => {
 
   // TRIUNE-FULL-AUDIT-57a867c73d57ee
   it.skip("card: omits the new rows and JSON keys when the fields are absent", () => {
-    render(
-      <RoutingDecisionCard model="databricks-claude-opus-4-8" applied rationale="deep reasoning" />,
-    );
+    render(<RoutingDecisionCard model="claude-opus-4-8" applied rationale="deep reasoning" />);
     expect(screen.queryByTestId("routing-decision-harness")).toBeNull();
     expect(screen.queryByTestId("routing-decision-scope")).toBeNull();
     expect(screen.queryByTestId("routing-decision-raw-model")).toBeNull();
@@ -1384,55 +1373,18 @@ describe("routing decision — harness / scope / raw pick", () => {
     expect(screen.queryByText(/"raw_model"/)).toBeNull();
   });
 
-  // Only an AI-Gateway-routed decision is marked: the built-in judge is the
-  // plain case, and a legacy row predates the field entirely.
-  const AIGW_MARK = "routing-decision-source-databricks";
-  const AIGW_NAME = "Routed by the Databricks Unity Gateway";
-
   // TRIUNE-FULL-AUDIT-2f321462a50235
-  it.skip("card: marks a decision the Databricks Unity Gateway answered", () => {
+  it.skip("card: exposes the external router in the raw verdict", () => {
     render(
       <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
+        model="claude-sonnet-5"
         applied
         rationale="x"
-        routing={{ routerSource: "databricks-aigw" }}
+        routing={{ routerSource: "external" }}
       />,
     );
-    expect(screen.getByTestId(AIGW_MARK)).toBeTruthy();
-    // The wrapper carries the name — the brand mark itself is aria-hidden, and
-    // it must never announce as the model family ("DBRX").
-    expect(screen.getByRole("img", { name: AIGW_NAME })).toBeTruthy();
-    expect(screen.queryByTitle(/DBRX/i)).toBeNull();
-    expect(screen.queryByLabelText(/DBRX/i)).toBeNull();
-    expect(screen.queryByText(/DBRX/i)).toBeNull();
     fireEvent.click(screen.getByTestId("routing-decision-raw-toggle"));
     expect(screen.getByText(/"router_source"/)).toBeInTheDocument();
-  });
-
-  // TRIUNE-FULL-AUDIT-d4c66d202fba53
-  it.skip.each([
-    ["the built-in judge answered", { routerSource: "oss-llm" }],
-    ["the field is absent", {}],
-  ] as const)("card: leaves the mark off when %s", (_case, routing) => {
-    render(
-      <RoutingDecisionCard
-        model="databricks-claude-sonnet-5"
-        applied
-        rationale="x"
-        routing={routing}
-      />,
-    );
-    expect(screen.queryByTestId(AIGW_MARK)).toBeNull();
-    expect(screen.queryByRole("img", { name: AIGW_NAME })).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-eb2599871cfb8a
-  it.skip("card: leaves the mark off a legacy row with no routing at all", () => {
-    render(<RoutingDecisionCard model="databricks-claude-sonnet-5" applied rationale="x" />);
-    expect(screen.queryByTestId(AIGW_MARK)).toBeNull();
-    fireEvent.click(screen.getByTestId("routing-decision-raw-toggle"));
-    expect(screen.queryByText(/"router_source"/)).toBeNull();
   });
 });
 

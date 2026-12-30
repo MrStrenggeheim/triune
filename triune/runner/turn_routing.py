@@ -674,13 +674,8 @@ async def resolve_turn_route(
             record_decline, "Routing unavailable (router returned no verdict)", session_id
         )
         return _allow("routing unavailable (no verdict)")
-    # Spelling-insensitive: codex reports its live model as a dotted slug
-    # (``gpt-5.6-luna``) where the catalog writes dashes and a prefix
-    # (``databricks-gpt-5-6-luna``), and claude reports whatever the picker
-    # last showed. A raw ``==`` never matched for either, so a pick equal to
-    # the model already running still blocked the prompt and replayed it —
-    # a needless block, a needless ``/model`` echo, and a turn the user
-    # watched disappear and come back.
+    # A dotted version in the live CLI can match a hyphenated catalog version.
+    # Avoid replaying the prompt when that model is already running.
     already_on_model = bool(req.model) and comparable_model_id(model) == comparable_model_id(
         req.model or ""
     )

@@ -2,10 +2,7 @@
 # Agent with a persistent subagent session for manual testing.
 #
 # Usage:
-#   export DATABRICKS_CONFIG_PROFILE=<your-profile>
-#
-#   .venv/bin/python -m triune examples/agent_with_subagent_session.yaml \
-#       --harness databricks --model databricks-gpt-5-4-mini
+#   triune run tests/resources/agents/agent_with_subagent_session/agent_with_subagent_session.yaml --harness openai-agents --model gpt-5.4-mini
 #
 #   Then try prompts like:
 #   - "Start worker session alpha and ask it to sleep for 5 seconds, then calculate 12 * 13.
@@ -30,7 +27,7 @@ prompt: |
   Only call the worker tool directly if the user explicitly asks for a one-shot subagent call with no persistent session.
 
 executor:
-  model: databricks-gpt-5-4-mini
+  model: gpt-5.4-mini
 
 tools:
   worker:

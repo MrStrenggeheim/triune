@@ -167,12 +167,9 @@ sealed class CredentialStorageException(
 ) : Exception(message) {
     class Unavailable :
         CredentialStorageException(
-            "Could not access saved Databricks credentials. Unlock the device and try again.",
+            "Could not access saved credentials. Unlock the device and try again.",
         )
 
     class InvalidData :
-        CredentialStorageException("The saved Databricks credentials are invalid. Sign in again.")
-
-    class Changed :
-        CredentialStorageException("Workspace credentials changed. Reconnect to continue.")
+        CredentialStorageException("The saved credentials are invalid. Sign in again.")
 }

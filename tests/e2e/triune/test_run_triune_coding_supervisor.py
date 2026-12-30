@@ -319,13 +319,7 @@ def test_run_triune_coding_supervisor_spawns_codex_worker_to_list_files(
     and subprocess I/O pipeline all work together so that a mock
     response containing filenames appears in stdout.
 
-    Background: two historical bugs motivated the shape of this
-    test: (1) missing ``_propagate_profile_to_environment`` caused
-    ``Codex App Server error`` on sub-agent auth; (2) stripped tool
-    surfaces caused codex workers to silently produce no output.
-    The negative assertions below catch regressions to those
-    specific error strings even though the mock LLM bypasses real
-    codex execution.
+    Guard against sub-agent authentication errors and missing tool output.
 
     :param triune_python: Shared session fixture pointing at
         the repo's ``.venv`` Python.
@@ -399,15 +393,10 @@ def test_run_triune_coding_supervisor_spawns_codex_worker_to_list_files(
     # the generic "expected filenames not found".
     combined = result.stdout + result.stderr
     assert "Codex App Server error" not in combined, (
-        f"Codex App Server error surfaced — profile propagation "
-        f"regressed. Check _propagate_profile_to_environment in "
-        f"triune/cli.py. "
-        f"stderr tail:\n{result.stderr[-2000:]}"
+        f"Codex App Server error on a sub-agent. stderr tail:\n{result.stderr[-2000:]}"
     )
     assert "403 Invalid access token" not in combined, (
-        f"403 auth failure on a sub-agent — profile propagation "
-        f"regressed. "
-        f"stderr tail:\n{result.stderr[-2000:]}"
+        f"403 auth failure on a sub-agent. stderr tail:\n{result.stderr[-2000:]}"
     )
 
     # Exit 0 proves no PermanentLLMError bubbled up from the Codex

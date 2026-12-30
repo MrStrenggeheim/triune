@@ -132,13 +132,6 @@ def _builtin_contribution() -> SandboxProviderContribution:
     return SandboxProviderContribution(
         name="triune",
         providers={
-            "databricks": SandboxProviderMetadata(
-                name="databricks",
-                launcher_class=(
-                    "triune.onboarding.sandboxes.databricks_sandbox:DatabricksSandboxLauncher"
-                ),
-                managed_token_ttl_s=7 * 24 * 3600,
-            ),
             "modal": SandboxProviderMetadata(
                 name="modal",
                 launcher_class="triune.onboarding.sandboxes.modal:ModalSandboxLauncher",
@@ -336,7 +329,10 @@ def instantiate(
     """
     meta = get_provider_metadata(name)
     if meta is None:
-        raise SandboxRegistryError(f"unknown sandbox provider '{name}'")
+        raise SandboxRegistryError(
+            f"unknown sandbox provider '{name}'. Choose an available provider: "
+            f"{', '.join(available_providers())}."
+        )
     try:
         launcher_cls = _load_object(meta.launcher_class)
     except Exception as exc:

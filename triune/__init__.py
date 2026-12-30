@@ -38,7 +38,6 @@ from typing import TYPE_CHECKING, Any  # noqa: E402
 if TYPE_CHECKING:
     from triune.inner.claude_sdk_executor import ClaudeSDKExecutor as ClaudeSDKExecutor
     from triune.inner.codex_executor import CodexExecutor as CodexExecutor
-    from triune.inner.databricks_executor import DatabricksExecutor as DatabricksExecutor
     from triune.inner.datamodel import (
         AgentDef as AgentDef,
     )
@@ -187,14 +186,12 @@ _LAZY_EXPORTS = {
 }
 
 # Optional executors resolve to ``None`` when their extra's dependencies are
-# absent, matching the former eager try/except imports. Databricks also
-# tolerates ``OSError``: its SDK can raise one probing credentials at import.
+# absent, matching the former eager try/except imports.
 _OPTIONAL_EXPORTS = {
-    "DatabricksExecutor": ("triune.inner.databricks_executor", (OSError, ImportError)),
-    "ClaudeSDKExecutor": ("triune.inner.claude_sdk_executor", (ImportError,)),
-    "OpenResponsesExecutor": ("triune.inner.open_responses_sdk", (ImportError,)),
-    "OpenAIAgentsSDKExecutor": ("triune.inner.openai_agents_sdk_executor", (ImportError,)),
-    "CodexExecutor": ("triune.inner.codex_executor", (ImportError,)),
+    "ClaudeSDKExecutor": "triune.inner.claude_sdk_executor",
+    "OpenResponsesExecutor": "triune.inner.open_responses_sdk",
+    "OpenAIAgentsSDKExecutor": "triune.inner.openai_agents_sdk_executor",
+    "CodexExecutor": "triune.inner.codex_executor",
 }
 
 
@@ -207,10 +204,9 @@ def __getattr__(name: str) -> Any:
         return value
     optional = _OPTIONAL_EXPORTS.get(name)
     if optional is not None:
-        target, absent_exceptions = optional
         try:
-            value = getattr(importlib.import_module(target), name)
-        except absent_exceptions:
+            value = getattr(importlib.import_module(optional), name)
+        except ImportError:
             value = None
         globals()[name] = value
         return value
@@ -238,7 +234,6 @@ __all__ = [
     "CodexExecutor",
     "Connection",
     "Credentials",
-    "DatabricksExecutor",
     "Executor",
     "ExecutorConfig",
     "ExecutorError",

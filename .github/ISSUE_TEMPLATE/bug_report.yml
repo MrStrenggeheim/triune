@@ -126,7 +126,6 @@ body:
         - Multi-user
         - OIDC
         - OAuth
-        - Databricks
         - Other
     validations:
       required: false

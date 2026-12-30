@@ -50,11 +50,7 @@ _TUI_BANNER_TIMEOUT_MS = 120_000
 
 def _write_source_codex_home(codex_path: str, source_home: Path) -> None:
     """Write a Codex home whose catalog marks Astra as Codex's own default."""
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("OPENAI_", "DATABRICKS_"))
-    }
+    env = {key: value for key, value in os.environ.items() if not key.startswith("OPENAI_")}
     env["CODEX_HOME"] = str(source_home)
     bundled = json.loads(
         subprocess.run(
@@ -176,11 +172,7 @@ def unpinned_codex_astra_session(
 
     binding_token = secrets.token_urlsafe(32)
     runner_id = token_bound_runner_id(binding_token)
-    shared_env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("OPENAI_", "DATABRICKS_"))
-    }
+    shared_env = {key: value for key, value in os.environ.items() if not key.startswith("OPENAI_")}
     shared_env.update(
         {
             "PYTHONPATH": f"{_REPO_ROOT}{os.pathsep}{os.environ.get('PYTHONPATH', '')}",

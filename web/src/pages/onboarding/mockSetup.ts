@@ -15,7 +15,6 @@
 //   installed=1                   triune CLI already installed
 //   returning=1                   connected before (implied by recents=)
 //   localRunning=1                local server already up ("Open" vs "Start")
-//   bundled=1                     use a bundled laptop CLI
 //   step=server                   open straight on the server list
 //   error=<msg>                   show a connect-error banner
 //
@@ -57,7 +56,6 @@ export function maybeMockSetup(params: URLSearchParams): ServerSelectorV2Setup |
   const installed = params.get("installed") === "1";
   const connectedBefore = params.get("returning") === "1";
   const localServerRunning = params.get("localRunning") === "1";
-  const bundledCli = params.get("bundled") === "1";
   const error = params.get("error") ?? undefined;
   const initialStep = params.get("step") === "server" ? ("server" as const) : undefined;
 
@@ -80,7 +78,7 @@ export function maybeMockSetup(params: URLSearchParams): ServerSelectorV2Setup |
     installed,
     connectedBefore,
     localServerRunning,
-    mockInstall: true,
+    localServerUrl: localServerRunning ? "http://localhost:6767/" : null,
     onConnect: async (url) => {
       log("onConnect", url);
       return {};
@@ -115,10 +113,6 @@ export function maybeMockSetup(params: URLSearchParams): ServerSelectorV2Setup |
       return () => {
         if (installLog === cb) installLog = null;
       };
-    },
-    getRunnerOptions: async (url) => {
-      log("getRunnerOptions", url);
-      return { bundledCli };
     },
     onConnectRunner: (url, runner) => {
       log("onConnectRunner", { url, runner });

@@ -40,7 +40,7 @@ from pathlib import Path
 import httpx
 
 from triune.native.native_policy_hook import (
-    _is_login_redirect_or_unauthorized,
+    _should_renew_hook_token,
     evaluation_response_to_hook_output,
     fail_closed_hook_output,
     hook_payload_to_evaluation_request,
@@ -201,10 +201,8 @@ def _mirror_permission_request(
     mirror, not an enforcement gate: enforcement already happened in
     ``PreToolUse``, which fails closed.
 
-    The launch-time bearer dies with the ~1h Databricks OAuth lifetime, so a
-    lapsed-token signal re-mints once and retries; without that, every approval
-    card after the first hour would degrade to the terminal prompt that this
-    mirror exists to avoid.
+    On HTTP 401, renew the bearer for this server and retry the same
+    elicitation once. Redirects and permission denials are never replayed.
     """
     tool_name = payload.get("tool_name")
     if not isinstance(tool_name, str) or not tool_name:
@@ -219,7 +217,7 @@ def _mirror_permission_request(
         for attempt in range(2):
             with httpx.Client(headers=headers, timeout=timeout) as client:
                 response = client.post(url, json=body)
-                if attempt == 0 and _is_login_redirect_or_unauthorized(response):
+                if attempt == 0 and _should_renew_hook_token(response):
                     refreshed = reauth()
                     if refreshed:
                         headers = refreshed

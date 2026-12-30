@@ -14,8 +14,8 @@ _HOSTILE_REPEATS = 20_000
 _TIME_BUDGET_S = 5.0
 
 
-def test_detect_request_size_overflow_matches_databricks_rejection() -> None:
-    """The Databricks front-door rejection parses into request/limit bytes."""
+def test_detect_request_size_overflow_matches_byte_limit() -> None:
+    """Parse both the request size and the deployment limit in bytes."""
     result = detect_request_size_overflow(
         "Server received a request which exceeds maximum allowed content "
         "length. RequestSize(bytes): 33967957, Limit(bytes): 33554432"

@@ -6,9 +6,11 @@ import { OnboardingBackButton, OnboardingHeading } from "./primitives";
 export function CliInstallStep({
   onBack,
   onRecheck,
+  localLaunchSupported,
   onConnectAnyway,
 }: {
   onBack: () => void;
+  localLaunchSupported?: boolean;
   onRecheck?: () => Promise<boolean>;
   onConnectAnyway?: () => void;
 }) {
@@ -32,8 +34,9 @@ export function CliInstallStep({
     <div className="flex h-full flex-col gap-4 px-2 pb-1 pt-8">
       <OnboardingHeading>Install the Triune CLI</OnboardingHeading>
       <p className="text-base text-muted-foreground">
-        Automatic installation is unavailable on this platform. Follow the installation instructions
-        for your operating system, then return here and check again.
+        {localLaunchSupported === false
+          ? "Install and start Triune in WSL2, then open its server URL from Join your team."
+          : "Automatic installation is unavailable on this platform. Follow the installation instructions for your operating system, then return here and check again."}
       </p>
       <Button asChild variant="outline">
         <a
@@ -44,9 +47,11 @@ export function CliInstallStep({
           Installation instructions
         </a>
       </Button>
-      <p className="text-sm text-muted-foreground">
-        Check that <code>triune --version</code> works in a new terminal.
-      </p>
+      {localLaunchSupported !== false && (
+        <p className="text-sm text-muted-foreground">
+          Check that <code>triune --version</code> works in a new terminal.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -59,9 +64,11 @@ export function CliInstallStep({
             Continue anyway
           </Button>
         )}
-        <Button loading={checking} disabled={!onRecheck} onClick={recheck}>
-          Check again
-        </Button>
+        {localLaunchSupported !== false && (
+          <Button loading={checking} disabled={!onRecheck} onClick={recheck}>
+            Check again
+          </Button>
+        )}
       </div>
     </div>
   );

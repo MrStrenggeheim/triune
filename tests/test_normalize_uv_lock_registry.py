@@ -45,7 +45,7 @@ _MOD = _load_module()
 
 
 def test_normalize_text_rewrites_proxy_registry() -> None:
-    """A Databricks-proxy registry URL is rewritten to public PyPI."""
+    """A private registry URL is rewritten to public PyPI."""
     text = 'source = { registry = "https://mirror.example.com/simple" }\n'
     assert _MOD.normalize_text(text) == f'source = {{ registry = "{_CANONICAL}" }}\n'
 

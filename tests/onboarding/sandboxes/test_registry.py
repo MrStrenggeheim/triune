@@ -406,12 +406,8 @@ def test_instantiate_rejects_non_launcher_class(
         instantiate("not-a-launcher")
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-71c3df531ce5a1"
-)
-def test_databricks_provider_is_builtin_and_instantiates_without_extras() -> None:
-    """Instantiating the launcher touches no SDK; it is imported on first use."""
+def test_retired_sandbox_provider_is_unavailable() -> None:
     reset_plugin_state_for_tests()
-    assert "databricks" in available_providers()
-    launcher = instantiate("databricks")
-    assert launcher.provider == "databricks"
+    assert "databricks" not in available_providers()
+    with pytest.raises(SandboxRegistryError, match="unknown sandbox provider"):
+        instantiate("databricks")

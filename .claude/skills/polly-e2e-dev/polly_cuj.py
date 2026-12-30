@@ -210,38 +210,20 @@ def _mock_polly_bundle(tmp: Path, mock_url: str, *, rewrite_subagents: bool = Fa
 
 # ── Subprocess env ───────────────────────────────────────────────────────────
 
-_CREDENTIAL_VARS = (
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_HOST",
-    "DATABRICKS_CLIENT_ID",
-    "DATABRICKS_CLIENT_SECRET",
-    "DATABRICKS_CONFIG_PROFILE",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_BASE_URL",
-    "CLAUDE_CODE",
-    "CLAUDECODE",
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "CODEX",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-)
 
-
-def _run_env(mock_url: str) -> dict[str, str]:
-    """Env for the ``triune run`` subprocess: isolated config, mock provider."""
-    env = dict(os.environ)
-    env["TRIUNE_SKIP_ONBOARD"] = "1"
+def _run_env(mock_url: str, root: Path) -> dict[str, str]:
+    """Give mock subprocesses a temporary home and no ambient credentials."""
+    process_vars = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SYSTEMROOT", "PATHEXT")
+    env = {key: os.environ[key] for key in process_vars if key in os.environ}
+    home = root / "home"
+    home.mkdir(exist_ok=True)
+    env["HOME"] = str(home)
+    env["TRIUNE_DATA_DIR"] = str(root / "data")
+    env["TRIUNE_DISABLE_CATALOG_LOOKUP"] = "1"
+    env["TRIUNE_DISABLE_KEYRING"] = "1"
+    env["TRIUNE_DISABLE_TELEMETRY"] = "1"
     env["TRIUNE_NO_UPDATE_CHECK"] = "1"
-    config_home = Path(tempfile.mkdtemp(prefix="polly-cuj-config-"))
-    (config_home / "config.yaml").write_text("", encoding="utf-8")
-    env["TRIUNE_CONFIG_HOME"] = str(config_home)
-    for stale in _CREDENTIAL_VARS:
-        env.pop(stale, None)
+    env["TRIUNE_CONFIG_HOME"] = tempfile.mkdtemp(prefix="config-", dir=root)
     env["OPENAI_BASE_URL"] = f"{mock_url}/v1"
     env["OPENAI_API_KEY"] = "mock-key"
     return env
@@ -325,7 +307,7 @@ def _servers(tmp: Path) -> Iterator[_Servers]:
     mock_log = open(logdir / "mock_llm.log", "w")  # noqa: SIM115
     mock_proc = subprocess.Popen(
         [sys.executable, str(repo / _MOCK_SERVER_REL), str(mock_port)],
-        env={**os.environ, "PYTHONPATH": str(repo)},
+        env={**_run_env(mock_url, tmp), "PYTHONPATH": str(repo)},
         stdout=mock_log,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -350,7 +332,7 @@ def _servers(tmp: Path) -> Iterator[_Servers]:
             str(tmp / "artifacts"),
         ],
         cwd=str(repo),
-        env={**os.environ, "TRIUNE_SKIP_ONBOARD": "1", "TRIUNE_NO_UPDATE_CHECK": "1"},
+        env=_run_env(mock_url, tmp),
         stdout=server_log,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -390,7 +372,7 @@ def _run_polly(
             prompt,
         ],
         cwd=str(_repo()),
-        env=_run_env(mock_url),
+        env=_run_env(mock_url, bundle.parent),
         capture_output=True,
         text=True,
         timeout=_RUN_TIMEOUT_S,

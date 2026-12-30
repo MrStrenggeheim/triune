@@ -170,7 +170,7 @@ interface UseTerminalsOptions {
    *
    * The query is otherwise fetch-once + live-SSE-delta driven. A single
    * missed ``session.resource.created`` delta (e.g. dropped through the
-   * dbx-apps proxy before the SSE subscription opened, with the server's
+   * reverse proxy before the SSE subscription opened, with the server's
    * best-effort snapshot-on-connect reconcile also timing out) would
    * otherwise leave the agent terminal absent — stranding the Terminal-pill
    * spinner on ``terminalPending && !terminalsAvailable`` until a manual

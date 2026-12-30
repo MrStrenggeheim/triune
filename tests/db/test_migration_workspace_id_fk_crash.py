@@ -23,7 +23,7 @@ referenced columns rather than silently dropped).
 
 PostgreSQL-only: SQLite rebuilds tables via ``batch_alter_table`` and never
 executes ``DROP CONSTRAINT``, so the bug cannot manifest there. Runs in the
-Postgres-backed ``databricks`` lane using the same ``TRIUNE_TEST_DB_URI``
+PostgreSQL lane using the same ``TRIUNE_TEST_DB_URI``
 base the shared fixtures use, but on its own scratch database because it must
 start below head (the shared per-worker DB is already migrated to head).
 """
@@ -126,7 +126,6 @@ def _seed_populated_db_with_surviving_fk(engine: sa.engine.Engine) -> None:
         )
 
 
-@pytest.mark.databricks
 def test_boot_upgrade_survives_fk_referencing_widened_pk(pg_scratch_uri: str) -> None:
     """The boot-path upgrade must reach head despite a surviving FK.
 
@@ -191,7 +190,6 @@ def test_boot_upgrade_survives_fk_referencing_widened_pk(pg_scratch_uri: str) ->
         engine.dispose()
 
 
-@pytest.mark.databricks
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f8d93436f4c18f"
 )

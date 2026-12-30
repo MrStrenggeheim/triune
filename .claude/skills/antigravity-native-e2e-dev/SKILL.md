@@ -64,8 +64,7 @@ Three transports, easy to confuse:
    .venv/bin/python -c "from triune.onboarding.harness_readiness import harness_is_configured; print('antigravity-native ready:', harness_is_configured('antigravity-native'))"
    ```
 3. **Configure the connection being tested.** Native agy supports OAuth or a
-   Gemini API key/gateway. Use `triune setup` for a saved key, native Gemini
-   gateway, or Databricks profile; follow the
+   Gemini API key/gateway. For saved keys or a native Gemini gateway, follow the
    [gateway guide](../../../docs/native-agy-gateways.md) and use a fresh isolated
    daemon. `GEMINI_API_KEY` and `GOOGLE_GEMINI_BASE_URL` are also supported,
    subject to the documented saved-credential precedence.
@@ -211,7 +210,7 @@ Key facts:
 1. **It's a TUI, not `triune run`.** Use `triune antigravity`. The executor only
    delivers into the live agy pane — agy must be running (attached) for a turn to
    process.
-2. **`config.yaml`'s `server:` defaults to a remote server.** Always pass
+2. **`server:` can point to a remote server.** Always pass
    `--server "$SERVER"` (or `--server ""` for local). If a *local* server rejects
    `antigravity-native`, it's stale — restart it from your checkout
    (allowlist: `triune/spec/_triune_compat.py`).

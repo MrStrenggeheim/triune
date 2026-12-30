@@ -132,11 +132,18 @@ def test_sensitive_label_in_result_increments(label: str) -> None:
     "reading a Highly Confidential doc bumps the score" behavior.
     """
     policy = risk_score_policy(sensitive_labels={"Highly Confidential": 30})
-    result = policy(tr("docs_document_get", json.dumps({"label_classification": label})))
+    result = policy(tr("docs_document_get", json.dumps({"classification": label})))
     assert result is not None and result["result"] == "ALLOW"
     # +30 = the configured weight for this label; a different value would mean the
     # label→weight lookup or case-folding is wrong.
     assert result["state_updates"][0]["value"] == 30
+
+
+def test_policy_can_select_custom_label_keys() -> None:
+    policy = risk_score_policy(sensitive_labels={"restricted": 20}, label_keys=["access_level"])
+    assert policy(tr("docs_document_get", '{"classification":"restricted"}')) is None
+    result = policy(tr("docs_document_get", '{"access_level":"restricted"}'))
+    assert result is not None and result["state_updates"][0]["value"] == 20
 
 
 def test_non_sensitive_label_abstains() -> None:
@@ -145,9 +152,7 @@ def test_non_sensitive_label_abstains() -> None:
     A non-None result would mean every labeled read inflates the score.
     """
     policy = risk_score_policy(sensitive_labels={"Highly Confidential": 30})
-    assert (
-        policy(tr("docs_document_get", json.dumps({"label_classification": "internal"}))) is None
-    )
+    assert policy(tr("docs_document_get", json.dumps({"classification": "internal"}))) is None
 
 
 def test_nested_label_is_found() -> None:
@@ -185,9 +190,7 @@ def test_result_scoring_off_when_no_sensitive_labels() -> None:
     Guards the early-out: a pure call-scoring policy must ignore result payloads.
     """
     policy = risk_score_policy(tool_points={"web_search": 10})
-    assert (
-        policy(tr("docs_document_get", json.dumps({"label_classification": "Top Secret"}))) is None
-    )
+    assert policy(tr("docs_document_get", json.dumps({"classification": "Top Secret"}))) is None
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -482,7 +485,7 @@ async def test_sensitive_result_accrues_risk_through_engine(
         EvaluationContext(
             phase=Phase.TOOL_RESULT,
             tool_name="docs_document_get",
-            content={"result": json.dumps({"label_classification": "Highly Confidential"})},
+            content={"result": json.dumps({"classification": "Highly Confidential"})},
         )
     )
     assert read.action == PolicyAction.ALLOW

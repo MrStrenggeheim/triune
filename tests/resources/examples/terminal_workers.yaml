@@ -11,8 +11,8 @@
 # (the socket path is shown by sys_terminal_list)
 #
 # Usage:
-#   cd your-project/
-#   .venv/bin/python -m triune examples/terminal_workers.yaml
+#   Install Claude Code and sign in before launching workers.
+#   triune run tests/resources/examples/terminal_workers.yaml
 #
 # Example prompts:
 #   "Launch a worker and have it read the README"
@@ -69,7 +69,7 @@ prompt: |
   - The user can watch workers directly via tmux.
 
 executor:
-  model: databricks-gpt-5-5
+  model: gpt-5.5
   harness: open-responses
 
 async: true
@@ -83,7 +83,7 @@ os_env:
 
 terminals:
   worker:
-    command: isaac
+    command: claude
     os_env:
       type: caller_process
       # Explicit ``sandbox: type: none`` so the example runs on

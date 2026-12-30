@@ -132,11 +132,6 @@ async def prepare_create_inference(
         return snapshot, model_override
     assert snapshot is not None
     resolve_bound_provider(snapshot["runtime_config"], harness, spec.executor.auth)
-    if spec.executor.profile:
-        raise TriuneError(
-            "The agent's Databricks profile conflicts with the configured harness provider",
-            code=ErrorCode.INVALID_INPUT,
-        )
     if getattr(body, "cost_control_mode_override", None) == "on" or harness_override == "auto":
         raise TriuneError(
             "Automatic provider routing is unavailable for a bound inference profile",
@@ -235,8 +230,6 @@ def create_sandbox_inference_router(
         target = deployment.for_provider(provider) if deployment is not None else None
         # An agent's own provider takes precedence over the sandbox's default catalog.
         if target is None or not target.managed_launch_supported or auth is not None:
-            return result
-        if spec is not None and (spec.executor.config.get("profile") or spec.executor.profile):
             return result
         ambient = await inference_service(request).ambient_catalog(provider, harness, user_id)
         if ambient is not None:

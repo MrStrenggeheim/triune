@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 import httpx
 
-from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, databricks_request_headers
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, server_request_headers
 
 _session_hosts: dict[str, str] = {}
 
@@ -29,7 +29,7 @@ def get_session_host(session_id: str) -> str | None:
 async def route_session_request(request: httpx.Request) -> None:
     """Route a session request by its host without changing shared client headers."""
     path = request.url.raw_path.split(b"?", 1)[0].decode("ascii")
-    base_path, separator, route = path.partition("/v1/sessions")
+    _, separator, route = path.rpartition("/v1/sessions")
     if not separator or (route and not route.startswith("/")):
         return
     host_id = None
@@ -47,8 +47,4 @@ async def route_session_request(request: httpx.Request) -> None:
     elif route.startswith("/"):
         host_id = get_session_host(unquote(route.split("/")[1]))
     request.headers.pop(TRIUNE_SLICE_KEY_HEADER, None)
-    request.headers.update(
-        databricks_request_headers(
-            str(request.url.copy_with(path=unquote(base_path), query=None)), host_id=host_id
-        )
-    )
+    request.headers.update(server_request_headers(host_id=host_id))

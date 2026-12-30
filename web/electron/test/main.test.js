@@ -1,20 +1,5 @@
 // Modified for Triune.
-// Regression guard for how src/main.js WIRES workspace-chrome injection, run
-// with `node --test` (no extra deps). The wiring itself lives in
-// src/workspace-chrome.js (registerWorkspaceChromeHide registers a
-// did-finish-load listener that injects the chrome-hide CSS) and its BEHAVIOR is
-// unit-tested in workspace-chrome.test.js. This guards the complementary half
-// that no behavior test can see: that main.js still actually INVOKES
-// registerWorkspaceChromeHide(win.webContents) as live code — not removed, not
-// commented out.
-//
-// A naive source-string match would pass even if the call were commented out
-// (the text still appears in the comment), so we strip comments from the source
-// before asserting. URL slashes (`https://`) are preserved by only treating a
-// `//` NOT preceded by `:` as a line comment. (This cannot prove the call runs
-// at runtime — only an Electron launch could — but it does catch the call being
-// removed or commented out, which the behavior test in workspace-chrome.test.js
-// cannot, because that test never touches main.js.)
+// Desktop shell integration tests using the real main process module in a VM.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -47,114 +32,24 @@ const urlHelpers = require("../src/url");
 // Strip block comments, then line comments (leaving `://` in URLs intact).
 const liveCode = mainSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-/** A fake workspace behind the real databricks-session module: `verdict` answers session-create. */
-function createWorkspaceNetwork(origin, { oauth: oauthOverrides, account = {} } = {}) {
-  const network = { verdict: "allow", sessionCreates: 0, browserSignIns: 0 };
-  let jar = [];
-  const cookies = Object.assign(new EventEmitter(), { get: async () => jar });
-  // Chromium removes the old cookie before inserting its replacement.
-  const setJar = (next, cause) => {
-    for (const old of jar) cookies.emit("changed", {}, old, cause, true);
-    jar = next;
-    for (const cookie of next) cookies.emit("changed", {}, cookie, "explicit", false);
-  };
-  network.cookies = cookies;
-  network.removeCookie = () => setJar([], "explicit");
-  const respond = (request, status, body) => {
-    const res = Object.assign(new EventEmitter(), { statusCode: status, headers: {} });
-    request.emit("response", res);
-    if (body) res.emit("data", JSON.stringify(body));
-    res.emit("end");
-  };
-  const verdicts = {
-    // 302 to next_url; following it commits DBAUTH and lands on the app.
-    allow(request) {
-      request.followRedirect = () => {
-        const expirationDate = Date.now() / 1000 + 3600;
-        setJar([{ name: "DBAUTH", domain: new URL(origin).hostname, expirationDate }], "overwrite");
-        respond(request, 200);
-      };
-      const next = new URL(request.url).searchParams.get("next_url");
-      request.emit("redirect", 302, "GET", new URL(next, origin).href, {});
-    },
-    blocked: (request) =>
-      respond(request, 403, {
-        error_code: "403",
-        message: "Source IP address: 203.0.113.7 is blocked by Databricks IP ACL for workspace: 1",
-      }),
-    forbidden: (request) => respond(request, 403, { error_code: "PERMISSION_DENIED" }),
-  };
-  const net = {
-    request: ({ url }) =>
-      Object.assign(new EventEmitter(), {
-        url,
-        setHeader() {},
-        abort() {},
-        end() {
-          setImmediate(() => {
-            network.sessionCreates++;
-            verdicts[network.verdict](this);
-          });
-        },
-      }),
-  };
-  const oauth = {
-    isTrustedDatabricksOrigin: urlHelpers.isDatabricksOAuthServerUrl,
-    getValidStoredToken: async () => "token",
-    runInteractiveLogin: async () => {
-      network.browserSignIns++;
-      throw new Error("browser sign-in is not expected");
-    },
-    saveWorkspaceToken() {},
-    ...oauthOverrides,
-  };
-  const file = path.join(__dirname, "../src/databricks-session.js");
-  const realRequire = createRequire(file);
-  const fakes = {
-    electron: { net },
-    "./databricks-oauth": oauth,
-    "./databricks-account": { parseAccountFromToken: () => null, ...account },
-  };
-  const module = { exports: {} };
-  vm.runInNewContext(
-    fs.readFileSync(file, "utf8"),
-    {
-      module,
-      URL,
-      setTimeout,
-      clearTimeout,
-      console: { log() {}, warn() {} },
-      require: (specifier) => fakes[specifier] ?? realRequire(specifier),
-    },
-    { filename: file },
-  );
-  network.ensureDatabricksSession = module.exports.ensureDatabricksSession;
-  return network;
-}
-
 function loadNavigationHarness({
   isPackaged = false,
+  wizardBundled = true,
+  installerBundled = true,
   platform,
   env = {},
   serverUrl = "https://host.example/ml/triune",
   savedServerUrl,
   registerFallbacks = true,
-  databricksMode = "embedded",
-  ensureSession = async (_ses, origin) => origin,
-  normalizeServer = (url) => url,
-  expandWorkspace = async (url) => url,
   realBrowserRegistry = false,
   loadServer = async () => {},
   loadURL = null,
   managedServers = [],
-  internalFeatures = false,
   cliPath = null,
+  healthyServer = null,
   hostConnectResult = { ok: true },
   managedServerNames = {},
-  // A createWorkspaceNetwork() to run the real session module against.
-  network = null,
   manifest = {},
-  deleteStoredToken,
   notificationsSupported = false,
   oidc = {},
   acceptedSessions = new Set(),
@@ -170,37 +65,28 @@ function loadNavigationHarness({
   const calls = {
     loadFile: [],
     loadURL: [],
-    auth: [],
     manifests: [],
     progress: [],
     loading: [],
     reloads: 0,
     cookiesSet: [],
+    hostActions: [],
     oidc: { refresh: 0, signIn: 0, signOut: 0 },
   };
-  const pickers = [];
   const findBars = [];
   const ipc = new Map();
   const webRequest = {};
   const jar = new Map();
   const cookies = Object.assign(new EventEmitter(), {
-    get: async ({ name } = {}) => {
-      if (name && name !== "DBAUTH") return jar.has(name) ? [jar.get(name)] : [];
-      return [
-        {
-          name: "DBAUTH",
-          domain: new URL(serverUrl).hostname,
-          value: "session",
-          expirationDate: Date.now() / 1000 + 3600,
-        },
-      ];
-    },
+    get: async ({ name } = {}) => (jar.has(name) ? [jar.get(name)] : []),
     set: async (details) => {
       calls.cookiesSet.push(details);
       jar.set(details.name, {
         name: details.name,
         value: details.value,
         domain: new URL(details.url).hostname,
+        path: details.path,
+        secure: details.secure,
         expirationDate: details.expirationDate,
       });
     },
@@ -216,7 +102,7 @@ function loadNavigationHarness({
     setPermissionCheckHandler(handler) {
       this.check = handler;
     },
-    cookies: network?.cookies ?? cookies,
+    cookies,
     webRequest: {
       onBeforeRequest: (fn) => {
         webRequest.beforeRequest = fn;
@@ -227,14 +113,11 @@ function loadNavigationHarness({
     },
   };
   const bannerCalls = { show: [], hide: 0 };
-  // The reconnect overlay's behavior is unit-tested in reconnect_overlay.test.js.
-  const overlay = { hint: null, shows: [], hides: 0, raises: 0, cancel: null };
   const browserRegistryCalls = { setActive: [], closeAll: [] };
   const permissionPromptCalls = { show: [], dismiss: [] };
   let currentUrl = serverUrl;
   const appEvents = new Map();
   const powerMonitor = new EventEmitter();
-  const connectivity = { online: true };
   const webContents = {
     id: 1,
     send: (channel, data) => calls.progress.push({ channel, data }),
@@ -253,7 +136,7 @@ function loadNavigationHarness({
     },
     on(eventName, listener) {
       // Multiple modules listen on the same events (navigation fallbacks,
-      // away watch, workspace bounce): keep them all, like a real emitter.
+      // away watch): keep them all, like a real emitter.
       if (!listeners.has(eventName)) listeners.set(eventName, []);
       listeners.get(eventName).push(listener);
     },
@@ -261,6 +144,7 @@ function loadNavigationHarness({
       for (const listener of listeners.get(eventName) ?? []) listener({}, ...args);
     },
     getURL: () => currentUrl,
+    isDestroyed: () => false,
     setWindowOpenHandler: () => {},
   };
   const winListeners = new Map();
@@ -328,20 +212,6 @@ function loadNavigationHarness({
     },
     BrowserWindow: Object.assign(
       function BrowserWindow(options) {
-        if (options?.title === "Select a workspace") {
-          let destroyed = false;
-          const picker = Object.assign(new EventEmitter(), {
-            webContents: { id: 100 + pickers.length },
-            isDestroyed: () => destroyed,
-            close() {
-              destroyed = true;
-              this.emit("closed");
-            },
-            loadFile: async () => {},
-          });
-          pickers.push(picker);
-          return picker;
-        }
         if (options?.webPreferences?.preload?.endsWith("find_preload.js")) {
           let destroyed = false;
           const bar = Object.assign(new EventEmitter(), {
@@ -390,7 +260,10 @@ function loadNavigationHarness({
     Notification: Object.assign(
       function Notification(options) {
         calls.notifications = [...(calls.notifications ?? []), options];
-        return { on: () => {}, show: () => {} };
+        const notification = new EventEmitter();
+        notification.show = () => {};
+        calls.lastNotification = notification;
+        return notification;
       },
       { isSupported: () => notificationsSupported },
     ),
@@ -399,7 +272,6 @@ function loadNavigationHarness({
     ipcMain: { handle: (name, fn) => ipc.set(name, fn), on: (name, fn) => ipc.set(name, fn) },
     nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
     nativeTheme: { shouldUseDarkColors: false, on: () => {} },
-    net: { isOnline: () => connectivity.online },
     powerMonitor,
     screen: {},
     session: { defaultSession },
@@ -408,6 +280,16 @@ function loadNavigationHarness({
   };
 
   const localRequires = {
+    "node:fs": {
+      ...fs,
+      existsSync: (file) =>
+        file === path.join(__dirname, "../server-selector-v2/server-selector-v2.html")
+          ? wizardBundled
+          : fs.existsSync(file),
+    },
+    "./cli_install": {
+      resolveInstallScript: () => (installerBundled ? "/resources/install_oss.sh" : null),
+    },
     "./desktop_updater": { createDesktopUpdater },
     "./connection_loading": {
       createConnectionLoading: () => ({
@@ -433,40 +315,16 @@ function loadNavigationHarness({
     },
     "./url": {
       ...urlHelpers,
-      normalizeUrl: normalizeServer,
-      expandDatabricksWorkspaceUrl: expandWorkspace,
       fetchServerManifest: async (url) => {
         calls.manifests.push(url);
-        return manifest;
+        return typeof manifest === "function" ? manifest(url) : manifest;
       },
       PRE_MANIFEST_BASELINE: {},
     },
     "./managed_preferences": {
       ...require("../src/managed_preferences"),
       getManagedServerUrls: () => managedServers,
-      getDatabricksInternalFeaturesEnabled: () => internalFeatures,
       getManagedServerNames: () => managedServerNames,
-    },
-    "./deepLink": {
-      parseTriuneDeepLink: () => null,
-      chooseDeepLinkStrategy: () => null,
-    },
-    "./workspace-chrome": { registerWorkspaceChromeHide: () => {} },
-    "./databricks-session": {
-      ensureDatabricksSession: (...args) => {
-        calls.auth.push(args);
-        return (network?.ensureDatabricksSession ?? ensureSession)(...args);
-      },
-    },
-    "./databricks-oauth": {
-      hasOAuthClient: databricksMode === "browser",
-      deleteStoredToken: (origin) => {
-        deleteStoredToken?.(origin);
-        calls.forgottenTokens = [...(calls.forgottenTokens ?? []), origin];
-      },
-      whenRefreshSettled: async () => {},
-      expireStoredAccessToken: () => false,
-      removeStoredRefreshToken: () => false,
     },
     "./oidc-credentials": {
       ...require("../src/oidc-credentials"),
@@ -495,11 +353,6 @@ function loadNavigationHarness({
           }),
         }),
     },
-    // The bounce's behavior is unit-tested in workspace-root-bounce.test.js;
-    // stubbed here because it would call into the stubbed ./url module. The
-    // away banner is intentionally NOT stubbed: its wiring through
-    // createWindow is what the behavior test below exercises.
-    "./workspace-root-bounce": { registerWorkspaceRootBounce: () => {} },
     "./return_banner": {
       createReturnBanner: () => ({
         ensureBanner: () => {},
@@ -507,24 +360,6 @@ function loadNavigationHarness({
         hide: () => bannerCalls.hide++,
         registerIpc: () => {},
       }),
-    },
-    "./reconnect_overlay": {
-      createReconnectOverlay: ({ onCancel }) => {
-        overlay.cancel = () => onCancel(win);
-        return {
-          show: (_win, hint) => {
-            overlay.hint = hint;
-            overlay.shows.push(hint);
-          },
-          hide: () => {
-            if (overlay.hint !== null) overlay.hides++;
-            overlay.hint = null;
-          },
-          isShown: () => overlay.hint !== null,
-          raise: () => overlay.raises++,
-          registerIpc: () => {},
-        };
-      },
     },
     "./browserViewRegistry": realBrowserRegistry
       ? require("../src/browserViewRegistry")
@@ -549,16 +384,22 @@ function loadNavigationHarness({
     "./triune_cli": {
       isExecutableFile: () => false,
       resolveCliPath: () => (cliPath ? { path: cliPath } : null),
-      cliCommandParts: require("../src/triune_cli").cliCommandParts,
       normalizeServerUrl: require("../src/triune_cli").normalizeServerUrl,
       localHostId: () => "host_test",
-      getCliStatus: () => ({ installed: false }),
+      getCliStatus: () => ({ installed: Boolean(cliPath) }),
+      localServerHealthy: async () => healthyServer,
     },
     "./server_manager": {
       shutdown: async () => {},
       onChange: () => {},
-      ensureServerAuth: async () => ({ ok: true }),
-      ensureHostConnected: async () => hostConnectResult,
+      ensureServerAuth: async (command, url) => {
+        calls.hostActions.push(["login", command, url]);
+        return { ok: true };
+      },
+      ensureHostConnected: async (command, url) => {
+        calls.hostActions.push(["host", command, url]);
+        return hostConnectResult;
+      },
       restartHost: async () => ({ ok: true }),
       disconnectHost: async () => ({ ok: true }),
       startLocalServer: async () => ({ ok: false }),
@@ -569,7 +410,7 @@ function loadNavigationHarness({
   const mainRequire = createRequire(mainPath);
   const source =
     fs.readFileSync(mainPath, "utf8") +
-    "\nmodule.exports.testApi = { buildMenu, openFindBar, signOutOfServer, createWindow, createBrowserRegistryForWindow, loadServerUrl, loadSetupPage, pinWindow, setWindowServerUrl, pickWorkspaceForBridge, registerIpc, registerPermissions, registerSessionExpiryAccess, registerNavigationFallbacks, windows, SETUP_PAGE, SERVER_SELECTOR_V2_PAGE, disposeAuth: () => { databricksAuth?.dispose(); oidcAuth?.dispose(); for (const watch of awayWatches.values()) watch.dispose(); }, setAwayBannerDelayMs: (ms) => { awayBannerDelayMs = ms; }, setReconnectDelaysMs: (delays) => { reconnectDelaysMs = delays; }, reconnectDelaysMs: () => reconnectDelaysMs, setReconnectSlowDelayMs: (ms) => { reconnectSlowDelayMs = ms; }, reconnectSlowDelayMs: () => reconnectSlowDelayMs, cancelReconnect };";
+    "\nmodule.exports.testApi = { buildMenu, openFindBar, signOutOfServer, createWindow, createBrowserRegistryForWindow, loadServerUrl, loadSetupPage, pinWindow, setWindowServerUrl, handleDeepLink, registerIpc, registerPermissions, registerSessionExpiryAccess, registerNavigationFallbacks, windows, SETUP_PAGE, SERVER_SELECTOR_V2_PAGE, disposeAuth: () => { oidcAuth?.dispose(); for (const watch of awayWatches.values()) watch.dispose(); }, setAwayBannerDelayMs: (ms) => { awayBannerDelayMs = ms; } };";
   const module = { exports: {} };
   const sandbox = {
     __dirname: path.dirname(mainPath),
@@ -585,7 +426,7 @@ function loadNavigationHarness({
     module,
     process: {
       ...process,
-      platform: platform ?? (internalFeatures ? "darwin" : process.platform),
+      platform: platform ?? process.platform,
       env: { ...process.env, TRIUNE_SERVER_SELECTOR_V2: "", ...env },
     },
     require: (specifier) => {
@@ -612,18 +453,15 @@ function loadNavigationHarness({
   return {
     api,
     calls,
-    overlay,
     bannerCalls,
     browserRegistryCalls,
     permissionPromptCalls,
     electron,
     powerMonitor,
-    connectivity,
     ipc,
     webRequest,
     webContents,
     settingsPath: path.join(userData, "settings.json"),
-    pickers,
     findBars,
     emit: (eventName, ...args) => webContents.emit(eventName, ...args),
     emitWindow: (eventName) => {
@@ -635,8 +473,6 @@ function loadNavigationHarness({
     },
     win,
     cleanup: () => {
-      // Network failures retry until they succeed; a closed window would stop them.
-      api.cancelReconnect(win);
       api.disposeAuth();
       api.windows.clear();
       fs.rmSync(userData, { recursive: true, force: true });
@@ -645,980 +481,48 @@ function loadNavigationHarness({
 }
 
 describe("desktop capabilities", () => {
-  for (const [serverUrl, managed] of [
-    ["https://workspace.cloud.databricks.com/triune", true],
-    ["http://localhost:6767", false],
-  ]) {
-    it(`scopes internal features to the connected server at ${serverUrl}`, (t) => {
-      const h = loadNavigationHarness({ serverUrl, internalFeatures: true });
+  for (const platform of ["darwin", "linux", "win32"]) {
+    it(`exposes only available capabilities on ${platform} to the pinned origin`, async (t) => {
+      const serverUrl = "https://team.example/";
+      const h = loadNavigationHarness({ serverUrl, platform, cliPath: "/bin/triune" });
       t.after(h.cleanup);
       h.api.registerIpc();
       const event = { sender: h.webContents, senderFrame: { url: serverUrl } };
       const features = h.ipc.get("triune:get-desktop-features");
-      assert.deepEqual(
-        { ...features(event) },
-        {
-          databricksInternalFeatures: managed,
-          chromeCookieImport: true,
-        },
-      );
-    });
-  }
-});
-
-describe("Databricks auth mode wiring", () => {
-  const workspace = "https://workspace.cloud.databricks.com/triune";
-
-  it("connects a pasted HTTP workspace URL using HTTPS auth and the Triune mount", async (t) => {
-    const target = "https://workspace.cloud.databricks.com/triune?o=123";
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => ({ headers: new Headers({ server: "databricks" }) });
-    t.after(() => {
-      globalThis.fetch = originalFetch;
-    });
-    const h = loadNavigationHarness({
-      serverUrl: target,
-      databricksMode: "browser",
-      normalizeServer: urlHelpers.normalizeUrl,
-      expandWorkspace: urlHelpers.expandDatabricksWorkspaceUrl,
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await h.ipc.get("triune:set-server-url")(
-      { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } },
-      "http://workspace.cloud.databricks.com/triune?o=123",
-    );
-    assert.deepEqual(h.calls.loadURL, [[target]]);
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.calls.auth[0][1], "https://workspace.cloud.databricks.com");
-    assert.equal(h.api.windows.get(h.win).origin, "https://workspace.cloud.databricks.com");
-    const saved = JSON.parse(fs.readFileSync(h.settingsPath, "utf8"));
-    assert.equal(saved.server_url, target);
-    assert.deepEqual(saved.recent_servers, [target]);
-  });
-  const tick = () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-
-  it("prepares browser auth before an explicit connection loads", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.calls.auth[0][2].interactive, true);
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    assert.deepEqual(h.calls.manifests, [workspace]);
-  });
-
-  it("fails into shell-owned retry, never embedded login, when OAuth is unavailable", async (t) => {
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async () => {
-        throw new Error("OAuth client unavailable");
-      },
-    });
-    t.after(h.cleanup);
-    await assert.rejects(
-      h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true }),
-      /unavailable/,
-    );
-    await tick();
-    assert.deepEqual(h.calls.loadURL, []);
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    const params = new URLSearchParams(h.calls.loadFile[0][1].search);
-    assert.equal(params.get("error"), "Couldn't sign in to Databricks. Please try again.");
-    assert.equal(params.get("url"), workspace);
-  });
-
-  it("signs in through the browser on the next Connect after a rejected session", async (t) => {
-    let rejected = false;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin) => {
-        if (rejected) return origin;
-        rejected = true;
-        throw Object.assign(new Error("rejected"), { errorCode: "SESSION_REJECTED" });
-      },
-    });
-    t.after(h.cleanup);
-    const connect = () => h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    await assert.rejects(connect(), /rejected/);
-    await connect();
-    await connect();
-    assert.deepEqual(
-      h.calls.auth.map((call) => call[2].useStoredCredentials),
-      [true, false, true],
-    );
-  });
-
-  it("signs in through the browser from an account URL whose workspace rejected its session", async (t) => {
-    const accountPick = "https://spog.cloud.databricks.com/?o=123";
-    let rejected = false;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin, { storedOrigin = origin } = {}) => {
-        if (rejected) return storedOrigin;
-        rejected = true;
-        throw Object.assign(new Error("rejected"), { errorCode: "SESSION_REJECTED" });
-      },
-    });
-    t.after(h.cleanup);
-    const workspaceOrigin = new URL(workspace).origin;
-    fs.writeFileSync(
-      h.settingsPath,
-      JSON.stringify({ server_labels: { [workspaceOrigin]: accountPick } }),
-    );
-    await assert.rejects(h.api.loadServerUrl(h.win, workspace), /rejected/);
-    const connect = () => h.api.loadServerUrl(h.win, accountPick, undefined, { interactive: true });
-    await connect();
-    await connect();
-    assert.deepEqual(
-      h.calls.auth.slice(1).map((call) => [call[2].storedOrigin, call[2].useStoredCredentials]),
-      [
-        [workspaceOrigin, false],
-        [workspaceOrigin, true],
-      ],
-    );
-  });
-
-  it("signs a workspace out from the server picker, in every window on it", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    h.setUrl(workspace);
-    const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const picker = await h.ipc.get("triune:get-server-picker")(pageEvent);
-    assert.equal(picker.canSignOut, true);
-
-    // A second window on the same workspace is signed out with it.
-    const otherLoads = [];
-    const other = {
-      isDestroyed: () => false,
-      webContents: {
-        on: () => {},
-        removeListener: () => {},
-        stop: () => {},
-        getURL: () => workspace,
-      },
-      loadFile: (...args) => {
-        otherLoads.push(args);
-        return Promise.resolve();
-      },
-    };
-    h.api.windows.set(other, {
-      origin: new URL(workspace).origin,
-      serverUrl: workspace,
-      ephemeral: false,
-      badgeCount: 0,
-      browserRegistry: { closeAll: () => {} },
-    });
-
-    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), true);
-    await tick();
-    const origin = new URL(workspace).origin;
-    assert.deepEqual(h.calls.forgottenTokens, [origin]);
-    assert.equal(h.api.windows.get(other).origin, null);
-    assert.equal(new URLSearchParams(otherLoads.at(-1)[1].search).get("error"), null);
-    assert.ok(h.calls.cookiesRemoved.some(([, name]) => name === "DBAUTH"));
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    const params = new URLSearchParams(h.calls.loadFile.at(-1)[1].search);
-    assert.equal(params.get("error"), null);
-    assert.equal(params.get("url"), workspace);
-  });
-
-  it("offers Server → Sign Out of Server whatever web app the server runs", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    h.electron.BrowserWindow.getFocusedWindow = () => h.win;
-    h.api.buildMenu();
-    const item = h.calls.appMenu.getMenuItemById("sign_out_server");
-    assert.equal(item.label, "Sign Out of Server");
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    assert.equal(item.enabled, true);
-    item.click();
-    await tick();
-    assert.deepEqual(h.calls.forgottenTokens, [new URL(workspace).origin]);
-    assert.equal(new URLSearchParams(h.calls.loadFile.at(-1)[1].search).get("error"), null);
-    // Back on the setup page, there's nothing to sign out of.
-    assert.equal(item.enabled, false);
-  });
-
-  it("keeps the menu item disabled for a server whose sign-in isn't the shell's", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: "https://plain.example" });
-    t.after(h.cleanup);
-    h.electron.BrowserWindow.getFocusedWindow = () => h.win;
-    h.api.buildMenu();
-    await h.api.loadServerUrl(h.win, "https://plain.example");
-    assert.equal(h.calls.appMenu.getMenuItemById("sign_out_server").enabled, false);
-  });
-
-  it("waits for a renewal already running before clearing the sign-in", async (t) => {
-    let release;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin, opts) => {
-        if (opts?.interactive === false) {
-          await new Promise((resolve) => {
-            release = resolve;
-          });
-        }
-        return origin;
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    h.setUrl(workspace);
-    // The cookie disappears, so a background renewal starts and stays pending.
-    h.electron.session.defaultSession.cookies.emit(
-      "changed",
-      {},
-      { name: "DBAUTH", domain: new URL(workspace).hostname, hostOnly: true },
-      "explicit",
-      true,
-    );
-    await tick();
-    assert.equal(typeof release, "function", "no renewal started");
-    const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const signingOut = h.ipc.get("triune:sign-out-of-server")(pageEvent);
-    await tick();
-    assert.equal(h.calls.forgottenTokens, undefined, "cleared before the renewal settled");
-    release();
-    assert.equal(await signingOut, true);
-    assert.deepEqual(h.calls.forgottenTokens, [new URL(workspace).origin]);
-  });
-
-  it("holds a connection that starts during sign-out until the credentials are gone", async (t) => {
-    const order = [];
-    let release;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      deleteStoredToken: () => order.push("forgot"),
-      ensureSession: async (_ses, origin, opts) => {
-        order.push(`session(interactive=${opts?.interactive})`);
-        if (opts?.interactive === false && !release) {
-          await new Promise((resolve) => {
-            release = resolve;
-          });
-        }
-        return origin;
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    h.setUrl(workspace);
-    h.electron.session.defaultSession.cookies.emit(
-      "changed",
-      {},
-      { name: "DBAUTH", domain: new URL(workspace).hostname, hostOnly: true },
-      "explicit",
-      true,
-    );
-    await tick();
-    const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    const signingOut = h.ipc.get("triune:sign-out-of-server")(pageEvent);
-    await tick();
-    // A reconnect or New Window to the same workspace while sign-out waits.
-    const reconnecting = h.api.loadServerUrl(h.win, workspace).catch(() => {});
-    await tick();
-    release();
-    assert.equal(await signingOut, true);
-    await reconnecting;
-    // The reconnect never read the old credentials: it waited, and sign-out
-    // then sent its window to the connect screen.
-    assert.deepEqual(order, ["session(interactive=true)", "session(interactive=false)", "forgot"]);
-    assert.equal(h.api.windows.get(h.win).origin, null);
-  });
-
-  it("signs out a window that is reconnecting to the workspace too", async (t) => {
-    const offlineError = () => new TypeError("fetch failed");
-    let failing = false;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin) => {
-        if (failing) throw offlineError();
-        return origin;
-      },
-    });
-    t.after(h.cleanup);
-    h.api.setReconnectDelaysMs([60_000]);
-    // This window goes offline and waits behind the reconnect overlay, unpinned.
-    failing = true;
-    await assert.rejects(h.api.loadServerUrl(h.win, workspace));
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    assert.ok(h.overlay.hint, "the window should be reconnecting");
-    // Another window on the same workspace signs out.
-    const other = {
-      isDestroyed: () => false,
-      webContents: {
-        on: () => {},
-        removeListener: () => {},
-        stop: () => {},
-        getURL: () => workspace,
-      },
-      loadFile: () => Promise.resolve(),
-    };
-    h.api.windows.set(other, {
-      origin: new URL(workspace).origin,
-      serverUrl: workspace,
-      ephemeral: false,
-      badgeCount: 0,
-      browserRegistry: { closeAll: () => {} },
-    });
-    failing = false;
-    assert.equal(await h.api.signOutOfServer(other), true);
-    await tick();
-    assert.equal(h.overlay.hint, null, "the reconnect was cancelled");
-    const params = new URLSearchParams(h.calls.loadFile.at(-1)[1].search);
-    assert.equal(params.get("error"), null);
-  });
-
-  it("clears the cookie and says so when forgetting the token fails", async (t) => {
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      deleteStoredToken: () => {
-        throw new Error("disk full");
-      },
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    h.setUrl(workspace);
-    const pageEvent = { sender: h.webContents, senderFrame: { url: workspace } };
-    assert.equal(await h.ipc.get("triune:sign-out-of-server")(pageEvent), false);
-    await tick();
-    assert.ok(h.calls.cookiesRemoved.some(([, name]) => name === "DBAUTH"));
-    const params = new URLSearchParams(h.calls.loadFile.at(-1)[1].search);
-    assert.match(params.get("error"), /^Couldn't finish signing out of /);
-    // The next Connect still goes to the browser, so another account can sign in.
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    assert.equal(h.calls.auth.at(-1)[2].useStoredCredentials, false);
-  });
-
-  it("only lets the connected server page ask to sign out", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    h.setUrl("https://evil.example/");
-    await assert.rejects(
-      h.ipc.get("triune:sign-out-of-server")({
-        sender: h.webContents,
-        senderFrame: { url: "https://evil.example/" },
-      }),
-      /only available to a connected server page/,
-    );
-    assert.equal(h.calls.forgottenTokens, undefined);
-  });
-
-  it("keeps requiring browser sign-in after a cancelled one", async (t) => {
-    const outcomes = [
-      Object.assign(new Error("rejected"), { errorCode: "SESSION_REJECTED" }),
-      Object.assign(new Error("cancelled"), { name: "AbortError" }),
-    ];
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin) => {
-        const outcome = outcomes.shift();
-        if (outcome) throw outcome;
-        return origin;
-      },
-    });
-    t.after(h.cleanup);
-    const connect = () => h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    await assert.rejects(connect(), /rejected/);
-    await assert.rejects(connect(), /cancelled/);
-    await connect();
-    await connect();
-    assert.deepEqual(
-      h.calls.auth.map((call) => call[2].useStoredCredentials),
-      [true, false, false, true],
-    );
-  });
-
-  const offline = () => new TypeError("fetch failed");
-  const ipAclBlocked = () => Object.assign(new Error("HTTP 403"), { errorCode: "IP_ACL_BLOCKED" });
-  const serverError = () => Object.assign(new Error("HTTP 503"), { status: 503 });
-  const [couldnt, blocked] = ["Couldn't reach Databricks.", "Databricks blocked this network."];
-  const vpn = "Check that you're connected to the VPN";
-  const network = "Check your network connection";
-  const allowed = "Connect from a network the workspace allows";
-  const thenConnect = (message) => `${message}, then click Connect.`;
-  const signIn = "Couldn't sign in to Databricks. Please try again.";
-  const unavailable = "Databricks isn't responding.";
-  // [managed device, renewal failure (null: unreachable page load), overlay hint, final message]
-  for (const [internalFeatures, failure, hint, final] of [
-    [true, offline, `${vpn}.`, thenConnect(`${couldnt} ${vpn}`)],
-    [false, offline, `${network}.`, thenConnect(`${couldnt} ${network}`)],
-    [true, ipAclBlocked, `${blocked} ${vpn}.`, thenConnect(`${blocked} ${vpn}`)],
-    [false, ipAclBlocked, `${blocked} ${allowed}.`, thenConnect(`${blocked} ${allowed}`)],
-    [true, null, `${vpn}.`, thenConnect(`${couldnt} ${vpn}`)],
-    [false, null, `${network}.`, thenConnect(`${couldnt} ${network}`)],
-    // The server answered, so there's no network or VPN advice.
-    [true, serverError, unavailable, signIn],
-  ]) {
-    it(`shows "${hint}" over the page while retrying, then "${final}"`, async (t) => {
-      const finals = [];
-      // [40]: retrying, then Cancel; []: the fast retries ran out.
-      for (const retries of [[40], []]) {
-        const h = loadNavigationHarness({
-          serverUrl: workspace,
-          databricksMode: "browser",
-          internalFeatures,
-          ensureSession: async () => {
-            throw failure();
-          },
-        });
-        t.after(h.cleanup);
-        h.api.setReconnectDelaysMs(retries);
-        if (failure) {
-          // oxlint-disable-next-line no-await-in-loop
-          await assert.rejects(h.api.loadServerUrl(h.win, workspace));
-        } else h.emit("did-fail-load", -105, "ERR", `${workspace}/c/1`, true);
-        // oxlint-disable-next-line no-await-in-loop
-        await wait();
-        // Network failures keep retrying past the fast retries; only Cancel stops them.
-        if (retries.length || failure !== serverError) {
-          // The page stays underneath the overlay.
-          assert.equal(h.overlay.hint, hint);
-          assert.deepEqual(h.calls.loadFile, []);
-          const attempts = h.calls.auth.length;
-          h.overlay.cancel();
-          // oxlint-disable-next-line no-await-in-loop
-          await wait(60);
-          assert.equal(h.calls.auth.length, attempts, "Cancel stops the pending reconnect");
-        }
-        assert.equal(h.overlay.hint, null);
-        const params = new URL(h.webContents.getURL()).searchParams;
-        // The setup page keeps the mounted server URL for the next Connect.
-        finals.push([params.get("error"), params.get("url")]);
-      }
-      assert.deepEqual(finals, [
-        [final, workspace],
-        [final, workspace],
-      ]);
+      assert.deepEqual({ ...features(event) }, { chromeCookieImport: platform === "darwin" });
+      const identity = h.ipc.get("triune:host-get-identity");
+      assert.deepEqual({ ...(await identity(event)) }, { cliInstalled: true, hostId: "host_test" });
+      const foreign = { ...event, senderFrame: { url: "https://other.example/" } };
+      assert.equal(features(foreign), null);
+      assert.equal(await identity(foreign), null);
     });
   }
 
-  it("prepares stored credentials on saved-server launch and deep-link loads", async (t) => {
-    const h = loadNavigationHarness({
-      savedServerUrl: workspace,
-      serverUrl: workspace,
-      databricksMode: "browser",
-    });
-    t.after(h.cleanup);
-    h.api.createWindow();
-    await tick();
-    assert.equal(h.calls.auth[0][2].interactive, false);
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    await h.api.loadServerUrl(h.win, workspace, "/c/deep-linked");
-    assert.equal(h.calls.auth[1][2].interactive, false);
-    assert.deepEqual(h.calls.loadURL[1], [`${workspace}/c/deep-linked`]);
-  });
-
-  for (const v2 of [false, true]) {
-    it(`opens a clean selector without stored credentials, then signs in on Connect (v2=${v2})`, async (t) => {
-      const origin = new URL(workspace).origin;
-      const workspaceNetwork = createWorkspaceNetwork(origin, {
-        oauth: {
-          getValidStoredToken: async () => {
-            throw Object.assign(new Error("no stored token"), { errorCode: "NO_STORED_TOKEN" });
-          },
-          runInteractiveLogin: async () => {
-            workspaceNetwork.browserSignIns++;
-            return { tokens: { access_token: "token" }, issuerOrigin: origin };
-          },
-        },
-      });
-      const h = loadNavigationHarness({
-        isPackaged: true,
-        env: { TRIUNE_SERVER_SELECTOR_V2: v2 ? "1" : "0" },
-        savedServerUrl: workspace,
-        serverUrl: workspace,
-        managedServers: v2 ? [workspace] : [],
-        databricksMode: "browser",
-        network: workspaceNetwork,
-      });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      h.api.createWindow();
-      await until(() => h.calls.loadFile.length === 1, "the server selector");
-      const [page, options] = h.calls.loadFile[0];
-      const params = new URLSearchParams(options.search);
-      assert.equal(path.basename(page), v2 ? "server-selector-v2.html" : "index.html");
-      assert.equal(params.get("error"), null);
-      assert.equal(params.get("url"), workspace);
-      assert.equal(params.get("step"), "server");
-      assert.equal(h.api.windows.get(h.win).origin, null);
-      assert.deepEqual(h.calls.loadURL, []);
-      assert.equal(workspaceNetwork.sessionCreates, 0);
-      assert.equal(workspaceNetwork.browserSignIns, 0);
-
-      await h.ipc.get("triune:set-server-url")(
-        { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } },
-        workspace,
-      );
-      assert.equal(workspaceNetwork.browserSignIns, 1);
-      assert.equal(workspaceNetwork.sessionCreates, 1);
-      assert.deepEqual(h.calls.loadURL, [[workspace]]);
-      assert.equal(h.api.windows.get(h.win).origin, origin);
-    });
-  }
-
-  it("upgrades a saved HTTP workspace before restoring authentication", async (t) => {
-    const target = "https://workspace.cloud.databricks.com/triune?o=123";
-    const h = loadNavigationHarness({
-      savedServerUrl: target.replace("https:", "http:"),
-      serverUrl: target,
-      databricksMode: "browser",
-    });
-    t.after(h.cleanup);
-    h.api.createWindow();
-    await tick();
-    assert.deepEqual(h.calls.loadURL, [[target]]);
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.calls.auth[0][1], "https://workspace.cloud.databricks.com");
-  });
-
-  it("skips browser OAuth without a client or outside a workspace", async (t) => {
-    await Promise.all(
-      [
-        [workspace, "embedded"],
-        ["https://demo.databricksapps.com", "browser"],
-        ["https://server.example", "browser"],
-      ].map(async ([url, mode]) => {
-        const h = loadNavigationHarness({ serverUrl: url, databricksMode: mode });
-        t.after(h.cleanup);
-        await h.api.loadServerUrl(h.win, url, undefined, { interactive: true });
-        assert.deepEqual(h.calls.auth, []);
-        assert.deepEqual(h.calls.loadURL, [[url]]);
-        assert.equal(h.webRequest.beforeRequest, undefined);
-      }),
-    );
-  });
-
-  it("excludes browser mode from legacy expiry reloads and the away banner", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    h.api.setAwayBannerDelayMs(1);
-    h.api.createWindow(workspace);
-    await tick();
-    h.api.registerSessionExpiryAccess();
-    h.webRequest.beforeRedirect({
-      url: `${new URL(workspace).origin}/api/test`,
-      statusCode: 303,
-      redirectURL: `${new URL(workspace).origin}/login.html`,
-    });
-    h.setUrl("https://identity.example/login");
-    h.emit("did-navigate", "https://identity.example/login");
-    await tick();
-    assert.equal(h.calls.reloads, 0);
-    assert.equal(h.calls.auth.length, 1);
-    assert.deepEqual(h.bannerCalls.show, []);
-  });
-
-  it("keeps late login navigation blocked after failed renewal unpins the window", async (t) => {
-    let first = true;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: async (_ses, origin) => {
-        if (first) {
-          first = false;
-          return origin;
-        }
-        throw Object.assign(new Error("stored token is expired with no refresh token"), {
-          errorCode: "NO_REFRESH_TOKEN",
-        });
-      },
-    });
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, workspace);
-    const session = h.calls.auth[0][0];
-    session.cookies.emit(
-      "changed",
-      {},
-      {
-        name: "DBAUTH",
-        domain: new URL(workspace).hostname,
-        hostOnly: true,
-      },
-      "expired",
-      true,
-    );
-    await tick();
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    assert.equal(h.calls.loadFile.length, 1);
-    const params = new URLSearchParams(h.calls.loadFile[0][1].search);
-    assert.equal(params.get("url"), workspace);
-    assert.equal(params.get("error"), "Session expired. Connect to sign in again.");
-    const request = (url) => {
-      let result;
-      h.webRequest.beforeRequest(
-        { webContentsId: h.webContents.id, resourceType: "mainFrame", url },
-        (reply) => {
-          result = reply;
-        },
-      );
-      return result;
-    };
-    assert.equal(request(`${new URL(workspace).origin}/login/sso`).cancel, true);
-    assert.equal(request("https://identity.example/login").cancel, true);
-    assert.notEqual(request(`file://${h.api.SETUP_PAGE}?error=expired`).cancel, true);
-    await h.api.loadServerUrl(h.win, "https://server.example");
-    assert.notEqual(request("https://server.example").cancel, true);
-    first = true;
-    await h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    assert.notEqual(request(workspace).cancel, true);
-  });
-
-  it("returns to the selector when a same-document navigation enters workspace login", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, workspace);
-    h.emit("did-navigate-in-page", `${new URL(workspace).origin}/login/sso`, true);
-    await tick();
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    assert.equal(h.calls.loadFile.length, 1);
-    assert.equal(h.calls.auth.length, 1);
-  });
-
-  it("retains legacy expiry reloads with the explicit embedded rollback", (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "embedded" });
-    t.after(h.cleanup);
-    h.api.registerSessionExpiryAccess();
-    h.webRequest.beforeRedirect({
-      url: `${workspace}/api/test`,
-      statusCode: 303,
-      redirectURL: `${new URL(workspace).origin}/login.html`,
-    });
-    assert.equal(h.calls.reloads, 1);
-    assert.deepEqual(h.calls.auth, []);
-  });
-
-  it("routes setup and server-switch IPC through the selected authentication mode", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace, databricksMode: "browser" });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const setupEvent = {
-      sender: h.webContents,
-      senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
-    };
-    await h.ipc.get("triune:set-server-url")(setupEvent, workspace);
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.calls.auth[0][2].interactive, true);
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ recent_servers: [workspace] }));
-    h.setUrl(workspace);
-    await h.ipc.get("triune:switch-server")(
-      { sender: h.webContents, senderFrame: { url: workspace } },
-      workspace,
-    );
-    await tick();
-    assert.equal(h.calls.auth.length, 2);
-    assert.equal(h.calls.auth[1][2].interactive, false);
-  });
-
-  describe("server labels", () => {
-    const picked = "https://accounts.cloud.databricks.com/triune?o=123";
-    const pickedListed = "https://accounts.cloud.databricks.com/?o=123";
-    const workspaceOrigin = new URL(workspace).origin;
-    const setupEvent = (h) => ({
-      sender: h.webContents,
-      senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
-    });
-    const pageEvent = (h) => ({ sender: h.webContents, senderFrame: { url: workspace } });
-    const saved = (h) => JSON.parse(fs.readFileSync(h.settingsPath, "utf8"));
-    // main.js runs in its own VM context: compare its values structurally.
-    const plain = (value) => JSON.parse(JSON.stringify(value));
-
-    // Sign-in at an account-level URL lands on the workspace's own host.
-    async function joinThroughAccount(t, options = {}) {
-      const h = loadNavigationHarness({
-        serverUrl: picked,
-        databricksMode: "browser",
-        ensureSession: async () => workspaceOrigin,
-        ...options,
-      });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      await h.ipc.get("triune:set-server-url")(setupEvent(h), picked);
-      h.setUrl(workspace);
-      return h;
-    }
-
-    it("keeps the workspace URL for sign-in, and shows the pick", async (t) => {
-      const h = await joinThroughAccount(t);
-      assert.equal(saved(h).server_url, workspace);
-      assert.deepEqual(saved(h).recent_servers, [workspace]);
-      assert.deepEqual(saved(h).server_labels, { [workspaceOrigin]: picked });
-      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
-        pickedListed,
-      ]);
-      assert.equal(await h.ipc.get("triune:get-server-url")(setupEvent(h)), picked);
-      const picker = plain(await h.ipc.get("triune:get-server-picker")(pageEvent(h)));
-      assert.equal(picker.currentOrigin, workspaceOrigin);
-      assert.equal(picker.currentServer, picked);
-      assert.deepEqual(picker.recentServers, [workspace]);
-      assert.deepEqual(picker.recentLabels, { [workspace]: picked });
-    });
-
-    it("folds the workspace into the organization's server on the setup page", async (t) => {
-      const h = await joinThroughAccount(t, { managedServers: [picked] });
-      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), []);
-    });
-
-    it("lists the workspace once when the organization provides the workspace URL itself", async (t) => {
-      const h = await joinThroughAccount(t, { managedServers: [`${workspaceOrigin}/`] });
-      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), []);
-    });
-
-    it("forgets without adding labels to settings that had none", async (t) => {
-      const h = loadNavigationHarness();
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      fs.writeFileSync(
-        h.settingsPath,
-        JSON.stringify({ recent_servers: ["https://a.example.com/", "https://b.example.com/"] }),
-      );
-      await h.ipc.get("triune:forget-recent-server")(setupEvent(h), "https://a.example.com/");
-      assert.deepEqual(saved(h), { recent_servers: ["https://b.example.com/"] });
-    });
-
-    it("keeps the workspace listed next to another workspace on the same account host", async (t) => {
-      const h = await joinThroughAccount(t, {
-        managedServers: ["https://accounts.cloud.databricks.com/?o=456"],
-      });
-      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
-        pickedListed,
-      ]);
-    });
-
-    it("forgets the workspace through the pick it's listed as", async (t) => {
-      const h = await joinThroughAccount(t);
-      const remaining = await h.ipc.get("triune:forget-recent-server")(setupEvent(h), pickedListed);
-      assert.deepEqual(plain(remaining), []);
-      assert.deepEqual(saved(h).recent_servers, []);
-      assert.deepEqual(saved(h).server_labels, {});
-    });
-
-    it("drops the label when the workspace host is picked directly", async (t) => {
-      const h = await joinThroughAccount(t);
-      await h.ipc.get("triune:set-server-url")(setupEvent(h), workspace);
-      assert.deepEqual(saved(h).server_labels, {});
-      assert.deepEqual(plain(await h.ipc.get("triune:get-recent-servers")(setupEvent(h))), [
-        `${workspaceOrigin}/`,
-      ]);
-    });
-
-    it("records no label when the connect fails", async (t) => {
-      const h = loadNavigationHarness({
-        serverUrl: picked,
-        databricksMode: "browser",
-        ensureSession: async () => {
-          throw new Error("sign-in failed");
-        },
-      });
-      t.after(h.cleanup);
-      h.api.registerIpc();
-      await assert.rejects(h.ipc.get("triune:set-server-url")(setupEvent(h), picked));
-      assert.equal(saved(h).server_labels, undefined);
-    });
-  });
-
-  it("fetches the selected workspace's manifest after an account-first login", async (t) => {
-    const account = "https://accounts.cloud.databricks.com/triune";
-    const h = loadNavigationHarness({
-      serverUrl: account,
-      databricksMode: "browser",
-      ensureSession: async () => new URL(workspace).origin,
-    });
-    t.after(h.cleanup);
-    await h.api.loadServerUrl(h.win, account, undefined, { interactive: true });
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    assert.deepEqual(h.calls.manifests, [workspace]);
-    assert.equal(h.api.windows.get(h.win).origin, new URL(workspace).origin);
-  });
-
-  it("attributes an account-first landing failure to the resolved workspace", async (t) => {
-    const events = [];
-    t.mock.method(require("../src/diagnostics").diagnostics, "record", (...args) =>
-      events.push(args),
-    );
-    const account = "https://accounts.cloud.databricks.com/triune";
-    const h = loadNavigationHarness({
-      serverUrl: account,
-      databricksMode: "browser",
-      ensureSession: async () => new URL(workspace).origin,
-      loadURL: async () => {
-        throw new Error("landing failed");
-      },
-    });
-    t.after(h.cleanup);
-    await assert.rejects(
-      h.api.loadServerUrl(h.win, account, undefined, { interactive: true }),
-      /landing failed/,
-    );
-    assert.ok(
-      events.some(
-        ([event, fields]) =>
-          event === "connection_result" &&
-          fields.outcome === "failed" &&
-          fields.origin === new URL(workspace).origin,
-      ),
-    );
-  });
-
-  it("reports authentication and cancels only the owning setup window's matching request", async (t) => {
-    let signal;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: (_ses, _origin, options) =>
-        new Promise((_resolve, reject) => {
-          signal = options.signal;
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-        }),
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const connecting = h.ipc.get("triune:set-server-url")(event, workspace, {
-      requestId: "login-1",
-    });
-    await tick();
-    assert.deepEqual(
-      h.calls.progress.map((p) => p.data.phase),
-      ["connecting", "authenticating"],
-    );
-    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "wrong-id"), false);
-    assert.equal(
-      h.ipc.get("triune:cancel-server-connection")({ ...event, sender: {} }, "login-1"),
-      false,
-    );
-    assert.throws(
-      () =>
-        h.ipc.get("triune:cancel-server-connection")(
-          {
-            sender: h.webContents,
-            senderFrame: { url: workspace },
-          },
-          "login-1",
-        ),
-      /setup page/,
-    );
-    assert.equal(signal.aborted, false);
-    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "login-1"), true);
-    assert.equal((await connecting).cancelled, true);
-    assert.equal(signal.aborted, true);
-    assert.deepEqual(h.calls.loadURL, []);
-    assert.deepEqual(h.calls.loadFile, []);
-    assert.equal(h.api.windows.get(h.win).origin, null);
-  });
-
-  it("can cancel URL preflight before OAuth begins", async (t) => {
-    let signal;
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      expandWorkspace: (_url, options) =>
-        new Promise((_resolve, reject) => {
-          signal = options.signal;
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-        }),
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    h.api.pinWindow(h.win, null);
-    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const connecting = h.ipc.get("triune:set-server-url")(event, workspace, {
-      requestId: "preflight",
-    });
-    h.ipc.get("triune:cancel-server-connection")(event, "preflight");
-    assert.equal((await connecting).cancelled, true);
-    assert.equal(signal.aborted, true);
-    assert.deepEqual(h.calls.auth, []);
-    assert.deepEqual(h.calls.loadURL, []);
-    assert.deepEqual(
-      h.calls.progress.map((p) => p.data.phase),
-      ["connecting"],
-    );
-  });
-
-  it("ignores a late cancelled login result after the user starts a new attempt", async (t) => {
-    const pending = [];
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: (_ses, origin, options) =>
-        new Promise((resolve) => {
-          pending.push({ resolve: () => resolve(origin), signal: options.signal });
-        }),
-    });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
-    const first = h.ipc.get("triune:set-server-url")(event, workspace, { requestId: "first" });
-    await tick();
-    h.ipc.get("triune:cancel-server-connection")(event, "first");
-    const second = h.ipc.get("triune:set-server-url")(event, workspace, { requestId: "second" });
-    await tick();
-    assert.equal(h.ipc.get("triune:cancel-server-connection")(event, "first"), false);
-    pending[0].resolve();
-    assert.equal((await first).cancelled, true);
-    assert.equal(pending[1].signal.aborted, false);
-    assert.deepEqual(h.calls.loadURL, []);
-    pending[1].resolve();
-    await second;
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-  });
-
-  it("dismisses and unregisters the workspace picker when its login is cancelled", async (t) => {
-    const h = loadNavigationHarness({ serverUrl: workspace });
-    t.after(h.cleanup);
-    h.api.registerIpc();
-    const controller = new AbortController();
-    const selection = h.api.pickWorkspaceForBridge(
-      h.win,
-      [{ workspaceId: "1", fqdn: new URL(workspace).hostname }],
-      { signal: controller.signal },
-    );
-    const picker = h.pickers[0];
-    assert.equal(h.ipc.get("workspacePicker:list")({ sender: picker.webContents }).length, 1);
-    const rejected = assert.rejects(selection, (error) => error.name === "AbortError");
-    controller.abort();
-    await rejected;
-    assert.equal(picker.isDestroyed(), true);
-    assert.equal(h.ipc.get("workspacePicker:list")({ sender: picker.webContents }).length, 0);
-  });
-
-  it("ignores completion of an authentication attempt after switching servers", async (t) => {
+  it("prevents a cancelled preflight from opening a superseded server", async (t) => {
+    const slow = "https://slow.example/";
+    const next = "https://next.example/";
     let finish;
     const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ensureSession: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+      manifest: (url) =>
+        url === slow
+          ? new Promise((resolve) => {
+              finish = resolve;
+            })
+          : {},
     });
     t.after(h.cleanup);
-    const pending = h.api.loadServerUrl(h.win, workspace, undefined, { interactive: true });
-    await h.api.loadServerUrl(h.win, "https://server.example");
-    const rejected = assert.rejects(pending, /superseded/);
-    finish(new URL(workspace).origin);
-    await rejected;
-    assert.deepEqual(h.calls.loadURL, [["https://server.example"]]);
-    assert.deepEqual(h.calls.loadFile, []);
+    h.api.registerIpc();
+    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+    const connect = h.ipc.get("triune:set-server-url");
+    const pending = connect(event, slow, { requestId: "first" });
+    const cancel = h.ipc.get("triune:cancel-server-connection");
+    assert.equal(await cancel(event, "wrong"), false);
+    assert.equal(await cancel(event, "first"), true);
+    await connect(event, next, { requestId: "second" });
+    finish({});
+    assert.equal((await pending).cancelled, true);
+    assert.deepEqual(h.calls.loadURL, [[next]]);
+    assert.equal(h.api.windows.get(h.win).origin, new URL(next).origin);
   });
 });
 
@@ -1875,26 +779,24 @@ describe("managed server preference wiring", () => {
     );
   });
 
-  it("exposes the onboarding launcher options to the setup page", () => {
-    assert.match(
-      preloadSource,
-      /getRunnerOptions:\s*\(url\)\s*=>\s*ipcRenderer\.invoke\("triune:get-runner-options",\s*url\)/,
-    );
-  });
-
-  it("wires the onboarding connect to the page, and signs in before connecting a laptop", () => {
+  it("wires the onboarding connect to the page, and signs in before connecting a laptop", async (t) => {
     assert.match(
       preloadSource,
       /connectRunner:\s*\(url, runner\)\s*=>\s*ipcRenderer\.invoke\("triune:connect-runner",\s*url,\s*runner\)/,
     );
-    const start = liveCode.indexOf('ipcMain.handle("triune:connect-runner"');
-    const end = liveCode.indexOf('ipcMain.handle("triune:copy-setup-text"');
-    assert.ok(start >= 0 && end > start, "connect-runner handler not found before copy-setup-text");
-    const handler = liveCode.slice(start, end);
-    assert.match(
-      handler,
-      /hostCliCommand\(target\)[\s\S]{0,500}serverManager\.ensureServerAuth\(cliCommand, target,[\s\S]{0,300}serverManager\.ensureHostConnected\(cliCommand, target\)/,
-    );
+    const url = "https://team.example/tools/";
+    const cliPath = "/custom/bin/triune";
+    const h = loadNavigationHarness({ cliPath, managedServers: [url] });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const sender = { send() {}, isDestroyed: () => false };
+    const event = { sender, senderFrame: { url: `file://${h.api.SERVER_SELECTOR_V2_PAGE}` } };
+    const result = await h.ipc.get("triune:connect-runner")(event, url, "local");
+    assert.equal(result.ok, true);
+    assert.deepEqual(h.calls.hostActions, [
+      ["login", cliPath, url],
+      ["host", cliPath, url],
+    ]);
   });
 
   it("exposes the onboarding runner handoff to the page", () => {
@@ -1904,15 +806,59 @@ describe("managed server preference wiring", () => {
     );
   });
 
-  it("preserves a managed path while still expanding bare workspace roots", () => {
-    assert.match(
-      liveCode,
-      /function resolveConnectTarget\(url, options\)[\s\S]{0,160}expandDatabricksWorkspaceUrl\(managedTarget \?\? normalizeUrl\(url\), options\)/,
+  it("keeps the confirmed mount through policy changes, registration, launch and forget", async (t) => {
+    const preset = "https://team.example/tools/";
+    const managedServers = [preset];
+    const cliPath = "/test/triune";
+    const h = loadNavigationHarness({ managedServers, cliPath, manifest: { manifestVersion: 1 } });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+    const connect = h.ipc.get("triune:set-server-url");
+    const [selected] = h.ipc.get("triune:get-managed-servers")(event);
+    managedServers[0] = "https://team.example/other";
+    await h.ipc.get("triune:connect-runner")(event, selected, "local");
+    managedServers.length = 0;
+    await connect(event, selected);
+    const manual = "https://team.example/another/";
+    await connect(event, "team.example/another/");
+    assert.deepEqual(h.calls.hostActions, [
+      ["login", cliPath, preset],
+      ["host", cliPath, preset],
+    ]);
+    assert.deepEqual(h.calls.manifests, [preset, manual]);
+    assert.deepEqual(h.calls.loadURL, [[preset], [manual]]);
+    const remaining = h.ipc.get("triune:forget-recent-server")(event, manual);
+    assert.deepEqual([...remaining], [preset]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(h.settingsPath)).recent_servers, [preset]);
+    await connect(event, remaining[0]);
+    assert.deepEqual(h.calls.loadURL.at(-1), [preset]);
+  });
+
+  it("refuses ambiguous setup input without contacting or saving any server", async (t) => {
+    const h = loadNavigationHarness({ cliPath: "/test/triune", manifest: { manifestVersion: 1 } });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const event = { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+    const invalid = [
+      "https://team.example/c/123",
+      "https://team.example?o=secret",
+      "https://secret@team.example",
+      "https://team.example/apps#secret",
+      "https://team.example/%2e%2e/app",
+    ];
+    const safe = (error) => !String(error).includes("secret");
+    await Promise.all(
+      invalid.map(async (url) => {
+        assert.equal((await h.ipc.get("triune:check-server")(event, url)).status, "unreachable");
+        await assert.rejects(h.ipc.get("triune:connect-runner")(event, url, "local"), safe);
+        await assert.rejects(h.ipc.get("triune:set-server-url")(event, url), safe);
+      }),
     );
-    assert.match(
-      liveCode,
-      /ipcMain\.handle\("triune:set-server-url"[\s\S]{0,1200}await resolveConnectTarget\(url, \{ signal \}\)/,
-    );
+    assert.deepEqual(h.calls.manifests, []);
+    assert.deepEqual(h.calls.hostActions, []);
+    assert.deepEqual(h.calls.loadURL, []);
+    assert.equal(fs.existsSync(h.settingsPath), false);
   });
 
   it("returns managed choices in the connected-server picker", () => {
@@ -1936,8 +882,7 @@ describe("managed server preference wiring", () => {
       const plain = JSON.parse(JSON.stringify(picker));
       assert.deepEqual(plain.managedServers, [managed]);
       assert.deepEqual(plain.managedServerNames, { [managed]: "Team" });
-      // A recent the organization already provides is listed once, as managed.
-      assert.deepEqual(plain.recentServers, ["https://host.example/"]);
+      assert.deepEqual(plain.recentServers, ["https://host.example/", `${managed}triune`]);
     } finally {
       h.cleanup();
     }
@@ -1973,69 +918,9 @@ describe("managed server preference wiring", () => {
   });
 });
 
-describe("Databricks-internal local-host CLI wiring", () => {
-  it("selects isaac triune only behind the internal flag and Databricks server gate", () => {
-    assert.match(
-      liveCode,
-      /function hostCliCommand\(serverUrl\)[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,120}isDatabricksManagedServerUrl\(serverUrl\)[\s\S]{0,300}prefixArgs:\s*\["triune"\]/,
-    );
-  });
-
-  it("uses the selected command for identity availability and every host action", () => {
-    assert.match(
-      liveCode,
-      /host-get-identity[\s\S]{0,350}Boolean\(hostCliCommand\(senderServerUrl\(event\)\)\)/,
-    );
-    assert.match(
-      liveCode,
-      /host-control[\s\S]{0,450}const cliCommand = hostCliCommand\(serverUrl\)[\s\S]{0,1400}ensureServerAuth\(cliCommand, serverUrl\)[\s\S]{0,400}ensureHostConnected\(cliCommand, serverUrl\)[\s\S]{0,300}disconnectHost\(cliCommand, serverUrl\)/,
-    );
-  });
-
-  it("disables CLI customization in main and explains managed policy in the setup dialog", () => {
-    assert.match(
-      liveCode,
-      /triune:set-cli-path[\s\S]{0,300}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true[\s\S]{0,80}accepted:\s*false/,
-    );
-    assert.match(
-      liveCode,
-      /triune:browse-cli-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)\) return null/,
-    );
-    assert.match(
-      liveCode,
-      /triune:cli-reset-path[\s\S]{0,250}databricksInternalFeaturesEnabled\(\)[\s\S]{0,250}customizationDisabled:\s*true/,
-    );
-    assert.match(setupSource, /cliGear\.hidden = false/);
-    assert.match(setupSource, /cliManaged\.hidden = !cliCustomizationDisabled/);
-    assert.match(setupSource, /cliPathInput\.disabled = cliCustomizationDisabled/);
-    assert.match(setupSource, /cliBrowse\.disabled = cliCustomizationDisabled/);
-    assert.match(setupSource, /cliRedetect\.disabled = cliCustomizationDisabled/);
-    assert.match(setupSource, /Managed by your organization/);
-  });
-});
-
 describe("production developer-mode wiring (src/main.js)", () => {
   it("uses the same opt-in to enable the shell window's DevTools capability", () => {
     assert.match(liveCode, /webPreferences:\s*\{[\s\S]{0,400}devTools:\s*developerModeEnabled\(\)/);
-  });
-});
-
-describe("workspace root bounce wiring (src/main.js)", () => {
-  it("registers the bounce against the window's current pinned origin", () => {
-    assert.match(
-      liveCode,
-      /registerWorkspaceRootBounce\(\s*win\.webContents,\s*\(\)\s*=>\s*pinnedOrigin\(win\)\s*\)/,
-    );
-  });
-});
-
-describe("reconnect overlay wiring (src/main.js)", () => {
-  it("registers the overlay's IPC and keeps it above browser panes", () => {
-    assert.match(liveCode, /reconnectOverlay\.registerIpc\(\)/);
-    assert.match(
-      liveCode,
-      /attachToHost: \(view\) => \{\s*win\.contentView\.addChildView\(view\);\s*reconnectOverlay\.raise\(win\);/,
-    );
   });
 });
 
@@ -2054,7 +939,7 @@ describe("return-to-server banner wiring (src/main.js)", () => {
   it("registers the away watch against the window's current pinned origin", () => {
     assert.match(
       liveCode,
-      /registerServerAwayWatch\(\s*win\.webContents,\s*\{[\s\S]{0,400}getPinnedOrigin:\s*\(\)\s*=>\s*\(?usesBrowserAuth\(pinnedOrigin\(win\)\)\s*\?\s*null\s*:\s*pinnedOrigin\(win\)/,
+      /registerServerAwayWatch\(\s*win\.webContents,\s*\{[\s\S]{0,400}getPinnedOrigin:\s*\(\)\s*=>\s*pinnedOrigin\(win\)/,
       [
         "src/main.js no longer registers registerServerAwayWatch in createWindow (it was",
         "removed or commented out). That watch is what shows the 'return to your server?'",
@@ -2081,8 +966,8 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     await waitForInitialLoad(harness);
 
     // SSO navigates the window to the IdP and leaves it there.
-    harness.setUrl("https://company.okta.com/login");
-    harness.emit("did-navigate", "https://company.okta.com/login", 200, "OK");
+    harness.setUrl("https://id.example/login");
+    harness.emit("did-navigate", "https://id.example/login", 200, "OK");
     await new Promise((resolve) => {
       setTimeout(resolve, 30);
     });
@@ -2101,7 +986,7 @@ describe("return-to-server banner wiring (src/main.js)", () => {
   });
 
   it("never offers a same-origin SSO gate page as the return target", async () => {
-    // Regression: the Databricks workspace login page (login.html) is served
+    // Regression: a proxy login page (login.html) can be served
     // on the SAME origin as the pinned server. An origin-only watch recorded
     // it as the return target, and the banner offered to "go back" to the
     // login page the user was stuck behind.
@@ -2120,8 +1005,8 @@ describe("return-to-server banner wiring (src/main.js)", () => {
       200,
       "OK",
     );
-    harness.setUrl("https://company.okta.com/login");
-    harness.emit("did-navigate", "https://company.okta.com/login", 200, "OK");
+    harness.setUrl("https://id.example/login");
+    harness.emit("did-navigate", "https://id.example/login", 200, "OK");
     await new Promise((resolve) => {
       setTimeout(resolve, 30);
     });
@@ -2139,8 +1024,8 @@ describe("return-to-server banner wiring (src/main.js)", () => {
     harness.api.setAwayBannerDelayMs(50);
     harness.api.createWindow("https://host.example/ml/triune");
 
-    harness.setUrl("https://company.okta.com/login");
-    harness.emit("did-navigate", "https://company.okta.com/login", 200, "OK");
+    harness.setUrl("https://id.example/login");
+    harness.emit("did-navigate", "https://id.example/login", 200, "OK");
     // The flow hands back to the server before the delay elapses.
     harness.setUrl("https://host.example/ml/triune");
     harness.emit("did-navigate", "https://host.example/ml/triune", 200, "OK");
@@ -2153,73 +1038,27 @@ describe("return-to-server banner wiring (src/main.js)", () => {
   });
 });
 
-describe("workspace chrome injection wiring (src/main.js)", () => {
-  it("invokes registerWorkspaceChromeHide(win.webContents) as live code", () => {
-    assert.match(
-      liveCode,
-      /registerWorkspaceChromeHide\(win\.webContents\)/,
-      [
-        "src/main.js no longer has a live registerWorkspaceChromeHide(win.webContents)",
-        "call (it was removed or commented out). That call wires the did-finish-load",
-        "listener that injects WORKSPACE_CHROME_HIDE_CSS to hide the Databricks workspace",
-        "top-nav/switcher in the desktop window. Without it the switcher reappears and users",
-        "can navigate out of Triune into other workspace apps. Re-add the call (the wiring",
-        "is defined in src/workspace-chrome.js); do not delete this test.",
-      ].join(" "),
-    );
-  });
-
-  it("does not gate the wiring behind a URL/path check", () => {
-    assert.doesNotMatch(
-      liveCode,
-      /registerWorkspaceChromeHide[\s\S]{0,200}(WORKSPACE_UI_PATH|pathname|startsWith)/,
-      [
-        "A URL/path gate was reintroduced around the chrome-hide wiring. It must stay",
-        "UNCONDITIONAL: the original bug gated on pathname.startsWith(WORKSPACE_UI_PATH),",
-        "which skipped injection on auth redirects and path variants and left the workspace",
-        "switcher visible. The CSS targets .triune-app (workspace-embedded build only), so",
-        "injecting on every load is a safe no-op elsewhere. See src/workspace-chrome.js.",
-      ].join(" "),
-    );
-  });
-});
-
 describe("server selector default", () => {
   const devUrl = "http://localhost:5174/server-selector-v2.html";
 
   for (const [name, options, settings, v2] of [
-    ["new internal macOS install", { internalFeatures: true }, null, true],
+    ["new macOS install", {}, null, true],
+    ["existing macOS profile", {}, { recent_servers: ["https://team.example.com/"] }, true],
+    ["missing wizard", { wizardBundled: false }, { server_selector_v2: true }, false],
+    ["missing installer", { installerBundled: false }, null, false],
+    ["server presets", { managedServers: ["https://team.example.com/"] }, null, false],
+    ["Linux install", { platform: "linux" }, null, false],
+    ["Windows install", { platform: "win32" }, null, false],
+    ["unpackaged macOS", { isPackaged: false }, null, false],
     [
-      "existing internal macOS install",
-      { internalFeatures: true },
-      { recent_servers: ["https://team.example.com/"] },
-      true,
-    ],
-    ["new public macOS install", {}, null, false],
-    ["existing public macOS install", {}, { recent_servers: ["https://team.example.com/"] }, false],
-    [
-      "MDM server presets without internal features",
-      { managedServers: ["https://team.example.com/"] },
+      "development override",
+      { isPackaged: false, env: { TRIUNE_SERVER_SELECTOR_V2: "1" } },
       null,
-      false,
-    ],
-    ["Linux install", { platform: "linux", internalFeatures: true }, null, false],
-    ["Windows install", { platform: "win32", internalFeatures: true }, null, false],
-    ["unpackaged internal macOS build", { isPackaged: false, internalFeatures: true }, null, true],
-    ["unpackaged public macOS build", { isPackaged: false }, null, false],
-    ["null selector preference", { internalFeatures: true }, { server_selector_v2: null }, true],
-    [
-      "explicit V2 preference outside the default rollout",
-      { platform: "win32" },
-      { server_selector_v2: true },
       true,
     ],
-    [
-      "explicit legacy preference",
-      { internalFeatures: true },
-      { server_selector_v2: false },
-      false,
-    ],
+    ["null selector preference", {}, { server_selector_v2: null }, true],
+    ["explicit V2 preference", { platform: "win32" }, { server_selector_v2: true }, true],
+    ["explicit legacy preference", {}, { server_selector_v2: false }, false],
   ]) {
     it(`opens the expected selector for ${name}`, async () => {
       const h = loadNavigationHarness({
@@ -2249,10 +1088,24 @@ describe("server selector default", () => {
     });
   }
 
-  it("falls back to bundled V2 when the internal macOS dev server is unavailable", async () => {
+  for (const search of [
+    "url=https%3A%2F%2Fteam.example.com%2F",
+    "url=https%3A%2F%2Fteam.example.com%2F&error=offline",
+    "ephemeral=1",
+    "step=server",
+  ]) {
+    it(`preserves the direct URL handoff for ${search}`, async (t) => {
+      const h = loadNavigationHarness({ isPackaged: true, platform: "darwin" });
+      t.after(h.cleanup);
+      await h.api.loadSetupPage(h.win, search);
+      assert.equal(h.calls.loadFile[0][0], h.api.SETUP_PAGE);
+      assert.equal(h.calls.loadFile[0][1].search, search);
+    });
+  }
+
+  it("falls back to bundled V2 when the opted-in dev server is unavailable", async () => {
     const h = loadNavigationHarness({
-      internalFeatures: true,
-      env: { TRIUNE_SERVER_SELECTOR_V2_DEV_URL: devUrl },
+      env: { TRIUNE_SERVER_SELECTOR_V2: "1", TRIUNE_SERVER_SELECTOR_V2_DEV_URL: devUrl },
       loadURL: async () => {
         throw new Error("Dev server unavailable");
       },
@@ -2266,8 +1119,51 @@ describe("server selector default", () => {
     }
   });
 
+  it("offers a local Windows start only for an installed native CLI", async (t) => {
+    const read = async (cliPath) => {
+      const h = loadNavigationHarness({ platform: "win32", isPackaged: true, cliPath });
+      t.after(h.cleanup);
+      h.api.registerIpc();
+      const event = { senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+      return h.ipc.get("triune:get-cli-status")(event);
+    };
+    assert.equal((await read(null)).localLaunchSupported, false);
+    assert.equal((await read("C:\\tools\\triune.exe")).localLaunchSupported, true);
+  });
+
+  for (const server of [{ url: "http://127.0.0.1:7654", port: 7654, pid: 123 }, null]) {
+    it(`returns ${server?.url ?? "no local server"} to setup without a launcher`, async (t) => {
+      const h = loadNavigationHarness({
+        platform: "win32",
+        isPackaged: true,
+        healthyServer: server,
+      });
+      t.after(h.cleanup);
+      h.api.registerIpc();
+      const event = { senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+      const status = await h.ipc.get("triune:get-cli-status")(event);
+      assert.equal(status.localServerRunning, server !== null);
+      assert.equal(status.localServerUrl, server?.url ?? null);
+      assert.equal(status.localLaunchSupported, false);
+    });
+  }
+
+  it("reports wizard assets and installer availability independently", async (t) => {
+    const h = loadNavigationHarness({
+      platform: "darwin",
+      isPackaged: true,
+      installerBundled: false,
+    });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const event = { senderFrame: { url: `file://${h.api.SETUP_PAGE}` } };
+    assert.equal(h.ipc.get("triune:get-setup-capabilities")(event).v2Available, true);
+    assert.equal((await h.ipc.get("triune:get-cli-status")(event)).installSupported, false);
+  });
+
   it("persists switching to legacy and back to V2", async () => {
-    const h = loadNavigationHarness({ isPackaged: true, internalFeatures: true });
+    const h = loadNavigationHarness({ isPackaged: true, platform: "darwin" });
+    fs.writeFileSync(h.settingsPath, JSON.stringify({ server_selector_v2: true }));
     try {
       h.api.registerIpc();
       await h.api.loadSetupPage(h.win, "error=offline&ephemeral=1");
@@ -2314,20 +1210,31 @@ describe("server selector default", () => {
 });
 
 describe("navigation fallback wiring (src/main.js)", () => {
-  it("boots a saved Databricks API URL on the UI mount without losing URL state", () => {
-    const saved = "https://workspace.cloud.databricks.com/api/2.0/triune/?o=123#conversation";
-    const harness = loadNavigationHarness({
-      savedServerUrl: saved,
-      registerFallbacks: false,
-    });
-
-    harness.api.createWindow();
-
+  it("rejects embedded credentials in a saved target without echoing them into setup", async (t) => {
+    const savedServerUrl = "https://user:password@other.example/";
+    const h = loadNavigationHarness({ isPackaged: true, platform: "darwin", savedServerUrl });
+    t.after(h.cleanup);
+    h.api.createWindow();
+    await until(() => h.calls.loadFile.length > 0, "direct setup");
+    assert.deepEqual(h.calls.manifests, []);
+    assert.deepEqual(h.calls.loadURL, []);
+    assert.equal(h.calls.loadFile[0][0], h.api.SETUP_PAGE);
+    assert.doesNotMatch(h.calls.loadFile[0][1].search, /password/);
+    h.api.registerIpc();
     assert.equal(
-      harness.calls.loadURL[0][0],
-      "https://workspace.cloud.databricks.com/triune?o=123#conversation",
+      h.ipc.get("triune:get-server-url")({ senderFrame: { url: h.webContents.getURL() } }),
+      null,
     );
-    harness.cleanup();
+  });
+
+  it("boots a saved server at its exact mount before choosing setup", async (t) => {
+    const savedServerUrl = "https://server.example/tools/";
+    const h = loadNavigationHarness({ isPackaged: true, platform: "darwin", savedServerUrl });
+    t.after(h.cleanup);
+    h.api.createWindow();
+    await waitForInitialLoad(h);
+    assert.deepEqual(h.calls.loadURL, [[savedServerUrl]]);
+    assert.deepEqual(h.calls.loadFile, []);
   });
 
   it("registers navigation fallbacks when createWindow builds a window", async () => {
@@ -2352,7 +1259,7 @@ describe("navigation fallback wiring (src/main.js)", () => {
 describe("browser view detach on main-frame navigation (src/main.js)", () => {
   it("detaches the embedded browser view when the shell commits a new document", () => {
     // Regression: the session-expiry watcher reloads the window onto the
-    // workspace sign-in page. That navigation tears down the SPA renderer
+    // server sign-in page. That navigation tears down the SPA renderer
     // WITHOUT BrowserPane's unmount detach, so nothing detached the native
     // WebContentsView — it kept painting over the sign-in page, and over the
     // SPA after signing back in.
@@ -2504,7 +1411,7 @@ describe("recent-server startup wiring (src/main.js)", () => {
     );
   });
 
-  it("normalizes persisted targets and excludes managed origins from setup recents", () => {
+  it("preserves mounted recents alongside root presets", () => {
     const h = loadNavigationHarness({ managedServers: ["https://managed.example.com/"] });
     try {
       h.api.registerIpc();
@@ -2515,6 +1422,7 @@ describe("recent-server startup wiring (src/main.js)", () => {
             "https://host.example/triune",
             "https://host.example/",
             "https://managed.example.com/triune",
+            "https://managed.example.com/",
           ],
         }),
       );
@@ -2523,7 +1431,14 @@ describe("recent-server startup wiring (src/main.js)", () => {
         senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
       });
       // JSON round trip: the handler's arrays come from the harness's VM realm.
-      assert.deepEqual(JSON.parse(JSON.stringify(recents)), ["https://host.example/"]);
+      assert.deepEqual(
+        [...recents],
+        [
+          "https://host.example/triune",
+          "https://host.example/",
+          "https://managed.example.com/triune",
+        ],
+      );
     } finally {
       h.cleanup();
     }
@@ -2546,10 +1461,10 @@ describe("recent-server startup wiring (src/main.js)", () => {
 });
 
 // Guard for the deep-link path join in createWindow. A basename-less SPA path
-// (/c/<id>) lives UNDER the server's workspace mount (/triune), so it
+// (/c/<id>) lives UNDER the server's configured mount (/triune), so it
 // must be string-concatenated (resolveServerPath) — NOT resolved with
 // `new URL(path, serverUrl)`, which would anchor against the ORIGIN and drop
-// the mount, opening the wrong URL for every workspace deep link. This catches
+// the mount, opening the wrong URL for every mounted deep link. This catches
 // a "simplification" the behavior tests can't (createWindow isn't unit-tested).
 describe("deep-link path join wiring (src/main.js)", () => {
   it("joins opts.path onto opts.serverUrl via resolveServerPath as live code", () => {
@@ -2558,7 +1473,7 @@ describe("deep-link path join wiring (src/main.js)", () => {
       /resolveServerPath\(serverUrl, opts\.path\)/,
       [
         "createWindow no longer joins opts.path onto opts.serverUrl via",
-        "resolveServerPath. A deep link to a workspace server (origin + /triune",
+        "resolveServerPath. A deep link to a mounted server (origin + /triune",
         "mount) would lose the mount and 404. Restore the mount-aware join (see",
         "resolveServerPath); do not replace it with `new URL(path, serverUrl)`.",
       ].join(" "),
@@ -2685,34 +1600,23 @@ describe("deep-link ingestion wiring (src/main.js)", () => {
     );
   });
 
-  it("runs the workspace mount probe only AFTER consent (no pre-consent SSRF)", () => {
-    // The probe (expandDatabricksWorkspaceUrl) makes an HTTP request to the
-    // link's host. For an UNKNOWN server that host is attacker-chosen, so the
-    // probe must not run until the user has consented — otherwise clicking a
-    // link probes an arbitrary host (SSRF / info disclosure) with no approval.
-    // Guard that the probe call follows confirmOpenDeepLink inside the
-    // consent-unknown branch, and does NOT appear before chooseDeepLinkStrategy.
-    assert.match(
-      liveCode,
-      /confirmOpenDeepLink\(parent, targetOrigin\)[\s\S]{0,300}expandDatabricksWorkspaceUrl\(targetOrigin\)/,
-      [
-        "handleDeepLink no longer defers expandDatabricksWorkspaceUrl until AFTER",
-        "confirmOpenDeepLink. A deep link to an unknown (attacker-chosen) server would",
-        "make a pre-consent HTTP request to that host (SSRF / info disclosure). Move the",
-        "probe into the consent-unknown branch, after confirmOpenDeepLink — the consent",
-        "decision can run on parsed.origin (no fetch) since the probe only appends a path",
-        "under the same origin.",
-      ].join(" "),
+  it("contacts no unknown origin if deep link consent is declined", async (t) => {
+    const h = loadNavigationHarness();
+    t.after(h.cleanup);
+    // A malformed saved URL must not exempt the target from confirmation.
+    fs.writeFileSync(
+      h.settingsPath,
+      JSON.stringify({ recent_servers: ["https://user@other.example/"] }),
     );
-    assert.doesNotMatch(
-      liveCode,
-      /function handleDeepLink\(raw\)\s*\{[\s\S]{0,500}expandDatabricksWorkspaceUrl\(/,
-      [
-        "expandDatabricksWorkspaceUrl reappeared in the pre-decision section of",
-        "handleDeepLink, reopening the pre-consent SSRF. The probe must run only after",
-        "confirmOpenDeepLink (in the consent-unknown branch), not before chooseDeepLinkStrategy.",
-      ].join(" "),
-    );
+    let prompted = false;
+    h.electron.dialog.showMessageBox = async () => {
+      prompted = true;
+      return { response: 0 };
+    };
+    await h.api.handleDeepLink("triune://other.example/c/new-chat");
+    assert.equal(prompted, true);
+    assert.deepEqual(h.calls.manifests, []);
+    assert.deepEqual(h.calls.loadURL, []);
   });
 });
 
@@ -2781,84 +1685,6 @@ describe("HTTP error status fallback (src/main.js)", () => {
     assert.equal(harness.calls.loadFile.length, 1);
   });
 
-  const workspace = "https://workspace.cloud.databricks.com/triune";
-  const page = `${workspace}/c/conv_1`;
-  function workspaceHarness(t, delays, options = {}) {
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ...options,
-    });
-    t.after(h.cleanup);
-    h.api.setReconnectDelaysMs(delays);
-    return h;
-  }
-
-  for (const [code, text] of [
-    [429, "Too Many Requests"],
-    [503, "Service Unavailable"],
-  ]) {
-    it(`retries a Databricks workspace's ${code} behind the overlay, until retries run out`, async (t) => {
-      const retrying = workspaceHarness(t, [40]);
-      retrying.emit("did-navigate", page, code, text);
-      await flush();
-      assert.equal(retrying.overlay.hint, "Databricks isn't responding.");
-      assert.deepEqual(retrying.calls.loadFile, []);
-      assert.equal(retrying.api.windows.get(retrying.win).origin, null);
-      retrying.overlay.cancel();
-
-      const exhausted = workspaceHarness(t, []);
-      exhausted.emit("did-navigate", page, code, text);
-      await flush();
-      for (const h of [retrying, exhausted]) {
-        const params = new URLSearchParams(h.calls.loadFile[0][1].search);
-        assert.deepEqual([params.get("error"), params.get("url")], [`${code} ${text}`, workspace]);
-        assert.equal(h.overlay.hint, null);
-      }
-    });
-  }
-
-  it("reopens the page after a 503 during a reconnect", async (t) => {
-    let loads = 0;
-    const h = workspaceHarness(t, [20, 20], {
-      loadURL: async (url) => {
-        if (loads++ === 0) h.emit("did-navigate", url, 503, "Service Unavailable");
-      },
-    });
-    h.emit("did-navigate", page, 503, "Service Unavailable");
-    await until(
-      () => h.api.windows.get(h.win).origin && h.calls.loadURL.length === 2,
-      "the reconnect",
-    );
-    assert.deepEqual(h.calls.loadURL, [[page], [page]]);
-    // Both 503s stayed behind the overlay; success hides it.
-    assert.deepEqual(h.calls.loadFile, []);
-    assert.equal(h.overlay.shows.length, 2);
-    assert.equal(h.overlay.hint, null);
-    assert.equal(h.api.windows.get(h.win).origin, new URL(workspace).origin);
-    assert.ok(h.calls.auth.every((call) => call[2].interactive === false));
-  });
-
-  it("keeps the plain fallback for a Databricks 404 and other servers' 503", async (t) => {
-    const notFound = workspaceHarness(t, [20]);
-    notFound.emit("did-navigate", page, 404, "Not Found");
-    const other = loadNavigationHarness();
-    t.after(other.cleanup);
-    other.api.setReconnectDelaysMs([20]);
-    other.emit("did-navigate", "https://host.example/ml/triune/", 503, "Service Unavailable");
-    await wait(60);
-    for (const [h, error] of [
-      [notFound, "404 Not Found"],
-      [other, "503 Service Unavailable"],
-    ]) {
-      assert.equal(h.calls.loadFile.length, 1);
-      const params = new URLSearchParams(h.calls.loadFile[0][1].search);
-      assert.equal(params.get("error"), error);
-      assert.deepEqual(h.overlay.shows, []);
-      assert.deepEqual(h.calls.loadURL, []);
-    }
-  });
-
   it("keeps the network-error fallback and ignores ERR_ABORTED", async (t) => {
     const harness = loadNavigationHarness();
     t.after(harness.cleanup);
@@ -2881,519 +1707,9 @@ describe("HTTP error status fallback (src/main.js)", () => {
   });
 });
 
-// While a Databricks workspace is unreachable (e.g. VPN reconnecting after wake),
-// browser-auth windows keep their page under an overlay and reconnect silently.
-describe("Databricks reconnect overlay (src/main.js)", () => {
-  const workspace = "https://workspace.cloud.databricks.com/triune";
-  const origin = new URL(workspace).origin;
-  const page = `${workspace}/c/conv_1?tab=chat`;
-  const failLoad = (h, url = page, code = -105, desc = "ERR_NAME_NOT_RESOLVED") =>
-    h.emit("did-fail-load", code, desc, url, true);
-  const setupParams = (h, index = -1) =>
-    Object.fromEntries(new URLSearchParams(h.calls.loadFile.at(index)[1].search));
-
-  function browserHarness(t, delays, options = {}) {
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      ...options,
-    });
-    t.after(h.cleanup);
-    h.api.setReconnectDelaysMs(delays);
-    return h;
-  }
-
-  it("retries every 5s for a minute, every 10s for another, then every minute", (t) => {
-    const h = loadNavigationHarness();
-    t.after(h.cleanup);
-    // Attempts, not elapsed time: timers keep running through sleep.
-    assert.deepEqual(
-      [...h.api.reconnectDelaysMs()],
-      [...Array(12).fill(5_000), ...Array(6).fill(10_000)],
-    );
-    // Only network failures use the minute-long retries.
-    assert.equal(h.api.reconnectSlowDelayMs(), 60_000);
-  });
-
-  const setupEvent = (h) => ({
-    sender: h.webContents,
-    senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
-  });
-
-  it("retries an unreachable page load behind the overlay until the page reopens", async (t) => {
-    let loads = 0;
-    const h = browserHarness(t, [25, 25], {
-      loadURL: async (url) => {
-        if (loads++ > 0) return;
-        failLoad(h, url);
-        throw new Error("ERR_NAME_NOT_RESOLVED (-105) loading url");
-      },
-    });
-    failLoad(h);
-    await wait(10);
-    assert.equal(h.overlay.hint, "Check your network connection.");
-    assert.equal(h.api.windows.get(h.win).origin, null);
-    await until(
-      () => h.calls.loadURL.length === 2 && h.api.windows.get(h.win).origin === origin,
-      "the reopened page",
-    );
-    // The first silent retry failed to load as well; the second reopened the page.
-    assert.deepEqual(h.calls.loadURL, [[page], [page]]);
-    assert.deepEqual(h.calls.loadFile, [], "the page stays underneath; setup never loads");
-    assert.equal(h.overlay.hint, null);
-    assert.ok(h.calls.auth.every((call) => call[2].interactive === false));
-  });
-
-  it("keeps the overlay up when a background session retry fails", async (t) => {
-    const h = browserHarness(t, [20, 20], {
-      ensureSession: async () => {
-        throw new TypeError("fetch failed");
-      },
-    });
-    failLoad(h);
-    await until(() => h.calls.auth.length === 1, "the background retry");
-    await wait(10);
-    assert.deepEqual(h.calls.loadFile, []);
-    assert.equal(h.overlay.hint, "Check your network connection.");
-    // The overlay explains the retry; no loading indicator stacks on top of it.
-    assert.deepEqual(
-      h.calls.loading.filter((call) => call.action === "show"),
-      [],
-    );
-  });
-
-  it("covers the setup page when a Connect's page load fails", async (t) => {
-    let loads = 0;
-    const h = browserHarness(t, [25], {
-      loadURL: async (url) => {
-        if (loads++ > 0) return;
-        failLoad(h, url);
-        throw new Error("ERR_NAME_NOT_RESOLVED (-105) loading url");
-      },
-    });
-    h.api.registerIpc();
-    h.setUrl(`file://${h.api.SETUP_PAGE}?url=${encodeURIComponent(workspace)}`);
-    const result = await h.ipc.get("triune:set-server-url")(setupEvent(h), workspace, {
-      requestId: "connect",
-    });
-    // No raw error for the setup page to show: the overlay explains and retries.
-    assert.equal(result.error, undefined);
-    assert.equal(h.overlay.hint, "Check your network connection.");
-    await until(() => h.calls.loadURL.length === 2, "the reconnect");
-    assert.equal(h.overlay.hint, null);
-    assert.deepEqual(h.calls.loadFile, []);
-  });
-
-  it("reopens the mounted page after a Cancel, then Connect while offline", async (t) => {
-    let online = false;
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => {
-      if (!online) throw new TypeError("fetch failed");
-      return { headers: new Headers({ server: "databricks" }) };
-    };
-    t.after(() => {
-      globalThis.fetch = originalFetch;
-    });
-    const h = browserHarness(t, [], {
-      normalizeServer: urlHelpers.normalizeUrl,
-      expandWorkspace: urlHelpers.expandDatabricksWorkspaceUrl,
-      ensureSession: async (_ses, sessionOrigin) => {
-        if (!online) throw new TypeError("fetch failed");
-        return sessionOrigin;
-      },
-    });
-    h.api.registerIpc();
-    failLoad(h);
-    await wait(1);
-    h.overlay.cancel();
-    await until(() => h.calls.loadFile.length === 1, "the setup page");
-    // The setup form keeps the mounted URL for the next Connect.
-    assert.equal(h.overlay.hint, null);
-    assert.equal(setupParams(h).url, workspace);
-    h.api.setReconnectDelaysMs([20]);
-    const result = await h.ipc.get("triune:set-server-url")(setupEvent(h), setupParams(h).url, {
-      requestId: "connect",
-    });
-    assert.equal(result.reconnecting, true);
-    assert.equal(h.overlay.hint, "Check your network connection.");
-    online = true;
-    await until(() => h.calls.loadURL.length === 1, "the reconnect");
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    assert.equal(h.overlay.hint, null);
-  });
-
-  it("waits while offline without using up retries", async (t) => {
-    const h = browserHarness(t, [20], {
-      ensureSession: async () => {
-        throw Object.assign(new Error("HTTP 503"), { status: 503 });
-      },
-    });
-    h.connectivity.online = false;
-    await assert.rejects(h.api.loadServerUrl(h.win, workspace));
-    await wait(100);
-    // Several checks passed while offline; none spent the one retry.
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.overlay.hint, "Databricks isn't responding.");
-    h.connectivity.online = true;
-    await until(() => h.calls.auth.length === 2, "the retry once online");
-    // That was the one retry, so the server error now shows the setup page.
-    await until(() => h.calls.loadFile.length === 1, "the setup page");
-    assert.equal(h.overlay.hint, null);
-  });
-
-  for (const event of ["resume", "unlock-screen"]) {
-    it(`starts the fast retries over on ${event}`, async (t) => {
-      const h = browserHarness(t, [20], {
-        ensureSession: async () => {
-          throw new TypeError("fetch failed");
-        },
-      });
-      h.api.setReconnectSlowDelayMs(60_000);
-      await assert.rejects(h.api.loadServerUrl(h.win, workspace));
-      await until(() => h.calls.auth.length === 2, "the fast retry");
-      // The next retry is a minute away.
-      await wait(60);
-      assert.equal(h.calls.auth.length, 2);
-      h.powerMonitor.emit(event);
-      await until(() => h.calls.auth.length === 3, `a fast retry after ${event}`);
-      assert.equal(h.overlay.hint, "Check your network connection.");
-      assert.deepEqual(h.calls.loadFile, []);
-    });
-  }
-
-  it("returns a failed deep link to its conversation", async (t) => {
-    let first = true;
-    const h = browserHarness(t, [25], {
-      ensureSession: async (_ses, sessionOrigin) => {
-        if (!first) return sessionOrigin;
-        first = false;
-        throw new TypeError("fetch failed");
-      },
-    });
-    await assert.rejects(h.api.loadServerUrl(h.win, workspace, "/c/conv_1"));
-    await until(() => h.calls.loadURL.length === 1, "the reconnect");
-    assert.deepEqual(h.calls.loadURL, [[`${workspace}/c/conv_1`]]);
-    assert.equal(h.overlay.hint, null);
-  });
-
-  it("stops on Cancel, Change Server, a new connection, or closing the window", async (t) => {
-    const cancelled = browserHarness(t, [40]);
-    const changed = browserHarness(t, [40]);
-    const connected = browserHarness(t, [40], {
-      expandWorkspace: async () => "http://127.0.0.1:1/",
-    });
-    const closed = browserHarness(t, [40]);
-    closed.api.createWindow(workspace);
-    connected.api.registerIpc();
-    await wait(10);
-    for (const h of [cancelled, changed, connected]) failLoad(h);
-    failLoad(closed, workspace);
-    await wait(10);
-    cancelled.overlay.cancel();
-    changed.api.loadSetupPage(changed.win);
-    void connected.ipc.get("triune:set-server-url")(setupEvent(connected), "http://127.0.0.1:1/");
-    closed.emitWindow("closed");
-    await wait(70);
-    for (const h of [cancelled, changed, connected, closed]) assert.equal(h.overlay.hint, null);
-    for (const h of [cancelled, changed]) assert.deepEqual(h.calls.loadURL, []);
-    assert.deepEqual(connected.calls.loadURL, [["http://127.0.0.1:1/"]]);
-    // Only the window's own initial load ran.
-    assert.deepEqual(closed.calls.loadURL, [[workspace]]);
-    // Cancel shows the final message.
-    assert.deepEqual(setupParams(cancelled), {
-      error: "Couldn't reach Databricks. Check your network connection, then click Connect.",
-      url: workspace,
-    });
-  });
-
-  it("does not retry credential failures", async (t) => {
-    const h = browserHarness(t, [25], {
-      ensureSession: async () => {
-        throw Object.assign(new Error("expired with no refresh token"), {
-          errorCode: "NO_REFRESH_TOKEN",
-        });
-      },
-    });
-    await assert.rejects(h.api.loadServerUrl(h.win, workspace));
-    await wait(50);
-    assert.equal(h.calls.auth.length, 1);
-    assert.deepEqual(setupParams(h), {
-      error: "Session expired. Connect to sign in again.",
-      url: workspace,
-    });
-  });
-
-  it("goes straight to setup for other windows and non-network errors", async (t) => {
-    const embedded = loadNavigationHarness({
-      isPackaged: true,
-      serverUrl: workspace,
-      databricksMode: "embedded",
-      internalFeatures: true,
-    });
-    t.after(embedded.cleanup);
-    embedded.api.setReconnectDelaysMs([1]);
-    failLoad(embedded);
-
-    const local = loadNavigationHarness({ serverUrl: "http://127.0.0.1:8000/" });
-    t.after(local.cleanup);
-    local.api.setReconnectDelaysMs([1]);
-    failLoad(local, "http://127.0.0.1:8000/");
-
-    const redirects = browserHarness(t, [1]);
-    failLoad(redirects, page, -310, "ERR_TOO_MANY_REDIRECTS");
-    await wait(20);
-
-    for (const h of [embedded, local, redirects]) {
-      assert.deepEqual(h.calls.loadURL, []);
-      assert.deepEqual(h.calls.auth, []);
-      assert.equal(h.calls.loadFile.length, 1);
-      assert.deepEqual(h.overlay.shows, []);
-    }
-    assert.equal(setupParams(embedded).error, "ERR_NAME_NOT_RESOLVED (-105)");
-    assert.equal(setupParams(redirects).error, "ERR_TOO_MANY_REDIRECTS (-310)");
-  });
-});
-
-// The real session bridge and renewal lifecycle against a faked workspace: off the
-// VPN, the workspace IP access list refuses session-create.
-describe("VPN drop and reconnect against faked workspace responses (src/main.js)", () => {
-  const workspace = "https://workspace.cloud.databricks.com/triune";
-  const origin = new URL(workspace).origin;
-  const blocked = "Databricks blocked this network. Check that you're connected to the VPN";
-  const shown = (h) => Object.fromEntries(new URL(h.webContents.getURL()).searchParams);
-
-  async function connected(t, delays) {
-    const network = createWorkspaceNetwork(origin);
-    const h = loadNavigationHarness({
-      isPackaged: true,
-      serverUrl: workspace,
-      databricksMode: "browser",
-      internalFeatures: true,
-      network,
-    });
-    t.after(h.cleanup);
-    h.api.setReconnectDelaysMs(delays);
-    await h.api.loadServerUrl(h.win, workspace, "/c/123");
-    assert.deepEqual(h.calls.loadURL, [[`${workspace}/c/123`]]);
-    return { h, network };
-  }
-
-  const loginRedirect = (h) =>
-    h.webRequest.beforeRequest(
-      {
-        webContentsId: h.webContents.id,
-        url: `${origin}/login?next_url=%2Ftriune`,
-        resourceType: "mainFrame",
-      },
-      () => {},
-    );
-  for (const [trigger, drop] of [
-    ["the session cookie is removed", (_h, network) => network.removeCookie()],
-    ["the workspace redirects to login", loginRedirect],
-  ]) {
-    it(`reconnects by itself when the VPN returns after ${trigger} off the VPN`, async (t) => {
-      const { h, network } = await connected(t, [30, 30, 30]);
-      h.emit("did-navigate", `${workspace}/c/456`, 200, "OK");
-      network.verdict = "blocked";
-      drop(h, network);
-      await until(() => h.overlay.hint !== null, "the reconnecting overlay");
-      // The conversation stays underneath, no longer trusted.
-      assert.equal(h.overlay.hint, `${blocked}.`);
-      assert.equal(h.api.windows.get(h.win).origin, null);
-      assert.deepEqual(h.calls.loadFile, []);
-      // Connect, the blocked renewal, then one blocked background retry.
-      await until(() => network.sessionCreates === 3, "a blocked retry");
-      network.verdict = "allow";
-      await until(() => h.calls.loadURL.length === 2, "the reconnect");
-      // Back on the page the user was on; setup never showed.
-      assert.deepEqual(h.calls.loadURL.at(-1), [`${workspace}/c/456`]);
-      assert.equal(h.api.windows.get(h.win).origin, origin);
-      assert.equal(h.overlay.hint, null);
-      assert.deepEqual(h.calls.loadFile, []);
-      const settled = network.sessionCreates;
-      await wait(100);
-      assert.equal(network.sessionCreates, settled);
-      assert.equal(h.calls.loadURL.length, 2);
-      assert.ok(h.calls.auth.every((call) => call[2].interactive === false));
-      assert.equal(network.browserSignIns, 0);
-    });
-  }
-
-  it("keeps retrying off the VPN after the fast retries run out, then reconnects", async (t) => {
-    const { h, network } = await connected(t, [20]);
-    h.api.setReconnectSlowDelayMs(20);
-    h.emit("did-navigate", `${workspace}/c/456`, 200, "OK");
-    network.verdict = "blocked";
-    network.removeCookie();
-    await until(() => h.overlay.hint !== null, "the reconnecting overlay");
-    // Connect, the blocked renewal, the one fast retry, then slower ones past it.
-    await until(() => network.sessionCreates >= 6, "retries past the fast schedule");
-    assert.equal(h.overlay.hint, `${blocked}.`);
-    assert.deepEqual(h.calls.loadFile, []);
-    network.verdict = "allow";
-    await until(() => h.calls.loadURL.length === 2, "the reconnect");
-    assert.deepEqual(h.calls.loadURL.at(-1), [`${workspace}/c/456`]);
-    assert.equal(h.overlay.hint, null);
-    assert.deepEqual(h.calls.loadFile, []);
-    assert.equal(network.browserSignIns, 0);
-  });
-
-  it("keeps retrying when Connect is clicked off the VPN, then reconnects", async (t) => {
-    const { h, network } = await connected(t, [30, 30, 30]);
-    h.api.registerIpc();
-    network.verdict = "blocked";
-    network.removeCookie();
-    await until(() => h.overlay.hint !== null, "the reconnecting overlay");
-    // Retries ran out: Cancel shows the setup page, where the user clicks Connect.
-    h.overlay.cancel();
-    await until(() => h.calls.loadFile.length === 1, "the setup page");
-
-    const setupEvent = {
-      sender: h.webContents,
-      senderFrame: { url: `file://${h.api.SETUP_PAGE}` },
-    };
-    const result = await h.ipc.get("triune:set-server-url")(setupEvent, workspace, {
-      requestId: "connect",
-    });
-    assert.equal(result.reconnecting, true);
-    // Connect off the VPN puts the overlay over the setup page and restarts the loop.
-    assert.equal(h.overlay.hint, `${blocked}.`);
-    assert.equal(h.calls.loadFile.length, 1);
-    // The loop restarted: another blocked background attempt follows Connect.
-    await until(() => network.sessionCreates === 4, "a blocked retry after Connect");
-
-    network.verdict = "allow";
-    await until(() => h.calls.loadURL.length === 2, "the reconnect");
-    assert.deepEqual(h.calls.loadURL.at(-1), [workspace]);
-    assert.equal(h.api.windows.get(h.win).origin, origin);
-    assert.equal(h.overlay.hint, null);
-    await wait(80);
-    assert.equal(network.sessionCreates, 5);
-    assert.deepEqual(
-      h.calls.auth.map((call) => call[2].interactive),
-      [false, false, true, false, false],
-    );
-    assert.equal(network.browserSignIns, 0);
-  });
-
-  // The organization-provided server: an account URL naming the workspace sign-in lands on.
-  const accountPick = "https://spog.cloud.databricks.com/?o=123";
-  async function accountPickHarness(t) {
-    const network = createWorkspaceNetwork(origin, {
-      oauth: {
-        // Tokens are stored per workspace, never under the account origin.
-        getValidStoredToken: async (tokenOrigin) => {
-          if (tokenOrigin === origin) return "token";
-          throw Object.assign(new Error("no stored token"), { errorCode: "NO_STORED_TOKEN" });
-        },
-      },
-    });
-    const h = loadNavigationHarness({
-      serverUrl: workspace,
-      databricksMode: "browser",
-      internalFeatures: true,
-      network,
-    });
-    t.after(h.cleanup);
-    // An earlier Connect to the pick landed on this workspace.
-    fs.writeFileSync(h.settingsPath, JSON.stringify({ server_labels: { [origin]: accountPick } }));
-    h.api.registerIpc();
-    const connect = () =>
-      h.ipc.get("triune:set-server-url")(
-        { sender: h.webContents, senderFrame: { url: `file://${h.api.SETUP_PAGE}` } },
-        accountPick,
-        { requestId: "connect" },
-      );
-    return { h, network, connect };
-  }
-
-  it("connects an account URL to the workspace it reached before, without the browser", async (t) => {
-    const { h, network, connect } = await accountPickHarness(t);
-    assert.equal((await connect()).reconnecting, undefined);
-    assert.equal(network.browserSignIns, 0);
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    assert.equal(h.api.windows.get(h.win).origin, origin);
-    // Relaunch restores the workspace, where the sign-in is stored.
-    assert.equal(JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).server_url, workspace);
-  });
-
-  it("reconnects an account URL's workspace once the VPN is back", async (t) => {
-    const { h, network, connect } = await accountPickHarness(t);
-    h.api.setReconnectDelaysMs([20]);
-    h.api.setReconnectSlowDelayMs(20);
-    network.verdict = "blocked";
-    assert.equal((await connect()).reconnecting, true);
-    assert.equal(h.overlay.hint, `${blocked}.`);
-    await until(() => network.sessionCreates === 2, "a blocked retry");
-    network.verdict = "allow";
-    await until(() => h.calls.loadURL.length === 1, "the reconnect");
-    assert.deepEqual(h.calls.loadURL, [[workspace]]);
-    assert.equal(h.overlay.hint, null);
-    assert.equal(network.browserSignIns, 0);
-  });
-
-  it("does not retry an account URL whose workspace listing failed", async (t) => {
-    const accountUrl = "https://spog.cloud.databricks.com/";
-    const accountOrigin = new URL(accountUrl).origin;
-    const network = createWorkspaceNetwork(accountOrigin, {
-      oauth: {
-        // Tokens are stored per workspace, never under the account origin.
-        getValidStoredToken: async () => {
-          throw Object.assign(new Error("no stored token"), { errorCode: "NO_STORED_TOKEN" });
-        },
-        runInteractiveLogin: async () => ({
-          tokens: { access_token: "token" },
-          issuerOrigin: accountOrigin,
-        }),
-      },
-      account: {
-        parseAccountFromToken: () => ({ accountOrigin, accountId: "account" }),
-        listRunningWorkspaces: async () => {
-          throw new TypeError("fetch failed");
-        },
-      },
-    });
-    const h = loadNavigationHarness({ serverUrl: accountUrl, databricksMode: "browser", network });
-    t.after(h.cleanup);
-    h.api.setReconnectDelaysMs([20]);
-    await assert.rejects(
-      h.api.loadServerUrl(h.win, accountUrl, undefined, { interactive: true }),
-      /fetch failed/,
-    );
-    await until(() => h.calls.loadFile.length === 1, "the setup page");
-    assert.deepEqual(shown(h), {
-      error: "Couldn't reach Databricks. Check your network connection, then click Connect.",
-      url: accountUrl,
-    });
-    await wait(60);
-    assert.equal(h.calls.auth.length, 1);
-    assert.equal(h.calls.loadFile.length, 1);
-  });
-
-  it("does not retry a session-create 403 that is not the IP access list", async (t) => {
-    const { h, network } = await connected(t, [20]);
-    network.verdict = "forbidden";
-    network.removeCookie();
-    await until(() => h.calls.loadFile.length === 1, "the setup page");
-    assert.deepEqual(shown(h), {
-      error: "Couldn't sign in to Databricks. Please try again.",
-      url: workspace,
-    });
-    await wait(60);
-    assert.equal(network.sessionCreates, 2);
-    assert.equal(h.calls.loadURL.length, 1);
-    assert.equal(network.browserSignIns, 0);
-  });
-});
-
-// pinWindow is the one chokepoint every "leave this server" path routes through
-// (Connect to new server, Change Server…, switch-server, did-fail-load fallback).
-// Those navigations tear down the renderer WITHOUT running BrowserPane's unmount
-// detach, so pinWindow must close the window's browser registry when the origin
-// changes — else the native WebContentsView dangles over the setup/welcome page.
 describe("browser-view teardown on server change (src/main.js)", () => {
-  it("closes views on a workspace switch within the same origin", (t) => {
-    const serverUrl = "https://account.databricks.com/triune?o=123";
+  it("closes views on a mount switch within the same origin", (t) => {
+    const serverUrl = "https://server.example/team/123";
     const h = loadNavigationHarness({ serverUrl });
     t.after(h.cleanup);
     h.api.windows.get(h.win).browserRegistry = h.api.createBrowserRegistryForWindow(h.win);
@@ -3470,21 +1786,6 @@ describe("onboarding runner IPC", () => {
       typeError,
     );
     await assert.rejects(connect({ sender, senderFrame: setupFrame(h) }, 42, "local"), typeError);
-    assert.throws(
-      () => h.ipc.get("triune:get-runner-options")({ senderFrame: { url: server } }, server),
-      /only available to the setup page/,
-    );
-  });
-
-  it("skips CLI installation only for managed servers with internal features enabled", (t) => {
-    const managed = "https://workspace.cloud.databricks.com/triune";
-    for (const internalFeatures of [true, false]) {
-      const h = harness(t, { internalFeatures });
-      const event = { sender: setupSender(), senderFrame: setupFrame(h) };
-      const options = h.ipc.get("triune:get-runner-options");
-      assert.deepEqual(plain(options(event, server)), { bundledCli: false });
-      assert.deepEqual(plain(options(event, managed)), { bundledCli: internalFeatures });
-    }
   });
 
   it("names the missing launcher when this laptop has no host CLI", async (t) => {
@@ -3510,25 +1811,18 @@ describe("onboarding runner IPC", () => {
     const connected = harness(t, { ...options, hostConnectResult: { ok: true } });
     assert.equal((await connect(connected)).ok, true);
     assert.equal(recorded(connected).runner, "local");
-    assert.equal(recorded(connected).origin, new URL(server).origin);
+    assert.equal(recorded(connected).serverUrl, server);
   });
 
-  it("starts nothing if setup closes during URL resolution", async (t) => {
-    let resolveTarget;
-    const h = harness(t, {
-      expandWorkspace: () =>
-        new Promise((resolve) => {
-          resolveTarget = resolve;
-        }),
-    });
+  it("starts nothing if setup is already closed", async (t) => {
+    const h = harness(t);
     const sender = setupSender();
+    sender.destroy();
     const pending = h.ipc.get("triune:connect-runner")(
       { sender, senderFrame: setupFrame(h) },
       server,
       "local",
     );
-    sender.destroy();
-    resolveTarget(server);
     assert.deepEqual(plain(await pending), { ok: false, canceled: true });
   });
 
@@ -3540,8 +1834,17 @@ describe("onboarding runner IPC", () => {
 
     it("hands a fresh choice to its own server once", (t) => {
       const h = harness(t);
-      record(h, { origin: new URL(server).origin, runner: "local", at: Date.now() });
+      record(h, { serverUrl: server, runner: "local", at: Date.now() });
       const take = h.ipc.get("triune:take-onboarding-runner");
+      h.setUrl(server + "-sibling/c/chat");
+      assert.equal(take(pageEvent(h)), null);
+      h.setUrl(server + "/nested/c/chat");
+      assert.equal(take(pageEvent(h)), null);
+      h.api.setWindowServerUrl(h.win, server + "/other");
+      h.setUrl(server + "/other");
+      assert.equal(take(pageEvent(h)), null);
+      h.api.setWindowServerUrl(h.win, server);
+      h.setUrl(server + "/c/chat");
       assert.equal(take(pageEvent(h)), "local");
       assert.equal(settings(h).onboarding_runner, undefined);
       assert.equal(take(pageEvent(h)), null);
@@ -3555,7 +1858,7 @@ describe("onboarding runner IPC", () => {
       assert.equal(settings(h).onboarding_runner.origin, "https://other.example");
 
       record(h, {
-        origin: new URL(server).origin,
+        serverUrl: server,
         runner: "local",
         at: Date.now() - 60 * 60 * 1000,
       });
@@ -3577,11 +1880,12 @@ it("keeps native feedback through cold authentication and the server document lo
   const load = new Promise((resolve) => {
     finishLoad = resolve;
   });
-  const target = "https://workspace.cloud.databricks.com/triune";
+  const target = "https://server.example/";
   const h = loadNavigationHarness({
     serverUrl: target,
-    databricksMode: "browser",
-    ensureSession: () => auth,
+    manifest: { manifestVersion: 1, auth: { mode: "oidc", sessionCookie: "__Host-ap_session" } },
+    oidc: { refresh: () => auth },
+    acceptedSessions: new Set(["renewed"]),
     loadServer: () => load,
   });
   t.after(h.cleanup);
@@ -3589,7 +1893,7 @@ it("keeps native feedback through cold authentication and the server document lo
   await tick();
   assert.equal(h.calls.loading.at(-1).label, "Signing in…");
   assert.equal(h.calls.loadURL.length, 0);
-  finishAuth(new URL(target).origin);
+  finishAuth({ token: "renewed", expiresIn: 3600 });
   await tick();
   assert.equal(h.calls.loading.at(-1).label, "Opening Triune…");
   assert.equal(h.calls.loadURL.length, 1);
@@ -3798,6 +2102,11 @@ describe("OIDC system-browser sign-in wiring", () => {
     finishSignIn();
     await connecting;
     assert.equal(item.enabled, true);
+    const expiry = h.calls.appMenu.getMenuItemById("simulate_session_expiry");
+    assert.equal(expiry.enabled, true);
+    expiry.click();
+    await until(() => h.calls.cookiesRemoved?.length, "cookie removal");
+    assert.deepEqual(h.calls.cookiesRemoved, [[server + "/", "__Host-ap_session"]]);
   });
 
   it("offers no Sign out for a server whose sign-in isn't the shell's", async (t) => {
@@ -3872,24 +2181,17 @@ describe("OIDC system-browser sign-in wiring", () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(h.settingsPath, "utf8")).oidc_servers, {});
   });
 
-  it("keeps Databricks detection URL-based, ignoring any manifest", async (t) => {
-    /* oxlint-disable no-await-in-loop */
-    for (const [url, mode] of [
-      ["https://ws.cloud.databricks.com/triune", "browser"],
-      ["https://app-123.aws.databricksapps.com", "browser"],
-      ["https://ws.cloud.databricks.com/triune", "embedded"],
-    ]) {
-      const h = loadNavigationHarness({
-        serverUrl: url,
-        manifest: oidcManifest,
-        databricksMode: mode,
-      });
-      t.after(h.cleanup);
-      await h.api.loadServerUrl(h.win, url, undefined, { interactive: true });
-      assert.equal(h.calls.oidc.refresh + h.calls.oidc.signIn, 0, url);
-      assert.equal(h.api.windows.get(h.win).authKind, null, url);
-    }
-    /* oxlint-enable no-await-in-loop */
+  it("does not restore another port's saved sign-in after a manifest failure", async (t) => {
+    const h = loadNavigationHarness({ serverUrl: server });
+    t.after(h.cleanup);
+    fs.writeFileSync(
+      h.settingsPath,
+      JSON.stringify({ oidc_servers: { [server]: "__Host-ap_session" } }),
+    );
+    await h.api.loadServerUrl(h.win, server + ":8443/");
+    assert.equal(h.calls.oidc.refresh, 0);
+    assert.equal(h.calls.oidc.signIn, 0);
+    assert.equal(h.api.windows.get(h.win).authKind, null);
   });
 });
 
@@ -3924,7 +2226,61 @@ describe("find bar teardown (src/main.js)", () => {
   });
 });
 
+it("remembers native hosting consent only for the confirmed deployment", async (t) => {
+  const server = "https://team.example/apps/one";
+  const cliPath = "/test/triune";
+  const h = loadNavigationHarness({ serverUrl: server, cliPath });
+  t.after(h.cleanup);
+  h.api.registerIpc();
+  fs.writeFileSync(
+    h.settingsPath,
+    JSON.stringify({ allowed_hosting_origins: [new URL(server).origin] }),
+  );
+  const prompts = [];
+  h.electron.dialog.showMessageBox = async (_win, options) => {
+    prompts.push(options.detail);
+    return { response: prompts.length === 1 ? 2 : 0 };
+  };
+  const start = () =>
+    h.ipc.get("triune:host-control")(
+      { sender: h.webContents, senderFrame: { url: h.webContents.getURL() } },
+      "start",
+    );
+  assert.equal((await start()).ok, true);
+  assert.equal((await start()).ok, true);
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes(server));
+  const sibling = "https://team.example/apps/two";
+  await h.api.loadServerUrl(h.win, sibling);
+  assert.equal((await start()).ok, false);
+  assert.ok(prompts[1].includes(sibling));
+  assert.deepEqual(
+    h.calls.hostActions.map(([, , target]) => target),
+    [server, server, server, server],
+  );
+});
+
 describe("completion notification lock state", () => {
+  it("routes clicks only while the original server stays selected", async (t) => {
+    const server = "https://team.example/app";
+    const h = loadNavigationHarness({ serverUrl: server, notificationsSupported: true });
+    t.after(h.cleanup);
+    h.api.registerIpc();
+    const event = { sender: h.webContents, senderFrame: { url: server } };
+    const notify = h.ipc.get("triune:notify");
+    const clicks = () =>
+      h.calls.progress.filter(({ channel }) => channel === "triune:notification-activated");
+    notify(event, { navigatePath: "/c/first" });
+    h.calls.lastNotification.emit("click");
+    assert.equal(clicks()[0].data, "/c/first");
+    notify(event, { navigatePath: "/c/stale" });
+    await h.api.loadServerUrl(h.win, server + "/other");
+    h.calls.lastNotification.emit("click");
+    await h.api.loadServerUrl(h.win, server);
+    h.calls.lastNotification.emit("click");
+    assert.equal(clicks().length, 1);
+  });
+
   it("checks lock state on each request from the pinned server", (t) => {
     const server = "https://triune.example";
     const h = loadNavigationHarness({ serverUrl: server, notificationsSupported: true });

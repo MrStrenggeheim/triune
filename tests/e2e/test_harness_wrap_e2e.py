@@ -1,7 +1,6 @@
 # Modified for Triune.
 """
-End-to-end smoke test for the per-harness wraps with a real LLM
-behind each, against the session-keyed harness API surface.
+Smoke-test the session-keyed harness APIs with a local model endpoint.
 
 Parametrized across every harness wrap registered in
 :data:`triune.runtime.harnesses._HARNESS_MODULES`. For each:
@@ -15,9 +14,7 @@ deterministic prompt, and verify the full round-trip works:
   :mod:`triune.inner.codex_harness`).
 - Reads its ``HARNESS_<HARNESS>_*`` env vars (per-spawn, per
   harness contract step 5a).
-- Constructs a real inner Executor configured for the Databricks
-  gateway against the user's profile.
-- Routes the turn through the wrapped SDK + Databricks gateway.
+- Routes a turn through the wrapped SDK to the mock.
 - Streams ``response.output_text.delta`` events back.
 - Closes with ``response.completed``.
 
@@ -32,17 +29,6 @@ stream directly as the HTTP response (no separate subscribe
 hop, unlike the AP-level :mod:`triune.runtime.session_stream`
 pub-sub).
 
-Gated on ``--profile`` (the existing tests/conftest.py option).
-Without it, the tests skip. Run with::
-
-    .venv/bin/python -m pytest \\
-        tests/e2e/test_harness_wrap_e2e.py \\
-        --profile test-profile -v
-
-Each harness's params are parametrized so the test ID surfaces
-the harness in the test name (``[claude-sdk]`` / ``[codex]``)
-and a per-harness assertion failure is visible without
-re-reading the parametrize tuple.
 """
 
 from __future__ import annotations
@@ -56,6 +42,7 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 
 from tests.e2e._harness_probes import (
     HARNESS_IDS,
@@ -63,22 +50,27 @@ from tests.e2e._harness_probes import (
     HarnessProbe,
     skip_if_harness_cli_missing,
 )
+from tests.e2e._mock_provider import write_mock_provider
+from tests.e2e.conftest import configure_mock_llm
+from triune.onboarding.provider_config import default_provider_for_harness, load_providers
 from triune.runtime.harnesses.process_manager import HarnessProcessManager
 
 
-@pytest.fixture
-def databricks_profile(request: pytest.FixtureRequest) -> str:
-    """
-    Return the ``--profile`` CLI arg, or skip if not provided.
-
-    Each harness wrap needs a real Databricks profile to route
-    its inner executor through the gateway. Without one, there's
-    no LLM backend, so the test is meaningless.
-    """
-    profile: str = request.config.getoption("--profile")
-    if not profile:
-        pytest.skip("harness wrap e2e requires --profile <name> (e.g. --profile test-profile)")
-    return profile
+@pytest.mark.parametrize("default", [True, False])
+def test_mock_provider_exposes_only_explicit_endpoints(tmp_path: Path, default: bool) -> None:
+    endpoint = "http://127.0.0.1:12345"
+    write_mock_provider(tmp_path, endpoint, default=default)
+    config = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    provider = load_providers(config)["e2e-mock"]
+    assert provider.families["anthropic"].base_url == endpoint
+    assert provider.families["openai"].base_url == f"{endpoint}/v1"
+    assert provider.families["openai"].wire_api == "responses"
+    for probe in HARNESS_PROBES:
+        selected = default_provider_for_harness(config, probe.harness)
+        if default:
+            assert selected == provider
+        else:
+            assert selected is None
 
 
 @pytest.fixture
@@ -151,34 +143,28 @@ async def _consume_sse(
 
 
 @pytest.mark.parametrize("probe", HARNESS_PROBES, ids=HARNESS_IDS)
-async def test_harness_wrap_real_llm_smoke(
+async def test_harness_wrap_streams_mock_reply(
     probe: HarnessProbe,
-    databricks_profile: str,
+    isolated_mock_llm_server_url: str,
     short_tmp_parent: Path,
 ) -> None:
-    """End-to-end: real LLM via each harness wrap returns text.
-
-    Verifies the full path for the parametrized harness:
-    - HarnessProcessManager spawns the runner subprocess with
-      per-spawn env (``HARNESS_<HARNESS>_GATEWAY=true``,
-      ``HARNESS_<HARNESS>_DATABRICKS_PROFILE=<profile>``,
-      ``HARNESS_<HARNESS>_MODEL=<model>``).
-    - The runner imports the wrap module and calls ``create_app``.
-    - ``create_app`` constructs a real inner Executor configured
-      for the Databricks gateway.
-    - ``POST /v1/sessions/{conv}/events`` with a ``message`` event
-      streams ``response.output_text.delta`` events back.
-    - The stream closes with ``response.completed``.
-
-    The prompt asks the model to reply with an exact marker so
-    we can deterministically detect a successful round-trip. If
-    the marker is missing, either: the model responded but
-    didn't follow the instruction (stochastic) or the wire path
-    dropped/garbled the response (regression). Either way, the
-    test surfaces the failure with the actual output in the
-    assertion message.
-    """
+    """Verify the real wrapped SDK emits the mock response through the SSE scaffold."""
     skip_if_harness_cli_missing(probe.harness)
+    endpoint = isolated_mock_llm_server_url
+    configure_mock_llm(endpoint, [{"text": probe.marker, "stream": True}], key=probe.model)
+    prefix = probe.env_prefix
+    env = {f"{prefix}MODEL": probe.model}
+    if probe.harness == "openai-agents":
+        env[f"{prefix}API_KEY"] = "mock-key"
+    else:
+        env[f"{prefix}GATEWAY"] = "true"
+        env[f"{prefix}GATEWAY_AUTH_COMMAND"] = "printf %s mock-key"
+    if probe.harness == "pi":
+        env[f"{prefix}GATEWAY_BASE_URLS"] = json.dumps({"claude": endpoint})
+    else:
+        env[f"{prefix}GATEWAY_BASE_URL"] = (
+            endpoint if probe.harness == "claude-sdk" else f"{endpoint}/v1"
+        )
     conv_id = "conv_e2e"
     pm = HarnessProcessManager(tmp_parent=short_tmp_parent)
     await pm.start()
@@ -186,14 +172,7 @@ async def test_harness_wrap_real_llm_smoke(
         client = await pm.get_client(
             conv_id,
             probe.harness,
-            env={
-                # Enable-flag for the gateway transport. claude-sdk / codex /
-                # pi read it; openai-agents and the supervisor have no flag and
-                # ignore it (they route via the Databricks profile alone).
-                f"{probe.env_prefix}GATEWAY": "true",
-                f"{probe.env_prefix}DATABRICKS_PROFILE": databricks_profile,
-                f"{probe.env_prefix}MODEL": probe.model,
-            },
+            env=env,
         )
 
         # Deterministic-ish prompt: asks the model to include an
@@ -261,11 +240,6 @@ async def test_harness_wrap_real_llm_smoke(
             f"non-empty delta; the harness wrap never streamed text. "
             f"All event types: {event_types}"
         )
-        # The marker proves the full path: client → harness
-        # subprocess → inner Executor → Databricks gateway →
-        # model → SDK events → adapter → scaffold SSE → us. If
-        # the marker is missing, surface the full text so a
-        # flake is debuggable.
         assert probe.marker in full_text, (
             f"[{probe.harness}] marker {probe.marker!r} not found in "
             f"response; full text: {full_text!r}"

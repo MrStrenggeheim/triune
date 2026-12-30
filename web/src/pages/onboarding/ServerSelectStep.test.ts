@@ -35,16 +35,19 @@ describe("normalizeServerUrl", () => {
   });
 
   // TRIUNE-FULL-AUDIT-612f142a5e7933
-  it.skip("matches the shell's root normalization and Databricks organization handling", () => {
-    expect(normalizeServerUrl(" example.com/path?extra=value#fragment ")).toBe(
-      "https://example.com/",
-    );
-    expect(normalizeServerUrl("http://workspace.cloud.databricks.com/triune?o=123#session")).toBe(
-      "https://workspace.cloud.databricks.com/?o=123",
-    );
-    expect(normalizeServerUrl("http://workspace.cloud.databricks.com:8080/?o=123")).toBe(
-      "http://workspace.cloud.databricks.com:8080/?o=123",
-    );
+  it.skip("matches the shell's root normalization and rejects embedded credentials", () => {
+    expect(normalizeServerUrl(" example.com/path?extra=value#fragment ")).toBeNull();
+    expect(normalizeServerUrl("https://example.com:8080/?project=demo")).toBeNull();
+    expect(normalizeServerUrl("https://user@example.com/")).toBeNull();
+  });
+
+  it.each([
+    ["desk.test/team/", "https://desk.test/team/"],
+    ["localhost:6767/preview", "http://localhost:6767/preview"],
+    ["http://desk.test:8080/a", "http://desk.test:8080/a"],
+  ])("keeps the typed mount on %s", (raw, expected) => {
+    expect(normalizeServerUrl(raw)).toBe(expected);
+    expect(isLocalInstall(expected)).toBe(false);
   });
 
   it("rejects non-http schemes and garbage", () => {

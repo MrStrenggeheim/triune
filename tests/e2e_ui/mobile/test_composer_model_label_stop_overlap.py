@@ -1,18 +1,13 @@
 # Modified for Triune.
 """E2E: the composer action row collapses its text to icons on a phone.
 
-On a phone-sized viewport (iOS web), the composer's action row cannot fit the
-permission chip's text and the ``<Model> <Effort>`` label — e.g.
-``databricks-claude-fable-5 xHigh`` on a Databricks-backed claude-native
-session — beside the other controls. The row must not wrap the right-hand
-controls onto a second line, nor let the model text run beneath the Stop
-(Interrupt) button while a turn is running: as soon as the labels stop
-fitting on one line, they collapse to their icons, and they come back once
-the row is wide enough again.
+On phones the model and permission labels collapse when they no longer fit.
+All controls must remain on one line, including Stop during a running turn.
+Widening the viewport should restore the labels.
 
 User journeys covered (the reporter's, on iOS web, plus the landing page):
 
-1. open a session bound to a long Databricks model id at xhigh effort on a
+1. open a session bound to a long model id at xhigh effort on a
    phone-sized viewport — the model/effort text is collapsed to the harness
    icon and every control sits on one row,
 2. send a message — the agent starts working, so the composer's Send button
@@ -26,11 +21,7 @@ Harness notes:
 
 - The session is the standard ``seeded_session`` (a real server-backed
   ``hello_world`` session); the browser's ``GET /v1/sessions/{id}`` snapshot
-  is patched into a claude-native session on a Databricks workspace model at
-  ``xhigh`` effort — the exact shape the reporter's session has — the same
-  route-patch approach as ``chat/test_claude_model_picker.py``. The catalog
-  rows carry a ``databricks`` ``source``, exactly as on a real Databricks
-  workspace session.
+  is patched into a claude-native session with a custom model at xhigh effort.
 - The turn is held open with the mock LLM's ``block`` gate (released in the
   ``finally``), so the Stop button is genuinely showing while the geometry
   is measured — the same running-turn state the reporter saw.
@@ -64,48 +55,38 @@ from tests.e2e_ui.start_session.test_start_session import (
 # profile, so a recorder run with ``--device "iPhone 13"`` films pixel-exact).
 _IPHONE_VIEWPORT = {"width": 390, "height": 664}
 # A wide desktop window: the chat page opens the sidebar and the workspace rail
-# beside the composer, so this is what it takes for the long Databricks model
+# beside the composer, so this is what it takes for the long model
 # label to fit on one row with room to spare.
 _DESKTOP_VIEWPORT = {"width": 1800, "height": 900}
 
-# The reporter's session shape: a Databricks-served Claude model (shown raw —
-# the id is not in the alias catalog) at xhigh effort. The composer label
-# reads ``databricks-claude-fable-5-extended-thinking xHigh``. Long enough
-# (~282px at text-sm) that it can never share a phone-width action row with
-# the other controls — so the row MUST collapse it to the harness icon. On the
-# buggy build it either extends beneath the Stop button or wraps the whole
-# right-hand group onto a second line.
-_MODEL_ID = "databricks-claude-fable-5-extended-thinking"
+# A custom model outside the alias catalog keeps the long raw label on screen.
+_MODEL_ID = "research-claude-sonnet-5-extended-thinking"
 _EFFORT = "xhigh"
 
 # Unique sentinel so the mock LLM's blocking gate fires only for this test's
 # turn (content-based routing), never for background LLM traffic.
 _SENTINEL = "sentinel-model-label-overlap keep this turn running"
 
-# Databricks workspace catalog rows, as a real claude-native launch reports
-# them (aliases + a non-secret ``source``). The bound model id is
-# intentionally NOT in the catalog, so the label shows it verbatim — the
-# pre-catalog/raw-id read-out the reporter's screenshot shows.
-_DATABRICKS_SOURCE = {
-    "kind": "databricks",
-    "label": "Workspace",
-    "name": "production-west",
-    "host": "ws.example.com",
+_KEY_SOURCE = {
+    "kind": "key",
+    "label": "API key",
+    "name": "anthropic",
+    "host": "models.example.test",
 }
 _MODEL_OPTIONS = [
     {
         "id": "opus",
-        "model": "system.ai.claude-opus-4-10",
+        "model": "claude-opus-4-10",
         "displayName": "Opus 4.10",
         "isDefault": False,
-        "source": _DATABRICKS_SOURCE,
+        "source": _KEY_SOURCE,
     },
     {
         "id": "sonnet",
-        "model": "system.ai.claude-sonnet-5",
+        "model": "claude-sonnet-5",
         "displayName": "Sonnet 5",
         "isDefault": True,
-        "source": _DATABRICKS_SOURCE,
+        "source": _KEY_SOURCE,
     },
 ]
 
@@ -123,18 +104,18 @@ _CODEX_MODEL_OPTIONS = [
             {"reasoningEffort": "xhigh", "description": "Extra high"},
         ],
         "isDefault": True,
-        "source": _DATABRICKS_SOURCE,
+        "source": _KEY_SOURCE,
     }
 ]
 
 
-def _patch_session_as_databricks_claude_native(page: Page, session_id: str) -> None:
+def _patch_session_as_claude_native(page: Page, session_id: str) -> None:
     """Shape the browser's session snapshot like the reporter's session.
 
     Patches only ``GET /v1/sessions/{session_id}`` as seen by the browser:
-    claude-native wrapper labels, a Databricks model id the catalog doesn't
+    claude-native wrapper labels, a custom model id the catalog doesn't
     list (rendered raw by the composer label), catalog rows carrying a
-    ``databricks`` source, and ``xhigh`` reasoning effort. Everything else —
+    key source, and ``xhigh`` reasoning effort. Everything else —
     the session, the runner, the turn — is the real spawned server.
 
     :param page: Playwright page, before navigation.
@@ -166,7 +147,7 @@ def _patch_session_as_databricks_claude_native(page: Page, session_id: str) -> N
     page.route("**/v1/sessions/**", _handle)
 
 
-def _patch_session_as_databricks_codex_native(page: Page, session_id: str) -> None:
+def _patch_session_as_codex_native(page: Page, session_id: str) -> None:
     """Shape the browser snapshot like the compact Codex iOS composer.
 
     :param page: Playwright page, before navigation.
@@ -284,7 +265,7 @@ def test_composer_model_label_stays_clear_of_stop_button_on_mobile(
     base_url, session_id = seeded_session
 
     page.set_viewport_size(_IPHONE_VIEWPORT)
-    _patch_session_as_databricks_claude_native(page, session_id)
+    _patch_session_as_claude_native(page, session_id)
 
     # Hold this test's turn open so the Stop button is genuinely showing
     # while the geometry is measured. Content-matched to the sentinel on a
@@ -383,7 +364,7 @@ def test_composer_plan_and_goal_actions_fit_mobile_and_desktop(
     """Keep Goal and Plan reachable in the shared Add menu at both widths."""
     base_url, session_id = seeded_session
     page.set_viewport_size(_IPHONE_VIEWPORT)
-    _patch_session_as_databricks_codex_native(page, session_id)
+    _patch_session_as_codex_native(page, session_id)
     try:
         page.goto(f"{base_url}/c/{session_id}")
         for viewport in [_IPHONE_VIEWPORT, {"width": 1200, "height": 852}]:

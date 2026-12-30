@@ -2069,13 +2069,13 @@ async def test_credential_rewrite_swaps_via_refreshing_provider(
 ) -> None:
     """A rule with a ``secret_provider`` resolves the live token per swap.
 
-    This is the Databricks-CLI shape: the real bearer expires, so the rule
+    The real bearer expires, so the rule
     carries a provider (not a static secret). The upstream must receive the
     provider's current value, proving ``resolve_secret()`` is called on the
     swap path (and thus long sessions pick up a refreshed token).
     """
     cert_path, key_path, _ = ca_paths
-    synthetic = f"{SYNTHETIC_CREDENTIAL_PREFIX}dbx123"
+    synthetic = f"{SYNTHETIC_CREDENTIAL_PREFIX}example123"
     calls = {"n": 0}
 
     def provider() -> str:

@@ -21,8 +21,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
-import zipfile
 from pathlib import Path
 
 import pytest
@@ -287,6 +285,13 @@ def test_prompt_yes_no_non_interactive_declines(lib: Path) -> None:
     assert r.stdout == "", f"Nothing should be printed to a non-TTY prompt, got {r.stdout!r}."
 
 
+@pytest.mark.parametrize("value", ["", "mysql,,s3", "postgres,Databricks", "x] @ path", "--repo"])
+def test_rejects_ambiguous_or_retired_extras_before_download(lib: Path, value: str) -> None:
+    result = run(lib, f"parse_args --extra {shlex.quote(value)}")
+    assert result.returncode != 0
+    assert "Expected --extra" in result.stderr or "retired" in result.stderr
+
+
 def _bindir(tmp_path: Path, *tools: str) -> str:
     """Create a directory holding empty executable stubs for ``tools`` and return it.
 
@@ -410,7 +415,6 @@ curl() {
             printf '%s\\n' "$5" >> "$TEST_REQUESTS"
             echo "https://github.com/MrStrenggeheim/triune/releases/tag/triune-v0.2.0"
             ;;
-        https://github.com/databricks/*) databricks_curl "$@" ;;
         *)
             printf '%s\\n' "$2" >> "$TEST_REQUESTS"
             cp "$TEST_ASSETS/${2##*/}" "$4"
@@ -476,13 +480,9 @@ _UV_ARGS = [
         ("--version 0.2.0", "triune"),
         ("--version v0.2.0", "triune"),
         ("--version triune-v0.2.0", "triune"),
-        ("--extra databricks", "triune[databricks]"),
-        ("--extra foo,databricks", "triune[foo,databricks]"),
+        ("--extra postgres", "triune[postgres]"),
+        ("--extra postgres,mysql", "triune[postgres,mysql]"),
         ("--extra foo,bar --extra baz", "triune[foo,bar,baz]"),
-        ("--no-databricks", "triune"),
-        ("--no-databricks --extra antigravity", "triune[antigravity]"),
-        ("--extra antigravity --no-databricks", "triune[antigravity]"),
-        ("--no-databricks --extra databricks", "triune[databricks]"),
     ],
 )
 @pytest.mark.skipif(
@@ -571,50 +571,6 @@ def test_corrupt_release_stops_before_uv(
     assert "unexpected-uv" not in r.stdout
 
 
-_CLI_COMMANDS = """
-uname() { case "$1" in -s) echo Linux;; -m) echo x86_64;; esac; }
-uv() { [ "$1 $2" = 'python find' ] || return 1; printf '%s\\n' "$TEST_PYTHON"; }
-DATABRICKS_CLI_SHA256_LINUX_AMD64="$TEST_ARCHIVE_SHA256"
-DATABRICKS_CLI_SHA256_LINUX_ARM64="$TEST_ARCHIVE_SHA256"
-DATABRICKS_CLI_SHA256_DARWIN_AMD64="$TEST_ARCHIVE_SHA256"
-DATABRICKS_CLI_SHA256_DARWIN_ARM64="$TEST_ARCHIVE_SHA256"
-curl() { databricks_curl "$@"; }
-databricks_curl() {
-    printf '%s\\n' "$@" > "$TEST_CURL_LOG"
-    cp "$TEST_ARCHIVE" "$4"
-}
-"""
-
-
-@pytest.fixture
-def databricks_env(tmp_path: Path) -> dict[str, str]:
-    """Run the real shell/extraction path with a local release ZIP and isolated PATH."""
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    for command in ("awk", "chmod", "cp", "mkdir", "mktemp", "mv", "rm"):
-        executable = shutil.which(command)
-        assert executable is not None
-        (tools / command).symlink_to(executable)
-    bindir = tmp_path / "tool bin"
-    bindir.mkdir()
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    archive = tmp_path / "cli.zip"
-    with zipfile.ZipFile(archive, "w") as release:
-        release.writestr("databricks", '#!/bin/sh\n[ "$*" = "auth login --help" ]\n')
-    return {
-        "PATH": str(tools),
-        "TMPDIR": str(scratch),
-        "TEST_PYTHON": sys.executable,
-        "TEST_ARCHIVE": str(archive),
-        "TEST_ARCHIVE_SHA256": hashlib.sha256(archive.read_bytes()).hexdigest(),
-        "TEST_EXECUTED": str(tmp_path / "executed"),
-        "TEST_BIN_DIR": str(bindir),
-        "TEST_CURL_LOG": str(tmp_path / "curl.log"),
-        "TEST_LEDGER": str(tmp_path / "ledger.log"),
-    }
-
-
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bc40fd537ff8bb"
 )
@@ -622,13 +578,12 @@ def databricks_env(tmp_path: Path) -> dict[str, str]:
     ("args", "repo", "ref", "target"),
     [
         ("--source", "MrStrenggeheim/triune", "main", "triune"),
-        ("--source --no-databricks", "MrStrenggeheim/triune", "main", "triune"),
         ("--repo https://github.com/o/r", "o/r", "main", "triune"),
         (
-            "--repo https://github.com/o/r.git@dev --extra databricks",
+            "--repo https://github.com/o/r.git@dev --extra postgres",
             "o/r",
             "dev",
-            "triune[databricks]",
+            "triune[postgres]",
         ),
     ],
 )
@@ -672,123 +627,39 @@ def test_explicit_source_pairs_sdks(
 
 
 @pytest.mark.parametrize(
-    ("system", "arch", "release_platform"),
-    [
-        ("Linux", "x86_64", "linux_amd64"),
-        ("Linux", "aarch64", "linux_arm64"),
-        ("Darwin", "x86_64", "darwin_amd64"),
-        ("Darwin", "arm64", "darwin_arm64"),
-    ],
-)
-def test_install_databricks_cli(
-    lib: Path, databricks_env: dict[str, str], system: str, arch: str, release_platform: str
-) -> None:
-    r = run(
-        lib,
-        _CLI_COMMANDS
-        + f"""
-        uname() {{ case "$1" in -s) echo {system};; -m) echo {arch};; esac; }}
-        NON_INTERACTIVE=true
-        ensure_databricks_cli "$TEST_BIN_DIR"
-        "$TEST_BIN_DIR/databricks" auth login --help
-        printf 'owner=%s\\n' "$TRIUNE_LEDGER_DEP_DATABRICKS"
-        """,
-        env=databricks_env,
-    )
-    assert r.returncode == 0, r.stderr
-    assert "owner=triune" in r.stdout
-    curl_args = Path(databricks_env["TEST_CURL_LOG"]).read_text().splitlines()
-    assert curl_args[:3] == [
-        "-fsSL",
-        "https://github.com/databricks/cli/releases/download/v1.21.0/"
-        f"databricks_cli_1.21.0_{release_platform}.zip",
-        "-o",
-    ]
-    assert list(Path(databricks_env["TMPDIR"]).iterdir()) == []
-
-
-@pytest.mark.parametrize(
-    ("location", "usable"),
-    [("path", True), ("bin", True), ("path", False), ("bin", False), ("shadowed", False)],
-)
-def test_existing_databricks_cli_is_checked_without_replacement(
-    lib: Path, databricks_env: dict[str, str], location: str, usable: bool
-) -> None:
-    tools = Path(databricks_env["PATH"])
-    bindir = Path(databricks_env["TEST_BIN_DIR"])
-    existing = (tools if location == "path" else bindir) / "databricks"
-    contents = f"#!/bin/sh\nexit {0 if usable else 1}\n"
-    existing.write_text(contents)
-    existing.chmod(0o755)
-    if location == "shadowed":
-        global_cli = tools / "databricks"
-        global_cli.write_text("#!/bin/sh\nexit 0\n")
-        global_cli.chmod(0o755)
-    r = run(lib, _CLI_COMMANDS + '\nensure_databricks_cli "$TEST_BIN_DIR"', env=databricks_env)
-    assert (r.returncode == 0) == usable, r.stderr
-    if not usable:
-        assert "cannot run auth login" in r.stderr
-        assert "without the databricks extra" in r.stderr
-    assert existing.read_text() == contents
-    assert not Path(databricks_env["TEST_CURL_LOG"]).exists()
-
-
-@pytest.mark.parametrize("failure", ["download", "checksum", "archive", "auth"])
-def test_databricks_install_failure_does_not_publish_binary(
-    lib: Path, databricks_env: dict[str, str], failure: str
-) -> None:
-    fault = ""
-    if failure == "download":
-        fault = "curl() { return 22; }"
-    elif failure == "checksum":
-        with zipfile.ZipFile(databricks_env["TEST_ARCHIVE"], "w") as release:
-            release.writestr("databricks", '#!/bin/sh\nprintf ran > "$TEST_EXECUTED"\n')
-    elif failure == "archive":
-        Path(databricks_env["TEST_ARCHIVE"]).write_bytes(b"incomplete download")
-    else:
-        with zipfile.ZipFile(databricks_env["TEST_ARCHIVE"], "w") as release:
-            release.writestr("databricks", "#!/bin/sh\nexit 1\n")
-    if failure in {"archive", "auth"}:
-        databricks_env["TEST_ARCHIVE_SHA256"] = hashlib.sha256(
-            Path(databricks_env["TEST_ARCHIVE"]).read_bytes()
-        ).hexdigest()
-    r = run(
-        lib,
-        _CLI_COMMANDS + f'\n{fault}\nensure_databricks_cli "$TEST_BIN_DIR"',
-        env=databricks_env,
-    )
-    assert r.returncode != 0
-    assert "Databricks CLI installation failed" in r.stderr
-    if failure == "checksum":
-        assert "checksum mismatch" in r.stderr
-        assert not Path(databricks_env["TEST_EXECUTED"]).exists()
-    assert not (Path(databricks_env["TEST_BIN_DIR"]) / "databricks").exists()
-    assert list(Path(databricks_env["TMPDIR"]).iterdir()) == []
-
-
-@pytest.mark.parametrize(
     ("entry", "args", "download_fails"),
     [
         ("install.sh", [], True),
         ("install.sh", [], False),
         ("install_oss.sh", [], False),
         ("install.sh", ["--source"], False),
-        ("install.sh", ["--extra", "databricks"], False),
+        ("install.sh", ["--extra", "postgres"], False),
     ],
 )
 def test_fork_entry_point_reuses_installer_and_cleans_download(
     tmp_path: Path,
-    databricks_env: dict[str, str],
     release_env: dict[str, str],
     entry: str,
     args: list[str],
     download_fails: bool,
 ) -> None:
     """Run the actual entry points with local downloads and a recording uv."""
-    tools = Path(databricks_env["PATH"])
+    tools = tmp_path / "tools"
+    tools.mkdir()
     downloads = tmp_path / "download space"
     downloads.mkdir()
-    for command in ("sh", "grep", "uname", "shasum" if shutil.which("shasum") else "sha256sum"):
+    for command in (
+        "awk",
+        "cp",
+        "mkdir",
+        "mktemp",
+        "rm",
+        "sh",
+        "grep",
+        "tr",
+        "uname",
+        "shasum" if shutil.which("shasum") else "sha256sum",
+    ):
         executable = shutil.which(command)
         assert executable
         (tools / command).symlink_to(executable)
@@ -811,14 +682,12 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
                 *) exit 1 ;;
             esac
         """,
-        "databricks": 'echo "$*" >> "$TEST_CLI"',
     }
     for name, body in scripts.items():
         stub = tools / name
         stub.write_text("#!/bin/sh\nset -eu\n" + body)
         stub.chmod(0o755)
     args_file = tmp_path / "args"
-    cli_calls = tmp_path / "cli"
     result = subprocess.run(
         [SH, str(INSTALLER.with_name(entry)), "--non-interactive", *args],
         env={
@@ -830,7 +699,6 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
             "TEST_URL": "https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh",
             "TEST_STATUS": "22" if download_fails else "0",
             "TEST_ARGS": str(args_file),
-            "TEST_CLI": str(cli_calls),
         },
         capture_output=True,
         text=True,
@@ -847,84 +715,8 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
             target == f"triune @ https://github.com/MrStrenggeheim/triune/archive/{commit}.tar.gz"
         )
         assert not Path(release_env["TEST_REQUESTS"]).exists()
-    elif "databricks" in args:
-        assert target.startswith("triune[databricks] @ file://")
-        assert cli_calls.read_text().splitlines() == ["auth login --help"]
+    elif "postgres" in args:
+        assert target.startswith("triune[postgres] @ file://")
     else:
         assert target.startswith("triune @ file://")
-    if "databricks" not in args:
-        assert not cli_calls.exists()
-        assert "Databricks" not in result.stdout + result.stderr
     assert "Triune installed successfully" in result.stdout
-
-
-@pytest.mark.parametrize(
-    ("args", "download_fails"),
-    [
-        ("", False),
-        ("--extra databricks", False),
-        ("--extra databricks", True),
-        ("--no-databricks --extra antigravity", False),
-    ],
-)
-def test_main_requires_selected_dependencies_before_reporting_success(
-    lib: Path,
-    databricks_env: dict[str, str],
-    release_env: dict[str, str],
-    args: str,
-    download_fails: bool,
-) -> None:
-    bindir = Path(databricks_env["TEST_BIN_DIR"])
-    triune = bindir / "triune"
-    triune.write_text(
-        '#!/bin/sh\nif [ "$*" = "_internal write-ledger --from-env" ]; then\n'
-        '  command -v databricks > "$TEST_LEDGER"\n'
-        '  printf "%s\\n" "$TRIUNE_LEDGER_DEP_DATABRICKS" >> "$TEST_LEDGER"\n'
-        "fi\n"
-    )
-    triune.chmod(0o755)
-    checksum = shutil.which("sha256sum") or shutil.which("shasum")
-    assert checksum is not None
-    (Path(databricks_env["PATH"]) / Path(checksum).name).symlink_to(checksum)
-    fault = "databricks_curl() { return 22; }" if download_fails else ""
-    r = run(
-        lib,
-        _CLI_COMMANDS
-        + _RELEASE_COMMANDS
-        + f"""
-        uv() {{
-            case "$1 $2" in
-                'tool install') return 0;;
-                'tool dir') printf '%s\\n' "$TEST_BIN_DIR";;
-                'python find') printf '%s\\n' "$TEST_PYTHON";;
-                *) return 1;;
-            esac
-        }}
-        check_prerequisites() {{ :; }}
-        check_node() {{ :; }}
-        check_npm() {{ :; }}
-        check_tmux() {{ :; }}
-        check_bubblewrap() {{ :; }}
-        {fault}
-        main --non-interactive {args}
-        """,
-        env={**release_env, **databricks_env},
-    )
-    assert list(Path(databricks_env["TMPDIR"]).iterdir()) == []
-    ledger = Path(databricks_env["TEST_LEDGER"])
-    if download_fails:
-        assert r.returncode != 0
-        assert "Databricks CLI installation failed" in r.stderr
-        assert "installed successfully" not in r.stdout
-        assert not ledger.exists()
-    else:
-        assert r.returncode == 0, r.stderr
-        assert ledger.exists()
-        if "--extra databricks" not in args:
-            assert not Path(databricks_env["TEST_CURL_LOG"]).exists()
-            assert not (bindir / "databricks").exists()
-            assert "Databricks" not in r.stdout
-        else:
-            assert ledger.read_text().splitlines() == [str(bindir / "databricks"), "triune"]
-        assert "Triune installed successfully" in r.stdout
-        assert f'PATH="{bindir}:$PATH"' in r.stdout

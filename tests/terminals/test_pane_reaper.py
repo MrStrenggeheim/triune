@@ -16,7 +16,6 @@ from tests.runner.helpers import NullServerClient, make_test_terminal_instance
 from triune.entities.session_resources import terminal_resource_id
 from triune.harness_aliases import NATIVE_HARNESSES, native_terminal_name
 from triune.harnesses.claude_native import bridge as claude_native_bridge
-from triune.inner.databricks_executor import DatabricksAuthError
 from triune.inner.terminal import TerminalInstance
 from triune.native import native_cost_popup
 from triune.runner.app import create_runner_app
@@ -392,7 +391,8 @@ async def test_runner_busy_check_settles_a_running_record_the_server_has_settled
 
     for reply in (
         httpx.ConnectError("server unreachable"),
-        DatabricksAuthError("host credentials cannot sign the request"),
+        httpx.RequestError("host credentials cannot sign the request"),
+        (401, {"status": "idle"}),
         RuntimeError("client closed"),
         (503, {"status": "idle"}),
         (200, ValueError("not JSON")),

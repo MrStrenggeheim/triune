@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { SmartRoutingCard } from "./SmartRoutingCard";
@@ -22,13 +23,13 @@ const routingSuccess = JSON.stringify({
     {
       title: "review-security",
       agent: "codex",
-      model: "databricks-claude-haiku-4-5",
+      model: "claude-haiku-4-5",
       rationale: "A mechanical diff scan can use the smaller model.",
     },
     {
       title: "refactor-auth",
       agent: "claude_code",
-      model: "databricks-claude-opus-4-8",
+      model: "claude-opus-4-8",
       rationale: "The multi-file refactor needs deeper reasoning.",
     },
   ],

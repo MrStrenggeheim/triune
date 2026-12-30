@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Multi-turn prompts using real Linux sandboxes and an inherited terminal.
 
 Run without credentials for scripted model responses, or with --llm-api-key
@@ -51,7 +52,6 @@ def test_copy_on_write_shared_across_prompts_and_terminal(
         name=f"cow-{uuid.uuid4().hex[:8]}",
         harness="openai-agents",
         model=model,
-        profile=request.config.getoption("--profile") or "",
         prompt="Follow each requested tool operation exactly and report its result.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1" if using_mock_llm else None,
         extra_config={

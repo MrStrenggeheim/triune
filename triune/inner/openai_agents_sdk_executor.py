@@ -29,15 +29,15 @@ from types import ModuleType
 from typing import Any, Literal, Protocol, TypeAlias, cast
 
 import httpx
+from triune_client._http import is_loopback_url
 
-from triune._platform import IS_WINDOWS
 from triune.harnesses.replay_budget import budget_history
 from triune.inner.resume import HistoryPrefix, active_turn_start
 from triune.llms._usage_observer import notify_from_dict as _notify_usage_from_dict
 from triune.llms.context_window import get_model_context_window
 from triune.llms.errors import is_context_length_exceeded as _is_context_length_exceeded
+from triune.llms.routing import validate_model_route
 from triune.models import model_catalog
-from triune.process_logging import redact_log_text
 from triune.spec.types import RetryPolicy
 from triune.util.json_types import JsonObject as _JsonObject
 from triune.util.reasoning_effort import OPENAI_AGENTS_EFFORTS, validate_effort
@@ -63,18 +63,12 @@ from .executor import (
 from .open_responses_sdk import (
     _OPENAI_KEY_PLACEHOLDER,
     _convert_messages_to_responses,
-    _databricks_openai_base_url,
     _project_responses,
 )
 
 logger = logging.getLogger(__name__)
 
-# Total run attempts per turn (1 initial + retries). The Databricks
-# gateway occasionally returns a completed-but-empty turn (status
-# completed, no text / no tool calls / no output items); a single
-# retry recovers it. Kept small and hardcoded: more retries would
-# risk wedging long e2e turns under the shard timeout, and the
-# transient is rare.
+# Retry one completed turn that contains no text, tool calls or output items.
 _EMPTY_TURN_MAX_ATTEMPTS = 2
 
 # SDK ``RunItem.type`` values that are bookkeeping, not user-visible
@@ -177,7 +171,7 @@ def _normalize_content_blocks_for_chat(
     ``input[0].content[0].filename``).  The openai-agents SDK's
     ``chatcmpl_converter`` also passes raw ``file_data`` strings to the Chat
     Completions ``file`` content type, which expects **plain base64** — not a
-    data URI.  Additionally, the Databricks GPT endpoint may not support the
+    data URI. Some compatible endpoints may not support the
     ``file`` content block type at all, so textual files are converted to
     ``input_text``.  Images are preserved as ``input_image`` with a
     conventional ``data:image/<type>;base64,...`` URL so vision-capable
@@ -418,70 +412,34 @@ def _ensure_agents_sdk() -> ModuleType:
         ) from exc
 
 
-def _normalize_databricks_host(host: str) -> str:
-    """Normalize a Databricks workspace host URL for equality comparison.
-
-    Strips scheme, trailing slash, and case so hosts from different
-    sources (env override vs. profile config) compare correctly.
-    """
-    normalized = host.strip().lower()
-    for prefix in ("https://", "http://"):
-        if normalized.startswith(prefix):
-            normalized = normalized[len(prefix) :]
-            break
-    return normalized.rstrip("/")
-
-
 def _get_openai_async_client(
-    profile: str | None = None,
+    *,
     api_key: str | None = None,
     retry_policy: RetryPolicy | None = None,
     base_url_override: str | None = None,
-    host_override: str | None = None,
-    databricks_auth_command: str | None = None,
+    gateway_auth_command: str | None = None,
     model: str | None = None,
 ) -> AsyncOpenAIClient:
-    """Construct an AsyncOpenAI client for direct or Databricks-hosted use.
-
-    For Databricks-backed profiles, the returned client uses an httpx
-    ``Auth`` callback that calls ``Config.authenticate()`` on every
-    HTTP request, so OAuth tokens are refreshed transparently and
-    long-running sessions survive the 1-hour access-token lifetime.
-
-    :param profile: Optional ``~/.databrickscfg`` profile name for the
-        Databricks path, e.g. ``"dev"``.
-    :param api_key: Direct OpenAI-compatible API key, e.g.
-        ``"sk-proj-..."``. When set, constructs
-        ``AsyncOpenAI(api_key=…)`` directly, bypassing all profile and
-        env-var lookups. Intended for specs that declare
-        ``executor.auth: {type: api_key, api_key: …}``.
-    :param retry_policy: Optional retry policy. When provided, its
-        ``policy.openai.kwargs()`` (max_retries, timeout) are spread
-        into the ``AsyncOpenAI(...)`` constructor so L0 retry uses
-        the spec's budget. ``None`` falls back to a default policy
-        with the project-wide budget.
-    :param base_url_override: When set, use this as the client base URL.
-        In gateway host mode this is required and is populated from
-        ``HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL``.
-    :param host_override: Databricks workspace host, e.g.
-        ``"https://example.databricks.com"``. When set, skips profile host
-        lookup and requires ucode-provided gateway URL and auth command
-        values.
-    :param databricks_auth_command: Shell command from ucode state that
-        prints a bearer token, e.g.
-        ``"databricks auth token --host https://example.databricks.com ..."``.
-    :param model: The model or model-service name that will be used. An
-        explicit ``profile`` selects Databricks regardless of this value.
-        Without a profile, only legacy ``"databricks-"`` names enable
-        ambient Databricks credential fallback.
-    :raises DatabricksAuthError: When an explicit ``profile`` is given,
-        authentication fails, and no ``OPENAI_BASE_URL`` / ``OPENAI_API_KEY``
-        env-var fallbacks are available.
-    :raises OSError: If ucode host state is present but missing the
-        corresponding base URL or auth command.
-    """
+    """Create an explicit provider client or use the standard OpenAI environment."""
+    if model:
+        validate_model_route(model)
+    base_url = model_catalog.openai_agents_base_url(base_url_override)
+    gateway_auth = None
+    if gateway_auth_command is not None:
+        if base_url_override is None or not gateway_auth_command.strip():
+            raise OSError("Gateway command authentication requires a base URL and a command")
+        if api_key is not None:
+            raise ValueError("Choose either an API key or a gateway auth command")
+        gateway_auth = _ShellCommandBearerAuth(gateway_auth_command)
+    elif api_key is None and base_url_override is None:
+        # An explicit endpoint without credentials must not inherit a different key.
+        api_key = os.environ.get("OPENAI_API_KEY")
+        if api_key is None and "OPENAI_BASE_URL" not in os.environ:
+            raise OSError("OpenAIAgentsSDKExecutor requires OPENAI_API_KEY or OPENAI_BASE_URL.")
+    if api_key is not None and not api_key.strip():
+        raise ValueError("OpenAI API key must not be empty")
     try:
-        from openai import AsyncOpenAI
+        from openai import AsyncOpenAI, DefaultAsyncHttpxClient
     except ImportError as exc:
         raise ImportError(
             "The 'openai' package is required for OpenAIAgentsSDKExecutor. "
@@ -491,159 +449,24 @@ def _get_openai_async_client(
     policy = retry_policy if retry_policy is not None else RetryPolicy()
     retry_kwargs = policy.openai.kwargs()
 
-    if host_override:
-        if base_url_override is None:
-            raise OSError(
-                "OpenAIAgentsSDKExecutor with a gateway workspace host requires "
-                "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL."
-            )
-        if databricks_auth_command is None:
-            raise OSError(
-                "OpenAIAgentsSDKExecutor with a gateway workspace host requires "
-                "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND."
-            )
-        host = host_override.rstrip("/")
-        gateway_auth: httpx.Auth
-        if IS_WINDOWS:
-            # The generated auth command is a POSIX sh script and Windows has no
-            # ``sh``; mint the profile's token in-process with the Databricks SDK.
-            if not profile:
-                raise OSError(
-                    "OpenAIAgentsSDKExecutor gateway auth on Windows requires a "
-                    "Databricks profile (no 'sh' available to run the auth command)."
-                )
-            from .databricks_executor import _resolve_databricks_auth
-
-            gateway_auth, resolved_host = _resolve_databricks_auth(profile)
-            if _normalize_databricks_host(resolved_host) != _normalize_databricks_host(host):
-                raise OSError(
-                    f"Databricks profile {profile!r} resolves to workspace host "
-                    f"{resolved_host!r}, which does not match the gateway host "
-                    f"{host_override!r}. Use a profile for the gateway's workspace."
-                )
-        else:
-            gateway_auth = _ShellCommandBearerAuth(databricks_auth_command)
-        return AsyncOpenAI(
-            base_url=base_url_override,
-            api_key=_OPENAI_KEY_PLACEHOLDER,
-            http_client=httpx.AsyncClient(auth=gateway_auth),
-            **retry_kwargs,
-        )
-
-    # Explicit spec-level api_key (executor.auth: {type: api_key, …}).
-    # Checked before profile and env-var lookups so the spec is self-contained.
-    # base_url_override is populated from HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL
-    # when the spec also declares executor.auth.base_url.
-    #
-    # Fall back to the ambient OPENAI_BASE_URL when no override reached us.
-    # The api_key is frequently a gateway credential (e.g. a Databricks AI
-    # Gateway PAT detected from OPENAI_API_KEY), and the companion base_url
-    # can be dropped anywhere on the daemon → runner → harness propagation
-    # chain (the spec auth bake omits it when OPENAI_BASE_URL is absent at
-    # materialization time; a reused local daemon may predate the env var).
-    # Without this fallback, a missing base_url silently routes the gateway
-    # token to api.openai.com and every request 401s; honoring the ambient
-    # OPENAI_BASE_URL the runner inherits keeps the gateway target present on
-    # every turn even when the override is lost. base_url=None still defaults
-    # to api.openai.com for a genuine OpenAI key with no gateway configured.
-    if api_key and api_key.strip():
-        return AsyncOpenAI(
-            api_key=api_key,
-            base_url=base_url_override or os.environ.get("OPENAI_BASE_URL") or None,
-            **retry_kwargs,
-        )
-
-    # An unpinned model is not a Databricks signal: it means "use the
-    # provider's default", which run_turn resolves from the model catalog.
-    # Treating it as Databricks-hosted sent credential-less OpenAI agents into
-    # ambient Databricks auth, surfacing an "install databricks-sdk" error at
-    # users who never configured Databricks.
-    allow_ambient_databricks = model is not None and model.startswith("databricks-")
-
-    # An explicit Databricks profile is authoritative; model-service names
-    # are opaque Unity Catalog identifiers such as catalog.schema.service.
-    if profile:
-        from .databricks_executor import DatabricksAuthError, _resolve_databricks_auth
-
-        try:
-            auth, host = _resolve_databricks_auth(profile)
-            return AsyncOpenAI(
-                base_url=base_url_override or _databricks_openai_base_url(host),
-                api_key=_OPENAI_KEY_PLACEHOLDER,
-                http_client=httpx.AsyncClient(auth=auth),
-                **retry_kwargs,
-            )
-        except DatabricksAuthError as exc:
-            # Fall through to env-var credentials when available so that
-            # CI environments (OIDC tokens injected via OPENAI_BASE_URL /
-            # OPENAI_API_KEY) still work even if the named profile is not
-            # present in ~/.databrickscfg.  Log a warning so the fallback
-            # is visible rather than silent.  Re-raise only when there are
-            # no env-var fallbacks to fall through to.
-            if os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_KEY"):
-                logger.warning(
-                    "Databricks profile %r authentication failed (%s); "
-                    "falling back to OPENAI_BASE_URL/OPENAI_API_KEY.",
-                    profile,
-                    exc,
-                )
-            else:
-                raise
-        except ImportError:
-            logger.warning(
-                "databricks-sdk is not installed; cannot resolve Databricks "
-                "profile %r. Falling back to OPENAI_BASE_URL/OPENAI_API_KEY.",
-                profile,
-            )
-
-    if os.environ.get("OPENAI_BASE_URL"):
-        return AsyncOpenAI(
-            base_url=os.environ["OPENAI_BASE_URL"],
-            api_key=os.environ.get("OPENAI_API_KEY", _OPENAI_KEY_PLACEHOLDER),
-            **retry_kwargs,
-        )
-
-    api_key = os.environ.get("OPENAI_API_KEY")
-    if api_key:
-        return AsyncOpenAI(api_key=api_key, **retry_kwargs)
-
-    # Without an explicit profile, only legacy Databricks model names opt in
-    # to ambient Databricks credentials.
-    if not profile and not allow_ambient_databricks:
-        target = f"for model {model!r}" if model is not None else "and no model is pinned"
-        raise ValueError(
-            f"No provider credentials were configured {target}. "
-            "Set OPENAI_API_KEY (and optionally OPENAI_BASE_URL), configure a "
-            "Databricks profile, or use a 'databricks-' prefixed model name "
-            "for legacy automatic Databricks routing."
-        )
-
-    # No env client: use the explicit profile or legacy ambient Databricks auth.
-    try:
-        from .databricks_executor import _resolve_databricks_auth
-
-        auth, host = _resolve_databricks_auth(profile)
-    except ImportError as exc:
-        raise ImportError(
-            "The 'databricks-sdk' package is required for Databricks "
-            "authentication but is not installed, and no OPENAI_API_KEY or "
-            "OPENAI_BASE_URL environment variables are set. Either install "
-            "the package (`pip install 'triune[databricks]'`) or set "
-            "OPENAI_API_KEY/OPENAI_BASE_URL for non-Databricks OpenAI access."
-        ) from exc
     return AsyncOpenAI(
-        base_url=base_url_override or _databricks_openai_base_url(host),
-        api_key=_OPENAI_KEY_PLACEHOLDER,
-        http_client=httpx.AsyncClient(auth=auth),
+        api_key=api_key or _OPENAI_KEY_PLACEHOLDER,
+        base_url=base_url,
+        http_client=DefaultAsyncHttpxClient(
+            auth=gateway_auth, follow_redirects=False, trust_env=not is_loopback_url(base_url)
+        ),
         **retry_kwargs,
     )
+
+
+class _GatewayAuthError(OSError):
+    """A credential helper failed before the request was sent."""
 
 
 class _ShellCommandBearerAuth(httpx.Auth):
     """httpx Auth that refreshes a bearer token through a shell command.
 
-    :param command: Shell command that prints the access token to stdout,
-        e.g. ``"databricks auth token --host https://example.databricks.com ..."``.
+    :param command: Shell command that prints the access token to stdout.
     """
 
     def __init__(self, command: str) -> None:
@@ -661,34 +484,22 @@ class _ShellCommandBearerAuth(httpx.Auth):
 
         :param request: The outgoing httpx request.
         :yields: The request with the auth header set.
-        :raises DatabricksAuthError: When ``sh`` is not on PATH or the command
-            fails or prints no token. Any other exception raised here is
-            collapsed by the OpenAI SDK into an opaque ``APIConnectionError``.
+        :raises _GatewayAuthError: If the helper cannot return a token.
         """
-        from .databricks_executor import DatabricksAuthError
-
         sh = shutil.which("sh")
         if sh is None:
-            raise DatabricksAuthError(
-                "Databricks gateway auth command needs `sh` on PATH to mint a gateway "
-                "token, but no `sh` was found. Install a POSIX shell or add it to PATH."
-            )
+            raise _GatewayAuthError("Gateway auth command requires a POSIX shell (`sh`) on PATH.")
         result = subprocess.run(
             [sh, "-c", self._command],
             check=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         )
         token = result.stdout.strip()
         if result.returncode != 0 or not token:
-            logger.error(
-                "Databricks gateway auth command failed (exit %d): %s",
-                result.returncode,
-                redact_log_text(result.stderr.strip()) or "<no stderr>",
-            )
-            raise DatabricksAuthError(
-                "Databricks gateway auth command failed to return a gateway token "
-                f"(exit {result.returncode}); its error output is in the harness log."
+            raise _GatewayAuthError(
+                f"Gateway auth command failed to return a token (exit {result.returncode})"
             )
         request.headers["Authorization"] = f"Bearer {token}"
         yield request
@@ -771,7 +582,7 @@ _ReplayValue: TypeAlias = Any  # type: ignore[explicit-any]
 
 
 def _sanitize_replay_item(value: _ReplayValue) -> _ReplayValue:
-    """Strip provider-only fields Databricks rejects during replay."""
+    """Strip provider-only fields that can cause errors during replay."""
     if isinstance(value, list):
         return [_sanitize_replay_item(item) for item in value]
     if not isinstance(value, dict):
@@ -892,15 +703,10 @@ def _build_reasoning_model_settings(effort: str | None) -> dict[str, object]:
     return {"reasoning": Reasoning(effort=openai_effort)}
 
 
-def _is_databricks_openai_client(client: AsyncOpenAIClient) -> bool:
-    """Return whether *client* targets a Databricks Unity Gateway base URL."""
-    return "/ai-gateway/" in str(getattr(client, "base_url", ""))
-
-
 class _ReasoningBlockFilterStream:
     """Async stream wrapper that converts list-type ``delta.content`` to ``None``.
 
-    Kimi K2 (and similar reasoning models served via Databricks) sends
+    Kimi K2 (and similar reasoning models) sends
     thinking/reasoning blocks as list-type content in streaming deltas:
     ``choices[0].delta.content = [{'type': 'reasoning', ...}]``.
     The openai-agents SDK's ``ChatCmplStreamHandler`` creates a
@@ -1160,13 +966,11 @@ class OpenAIAgentsSDKExecutor(Executor):
         self,
         *,
         client: AsyncOpenAIClient = None,
-        profile: str | None = None,
         api_key: str | None = None,
         use_responses: bool = True,
         model: str | None = None,
         retry_policy: RetryPolicy | None = None,
         base_url_override: str | None = None,
-        gateway_host: str | None = None,
         gateway_auth_command: str | None = None,
         reasoning_item_id_policy: ReasoningItemIdPolicy | None = None,
     ) -> None:
@@ -1176,11 +980,9 @@ class OpenAIAgentsSDKExecutor(Executor):
             ``None`` the executor calls :func:`_get_openai_async_client` and
             closes the resulting client when the executor is closed. An
             injected client remains owned by the caller.
-        :param profile: Optional ``~/.databrickscfg`` profile name for the
-            Databricks fallback path, e.g. ``"<your-profile>"``.
         :param api_key: Direct OpenAI-compatible API key, e.g.
             ``"sk-proj-..."``. When set, constructs the client with this key
-            directly, bypassing profile resolution and env-var lookups. Set
+            instead of any ambient API key. Set
             from ``HARNESS_OPENAI_AGENTS_API_KEY`` when the agent spec
             declares ``executor.auth: {type: api_key, api_key: …}``.
         :param use_responses: When ``True`` the executor talks to the
@@ -1200,20 +1002,8 @@ class OpenAIAgentsSDKExecutor(Executor):
             uses to identify the AGENT, not the underlying LLM).
             ``None`` falls back to ``cfg.model`` then the executor's
             built-in default.
-        :param base_url_override: Override the OpenAI-compatible base URL
-            instead of deriving it from the Databricks profile host.  Set
-            from ``HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL`` (written by
-            the Triune workflow layer). Required whenever ``gateway_host`` is set.
-        :param gateway_host: Gateway workspace host origin, e.g.
-            ``"https://example.databricks.com"``.  Set from
-            ``HARNESS_OPENAI_AGENTS_GATEWAY_HOST`` (written by the AP
-            workflow layer). When set, skips profile host lookup and requires
-            the gateway base URL and auth command values.
-        :param gateway_auth_command: Shell command that prints a bearer token,
-            e.g.
-            ``"databricks auth token --host https://example.databricks.com ..."``
-            or ``"printf %s sk-..."``. Set from
-            ``HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND``.
+        :param base_url_override: Explicit OpenAI-compatible base URL.
+        :param gateway_auth_command: Command that supplies a fresh bearer per request.
         :param reasoning_item_id_policy: Optional Responses API replay policy.
             ``"preserve"`` retains reasoning item IDs; ``"omit"`` is available
             for legacy providers that reject orphaned reasoning items. ``None``
@@ -1223,17 +1013,17 @@ class OpenAIAgentsSDKExecutor(Executor):
         """
         if reasoning_item_id_policy not in (None, "preserve", "omit"):
             raise ValueError("reasoning_item_id_policy must be 'preserve', 'omit', or unset")
+        if model:
+            validate_model_route(model)
         self._retry_policy = retry_policy if retry_policy is not None else RetryPolicy()
         raw_client = (
             client
             if client is not None
             else _get_openai_async_client(
-                profile=profile,
                 api_key=api_key,
                 retry_policy=self._retry_policy,
                 base_url_override=base_url_override,
-                host_override=gateway_host,
-                databricks_auth_command=gateway_auth_command,
+                gateway_auth_command=gateway_auth_command,
                 model=model,
             )
         )
@@ -1253,11 +1043,9 @@ class OpenAIAgentsSDKExecutor(Executor):
             _wrap_client_for_reasoning_models(raw_client) if not use_responses else raw_client
         )
         self._owns_client = client is None
-        self._profile = profile
         self._use_responses = use_responses
         self._model_override = model
         self._reasoning_item_id_policy = reasoning_item_id_policy
-        self._databricks = _is_databricks_openai_client(self._client)
         self._tool_executor: ToolExecutor | None = None
         self._session_states: dict[str, _AgentsSessionState] = {}
 
@@ -1323,11 +1111,11 @@ class OpenAIAgentsSDKExecutor(Executor):
                     ) -> None:
                         try:
                             await super().run_compaction(args)
-                        except Exception:
+                        except Exception as exc:  # noqa: BLE001 - compaction is optional
                             logger.debug(
                                 "Compaction call failed (endpoint may not support "
-                                "responses.compact), continuing without compaction",
-                                exc_info=True,
+                                "responses.compact), continuing without compaction (%s)",
+                                type(exc).__name__,
                             )
 
                 sdk_session = cast(
@@ -1341,7 +1129,7 @@ class OpenAIAgentsSDKExecutor(Executor):
             except (ImportError, AttributeError, ValueError) as exc:
                 logger.debug(
                     "Compaction session setup failed, falling back to plain session: %s",
-                    exc,
+                    type(exc).__name__,
                 )
         state = _AgentsSessionState(sdk_session=sdk_session)
         self._session_states[session_key] = state
@@ -1483,7 +1271,7 @@ class OpenAIAgentsSDKExecutor(Executor):
                 # The openai-agents SDK's chatcmpl_converter passes
                 # ``file_data`` directly to the Chat Completions ``file``
                 # content type, which expects plain base64 — not the data:
-                # URI that content_resolver produces.  The Databricks GPT
+                # URI that content_resolver produces.  A compatible
                 # endpoint may not support ``file`` content blocks at all.
                 # Converting to ``input_text`` is the universally compatible
                 # path: the model sees the file content as plain text.
@@ -1657,13 +1445,13 @@ class OpenAIAgentsSDKExecutor(Executor):
         # (HARNESS_OPENAI_AGENTS_MODEL → self._model_override).
         model = cfg.model or self._model_override
         if model is None:
-            provider_name = "databricks" if self._databricks else "openai"
             resolution = await run_sync_on_thread(
                 model_catalog.resolve_catalog_model,
-                provider_name,
+                "openai",
                 family="openai",
             )
             model = resolution.model_id
+        validate_model_route(model)
         agents_sdk = cast(_AgentsSDK, _ensure_agents_sdk())
         session_key = self._session_key(messages)
         try:
@@ -1906,34 +1694,25 @@ class OpenAIAgentsSDKExecutor(Executor):
                     # maps it to ``context_length_exceeded`` and the
                     # runner surfaces the overflow to the user.
                     raise
-                from .databricks_executor import DatabricksAuthError
-
-                if isinstance(exc, DatabricksAuthError) or (
-                    exc.__cause__ is not None and isinstance(exc.__cause__, DatabricksAuthError)
-                ):
-                    # When exc IS the DatabricksAuthError, use str(exc) — it
-                    # carries the actionable "Run: databricks auth login -p X"
-                    # message. Its __cause__ is the raw SDK exception (e.g.
-                    # ValueError("token expired")), which is NOT actionable.
-                    # When exc.__cause__ IS the DatabricksAuthError (exc is a
-                    # wrapper), str(exc.__cause__) is correct.
-                    auth_msg = (
-                        str(exc) if isinstance(exc, DatabricksAuthError) else str(exc.__cause__)
-                    )
+                auth_error = exc if isinstance(exc, _GatewayAuthError) else exc.__cause__
+                if isinstance(auth_error, _GatewayAuthError):
+                    auth_msg = str(auth_error)
                     logger.error("OpenAIAgentsSDKExecutor: auth failed: %s", auth_msg)
                     yield ExecutorError(message=auth_msg)
                 else:
-                    # The OpenAI SDK collapses any transport or auth-hook failure
-                    # into a bare "Connection error."; surface what caused it.
-                    # Cause type is safe for users; full (redacted) detail and
-                    # traceback go to the log only — never via raw exc_info.
+                    # SDK errors and chained exceptions can echo arbitrary credentials.
+                    # Keep status, exception types and stack frames without their text.
                     cause = exc.__cause__ or exc.__context__
-                    safe_detail = f"{exc} ({type(cause).__name__})" if cause else str(exc)
-                    log_detail = f"{exc} ({type(cause).__name__}: {cause})" if cause else str(exc)
+                    status = getattr(exc, "status_code", None)
+                    safe_detail = type(exc).__name__
+                    if isinstance(status, int):
+                        safe_detail += f" (HTTP {status})"
+                    elif cause:
+                        safe_detail = f"Connection error. {safe_detail} ({type(cause).__name__})"
                     logger.error(
-                        "OpenAIAgentsSDKExecutor: run failed: %s\n%s",
-                        redact_log_text(log_detail),
-                        redact_log_text(traceback.format_exc()),
+                        "OpenAIAgentsSDKExecutor: run failed: %s\nTraceback:\n%s",
+                        safe_detail,
+                        "".join(traceback.format_tb(exc.__traceback__)),
                     )
                     yield ExecutorError(message=f"OpenAI Agents SDK error: {safe_detail}")
                 return

@@ -71,7 +71,7 @@ export interface ChildSessionInfo {
   pending_elicitations_count: number;
   /**
    * Model the intelligent router picked for this sub-agent, e.g.
-   * ``"databricks-claude-sonnet-5"``. ``null``/absent when the child was
+   * ``"claude-sonnet-5"``. ``null``/absent when the child was
    * not routed (routing off, or a server that predates the field).
    */
   routed_model?: string | null;

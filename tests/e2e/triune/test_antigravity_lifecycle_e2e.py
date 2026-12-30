@@ -29,19 +29,18 @@ Three properties are covered, all against STABLE-on-main behavior:
    run`` turn's process tree exits, no native subprocess that this run started
    may linger.
 
-**Prerequisites (skipped when absent), mirroring the cursor gate:**
+**Live prerequisites**
+
+- Set ``TRIUNE_E2E_ANTIGRAVITY=1`` to run these Gemini SDK cases.
 
 - ``google-antigravity`` importable in the *triune* venv (the test shells
   out, so the subprocess interpreter is what matters, not the test's own).
 - A Gemini API key resolvable — either a configured ``antigravity:`` block
   (``triune setup``) or an ambient ``GEMINI_API_KEY`` / ``ANTIGRAVITY_API_KEY``.
-  Antigravity is Gemini-native (no Databricks gateway / ``base_url`` path), so
-  unlike the gateway harnesses this test does NOT use ``patched_databrickscfg``
-  / ``triune_credentials_env`` — a missing key is a clean SKIP so the e2e
-  shards stay green, and it runs for real wherever a key is present.
+  The harness requires Gemini credentials.
 
 **Why this test cannot use the mock LLM server:** The ``google-antigravity``
-SDK has no OpenAI-compatible ``base_url`` and no Databricks-gateway path.
+SDK has no OpenAI-compatible ``base_url``.
 Setting ``OPENAI_BASE_URL`` to the mock server has no effect on this harness —
 the SDK always connects directly to Google's Gemini backend. Furthermore,
 assertions 2 and 3 verify the lifecycle of a real native ``localharness``
@@ -138,6 +137,8 @@ def _antigravity_prereqs_missing(triune_python: Path) -> str | None:
     :returns: A human-readable skip reason, or ``None`` when both the
         ``google-antigravity`` package and a resolvable Gemini key are present.
     """
+    if os.environ.get("TRIUNE_E2E_ANTIGRAVITY") != "1":
+        return "Set TRIUNE_E2E_ANTIGRAVITY=1 for live Gemini SDK tests."
     probe = subprocess.run(
         [
             str(triune_python),
@@ -184,7 +185,7 @@ def _antigravity_prereqs_missing(triune_python: Path) -> str | None:
     if not key_ok:
         return (
             "antigravity prerequisite missing: no Gemini API key resolvable. The "
-            "Antigravity SDK is Gemini-native (no Databricks-gateway path), so "
+            "Antigravity SDK is Gemini-native, so "
             "configure an 'antigravity:' key via 'triune setup' or export "
             "GEMINI_API_KEY / ANTIGRAVITY_API_KEY. Skipped (not failed) when absent."
         )
@@ -228,8 +229,7 @@ def _antigravity_env() -> dict[str, str]:
     Starts from ``os.environ`` (so HOME / PATH / the ambient Gemini key and any
     dev-only ``ANTIGRAVITY_HARNESS_PATH`` shim propagate) and suppresses the
     onboarding prompt + update-check banner so the subprocess never blocks on
-    stdin or dirties stderr. Deliberately does NOT inject a Databricks PAT /
-    OPENAI_BASE_URL: antigravity is Gemini-native and ignores them.
+    stdin or dirties stderr.
 
     :returns: An env dict for ``subprocess.run(env=...)``.
     """

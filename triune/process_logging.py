@@ -1030,8 +1030,8 @@ def configure_process_logging(
 
     The returned file always receives logs. Stderr receives logs only when
     requested and an interactive terminal stream is available. When provided,
-    ``debug_log_send`` receives prepared debug-log batches on a daemon thread;
-    otherwise the environment-gated ZeroBus sender remains the default.
+    ``debug_log_send`` receives prepared debug-log batches on a daemon thread.
+    No sender is enabled by default.
     """
     global _current_process_log_path
 
@@ -1099,7 +1099,7 @@ def configure_process_logging(
         send=debug_log_send,
     )
     # Opt-in local SSE-event file sink (TRIUNE_SSE_LOG_TO_FILE), independent of
-    # the debug-log table above; a no-op when the env var is not truthy.
+    # the custom sender above.
     attach_sse_file_sink(source=destination, level=resolved_level)
 
     logging.captureWarnings(True)

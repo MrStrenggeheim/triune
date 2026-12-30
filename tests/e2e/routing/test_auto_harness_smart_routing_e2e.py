@@ -121,7 +121,7 @@ def test_auto_harness_lands_an_arm_then_redirects_a_cross_family_spawn(
     decision = wait_for_decision(routing_client, session_id, scope="session", timeout=60.0)
     expected = decide(session_message, "both")
     assert decision["rationale"] == expected.rationale
-    assert decision["router_source"] == "databricks-aigw"
+    assert decision["router_source"] == "external"
     assert decision["applied"] is True
     raw_pick = decision.get("raw_model") or decision["model"]
     assert same_arm(raw_pick, expected.model), (
@@ -169,7 +169,7 @@ def test_auto_harness_lands_an_arm_then_redirects_a_cross_family_spawn(
     assert arm_in(spawn_raw, CODEX_ARMS), (
         f"the spawn was expected on the counterpart (Codex) family; got {spawn_raw!r}"
     )
-    assert spawn_decision["router_source"] == "databricks-aigw"
+    assert spawn_decision["router_source"] == "external"
 
     # The deny is the actuation: it must name the tool the session holds, in the
     # spelling claude-native advertises it under, or the model drops the sub-task.

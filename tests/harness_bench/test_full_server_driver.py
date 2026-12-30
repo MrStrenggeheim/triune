@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 
 from tests.harness_bench.driver import TurnResult
+from tests.harness_bench.full_server import SharedFullServer
 from tests.harness_bench.full_server_driver import FullServerDriver
 from tests.harness_bench.profile import BenchProfile
+from tests.harness_bench.runtime_env import resolve_bench_env
 
 _PROFILE = BenchProfile(harness="fake", model="m", env_prefix="HARNESS_FAKE_", marker="MARK")
 
@@ -42,6 +44,45 @@ class _Stream:
         for event in self._events:
             yield f"event: {event}"
             yield f"data: {json.dumps({'type': event})}"
+
+
+def test_server_is_ready_before_runner_requests_credentials(monkeypatch, tmp_path) -> None:
+    from tests.harness_bench import full_server
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://messages.example.test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "other-family")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_TOKEN", "parent-binding")
+    server = SharedFullServer(resolve_bench_env(_PROFILE))
+    server._tmp = tmp_path / "bench"
+    monkeypatch.setattr(full_server, "find_free_port", lambda: 12345)
+    steps = []
+    children = []
+
+    def spawn(args, *, env, **kwargs):
+        children.append(env)
+        if "TRIUNE_RUNNER_ID" in env:
+            steps.append("start")
+
+    def get(url, **kwargs):
+        steps.append(url.removeprefix(server.base_url))
+        return _Response({"online": True})
+
+    monkeypatch.setattr(full_server.httpx, "get", get)
+    monkeypatch.setattr(full_server.subprocess, "Popen", spawn)
+    with server:
+        assert steps == ["/health", "start", f"/v1/runners/{server.runner_id}/status"]
+        server_env, runner_env = children
+        for env in children:
+            assert env["OPENAI_API_KEY"] == "synthetic"
+            assert env["OPENAI_BASE_URL"] == "https://api.example.test/v1"
+            assert "ANTHROPIC_API_KEY" not in env
+            assert "ANTHROPIC_BASE_URL" not in env
+            assert "parent-binding" not in env.values()
+        binding = server_env["TRIUNE_RUNNER_TUNNEL_TOKEN"]
+        assert binding == runner_env["TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN"]
+    assert not server._tmp.exists()
 
 
 class _Client:
@@ -80,7 +121,7 @@ def _driver(
         client = _Client(snapshots, stream_events=stream_events)
         runner_id = "runner-test"
 
-    driver = FullServerDriver(_PROFILE, databricks_profile=None, shared=_Shared())
+    driver = FullServerDriver(_PROFILE, shared=_Shared())
     driver._session_id = "source"
     return driver
 

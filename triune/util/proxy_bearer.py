@@ -3,7 +3,7 @@
 
 The launcher writes the owner's short-lived bearer into a private sandbox file
 (named by ``TRIUNE_PROXY_BEARER_FILE``) and refreshes it on start, resume, and
-keepalive, so the host and its runners get past the proxy (e.g. Databricks Apps).
+keepalive, so the host and its runners get past the proxy.
 """
 
 from __future__ import annotations

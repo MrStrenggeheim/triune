@@ -78,7 +78,7 @@ _POLL_S = 0.25
 _STARTUP_TIMEOUT_S = 120.0
 # Ambient settings that would point lab processes at a developer's real
 # server, credentials or a parent Claude Code session.
-_STRIP_ENV_PREFIXES = ("TRIUNE_", "DATABRICKS_", "ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_")
+_STRIP_ENV_PREFIXES = ("TRIUNE_", "ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_")
 _STRIP_ENV = frozenset(
     {
         "RUNNER_SERVER_URL",
@@ -112,7 +112,7 @@ Harness = Literal["claude", "codex"]
 #: it so side requests (titles, summaries, reviewers) cannot consume them.
 MAIN_LOOP_TOOL: dict[str, str] = {"claude": "Bash", "codex": "exec_command"}
 #: How a stopped server looks to clients: ``ingress`` answers 502 like a load
-#: balancer (Databricks Apps); ``direct`` refuses connections like a bare port.
+#: balancer; ``direct`` refuses connections like a bare port.
 LabFront = Literal["ingress", "direct"]
 
 
@@ -568,7 +568,7 @@ class Lab:
                 "PYTHONPATH": os.pathsep.join(pythonpath),
                 "NO_PROXY": "127.0.0.1,localhost,::1",
                 "no_proxy": "127.0.0.1,localhost,::1",
-                "TRIUNE_AUTH_PROVIDER": "header",
+                "TRIUNE_AUTH_ENABLED": "0",
                 "TRIUNE_LOCAL_SINGLE_USER": "1",
                 "TRIUNE_DISABLE_CATALOG_LOOKUP": "1",
                 "TRIUNE_LOG_TO_STDERR": "1",
@@ -577,17 +577,9 @@ class Lab:
                 "CODEX_HOME": str(self.root / "codex-config"),
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                 "DISABLE_AUTOUPDATER": "1",
-                # Never read the developer's Databricks profiles.
-                "DATABRICKS_CONFIG_FILE": str(self._empty_databricks_config()),
             }
         )
         return env
-
-    def _empty_databricks_config(self) -> Path:
-        path = self.root / "databrickscfg"
-        if not path.exists():
-            path.write_text("")
-        return path
 
     def _spawn(self, name: str, argv: list[str], env: dict[str, str]) -> ManagedProcess:
         process = ManagedProcess(

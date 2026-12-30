@@ -8,7 +8,7 @@ import pytest
 
 from triune.native import native_policy_hook
 from triune.native.native_policy_hook import (
-    _is_login_redirect_or_unauthorized,
+    _should_renew_hook_token,
     evaluation_response_to_hook_output,
     fail_ask_hook_output,
     fail_closed_hook_output,
@@ -431,29 +431,16 @@ def _resp(status: int, location: str | None = None) -> httpx.Response:
     ("response", "expected"),
     [
         (_resp(401), True),
-        # Databricks Apps returns 403 "Invalid Token" for an expired bearer.
-        (_resp(403), True),
-        (_resp(302, "https://w.example.com/oidc/oauth2/v2.0/authorize"), True),
-        (_resp(302, "https://triune.example.databricksapps.com/.auth/callback"), True),
-        # Unrelated redirect / success must NOT trigger a wasted token round-trip.
+        (_resp(403), False),
         (_resp(302, "https://w.example.com/some/other/page"), False),
         (_resp(302, None), False),
         (_resp(200), False),
         (_resp(503), False),
     ],
 )
-def test_is_login_redirect_or_unauthorized_classifies_reauth_signals(
-    response: httpx.Response, expected: bool
-) -> None:
-    """
-    401 and an Apps OAuth-login 302 are re-auth signals; nothing else is.
-
-    The Databricks Apps front door bounces an *expired* bearer with a
-    ``302 → /oidc/`` (or ``/.auth/``), NOT a ``401`` — so a hook that only
-    checked ``401`` silently failed closed once the one-shot token lapsed.
-    This is the classifier that lets the hook re-mint instead.
-    """
-    assert _is_login_redirect_or_unauthorized(response) is expected
+def test_should_renew_hook_token(response: httpx.Response, expected: bool) -> None:
+    """Only a 401 permits a retry."""
+    assert _should_renew_hook_token(response) is expected
 
 
 def _make_redirect_then_ok_client(
@@ -622,22 +609,13 @@ def test_post_evaluate_with_retry_keeps_non_429_4xx_single_attempt(
     assert len(request_bodies) == 1
 
 
-def test_post_evaluate_with_retry_reauths_on_login_redirect(
+def test_post_evaluate_with_retry_reauths_on_unauthorized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    A 302→/oidc/ re-mints the bearer and retries, returning the real verdict.
-
-    Regression guard for the production bug where an "old" native session
-    (token past the ~1h Databricks OAuth lifetime) failed CLOSED on every tool
-    call. The first attempt carries the lapsed token (302), the retry carries
-    the fresh token and gets the ALLOW verdict — exactly as the runner's
-    refresh-capable ``_RunnerDatabricksAuth`` does for its own callbacks.
-    """
+    """A stale token can be renewed once while keeping the same request."""
     seen_headers: list[dict[str, str]] = []
     redirect = httpx.Response(
-        302,
-        headers={"Location": "https://w.example.com/oidc/oauth2/v2.0/authorize"},
+        401,
         request=httpx.Request("POST", "https://ap/x"),
     )
     ok = httpx.Response(
@@ -654,7 +632,7 @@ def test_post_evaluate_with_retry_reauths_on_login_redirect(
 
     def _reauth() -> dict[str, str]:
         reauth_calls.append(1)
-        return {"Authorization": "Bearer fresh", "X-Databricks-Org-Id": "o1"}
+        return {"Authorization": "Bearer fresh", "X-Triune-Slice-Key": "o1"}
 
     resp, error = post_evaluate_with_retry(
         "https://ap/x",
@@ -680,10 +658,7 @@ def test_post_evaluate_with_retry_reparks_a_held_ask_poll_the_gateway_severed(
     """
     A held ASK poll the gateway severs re-POSTs the same id and spends no budget.
 
-    The Databricks front door caps any request at 300s and answers 504 (or
-    tears the connection down). The transient budget is 30s from the first
-    attempt, so counting that 504 as a fault exhausted it at once and an
-    unattended ASK gate failed closed after five minutes.
+    A proxy timeout may outlast the transient retry budget.
     """
     clock = {"t": 0.0}
     monkeypatch.setattr(native_policy_hook.time, "monotonic", lambda: clock["t"])
@@ -832,19 +807,14 @@ def test_post_evaluate_with_retry_fast_5xx_still_exhausts_the_budget(
     assert 2 <= len(posts) <= 8, "retried within the budget, then gave up"
 
 
-def test_post_evaluate_with_retry_reauths_on_403_invalid_token(
+def test_post_evaluate_with_retry_does_not_replay_forbidden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    A 403 "Invalid Token" re-mints the bearer and retries, returning the verdict.
-
-    Databricks Apps returns 403 (not 401) for an expired bearer. Guards the fix
-    that added 403 to the re-auth signal set alongside 401 and 302→/oidc/.
-    """
+    """A permission denial must not select a different credential."""
     seen_headers: list[dict[str, str]] = []
     forbidden = httpx.Response(
         403,
-        text="Invalid Token",
+        text="Forbidden",
         request=httpx.Request("POST", "https://ap/x"),
     )
     ok = httpx.Response(
@@ -872,29 +842,20 @@ def test_post_evaluate_with_retry_reauths_on_403_invalid_token(
         reauth=_reauth,
     )
 
-    assert resp is ok
-    assert error is None
-    assert reauth_calls == [1]
-    assert seen_headers[0]["Authorization"] == "Bearer stale"
-    assert seen_headers[1]["Authorization"] == "Bearer fresh"
+    assert resp is None
+    assert error and "403" in error
+    assert not reauth_calls
+    assert len(seen_headers) == 1
 
 
 def test_post_evaluate_with_retry_no_reauth_fails_on_redirect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    With no ``reauth`` callable, a login-redirect fails closed with a clear reason.
-
-    Callers without a token source (e.g. codex/kimi today) still fail closed on
-    a 302→/oidc bounce, but the helper rejects the redirect explicitly (rather
-    than leaning on ``raise_for_status``'s version-dependent 3xx handling and a
-    cryptic downstream "empty/malformed response"): it returns ``None`` with an
-    error that names the login redirect, and does not retry.
-    """
+    """Reject the redirect without exposing its signed target or replaying the POST."""
     seen_headers: list[dict[str, str]] = []
     redirect = httpx.Response(
         302,
-        headers={"Location": "https://w.example.com/oidc/x"},
+        headers={"Location": "https://login.example.test/sign-in?state=synthetic-secret"},
         request=httpx.Request("POST", "https://ap/x"),
     )
     monkeypatch.setattr(
@@ -907,25 +868,18 @@ def test_post_evaluate_with_retry_no_reauth_fails_on_redirect(
     )
     assert resp is None
     assert error is not None
-    assert "login redirect" in error and "302" in error
+    assert "redirect" in error and "302" in error
+    assert "synthetic-secret" not in error
     assert len(seen_headers) == 1  # one attempt; a 302 is not retried without reauth
 
 
 def test_post_evaluate_with_retry_reauth_unavailable_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    When re-mint yields no token, the helper returns ``None`` (caller fails closed).
-
-    Re-auth is best-effort: a ``reauth`` that returns ``None`` (no creds /
-    transient mint failure) must not loop — the redirect is rejected explicitly
-    (returning ``None`` with a login-redirect error) so the caller keeps the
-    fail-closed safety net.
-    """
+    """Fail closed when the server rejects the bearer and renewal fails."""
     seen_headers: list[dict[str, str]] = []
     redirect = httpx.Response(
-        302,
-        headers={"Location": "https://w.example.com/oidc/x"},
+        401,
         request=httpx.Request("POST", "https://ap/x"),
     )
     monkeypatch.setattr(
@@ -943,7 +897,7 @@ def test_post_evaluate_with_retry_reauth_unavailable_fails_closed(
     )
     assert resp is None
     assert error is not None
-    assert "login redirect" in error and "302" in error
+    assert "401" in error
     assert len(seen_headers) == 1  # one attempt only; no retry loop
 
 
@@ -953,20 +907,17 @@ def test_post_evaluate_with_retry_reauth_unavailable_fails_closed(
 def test_policy_hook_request_headers_merges_baked_auth(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The reader merges the executor-baked auth + routing headers.
-
-    The import-free hook subprocess can't resolve credentials in-process, so
-    the executor bakes them into ``_TRIUNE_AUTH_HEADERS``; the reader must
-    fold them onto ``Content-Type`` for the policy POST.
-    """
+    """Keep the host affinity pinned when routing is enabled."""
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_DISABLE_TELEMETRY", "1")
     monkeypatch.setenv(
         "_TRIUNE_AUTH_HEADERS",
-        '{"Authorization": "Bearer tok", "X-Databricks-Org-Id": "org123"}',
+        '{"Authorization": "Bearer tok", "X-Triune-Slice-Key": "host-123"}',
     )
     assert native_policy_hook.policy_hook_request_headers() == {
         "Content-Type": "application/json",
         "Authorization": "Bearer tok",
-        "X-Databricks-Org-Id": "org123",
+        "X-Triune-Slice-Key": "host-123",
     }
 
 
@@ -990,74 +941,60 @@ def test_policy_hook_request_headers_tolerates_missing_or_bad_env(
 def test_policy_hook_wrapper_script_bakes_auth_and_routing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The writer bakes bearer + routing into the wrapper via the one builder.
-
-    A new harness wiring up its hook through this helper gets auth AND
-    workspace routing for free — the gap that left the cursor/hermes hooks
-    posting unauthenticated and unrouted.
-    """
-    import triune.cli_auth as cli_auth
+    """The wrapper includes authentication and opted-in replica affinity."""
     import triune.runner._entry as entry
 
     monkeypatch.setattr(
         entry, "_make_auth_token_factory", lambda *, server_url=None: lambda: "tok"
     )
-    monkeypatch.setattr(cli_auth, "load_databricks_org_id", lambda _url: "org123")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host-123")
 
     script = native_policy_hook.policy_hook_wrapper_script(
-        "https://acme.databricks.com/api/2.0/triune", "conv_x", "/path/hook.py"
+        "https://server.example.test/team", "conv_x", "/path/hook.py"
     )
 
     assert script.startswith("#!/bin/sh\n")
-    assert "_TRIUNE_SERVER_URL=https://acme.databricks.com/api/2.0/triune" in script
+    assert "_TRIUNE_SERVER_URL=https://server.example.test/team" in script
     assert "_TRIUNE_SESSION_ID=conv_x" in script
     # The baked headers carry BOTH the bearer and the routing header.
     line = next(ln for ln in script.splitlines() if ln.startswith("export _TRIUNE_AUTH_HEADERS="))
     assert "Bearer tok" in line
-    assert "X-Databricks-Org-Id" in line and "org123" in line
+    assert "X-Triune-Slice-Key" in line and "host-123" in line
 
 
 def test_policy_hook_wrapper_script_omits_auth_when_unauthenticated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No token + no recorded selector → empty auth dict (local-unauth runs).
-
-    The wrapper still exports the (empty) header dict, so the reader yields
-    just ``Content-Type`` — non-workspace callers are unaffected.
-    """
-    import triune.cli_auth as cli_auth
+    """The local wrapper omits inactive authentication and routing headers."""
     import triune.runner._entry as entry
 
     monkeypatch.setattr(entry, "_make_auth_token_factory", lambda *, server_url=None: None)
-    monkeypatch.setattr(cli_auth, "load_databricks_org_id", lambda _url: None)
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
 
     script = native_policy_hook.policy_hook_wrapper_script(
         "http://127.0.0.1:6767", "conv_local", "/path/hook.py"
     )
     line = next(ln for ln in script.splitlines() if ln.startswith("export _TRIUNE_AUTH_HEADERS="))
     assert "Bearer" not in line
-    assert "X-Databricks-Org-Id" not in line
+    assert "X-Triune-Slice-Key" not in line
 
 
 def test_policy_hook_reauth_remints_and_preserves_routing_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The shared reauth re-mints the bearer and keeps the routing header.
-
-    When a baked one-shot token lapses, the four hooks (codex/kimi/cursor/
-    hermes) that wire this builder must mint a fresh bearer through the same
-    factory the refresh-capable runtime auth uses — without dropping the
-    workspace-routing header that travels alongside it.
-    """
+    """The shared renewal keeps the intended replica and strips stale credentials."""
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
+    monkeypatch.setenv("TRIUNE_DISABLE_TELEMETRY", "1")
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory",
         lambda _server_url: lambda: "fresh-token",
     )
     reauth = native_policy_hook.policy_hook_reauth(
-        "https://acme.databricks.com/api/2.0/triune",
-        {"Authorization": "Bearer stale", "X-Databricks-Org-Id": "o9"},
+        "https://server.example.test/team",
+        {"Authorization": "Bearer stale", "X-Triune-Slice-Key": "o9"},
     )
-    assert reauth() == {"Authorization": "Bearer fresh-token", "X-Databricks-Org-Id": "o9"}
+    assert reauth() == {"Authorization": "Bearer fresh-token", "X-Triune-Slice-Key": "o9"}
 
 
 def test_policy_hook_reauth_returns_none_without_factory(
@@ -1072,6 +1009,41 @@ def test_policy_hook_reauth_returns_none_without_factory(
         "http://127.0.0.1:6767", {"Content-Type": "application/json"}
     )
     assert reauth() is None
+
+
+def test_policy_hook_does_not_repeat_rejected_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
+    tokens = iter(["same", "fresh", "fresh"])
+    monkeypatch.setattr(
+        "triune.runner._entry._make_auth_token_factory", lambda url: lambda: next(tokens)
+    )
+    reauth = native_policy_hook.policy_hook_reauth(
+        "https://server.example.test/team", {"authorization": "Bearer same"}
+    )
+    assert reauth() is None
+    renewed = reauth()
+    assert renewed is not None
+    assert renewed["Authorization"] == "Bearer fresh"
+    assert "authorization" not in renewed
+    assert reauth() is None
+
+
+def test_policy_wrapper_does_not_drop_unavailable_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "triune.runner._entry._make_auth_token_factory", lambda *, server_url: lambda: None
+    )
+    with pytest.raises(RuntimeError, match="renew Triune credentials"):
+        native_policy_hook.policy_hook_wrapper_script("https://server.test", "conv", "hook.py")
+
+
+def test_server_hook_headers_apply_current_opt_outs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIUNE_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "0")
+    headers = {
+        "authorization": "Bearer synthetic",
+        "x-triune-slice-key": "old-host",
+        "X-Triune-Installation-Id": "old-id",
+    }
+    assert native_policy_hook.server_hook_headers(headers) == {"authorization": "Bearer synthetic"}
 
 
 def test_documented_tool_response_takes_precedence() -> None:

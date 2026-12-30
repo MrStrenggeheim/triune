@@ -11,13 +11,18 @@ Agents run on the connected host.
 Open `Triune.xcodeproj` in Xcode 26 or newer and run the `Triune` scheme on
 an iOS 26 iPhone or iPad simulator.
 
-Debug permits local HTTP development and older servers without the mobile companion manifest.
+Debug permits HTTP development and servers without a mobile companion profile.
+Remote servers must advertise a recognized authentication mode in a valid Triune manifest even in Debug.
+Only local Debug fixtures on loopback can load when discovery fails.
 See [Release](RELEASE.md) for signing, App Store metadata, test commands and device checks.
 
 ## Store connections
 
 Release requires HTTPS for all server connections, including saved addresses, deep links and managed servers.
 Enter a host and optional mount path without credentials, queries or fragments.
+The app uses the address you choose without probing for or adding a mount.
+A saved address with a query stays on the device but cannot open automatically.
+Enter the full address of a supported server to connect.
 Before loading the web app or opening the sign-in sheet, the client requests `/.well-known/triune.json` at that origin without following redirects.
 Release requires a successful `application/json` response with a positive integer `manifest_version` and the following fields.
 
@@ -71,12 +76,6 @@ For OIDC, advertise the exact iOS redirect and cookie in the root manifest.
 Connect to the full address once before using `triune://server.example.test/c/demo`.
 The link identifies the host alone, so the app needs the saved mount to open `/triune/c/demo`.
 
-## Databricks OAuth
-
-The store app supports self-hosted Triune servers.
-Workspace OAuth has no default client or associated domain.
-See [Databricks OAuth](docs/databricks-oauth.md) for explicitly configured development builds.
-
 ## OIDC sign-in
 
 Triune servers that sign in with OIDC (`TRIUNE_AUTH_PROVIDER=oidc`) open
@@ -89,14 +88,14 @@ unauthenticated `/.well-known/triune.json` manifest. Native sign-in applies
 only when `auth.mode` is `"oidc"`, `auth.native_redirect_uris` lists
 `io.github.mrstrenggeheim.triune.ios:/oauth/callback`, and `auth.session_cookie` is `ap_session` or `__Host-ap_session` (HTTPS only for the latter).
 
-| Server                        | Release after discovery | Debug                                |
-| ----------------------------- | ----------------------- | ------------------------------------ |
-| OIDC with redirect and cookie | Sign-in sheet           | Sign-in sheet                        |
-| OIDC without either field     | Rejected                | Legacy ticket sign-in in Safari      |
-| Accounts                      | Server form in web view | Server form in web view              |
-| Header, custom or no auth     | Rejected                | Existing server flow                 |
-| Missing auth information      | Rejected                | Existing server flow                 |
-| Databricks workspaces or Apps | Rejected                | Configured development sign-in flows |
+| Server                        | Release after discovery | Debug                           |
+| ----------------------------- | ----------------------- | ------------------------------- |
+| OIDC with redirect and cookie | Sign-in sheet           | Sign-in sheet                   |
+| OIDC without either field     | Rejected                | Legacy ticket sign-in in Safari |
+| Accounts                      | Server form in web view | Server form in web view         |
+| Header, custom or no auth     | Rejected                | Existing server flow            |
+| Missing manifest              | Rejected                | Loopback development only       |
+| Unknown auth mode             | Rejected                | Rejected                        |
 
 - **Connect, server switches, relaunch, deep links, and notification taps**
   reuse the session cookie if `GET <mount>/v1/me` accepts it, else renew it
@@ -159,8 +158,8 @@ allow `http://` servers.
    **Sign in again?** says "Sign in to <host> to continue."
 7. Sign out from the web app’s settings or the native menu and check for
    "You're signed out of <host>.", and relaunch doesn't reconnect.
-8. An accounts-mode server, `http://localhost:6767` (header mode), an older OIDC
-   server (ticket sign-in) and a configured workspace remain available in Debug.
+8. An accounts-mode server, `http://localhost:6767` (header mode), and an older OIDC
+   server (ticket sign-in) remain available in Debug.
 
 ## Managed app configuration
 
@@ -250,9 +249,8 @@ Release opens unknown hosts at the origin root after consent.
   on is switched to, loading the conversation directly; no prompt.
 - A **never-connected** server prompts with a native confirmation — pinning a
   new origin is a privilege grant (notifications, badge, mic), so a clicked
-  link must not silently connect to an attacker-chosen server. The workspace
-  probe runs only **after** consent, so a link to an unknown host makes no
-  pre-consent network request.
+  link must not silently connect to an attacker-chosen server.
+  The app requests the manifest only after consent.
 
 The conversation path never enters the saved server URL or recents (only the
 load URL carries it), so a later deep link resolves against a clean server

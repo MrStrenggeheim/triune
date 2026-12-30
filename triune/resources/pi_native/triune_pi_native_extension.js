@@ -152,12 +152,8 @@ function nativeAuthFailure(message, ctx) {
   }
 }
 
-// Re-read authHeaders from config.json on each outbound request. The bearer
-// baked at launch dies with the ~1h Databricks OAuth lifetime; the runner
-// re-mints it into config.json each turn (PiNativeExecutor), so re-reading
-// here keeps the policy/MCP/event POSTs authenticated instead of failing
-// closed mid-session. Falls back to the closed-over headers when the re-read
-// fails (a torn config) so a transient read can't drop auth.
+// The runner refreshes the session credential in config.json on each turn.
+// Keep the last known headers if the file is temporarily unreadable.
 function freshAuthHeaders(fallback) {
   const latest = readConfig();
   if (latest && latest.authHeaders && typeof latest.authHeaders === "object") {

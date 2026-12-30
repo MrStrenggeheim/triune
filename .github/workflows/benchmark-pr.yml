@@ -90,7 +90,7 @@ jobs:
       - name: Install dependencies
         # pexpect drives triune polly via PTY for the cli_startup journey.
         run: |
-          uv sync --extra databricks
+          uv sync --locked
           uv pip install pexpect
 
       # Use the same corpus size as the baseline so baseline numbers are

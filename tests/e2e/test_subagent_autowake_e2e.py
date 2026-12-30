@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test for sub-agent auto-wake (mock LLM).
 
 When a sub-agent finishes, the runner delivers its result to the parent's
@@ -16,7 +17,7 @@ always calls the mock server. The inline researcher sub-agent spec carries
 ``auth.base_url`` pointing at the mock server — now propagated through
 ``_agent_tool_to_sub_spec`` via the ``raw_executor`` parameter so child
 sub-agents never reach the real LLM API even under CI's
-``--llm-api-key`` / ``--profile`` mode.
+``--llm-api-key`` mode.
 
 Excluded from default ``pytest`` runs via ``--ignore=tests/e2e``. Invoke
 with::
@@ -91,7 +92,6 @@ def autowake_test_agent(
         name=f"aw-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are the auto-wake E2E test fixture parent. Dispatch the "
             "researcher sub-agent via sys_session_send and report the "

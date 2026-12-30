@@ -3,7 +3,7 @@
 #
 # Usage:
 #   cd triune
-#   .venv/bin/python -m triune examples/coding_supervisor.yaml --profile <your-profile>
+#   triune run tests/resources/examples/coding_supervisor.yaml
 
 name: coding_supervisor
 prompt: |
@@ -37,7 +37,7 @@ prompt: |
 
 executor:
   harness: openai-agents
-  model: databricks-gpt-5-5
+  model: gpt-5.5
 
 async: true
 cancellable: true
@@ -65,7 +65,7 @@ tools:
     os_env: inherit
     executor:
       harness: claude-sdk
-      model: databricks-claude-opus-4-7
+      model: claude-opus-4-7
 
   codex_worker:
     type: agent
@@ -78,4 +78,4 @@ tools:
     os_env: inherit
     executor:
       harness: codex
-      model: databricks-gpt-5-5
+      model: gpt-5.5

@@ -96,9 +96,9 @@ describe("getCliServerUrl", () => {
 
   // TRIUNE-FULL-AUDIT-08dbca724b9862
   it.skip("appends the configured cliServerUrlSuffix", () => {
-    setTriuneHostConfig({ cliServerUrlSuffix: "/api/2.0/triune" });
+    setTriuneHostConfig({ cliServerUrlSuffix: "/team/triune" });
     const url = getCliServerUrl();
-    expect(url).toBe(`${window.location.origin}/api/2.0/triune`);
+    expect(url).toBe(`${window.location.origin}/team/triune`);
   });
 
   // TRIUNE-FULL-AUDIT-4d46afb970a6c3
@@ -154,43 +154,21 @@ describe("resolveWebSocketUrl base path", () => {
   });
 });
 
-describe("isDatabricksWorkspace", () => {
-  // `hostConfig` and the inlined `import.meta.env` are module state, so each case
-  // resets modules and re-imports for a clean slate (the `setTriuneHostConfig`
-  // guard won't let an empty config clear an installed fetcher otherwise).
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.resetModules();
-  });
-
-  // TRIUNE-FULL-AUDIT-d3c9e7e7302bec
-  it.skip("is false for a bare local / self-hosted server (no fetcher, no flag)", async () => {
-    const { isDatabricksWorkspace } = await import("./host");
-    expect(isDatabricksWorkspace()).toBe(false);
-  });
-
-  // TRIUNE-FULL-AUDIT-b981d4535c9284
-  it.skip("is true when embedded (a host fetcher is installed)", async () => {
-    const { isDatabricksWorkspace, setTriuneHostConfig: setConfig } = await import("./host");
-    setConfig({ fetcher: (path, init) => fetch(path, init) });
-    expect(isDatabricksWorkspace()).toBe(true);
-  });
-
-  // TRIUNE-FULL-AUDIT-8c6aa915d055ef
-  it.skip("is true in standalone dev against a workspace (VITE_DATABRICKS_WORKSPACE)", async () => {
-    // `npm run dev` at a workspace URL installs no fetcher; the build-time flag
-    // is the only signal that the server is a Databricks workspace.
-    vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
-    const { isDatabricksWorkspace } = await import("./host");
-    expect(isDatabricksWorkspace()).toBe(true);
-  });
-});
-
 describe("isHostRoutingEnabled", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
   });
+
+  it.each(["1", "true", "0", undefined])(
+    "requires explicit routing even with a host fetcher (%s)",
+    async (value) => {
+      vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", value);
+      const host = await import("./host");
+      host.setTriuneHostConfig({ fetcher: vi.fn() });
+      expect(host.isHostRoutingEnabled()).toBe(value === "1");
+    },
+  );
 
   // TRIUNE-FULL-AUDIT-316d2264779f11
   it.skip("defaults to disabled for an OSS server", async () => {
@@ -199,16 +177,8 @@ describe("isHostRoutingEnabled", () => {
   });
 
   // TRIUNE-FULL-AUDIT-5a818fe1f4ceb4
-  it.skip("enables OSS host routing without enabling Databricks behavior", async () => {
-    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
-    const { isHostRoutingEnabled, isDatabricksWorkspace } = await import("./host");
-    expect(isHostRoutingEnabled()).toBe(true);
-    expect(isDatabricksWorkspace()).toBe(false);
-  });
-
-  // TRIUNE-FULL-AUDIT-d568b03cc292a3
-  it.skip("keeps host routing enabled for Databricks", async () => {
-    vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
+  it.skip("enables OSS host routing explicitly", async () => {
+    vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
     const { isHostRoutingEnabled } = await import("./host");
     expect(isHostRoutingEnabled()).toBe(true);
   });

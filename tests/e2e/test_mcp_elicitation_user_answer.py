@@ -107,7 +107,6 @@ def _build_elicitation_agent_bundle(
         "executor": {
             "harness": "openai-agents",
             "model": model,
-            "profile": "",
             "auth": {
                 "type": "api_key",
                 "api_key": "mock-key",

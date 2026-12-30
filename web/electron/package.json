@@ -65,13 +65,11 @@
       "src/**/*",
       "about/**/*",
       "browser-permission/**/*",
-      "workspace-picker/**/*",
       "setup/**/*",
       "server-selector-v2/**/*",
       "find/**/*",
       "return-banner/**/*",
       "connection-loading/**/*",
-      "reconnect-overlay/**/*",
       "icons/icon.png",
       "overlay/**/*"
     ],

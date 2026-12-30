@@ -17,11 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-from urllib.parse import urlparse
 
 import pytest
 
-from triune.inner.databricks_executor import DatabricksCredentials
 from triune.inner.executor import (
     ExecutorConfig,
     ExecutorError,
@@ -37,7 +35,6 @@ from triune.inner.pi_executor import (
     PiExecutor,
     PiSubprocessConfig,
     _build_models_json,
-    _databricks_model_wire_catalog,
     _generate_extension_js,
     _only_configured_family,
     _pi_provider_for_model,
@@ -48,9 +45,6 @@ from triune.inner.pi_executor import (
     _split_pi_prompt,
     _ToolServer,
 )
-from triune.models.model_catalog import ModelEntry
-from triune.models.model_metadata import ModelCapability, ModelMetadata, ModelWireAPI
-from triune.onboarding.providers import ModelInfo
 from triune.runtime.harnesses._scaffold import PolicyVerdictPayload
 
 
@@ -403,31 +397,7 @@ class TestPiProviderForModel(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-b7463ca4b83008"
     )
     def test_gpt_model(self):
-        self.assertEqual(_pi_provider_for_model("databricks-gpt-5-4-mini"), "databricks-openai")
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f2e732bf9fec8d"
-    )
-    def test_catalog_chat_only_gpt_model(self):
-        self.assertEqual(
-            _pi_provider_for_model(
-                "databricks-gpt-next",
-                frozenset({ModelWireAPI.OPENAI_CHAT}),
-            ),
-            "databricks",
-        )
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-556e6db2bc06bb"
-    )
-    def test_catalog_responses_gpt_model(self):
-        self.assertEqual(
-            _pi_provider_for_model(
-                "databricks-gpt-next",
-                frozenset({ModelWireAPI.OPENAI_RESPONSES}),
-            ),
-            "databricks-openai",
-        )
+        self.assertEqual(_pi_provider_for_model("gpt-5.4-mini"), "triune-completions")
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8936bc0a83f2ad"
@@ -438,31 +408,29 @@ class TestPiProviderForModel(unittest.TestCase):
                 "gpt-next",
                 generic_openai_wire_api="chat",
             ),
-            "databricks-completions",
+            "triune-completions",
         )
         self.assertEqual(
             _pi_provider_for_model(
                 "gpt-next",
                 generic_openai_wire_api="responses",
             ),
-            "databricks-openai",
+            "triune-openai",
         )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-462beb3e42c93e"
     )
     def test_claude_model(self):
-        self.assertEqual(
-            _pi_provider_for_model("databricks-claude-sonnet-4-6"), "databricks-anthropic"
-        )
+        self.assertEqual(_pi_provider_for_model("claude-sonnet-4-6"), "triune")
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-f08ed0f07644f5"
     )
     def test_other_model(self):
         self.assertEqual(
-            _pi_provider_for_model("databricks-meta-llama-3.3-70b-instruct"),
-            "databricks-completions",
+            _pi_provider_for_model("meta-llama-3.3-70b-instruct"),
+            "triune-completions",
         )
 
 
@@ -560,12 +528,16 @@ class TestBuildModelsJson(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-2dc54e24ef8746"
     )
-    def test_has_three_providers(self):
-        result = _build_models_json("https://host.example.com", "tok123")
-        providers = result["providers"]
-        self.assertIn("databricks", providers)
-        self.assertIn("databricks-anthropic", providers)
-        self.assertIn("databricks-completions", providers)
+    def test_registers_only_selected_endpoint(self):
+        result = _build_models_json(
+            "token",
+            {
+                "claude": "https://gateway.example/anthropic",
+                "openai": "https://gateway.example/v1",
+            },
+            "claude-sonnet-4-6",
+        )
+        self.assertEqual(list(result["providers"]), ["triune"])
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-8147792d722497"
@@ -574,8 +546,8 @@ class TestBuildModelsJson(unittest.TestCase):
         # #515: a dynamically-registered model must advertise image input, or
         # Pi's transformMessages strips every image block ("model does not
         # support images") before the message reaches the provider.
-        model = "databricks-qwen2-5-vl-72b"
-        result = _build_models_json("https://host.example.com", "tok", model=model)
+        model = "qwen2-5-vl-72b"
+        result = _build_models_json("tok", {"openai": "https://host.example/v1"}, model)
         provider = result["providers"][_pi_provider_for_model(model)]
         entry = next(e for e in provider["models"] if e["id"] == model)
         self.assertEqual(entry.get("input"), ["text", "image"])
@@ -587,9 +559,8 @@ class TestBuildModelsJson(unittest.TestCase):
         # DeepSeek streams output on ``reasoning_content``; without
         # ``reasoning: true`` Pi's openai-completions parser never consumes
         # that channel and the turn dies with "Stream ended without finish_reason".
-        # GLM now uses the Responses API so it no longer needs this flag.
-        model = "databricks-deepseek-r1"
-        result = _build_models_json("https://host.example.com", "tok", model=model)
+        model = "deepseek-r1"
+        result = _build_models_json("tok", {"openai": "https://host.example/v1"}, model)
         provider = result["providers"][_pi_provider_for_model(model)]
         entry = next(e for e in provider["models"] if e["id"] == model)
         self.assertIs(entry.get("reasoning"), True, model)
@@ -598,208 +569,49 @@ class TestBuildModelsJson(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1435421ffe7969"
     )
     def test_dynamic_non_reasoning_model_has_no_reasoning_flag(self):
-        model = "databricks-mlflow-2-5-pro"
-        result = _build_models_json("https://host.example.com", "tok", model=model)
+        model = "example-text-model"
+        result = _build_models_json("tok", {"openai": "https://host.example/v1"}, model)
         provider = result["providers"][_pi_provider_for_model(model)]
         entry = next(e for e in provider["models"] if e["id"] == model)
         self.assertNotIn("reasoning", entry)
 
     @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-9e2756c941973f"
-    )
-    def test_catalog_model_declared_image_capable(self):
-        # A pre-registered catalog model must advertise image input. The
-        # selected-model append is skipped when the id is already listed.
-        for model, wire_api in (
-            ("databricks-gpt-catalog", ModelWireAPI.OPENAI_RESPONSES),
-            ("databricks-claude-catalog", ModelWireAPI.ANTHROPIC_MESSAGES),
-        ):
-            catalog_model = ModelEntry(
-                id=model,
-                family="openai",
-                metadata=ModelMetadata(wire_apis=frozenset({wire_api})),
-            )
-            result = _build_models_json(
-                "https://host.example.com",
-                "tok",
-                model=model,
-                catalog_models=(catalog_model,),
-            )
-            provider = result["providers"][_pi_provider_for_model(model)]
-            entry = next(e for e in provider["models"] if e["id"] == model)
-            self.assertEqual(entry.get("input"), ["text", "image"], model)
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a00ca9e5656d22"
-    )
-    def test_base_urls_use_host(self):
-        result = _build_models_json("https://host.example.com/", "tok")
-        p = result["providers"]
-        self.assertTrue(
-            p["databricks"]["baseUrl"].startswith("https://host.example.com/serving-endpoints")
-        )
-        self.assertIn("/anthropic", p["databricks-anthropic"]["baseUrl"])
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-0a242328196636"
-    )
-    def test_base_urls_can_come_from_ucode_state(self):
-        result = _build_models_json(
-            "https://host.example.com",
-            "tok",
-            {
-                "claude": "https://host.example.com/ai-gateway/anthropic",
-                "openai": "https://host.example.com/ai-gateway/codex/v1",
-            },
-        )
-        p = result["providers"]
-        # The ucode ``openai`` value is the Codex Responses gateway; GPT and the
-        # catch-all re-route to serving-endpoints, claude keeps its gateway.
-        self.assertEqual(
-            p["databricks"]["baseUrl"],
-            "https://host.example.com/serving-endpoints",
-        )
-        self.assertEqual(
-            p["databricks-anthropic"]["baseUrl"],
-            "https://host.example.com/ai-gateway/anthropic",
-        )
-        self.assertEqual(
-            p["databricks-completions"]["baseUrl"],
-            "https://host.example.com/serving-endpoints",
-        )
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-a4d314875a335f"
-    )
-    def test_ucode_codex_gateway_rerouted_off_responses_path(self):
-        # The codex gateway 404s /chat/completions, so it must not survive onto
-        # a completions provider (#241 GPT 404).
-        result = _build_models_json(
-            "https://host.example.com",
-            "tok",
-            {"openai": "https://host.example.com/ai-gateway/codex/v1"},
-        )
-        for name in ("databricks", "databricks-completions"):
-            base_url = result["providers"][name]["baseUrl"]
-            self.assertNotIn("/ai-gateway/codex", base_url)
-            self.assertEqual(base_url, "https://host.example.com/serving-endpoints")
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-d36db42f825aa9"
-    )
-    def test_gemini_model_routed_to_mlflow_gateway(self):
-        # Gemini uses /ai-gateway/mlflow/v1 — system.ai.* ids 404 at serving-endpoints
-        # and the Responses API returns 400 for Gemini.
-        result = _build_models_json(
-            "https://host.example.com",
-            "tok",
-            model="system.ai.gemini-3-flash",
-        )
-        provider = result["providers"][_pi_provider_for_model("system.ai.gemini-3-flash")]
-        self.assertEqual(provider["baseUrl"], "https://host.example.com/ai-gateway/mlflow/v1")
-        self.assertIn(
-            "system.ai.gemini-3-flash",
-            [entry.get("id") for entry in provider["models"]],
-        )
-
-    @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-e795f3970e2900"
     )
     def test_generic_openai_base_url_used_as_is(self):
-        # A non-ucode openai URL (no ``/ai-gateway/codex``) must pass through so
-        # the re-route never breaks generic gateways.
-        result = _build_models_json(
-            "https://host.example.com",
-            "tok",
-            {"openai": "https://openrouter.ai/api/v1"},
-        )
-        p = result["providers"]
-        self.assertEqual(p["databricks"]["baseUrl"], "https://openrouter.ai/api/v1")
-        self.assertEqual(p["databricks-completions"]["baseUrl"], "https://openrouter.ai/api/v1")
+        url = "https://gateway.example/custom/api/v1"
+        result = _build_models_json("tok", {"openai": url}, "gpt-5.4")
+        self.assertEqual(result["providers"]["triune-completions"]["baseUrl"], url)
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-ba718d7568dcd6"
     )
     def test_generic_openai_providers_include_auth_header(self):
-        # Generic (non-Databricks) OpenAI-compatible gateways expect
-        # ``Authorization: Bearer <token>``.  The "databricks" and
-        # "databricks-completions" provider entries must carry
-        # ``authHeader: True`` so Pi sends that header rather than the
-        # Databricks-native auth scheme which the gateway does not recognise
-        # (resulting in a 401 "Missing Authentication header").
-        result = _build_models_json(
-            "https://host.example.com",
-            "tok",
-            {"openai": "https://openrouter.ai/api/v1"},
-        )
-        p = result["providers"]
-        self.assertTrue(p["databricks"].get("authHeader"), "databricks entry missing authHeader")
-        self.assertTrue(
-            p["databricks-completions"].get("authHeader"),
-            "databricks-completions entry missing authHeader",
-        )
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-1fef7d399fb59b"
-    )
-    def test_databricks_native_providers_omit_auth_header(self):
-        # On the Databricks-native path (no openai base_url), the "databricks"
-        # and "databricks-completions" entries must NOT carry ``authHeader``
-        # (the workspace endpoint uses a different auth scheme).
-        result = _build_models_json("https://host.example.com", "tok")
-        p = result["providers"]
-        self.assertNotIn("authHeader", p["databricks"])
-        self.assertNotIn("authHeader", p["databricks-completions"])
+        for wire in ("chat", "responses"):
+            result = _build_models_json("tok", {"openai": "https://gw.example/v1"}, "m", wire)
+            (provider,) = result["providers"].values()
+            self.assertTrue(provider["authHeader"])
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-cca8ce9fe62dac"
     )
     def test_generic_openai_model_uses_configured_responses_wire(self):
         result = _build_models_json(
-            "https://unused.example.com",
             "tok",
             {"openai": "https://gateway.example.com/v1"},
             model="vendor/model-next",
             openai_wire_api="responses",
         )
 
-        responses = result["providers"]["databricks-openai"]
+        responses = result["providers"]["triune-openai"]
         self.assertEqual(responses["baseUrl"], "https://gateway.example.com/v1")
         self.assertIn("vendor/model-next", [entry["id"] for entry in responses["models"]])
-
-    @unittest.skipUnless(
-        os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-53420cfe82ba4a"
-    )
-    def test_dedicated_gateway_uses_catalog_wire_and_workspace_chat_url(self):
-        result = _build_models_json(
-            "https://workspace.cloud.databricks.com",
-            "tok",
-            {
-                "openai": "https://123.ai-gateway.cloud.databricks.com/codex/v1",
-            },
-            model="databricks-gpt-next",
-            model_wire_apis={
-                "databricks-gpt-next": frozenset({ModelWireAPI.OPENAI_CHAT}),
-            },
-            openai_wire_api="responses",
-        )
-
-        chat = result["providers"]["databricks"]
-        self.assertEqual(
-            chat["baseUrl"],
-            "https://workspace.cloud.databricks.com/serving-endpoints",
-        )
-        self.assertIn("databricks-gpt-next", [entry["id"] for entry in chat["models"]])
-        self.assertEqual(
-            result["providers"]["databricks-openai"]["baseUrl"],
-            "https://123.ai-gateway.cloud.databricks.com/codex/v1",
-        )
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-dedfff4bc7e8a8"
     )
     def test_api_key_set(self):
-        result = _build_models_json("https://host.example.com", "mytoken")
+        result = _build_models_json("mytoken", {"openai": "https://gw.example/v1"}, "m")
         for prov in result["providers"].values():
             self.assertEqual(prov["apiKey"], "mytoken")
 
@@ -807,8 +619,8 @@ class TestBuildModelsJson(unittest.TestCase):
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-fd367973e8aaaf"
     )
     def test_gpt_provider_uses_completions_api(self):
-        result = _build_models_json("https://h", "t")
-        self.assertEqual(result["providers"]["databricks"]["api"], "openai-completions")
+        result = _build_models_json("t", {"openai": "https://gw.example/v1"}, "gpt-5.4")
+        self.assertEqual(result["providers"]["triune-completions"]["api"], "openai-completions")
 
 
 # ---------------------------------------------------------------------------
@@ -820,80 +632,31 @@ class TestBuildModelsJson(unittest.TestCase):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-69747e3a67de88"
 )
 def test_anthropic_only_family_routes_non_claude_model_to_anthropic_surface():
-    # A provider configuring only an anthropic family (a vendor whose
-    # anthropic-wire endpoint also fronts non-Claude-named models, e.g.
-    # moonshot serving kimi at /anthropic) must route a non-claude model to
-    # that configured surface. Routing by name token instead sent the model
-    # to the completions provider against a fabricated /serving-endpoints
-    # path that only exists on a Databricks workspace, so the vendor
-    # answered 404 url.not_found.
     result = _build_models_json(
-        "https://api.moonshot.ai",
         "tok",
         {"claude": "https://api.moonshot.ai/anthropic"},
         model="kimi-k2.7-code",
     )
     p = result["providers"]
-    anthropic_ids = [e.get("id") for e in p["databricks-anthropic"]["models"]]
+    anthropic_ids = [e.get("id") for e in p["triune"]["models"]]
     assert "kimi-k2.7-code" in anthropic_ids
-    assert p["databricks-anthropic"]["baseUrl"] == "https://api.moonshot.ai/anthropic"
-    for name, provider in p.items():
-        if name != "databricks-anthropic":
-            ids = [e.get("id") for e in provider.get("models", [])]
-            assert "kimi-k2.7-code" not in ids, name
+    assert p["triune"]["baseUrl"] == "https://api.moonshot.ai/anthropic"
+    assert list(p) == ["triune"]
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6001c033acf799"
 )
 def test_openai_only_family_routes_claude_named_model_to_openai_surface():
-    # Symmetric: a provider configuring only an openai family that serves a
-    # Claude-named id (a LiteLLM-style passthrough) must keep that model on
-    # the configured openai surface. The name heuristic sent it to the
-    # anthropic provider against a fabricated /serving-endpoints/anthropic
-    # path. Configured families win over name tokens in both directions.
     result = _build_models_json(
-        "https://gw.example.com",
         "tok",
         {"openai": "https://gw.example.com/v1"},
         model="claude-k2.7",
     )
     p = result["providers"]
-    completions_ids = [e.get("id") for e in p["databricks-completions"]["models"]]
+    completions_ids = [e.get("id") for e in p["triune-completions"]["models"]]
     assert "claude-k2.7" in completions_ids
-    anthropic_ids = [e.get("id") for e in p["databricks-anthropic"]["models"]]
-    assert "claude-k2.7" not in anthropic_ids
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-d88965e2cb7384"
-)
-def test_databricks_claude_only_gateway_keeps_gpt_on_responses_surface():
-    # The cli-config Databricks path serializes only the gateway's Anthropic
-    # surface (workflow._apply_cli_config_databricks_to_pi), yet the same
-    # workspace serves GPT on the derived /ai-gateway/codex/v1 Responses
-    # surface. One *serialized* family is not one *served* surface there, so
-    # a lone Databricks URL must not pin an explicit GPT override onto the
-    # Anthropic Messages endpoint.
-    result = _build_models_json(
-        "https://ws.cloud.databricks.com",
-        "tok",
-        {"claude": "https://ws.cloud.databricks.com/ai-gateway/anthropic"},
-        model="databricks-gpt-5-5",
-    )
-    p = result["providers"]
-    responses_ids = [e.get("id") for e in p["databricks-openai"]["models"]]
-    assert "databricks-gpt-5-5" in responses_ids
-    assert (
-        p["databricks-openai"]["baseUrl"] == "https://ws.cloud.databricks.com/ai-gateway/codex/v1"
-    )
-    anthropic_ids = [e.get("id") for e in p["databricks-anthropic"]["models"]]
-    assert "databricks-gpt-5-5" not in anthropic_ids
-    # Claude keeps the configured gateway surface.
-    assert (
-        p["databricks-anthropic"]["baseUrl"]
-        == "https://ws.cloud.databricks.com/ai-gateway/anthropic"
-    )
+    assert "triune" not in p
 
 
 @pytest.mark.parametrize(
@@ -907,11 +670,6 @@ def test_databricks_claude_only_gateway_keeps_gpt_on_responses_surface():
         ({"claude": ""}, None),
         ({}, None),
         (None, None),
-        # A lone Databricks gateway URL never pins: workspace-hosted path form
-        # and dedicated ai-gateway host form.
-        ({"claude": "https://ws.cloud.databricks.com/ai-gateway/anthropic"}, None),
-        ({"openai": "https://ws.cloud.databricks.com/ai-gateway/codex/v1"}, None),
-        ({"claude": "https://ws.ai-gateway.cloud.databricks.com/anthropic"}, None),
     ],
 )
 def test_only_configured_family_pins_generic_vendors_only(base_urls, expected):
@@ -925,17 +683,10 @@ def test_only_configured_family_pins_generic_vendors_only(base_urls, expected):
         (
             {"claude": "https://api.moonshot.ai/anthropic"},
             "kimi-k2.7-code",
-            "databricks-anthropic",
+            "triune",
         ),
         # Generic openai-only passthrough serving a Claude-named id.
-        ({"openai": "https://gw.example.com/v1"}, "claude-k2.7", "databricks-completions"),
-        # Databricks cli-config shape: lone claude URL, explicit GPT override
-        # stays on the Responses surface.
-        (
-            {"claude": "https://ws.cloud.databricks.com/ai-gateway/anthropic"},
-            "databricks-gpt-5-5",
-            "databricks-openai",
-        ),
+        ({"openai": "https://gw.example.com/v1"}, "claude-k2.7", "triune-completions"),
     ],
 )
 def test_ensure_rpc_launch_selector_matches_registration(base_urls, model, expected_provider):
@@ -946,11 +697,7 @@ def test_ensure_rpc_launch_selector_matches_registration(base_urls, model, expec
     ``_PiRpcSession.start`` names the same provider ``_build_models_json``
     registered the model under, so the two decision points cannot drift.
     """
-    lone_url = next(iter(base_urls.values()))
-    parsed = urlparse(lone_url)
-    host = f"{parsed.scheme}://{parsed.netloc}"
-
-    registered = _build_models_json(host, "tok", base_urls, model=model)["providers"]
+    registered = _build_models_json("tok", base_urls, model=model)["providers"]
     assert model in [e.get("id") for e in registered[expected_provider]["models"]]
     for name, provider in registered.items():
         if name != expected_provider:
@@ -962,7 +709,6 @@ def test_ensure_rpc_launch_selector_matches_registration(base_urls, model, expec
     ):
         executor = PiExecutor(
             gateway=True,
-            gateway_host=host,
             base_urls_override=base_urls,
             gateway_auth_command="printf tok",
         )
@@ -975,7 +721,6 @@ def test_ensure_rpc_launch_selector_matches_registration(base_urls, model, expec
     async def _test():
         with (
             patch.object(_PiRpcSession, "start", fake_start),
-            patch.object(executor, "_load_gateway_model_wire_apis", AsyncMock(return_value={})),
             patch.object(
                 executor,
                 "_build_env_and_dir",
@@ -1825,74 +1570,51 @@ class TestPiExecutorConstructor(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-3b996bedfeac19"
     )
-    def test_constructor_databricks_with_env(self):
-        with (
-            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch(
-                "triune.inner.pi_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-            ),
-        ):
-            executor = PiExecutor(gateway=True)
-            _run(executor._get_gateway_token())
-        self.assertTrue(executor._gateway)
-        self.assertEqual(executor._databricks_host, "https://h.example.com")
-        self.assertEqual(executor._databricks_token, "tok")
+    def test_constructor_gateway_requires_endpoint(self):
+        with self.assertRaisesRegex(OSError, "endpoint"):
+            PiExecutor(pi_path="/usr/bin/pi", gateway=True, gateway_auth_command="printf t")
 
-    def test_constructor_databricks_with_host_override_requires_auth_command(self):
-        with (
-            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch("triune.inner.pi_executor._read_databrickscfg") as read_cfg,
-        ):
-            with self.assertRaisesRegex(OSError, "requires a gateway auth command"):
-                PiExecutor(
-                    gateway=True,
-                    databricks_profile="missing-profile",
-                    gateway_host="https://example.databricks.com/",
-                )
-
-        read_cfg.assert_not_called()
-
-    def test_constructor_databricks_with_auth_command(self):
-        with (
-            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch("triune.inner.pi_executor._read_databrickscfg") as read_cfg,
-            patch(
-                "triune.inner.pi_executor._fetch_shell_command_token",
-                return_value="command-token",
-            ) as fetch_command_token,
-        ):
-            executor = PiExecutor(
+    def test_constructor_gateway_requires_auth_command(self):
+        with self.assertRaisesRegex(OSError, "auth command"):
+            PiExecutor(
+                pi_path="/usr/bin/pi",
                 gateway=True,
-                databricks_profile="missing-profile",
-                gateway_host="https://example.databricks.com/",
-                base_urls_override={
-                    "claude": "https://example.databricks.com/ai-gateway/anthropic"
-                },
-                gateway_auth_command="printf token",
+                base_urls_override={"openai": "https://gateway.example/v1"},
             )
 
-            fetch_command_token.assert_not_called()
-            _run(executor._get_gateway_token())
+    def test_gateway_refreshes_with_explicit_command(self):
+        executor = _gateway_executor()
+        with patch(
+            "triune.inner.pi_executor._fetch_shell_command_token", return_value="tok"
+        ) as mint:
+            self.assertEqual(_run(executor._get_gateway_token()), "tok")
+        mint.assert_awaited_once_with("get-token")
 
-        read_cfg.assert_not_called()
-        fetch_command_token.assert_awaited_once_with("printf token")
-        self.assertEqual(executor._databricks_host, "https://example.databricks.com")
-        self.assertEqual(executor._databricks_token, "command-token")
-        self.assertEqual(
-            executor._base_urls_override,
-            {"claude": "https://example.databricks.com/ai-gateway/anthropic"},
-        )
+    def test_gateway_static_key_never_spawns_a_helper(self):
+        from triune.inner.pi_harness import _build_pi_executor
 
-    def test_constructor_databricks_no_creds_raises(self):
+        key = "synthetic-'$key'"
+        env = {
+            "HARNESS_PI_GATEWAY": "true",
+            "HARNESS_PI_GATEWAY_BASE_URLS": '{"openai": "https://gateway.invalid/v1"}',
+            "HARNESS_PI_API_KEY": key,
+        }
         with (
-            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch.dict("os.environ", {}, clear=True),
-            patch("triune.inner.pi_executor._read_databrickscfg", return_value=None),
+            patch.dict(os.environ, env),
+            patch("triune.inner.pi_harness.resolve_harness_path", return_value="/test/pi"),
+            patch("asyncio.create_subprocess_exec") as spawn,
         ):
-            executor = PiExecutor(gateway=True)
-            with self.assertRaisesRegex(OSError, "authentication returned no token"):
-                _run(executor._get_gateway_token())
+            executor = _build_pi_executor()
+            self.assertEqual(_run(executor._get_gateway_token()), key)
+            os.environ["HARNESS_PI_GATEWAY_AUTH_COMMAND"] = "get-token"
+            with self.assertRaises(OSError) as error:
+                _build_pi_executor()
+            self.assertNotIn(key, str(error.exception))
+            spawn.assert_not_called()
+
+    def test_constructor_gateway_no_creds_raises(self):
+        with self.assertRaises(OSError):
+            PiExecutor(pi_path="/usr/bin/pi", gateway=True)
 
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-447a29dc560f64"
@@ -2080,19 +1802,14 @@ class TestBuildEnvAndDir(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("TRIUNE_RUN_REVIEWED_TESTS") == "1", "TRIUNE-FULL-AUDIT-06543f5331b631"
     )
-    def test_databricks_creates_models_json(self):
-        with (
-            patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-            patch(
-                "triune.inner.pi_executor._read_databrickscfg",
-                return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-            ),
-        ):
-            executor = PiExecutor(gateway=True)
-            _run(executor._get_gateway_token())
+    def test_gateway_creates_models_json(self):
+        executor = _gateway_executor()
 
         config = executor._build_env_and_dir(
-            [], 12345, "bridge-token", _build_models_json("https://h.example.com", "tok")
+            [],
+            12345,
+            "bridge-token",
+            _build_models_json("tok", {"openai": "https://gw.example/v1"}, "m"),
         )
         try:
             self.assertIn("PI_CODING_AGENT_DIR", config.env)
@@ -2163,18 +1880,13 @@ def test_gateway_seeds_managed_settings_from_global_agent(
         "triune.inner.pi_settings.DEFAULT_PI_AGENT_DIR",
         global_agent,
     )
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-    ):
-        executor = PiExecutor(gateway=True)
-        _run(executor._get_gateway_token())
+    executor = _gateway_executor()
 
     config = executor._build_env_and_dir(
-        [], 12345, "bridge-token", _build_models_json("https://h.example.com", "tok")
+        [],
+        12345,
+        "bridge-token",
+        _build_models_json("tok", {"openai": "https://gw.example/v1"}, "m"),
     )
     try:
         managed_dir = Path(config.env["PI_CODING_AGENT_DIR"])
@@ -2297,9 +2009,17 @@ def test_pi_tools_arg_skips_unnamed_entries() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("credential_source", ["command", "profile"])
+def _gateway_executor() -> PiExecutor:
+    return PiExecutor(
+        pi_path="/usr/bin/pi",
+        gateway=True,
+        base_urls_override={"openai": "https://gw.example/v1"},
+        gateway_auth_command="get-token",
+    )
+
+
 async def test_gateway_refresh_reuses_process_and_fails_closed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, credential_source: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from triune.inner import pi_executor
 
@@ -2316,15 +2036,6 @@ async def test_gateway_refresh_reuses_process_and_fails_closed(
         return current_token
 
     monkeypatch.setattr(pi_executor, "_fetch_shell_command_token", fetch_token)
-    monkeypatch.setattr(
-        pi_executor,
-        "_read_databrickscfg",
-        lambda _: (
-            DatabricksCredentials(host="https://example.test", token=current_token)
-            if current_token
-            else None
-        ),
-    )
 
     async def start(rpc, *args, **kwargs):
         rpc.process = _FakeProcess()
@@ -2334,11 +2045,10 @@ async def test_gateway_refresh_reuses_process_and_fails_closed(
         pi_path="/usr/bin/pi",
         gateway=True,
         model="mock-model",
-        gateway_host="https://example.test" if credential_source == "command" else None,
-        gateway_auth_command="get-token" if credential_source == "command" else None,
+        base_urls_override={"openai": "https://example.test/v1"},
+        gateway_auth_command="get-token",
         gateway_auth_refresh_interval_ms="0",
     )
-    monkeypatch.setattr(executor, "_load_gateway_model_wire_apis", AsyncMock(return_value={}))
     try:
         events = [e async for e in executor.run_turn([], [], "")]
         assert not [e for e in events if isinstance(e, ExecutorError)]
@@ -2388,7 +2098,7 @@ async def test_gateway_cache_honors_ttl_and_serializes_refresh(monkeypatch, inte
     executor = PiExecutor(
         pi_path="/usr/bin/pi",
         gateway=True,
-        gateway_host="https://example.test",
+        base_urls_override={"openai": "https://example.test/v1"},
         gateway_auth_command="get-token",
         gateway_auth_refresh_interval_ms=interval,
     )
@@ -2449,7 +2159,7 @@ async def test_gateway_bridge_authenticates_and_cancels_helper_on_shutdown(tmp_p
     executor = PiExecutor(
         pi_path="/usr/bin/pi",
         gateway=True,
-        gateway_host="https://example.test",
+        base_urls_override={"openai": "https://example.test/v1"},
         gateway_auth_command=f"echo $$ > {shlex.quote(str(pid_file))}; sleep 30 & wait",
     )
     assert not pid_file.exists(), "construction must not run a blocking auth helper"
@@ -2479,37 +2189,6 @@ async def test_gateway_bridge_authenticates_and_cancels_helper_on_shutdown(tmp_p
     assert not server._clients
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
-
-
-async def test_gateway_profile_timeout_does_not_publish_a_late_result(monkeypatch):
-    import threading
-
-    from triune.inner import pi_executor
-
-    release = threading.Event()
-    finished = threading.Event()
-
-    def resolve(_):
-        release.wait(timeout=2)
-        finished.set()
-        return DatabricksCredentials(host="https://example.test", token="late-token")
-
-    monkeypatch.setattr(pi_executor, "_read_databrickscfg", resolve)
-    monkeypatch.setattr(pi_executor, "_GATEWAY_BRIDGE_TIMEOUT_S", 0.05)
-    executor = PiExecutor(pi_path="/usr/bin/pi", gateway=True, model="mock-model")
-    try:
-        events = [e async for e in executor.run_turn([], [], "")]
-        assert [e.message for e in events if isinstance(e, ExecutorError)] == [
-            "Pi gateway credential refresh timed out"
-        ]
-        assert not executor._session_states
-        assert executor._databricks_token == ""
-    finally:
-        release.set()
-        await executor.close()
-    assert await asyncio.to_thread(finished.wait, timeout=1)
-    assert executor._databricks_token == ""
-    assert executor._gateway_refresh_after == 0
 
 
 class TestRunTurn(unittest.TestCase):
@@ -4244,11 +3923,10 @@ def test_pi_subprocess_receives_bundle_resources_from_session_workspace(
         )
 
     async def _drive() -> None:
-        with patch.object(executor, "_load_gateway_model_wire_apis", AsyncMock(return_value={})):
-            try:
-                await executor._ensure_rpc("session", "You are the bundle agent.", "gpt-4o", [])
-            finally:
-                await executor.close()
+        try:
+            await executor._ensure_rpc("session", "You are the bundle agent.", "gpt-4o", [])
+        finally:
+            await executor.close()
 
     _run(_drive())
 
@@ -4272,479 +3950,46 @@ def test_pi_subprocess_receives_bundle_resources_from_session_workspace(
         assert prompt_values == [composed, ""]
 
 
-# ---------------------------------------------------------------------------
-# Databricks gateway default-model + models.json parity tests — the pi
-# mirror of the claude-sdk default plumbing. The ucode-cached
-# path gets its default from the producer (workflow.py); these cover the
-# executor's own profile-derived path and the models.json invariants.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-91ae06c8d214e4"
-)
-def test_profile_gateway_resolves_databricks_default_model() -> None:
-    """
-    On the profile-derived gateway path (no gateway host / base URL — the
-    producer's ucode lookup early-returned), a missing model resolves to
-    the shared Databricks default instead of ``None``.
-
-    Failure means pi falls back to its own host default — an
-    Anthropic-direct id the Databricks Unity Gateway rejects, surfacing as a
-    model error on the agent's first turn.
-
-    Live discovery is stubbed unavailable so the resolver drops to the bundled
-    catalog (its documented last resort); the discovery-first path is covered
-    by ``test_profile_gateway_uses_discovered_model``.
-    """
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-    ):
-        executor = PiExecutor(gateway=True)
-    with patch(
-        "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-        side_effect=RuntimeError("live listing unavailable"),
-    ):
-        assert _run(executor._resolve_model(ExecutorConfig(model=None))) == (
-            "catalog-databricks-claude-default"
-        )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-137d1582c0c8dd"
-)
-def test_profile_gateway_uses_discovered_model() -> None:
-    """Unset model resolves to the workspace's live Claude model, not the catalog.
-
-    ``_resolve_model`` prefers the live Unity Catalog listing (via the shared
-    claude-sdk resolver, walking ``opus > sonnet > haiku > fable``) over the
-    bundled ``databricks-*`` catalog default.
-    """
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-    ):
-        executor = PiExecutor(gateway=True)
-    with (
-        patch(
-            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-            return_value=SimpleNamespace(host="https://h.example.com", token="tok"),
-        ),
-        patch(
-            "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-            return_value=SimpleNamespace(families={"opus": "system.ai.claude-opus-5"}),
-        ),
-    ):
-        resolved = _run(executor._resolve_model(ExecutorConfig(model=None)))
-    assert resolved == "system.ai.claude-opus-5"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-1e0eaf0530a096"
-)
-def test_catalog_default_is_registered_in_models_json() -> None:
-    """Pi registers a catalog-selected gateway default before launch."""
-    catalog_default = "databricks-claude-catalog-default"
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-        # Live discovery unavailable → the bundled catalog default is used.
-        patch(
-            "triune.models.databricks_model_discovery.discover_databricks_claude_catalog",
-            side_effect=RuntimeError("live listing unavailable"),
-        ),
-        patch(
-            "triune.models.model_catalog.resolve_catalog_model",
-            return_value=SimpleNamespace(model_id=catalog_default),
-        ),
-    ):
-        executor = PiExecutor(gateway=True)
-        resolved = _run(executor._resolve_model(ExecutorConfig(model=None)))
-
-    models = _build_models_json("https://h.example.com", "tok", model=resolved)
-    anthropic_ids = {
-        entry["id"] for entry in models["providers"]["databricks-anthropic"]["models"]
-    }
-
-    assert resolved == catalog_default
-    assert catalog_default in anthropic_ids
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a1a7e306997a8"
-)
-def test_profile_gateway_default_does_not_clobber_explicit_model() -> None:
-    """
-    The profile-path default only fills a gap — an explicit constructor
-    model (``HARNESS_PI_MODEL``) is used as-is.
-
-    Failure means the fallback overrides a model the spec or ucode
-    state pinned deliberately.
-    """
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-    ):
-        executor = PiExecutor(gateway=True, model="databricks-gpt-5-4")
-    assert _run(executor._resolve_model(ExecutorConfig(model=None))) == "databricks-gpt-5-4"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b6048f778e8e00"
-)
-def test_gateway_wire_catalog_fetches_once_and_indexes_aliases() -> None:
-    """Pi reuses UC availability and enriches aliases with MLflow limits."""
-    lookup_threads = []
-    vendor_model = ModelInfo(
-        name="gpt-next",
-        provider="openai",
-        supports_reasoning=True,
-        max_input_tokens=400_000,
-        max_output_tokens=128_000,
-    )
-
-    def vendor_models(provider):
-        lookup_threads.append(threading.get_ident())
-        return [vendor_model] if provider == "openai" else []
-
-    responses = frozenset({ModelWireAPI.OPENAI_RESPONSES})
-    entries = (
-        ModelEntry(
-            id="system.ai.gpt-next",
-            family="openai",
-            metadata=ModelMetadata(wire_apis=responses),
-        ),
-    )
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-        patch(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            return_value=entries,
-        ) as fetch,
-        patch(
-            "triune.models.model_catalog.catalog_model_entries",
-            return_value=(),
-        ) as enrich,
-        patch(
-            "triune.onboarding.providers.get_models",
-            side_effect=vendor_models,
-        ),
-    ):
-        executor = PiExecutor(gateway=True)
-        first = _run(executor._load_gateway_model_wire_apis())
-        second = _run(executor._load_gateway_model_wire_apis())
-
-    assert lookup_threads and threading.get_ident() not in lookup_threads
-    assert first["databricks-gpt-next"] == responses
-    assert second is first
-    assert executor._gateway_model_entries is not None
-    assert executor._gateway_model_entries[0].metadata.context_window == 400_000
-    assert executor._gateway_model_entries[0].metadata.max_output_tokens == 128_000
-    assert executor._gateway_model_entries[0].metadata.supports(ModelCapability.REASONING) is True
-    fetch.assert_called_once_with("https://h.example.com", "tok")
-    enrich.assert_called_once_with("databricks")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-23cb12a601dae7"
-)
-def test_gateway_wire_catalog_failure_is_cached() -> None:
-    """A catalog outage does not delay every later Pi subprocess startup."""
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-        patch(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            side_effect=OSError("offline"),
-        ) as fetch,
-    ):
-        executor = PiExecutor(gateway=True)
-        assert _run(executor._load_gateway_model_wire_apis()) == {}
-        assert _run(executor._load_gateway_model_wire_apis()) == {}
-
-    fetch.assert_called_once_with("https://h.example.com", "tok")
-
-
-@pytest.mark.parametrize("failure_stage", ["catalog", "vendor_fallback"])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7526962cec52c7"
-)
-def test_gateway_catalog_keeps_live_models_when_mlflow_enrichment_fails(failure_stage) -> None:
-    """MLflow downtime does not erase workspace-discovered picker models."""
-    entries = (
-        ModelEntry(
-            id="system.ai.gpt-live",
-            family="openai",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.OPENAI_RESPONSES})),
-        ),
-    )
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._read_databrickscfg",
-            return_value=DatabricksCredentials(host="https://h.example.com", token="tok"),
-        ),
-        patch(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            return_value=entries,
-        ),
-        patch(
-            "triune.models.model_catalog.catalog_model_entries",
-            return_value=(),
-            side_effect=OSError("offline") if failure_stage == "catalog" else None,
-        ),
-        patch(
-            "triune.onboarding.providers.find_catalog_models",
-            side_effect=AttributeError("malformed catalog capabilities"),
-        ) as lookup,
-    ):
-        executor = PiExecutor(gateway=True)
-        wire_catalog = _run(executor._load_gateway_model_wire_apis())
-        assert _run(executor._load_gateway_model_wire_apis()) is wire_catalog
-
-    assert wire_catalog["system.ai.gpt-live"] == frozenset({ModelWireAPI.OPENAI_RESPONSES})
-    assert executor._gateway_model_entries == entries
-
-    if failure_stage == "vendor_fallback":
-        lookup.assert_called_once_with("system.ai.gpt-live")
-
-
-def test_dedicated_gateway_fetches_wire_catalog_from_workspace_host() -> None:
-    """Dedicated gateway hosts resolve their workspace before UC discovery."""
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._fetch_shell_command_token",
-            return_value="gateway-token",
-        ),
-        patch(
-            "triune.harnesses.pi_native.credentials.resolve_databricks_workspace",
-            return_value=SimpleNamespace(host="https://workspace.cloud.databricks.com"),
-        ),
-        patch(
-            "triune.models.model_catalog.fetch_databricks_model_service_entries",
-            return_value=(),
-        ) as fetch,
-        patch("triune.models.model_catalog.catalog_model_entries", return_value=()),
-    ):
-        executor = PiExecutor(
-            gateway=True,
-            gateway_host="https://123.ai-gateway.cloud.databricks.com",
-            base_urls_override={"claude": "https://123.ai-gateway.cloud.databricks.com/anthropic"},
-            gateway_auth_command="printf token",
-        )
-        _run(executor._load_gateway_model_wire_apis())
-
-    fetch.assert_called_once_with(
-        "https://workspace.cloud.databricks.com",
-        "gateway-token",
-    )
-
-
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c70b1ff97155b1"
 )
-def test_generic_anthropic_gateway_skips_databricks_wire_catalog() -> None:
-    """A generic provider must not receive Databricks workspace API requests."""
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._fetch_shell_command_token",
-            return_value="provider-key",
-        ),
-        patch("triune.models.model_catalog.fetch_databricks_model_service_entries") as fetch,
-    ):
-        executor = PiExecutor(
-            gateway=True,
-            gateway_host="https://anthropic.example.com",
-            base_urls_override={"claude": "https://anthropic.example.com/v1"},
-            gateway_auth_command="printf token",
-        )
-        assert _run(executor._load_gateway_model_wire_apis()) == {}
-
-    fetch.assert_not_called()
+def test_generic_anthropic_gateway_uses_only_explicit_endpoint() -> None:
+    url = "https://gateway.example/messages"
+    result = _build_models_json("tok", {"claude": url}, "claude-opus-4-7")
+    provider = result["providers"]["triune"]
+    assert provider["baseUrl"] == url
+    assert provider["models"][0]["compat"]["forceAdaptiveThinking"] is True
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b702e15e94c41c"
 )
-def test_ucode_gateway_host_path_does_not_inject_default_model() -> None:
-    """
-    On the ucode-cached gateway path (gateway host + auth command supplied
-    by the producer) the executor must NOT invent a model: the producer
-    already applied the default via ``UcodeHarnessConfig`` — mirrors
-    claude-sdk's gating, so the two layers can't fight over precedence.
-
-    Failure (a non-None resolve here) means the executor would mask
-    producer-side model resolution bugs instead of failing visibly.
-    """
-    with (
-        patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"),
-        patch(
-            "triune.inner.pi_executor._fetch_shell_command_token",
-            return_value="command-token",
-        ),
-    ):
-        executor = PiExecutor(
-            gateway=True,
-            gateway_host="https://example.databricks.com",
-            gateway_auth_command="printf token",
-        )
-    assert _run(executor._resolve_model(ExecutorConfig(model=None))) is None
+def test_gateway_requires_a_resolved_model() -> None:
+    with pytest.raises(ValueError, match="explicit model"):
+        _run(_gateway_executor()._resolve_model(ExecutorConfig(model=None)))
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eed7d860cf410b"
 )
 def test_non_gateway_path_does_not_inject_default_model() -> None:
-    """
-    Off the gateway entirely (direct Anthropic / pi-native auth), a missing
-    model stays ``None`` so pi picks its own default — a ``databricks-*``
-    id would not resolve outside the gateway's models.json.
-    """
     with patch("triune.inner.pi_executor._find_pi_cli", return_value="/usr/bin/pi"):
         executor = PiExecutor()
     assert _run(executor._resolve_model(ExecutorConfig(model=None))) is None
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2f86a30b215a11"
-)
-def test_models_json_lists_only_live_gateway_models() -> None:
-    """Pi's picker mirrors live workspace models and their wire surfaces."""
-    catalog_models = (
-        ModelEntry(
-            id="system.ai.claude-catalog",
-            family="claude",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.ANTHROPIC_MESSAGES})),
-        ),
-        ModelEntry(
-            id="databricks-gpt-chat-catalog",
-            family="openai",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.OPENAI_CHAT})),
-        ),
-        ModelEntry(
-            id="system.ai.gpt-responses-catalog",
-            family="openai",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.OPENAI_RESPONSES})),
-        ),
-        ModelEntry(
-            id="system.ai.llama-catalog",
-            family="other",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.OPENAI_CHAT})),
-        ),
-    )
-    models = _build_models_json(
-        "https://host.example.com",
-        "tok",
-        catalog_models=catalog_models,
-    )
-    providers = models["providers"]
-    anthropic_ids = [m["id"] for m in providers["databricks-anthropic"]["models"]]
-    assert anthropic_ids == ["system.ai.claude-catalog"]
-    openai_completions_ids = [m["id"] for m in providers["databricks"]["models"]]
-    assert openai_completions_ids == ["databricks-gpt-chat-catalog"]
-    openai_responses_ids = [m["id"] for m in providers["databricks-openai"]["models"]]
-    assert openai_responses_ids == ["system.ai.gpt-responses-catalog"]
-    assert [m["id"] for m in providers["databricks-mlflow"]["models"]] == [
-        "system.ai.llama-catalog"
-    ]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9368340a843d34"
-)
-def test_models_json_attributes_only_unity_gateway_providers() -> None:
-    """Providers on ``/ai-gateway/`` paths name Pi and Triune; serving endpoints don't."""
-    providers = _build_models_json("https://dbc-1.cloud.databricks.com", "tok")["providers"]
-
-    attributed = {name for name, provider in providers.items() if "headers" in provider}
-    assert attributed == {"databricks-openai", "databricks-mlflow"}
-    assert providers["databricks-openai"]["headers"] == {
-        "Databricks-Custom-Coding-Agent": "pi",
-        "Databricks-Custom-Client-Surfaces": "triune",
-    }
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c4e58250bf6901"
-)
-def test_models_json_unknown_gpt_metadata_fails_toward_responses() -> None:
-    """An offline catalog never sends a newly released GPT to Chat by guess."""
-    models = _build_models_json(
-        "https://host.example.com",
-        "tok",
-        model="databricks-gpt-uncatalogued",
-    )
-
-    assert models["providers"]["databricks"]["models"] == []
-    assert [model["id"] for model in models["providers"]["databricks-openai"]["models"]] == [
-        "databricks-gpt-uncatalogued",
-    ]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4484b106009c2e"
-)
-def test_databricks_wire_catalog_indexes_system_and_endpoint_aliases() -> None:
-    """UC system ids supply wire metadata for serving-endpoint aliases."""
-    wire_apis = frozenset({ModelWireAPI.OPENAI_RESPONSES})
-    catalog = _databricks_model_wire_catalog(
-        [
-            ModelEntry(
-                id="system.ai.gpt-next",
-                family="openai",
-                metadata=ModelMetadata(wire_apis=wire_apis),
-            )
-        ]
-    )
-
-    assert catalog["system.ai.gpt-next"] == wire_apis
-    assert catalog["databricks-gpt-next"] == wire_apis
-
-
-@pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3364b3b796bca3"
 )
 def test_models_json_uses_catalog_token_limits() -> None:
-    """MLflow-enriched token limits are rendered into Pi's schema."""
-    catalog_model = ModelEntry(
-        id="databricks-gpt-catalog",
-        family="openai",
-        metadata=ModelMetadata(
-            context_window=400_000,
-            max_output_tokens=128_000,
-            wire_apis=frozenset({ModelWireAPI.OPENAI_RESPONSES}),
-        ),
+    row = SimpleNamespace(
+        max_input_tokens=400_000, max_output_tokens=128_000, supports_reasoning=True
     )
-    models = _build_models_json(
-        "https://host.example.com",
-        "tok",
-        catalog_models=(catalog_model,),
-    )
-    by_id = {m["id"]: m for m in models["providers"]["databricks-openai"]["models"]}
-    assert by_id["databricks-gpt-catalog"]["contextWindow"] == 400_000
-    assert by_id["databricks-gpt-catalog"]["maxTokens"] == 128_000
+    with patch("triune.onboarding.providers.find_catalog_models", return_value=[row]):
+        models = _build_models_json("tok", {"openai": "https://gw.example/v1"}, "custom")
+    (model,) = models["providers"]["triune-completions"]["models"]
+    assert model["contextWindow"] == 400_000
+    assert model["maxTokens"] == 128_000
 
 
 if __name__ == "__main__":
@@ -4759,97 +4004,22 @@ if __name__ == "__main__":
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6b327d8267a2f7"
 )
 def test_build_models_json_registers_unknown_model_with_routed_provider() -> None:
-    """A model outside the static Databricks lists is registered so Pi resolves it.
-
-    Reproduces the OpenRouter failure: ``moonshotai/kimi-k2.6`` routes to
-    the ``databricks-completions`` catch-all, whose static model list is
-    empty — without registration Pi rejects the
-    ``databricks-completions/moonshotai/kimi-k2.6`` selector with
-    "Model not found" before the first turn. A regression that drops the
-    registration brings that startup failure back for every non-Databricks
-    gateway model.
-    """
     result = _build_models_json(
-        "https://unused.example.com",
         "or-key",
         {"openai": "https://openrouter.ai/api/v1"},
         model="moonshotai/kimi-k2.6",
     )
-    completions = result["providers"]["databricks-completions"]
+    completions = result["providers"]["triune-completions"]
     # The run model is registered (so Pi resolves it) under the provider
     # _pi_provider_for_model routes it to, advertising image input so Pi
     # doesn't strip attached images (#515).
     entry = next((e for e in completions["models"] if e["id"] == "moonshotai/kimi-k2.6"), None)
-    # Non-Databricks kimi on OpenRouter uses completions path (no reasoning flag needed).
     assert entry == {"id": "moonshotai/kimi-k2.6", "input": ["text", "image"]}
     # …and that provider points at the generic gateway with the
     # Chat-Completions dialect OpenRouter speaks.
     assert completions["baseUrl"] == "https://openrouter.ai/api/v1"
     assert completions["api"] == "openai-completions"
-    # The other providers don't pick up the foreign id.
-    assert all(
-        m.get("id") != "moonshotai/kimi-k2.6"
-        for name in ("databricks", "databricks-anthropic")
-        for m in result["providers"][name]["models"]
-    )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-761d709edeacf3"
-)
-def test_build_models_json_known_catalog_model_not_duplicated() -> None:
-    """The selected model is not appended when live discovery listed it."""
-    model_id = "databricks-claude-catalog"
-    catalog_models = (
-        ModelEntry(
-            id=model_id,
-            family="claude",
-            metadata=ModelMetadata(wire_apis=frozenset({ModelWireAPI.ANTHROPIC_MESSAGES})),
-        ),
-    )
-    result = _build_models_json(
-        "https://host.example.com",
-        "tok",
-        model=model_id,
-        catalog_models=catalog_models,
-    )
-    anthropic_ids = [m["id"] for m in result["providers"]["databricks-anthropic"]["models"]]
-    assert anthropic_ids.count(model_id) == 1
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5bbdbf833502a9"
-)
-def test_build_models_json_registers_selected_catalog_alias_once() -> None:
-    """An equivalent live alias is rewritten to the exact launch selector."""
-    selected_model = "databricks-claude-catalog"
-    catalog_models = (
-        ModelEntry(
-            id="system.ai.claude-catalog",
-            family="claude",
-            metadata=ModelMetadata(
-                context_window=200_000,
-                wire_apis=frozenset({ModelWireAPI.ANTHROPIC_MESSAGES}),
-            ),
-        ),
-    )
-
-    result = _build_models_json(
-        "https://host.example.com",
-        "tok",
-        model=selected_model,
-        catalog_models=catalog_models,
-    )
-
-    anthropic_models = result["providers"]["databricks-anthropic"]["models"]
-    assert anthropic_models == [
-        {
-            "id": selected_model,
-            "input": ["text", "image"],
-            "contextWindow": 200_000,
-            "reasoning": True,
-        }
-    ]
+    assert list(result["providers"]) == ["triune-completions"]
 
 
 @pytest.mark.skipif(
@@ -4857,9 +4027,10 @@ def test_build_models_json_registers_selected_catalog_alias_once() -> None:
 )
 def test_build_models_json_does_not_leak_selected_model_between_builds() -> None:
     """A selected model from one build never appears in a later build."""
-    _build_models_json("https://host.example.com", "tok", model="moonshotai/kimi-k2.6")
-    fresh = _build_models_json("https://host.example.com", "tok")
-    assert fresh["providers"]["databricks-completions"]["models"] == []
+    urls = {"openai": "https://host.example/v1"}
+    _build_models_json("tok", urls, model="moonshotai/kimi-k2.6")
+    fresh = _build_models_json("tok", urls, model="other")
+    assert [row["id"] for row in fresh["providers"]["triune-completions"]["models"]] == ["other"]
 
 
 # ---------------------------------------------------------------------------
@@ -4871,7 +4042,7 @@ def test_clean_pi_env_excludes_host_secrets(monkeypatch) -> None:
     """Host/server credentials never pass the Pi env allowlist by default.
 
     The Pi spawn previously merged the full ``os.environ`` into the
-    subprocess, so server-side credentials (cloud tokens, Databricks
+    subprocess, so server-side credentials (cloud tokens,
     PATs, provider API keys) were readable inside the (sandboxed) Pi
     process.
 
@@ -4879,7 +4050,7 @@ def test_clean_pi_env_excludes_host_secrets(monkeypatch) -> None:
     """
     from triune.inner.pi_executor import _clean_pi_env
 
-    monkeypatch.setenv("DATABRICKS_TOKEN", "dapi-secret")
+    monkeypatch.setenv("PRIVATE_TOKEN", "private-secret")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setenv("FAKE_HOST_SECRET", "PWNED")
@@ -4890,7 +4061,7 @@ def test_clean_pi_env_excludes_host_secrets(monkeypatch) -> None:
 
     # None of these match an allowlist entry; any one appearing means
     # the allowlist regressed to a denylist or an environ passthrough.
-    assert "DATABRICKS_TOKEN" not in env
+    assert "PRIVATE_TOKEN" not in env
     assert "AWS_SECRET_ACCESS_KEY" not in env
     assert "ANTHROPIC_API_KEY" not in env
     assert "FAKE_HOST_SECRET" not in env
@@ -4913,14 +4084,14 @@ def test_clean_pi_env_extra_allowed_is_exact_opt_in(monkeypatch) -> None:
     from triune.inner.pi_executor import _clean_pi_env
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    monkeypatch.setenv("DATABRICKS_TOKEN", "dapi-secret")
+    monkeypatch.setenv("PRIVATE_TOKEN", "private-secret")
 
     env = _clean_pi_env(["ANTHROPIC_API_KEY"])
 
     # The opted-in key passes through with its value intact…
     assert env.get("ANTHROPIC_API_KEY") == "sk-ant-test"
     # …without widening the allowlist for anything else.
-    assert "DATABRICKS_TOKEN" not in env
+    assert "PRIVATE_TOKEN" not in env
 
 
 @pytest.mark.skipif(
@@ -5019,7 +4190,7 @@ def test_redact_argv_for_log_hides_system_prompt() -> None:
         "rpc",
         "--no-session",
         "--model",
-        "databricks/some-model",
+        "custom/some-model",
         "--append-system-prompt",
         secret,
         "--extension",
@@ -5035,7 +4206,7 @@ def test_redact_argv_for_log_hides_system_prompt() -> None:
     assert "--mode" in redacted
     assert "rpc" in redacted
     assert "--model" in redacted
-    assert "databricks/some-model" in redacted
+    assert "custom/some-model" in redacted
     assert "--extension" in redacted
     assert "/tmp/ext.js" in redacted
 
@@ -5780,7 +4951,7 @@ def test_pi_usage_model_falls_back_to_configured_model() -> None:
                 ),
                 json.dumps({"type": "agent_end", "messages": []}),
             ],
-            model="databricks-claude-sonnet-4-6",
+            model="claude-sonnet-4-6",
         )
 
         events = [
@@ -5798,7 +4969,7 @@ def test_pi_usage_model_falls_back_to_configured_model() -> None:
         assert usage is not None
         # The message had no "model" key, so the executor's configured
         # model must fill in. A wrong value means the fallback was skipped.
-        assert usage["model"] == "databricks-claude-sonnet-4-6"
+        assert usage["model"] == "claude-sonnet-4-6"
 
     _run(_test())
 
@@ -6828,48 +5999,14 @@ def test_settled_queued_continuation_stays_in_the_turn() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cdf9bbb36be8ab"
 )
 def test_build_models_json_catalog_reasoning_models_get_reasoning_flag() -> None:
-    """Catalog-reasoning GPT/Gemini entries get ``reasoning: true``; catalog False stays off."""
-    from triune.models.model_metadata import ModelCapability
-
-    reasoning = frozenset({ModelCapability.REASONING})
-    catalog_models = (
-        ModelEntry(
-            id="system.ai.gpt-6-luna",
-            family="openai",
-            metadata=ModelMetadata(
-                supported_capabilities=reasoning,
-                wire_apis=frozenset({ModelWireAPI.OPENAI_RESPONSES, ModelWireAPI.OPENAI_CHAT}),
-            ),
-        ),
-        ModelEntry(
-            id="system.ai.gemini-3-8-flash",
-            family="other",
-            metadata=ModelMetadata(
-                supported_capabilities=reasoning,
-                wire_apis=frozenset({ModelWireAPI.OPENAI_CHAT}),
-            ),
-        ),
-        ModelEntry(
-            id="system.ai.llama-4-maverick",
-            family="other",
-            metadata=ModelMetadata(
-                unsupported_capabilities=reasoning,
-                wire_apis=frozenset({ModelWireAPI.OPENAI_CHAT}),
-            ),
-        ),
-    )
-
-    result = _build_models_json("https://host.example.com", "tok", catalog_models=catalog_models)
-
-    providers = result["providers"]
-    by_id = {
-        entry["id"]: entry
-        for name in ("databricks-openai", "databricks-mlflow")
-        for entry in providers[name]["models"]
-    }
-    assert by_id["system.ai.gpt-6-luna"].get("reasoning") is True
-    assert by_id["system.ai.gemini-3-8-flash"].get("reasoning") is True
-    assert "reasoning" not in by_id["system.ai.llama-4-maverick"]
+    for reasoning in (True, False):
+        row = SimpleNamespace(
+            max_input_tokens=None, max_output_tokens=None, supports_reasoning=reasoning
+        )
+        with patch("triune.onboarding.providers.find_catalog_models", return_value=[row]):
+            models = _build_models_json("tok", {"openai": "https://gw.example/v1"}, "custom")
+        (model,) = models["providers"]["triune-completions"]["models"]
+        assert model.get("reasoning", False) is reasoning
 
 
 @pytest.mark.parametrize(
@@ -6877,16 +6014,14 @@ def test_build_models_json_catalog_reasoning_models_get_reasoning_flag() -> None
     [
         ({"openai": "https://gateway.example/v1"}, "chat"),
         ({"openai": "https://gateway.example/v1"}, "responses"),
-        (None, None),
     ],
-    ids=["generic-chat", "generic-responses", "databricks"],
+    ids=["generic-chat", "generic-responses"],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9473d12427424c"
 )
-def test_generic_and_databricks_reasoning_use_pi_compat_detection(base_urls, wire_api):
+def test_generic_reasoning_use_pi_compat_detection(base_urls, wire_api):
     config = _build_models_json(
-        "https://gateway.example",
         "synthetic",
         base_urls,
         model="deepseek-test",
@@ -6899,12 +6034,8 @@ def test_generic_and_databricks_reasoning_use_pi_compat_detection(base_urls, wir
             assert "supportsReasoningEffort" not in provider["compat"]
 
 
-@pytest.mark.parametrize("destination", ["generic", "mixed-databricks", "catalog"])
-async def test_generic_catalog_discovery_does_not_block_runtime(
-    monkeypatch, tmp_path, destination
-):
+async def test_generic_catalog_discovery_does_not_block_runtime(monkeypatch, tmp_path):
     import asyncio
-    import threading
 
     from triune.inner import pi_executor as pi_mod
 
@@ -6913,7 +6044,6 @@ async def test_generic_catalog_discovery_does_not_block_runtime(
     heartbeat_ran = False
 
     def discover(model):
-        assert destination == "generic", "unused generic catalog lookup"
         started.set()
         assert release.wait(2), "catalog discovery blocked the runtime event loop"
         return {"id": model, "reasoning": True}
@@ -6937,28 +6067,16 @@ async def test_generic_catalog_discovery_does_not_block_runtime(
     monkeypatch.setattr(pi_mod, "pi_generic_model_json_entry", discover)
     monkeypatch.setattr(pi_mod, "_create_subprocess_exec", spawn)
     monkeypatch.setattr(pi_mod, "_find_pi_cli", lambda: "/usr/bin/pi")
-    model = "system.ai.gpt-5" if destination == "mixed-databricks" else "custom-model"
-    base_urls = (
-        {
-            "openai": "https://workspace.example/ai-gateway/codex/v1",
-            "claude": "http://generic.example/anthropic",
-        }
-        if destination == "mixed-databricks"
-        else {"openai": "http://generic.example/v1"}
-    )
+    model = "custom-model"
+    base_urls = {"openai": "http://generic.example/v1"}
     executor = PiExecutor(
         gateway=True,
-        gateway_host="http://generic.example",
         gateway_auth_command="printf synthetic",
         base_urls_override=base_urls,
         model=model,
         cwd=str(tmp_path),
     )
-    executor._gateway_model_wire_apis = {}
-    executor._gateway_model_entries = (
-        (ModelEntry(id=model, family="other"),) if destination == "catalog" else ()
-    )
-    beat = asyncio.create_task(heartbeat()) if destination == "generic" else None
+    beat = asyncio.create_task(heartbeat())
     try:
         events = [
             e
@@ -6970,10 +6088,9 @@ async def test_generic_catalog_discovery_does_not_block_runtime(
             )
         ]
         assert not [e for e in events if isinstance(e, ExecutorError)]
-        assert heartbeat_ran is (destination == "generic")
+        assert heartbeat_ran
     finally:
         release.set()
-        if beat is not None:
-            beat.cancel()
-            await asyncio.gather(beat, return_exceptions=True)
+        beat.cancel()
+        await asyncio.gather(beat, return_exceptions=True)
         await executor.close()

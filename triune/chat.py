@@ -22,7 +22,7 @@ import tempfile
 import time
 import urllib.parse
 from collections.abc import Awaitable, Callable, Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
@@ -64,10 +64,6 @@ from triune.conversation_browser import (
 from triune.errors import TriuneError
 from triune.harness_aliases import canonicalize_harness
 from triune.inner import _proc
-from triune.inner.databricks_executor import (
-    _read_databrickscfg,
-    _ReusedDatabricksTokenSource,
-)
 from triune.models.model_catalog import resolve_catalog_model
 from triune.models.model_resolver import ModelResolutionError
 from triune.native.native_coding_agents import native_coding_agent_for_wrapper_label
@@ -85,7 +81,8 @@ from triune.spec import load as load_spec
 from triune.spec._triune_compat import TRIUNE_EXECUTOR_TYPE
 from triune.spec.parser import discover_host_skills
 from triune.spec.types import AgentSpec, SkillSpec
-from triune.util.server_url import display_server_url
+from triune.util.server_url import ServerUrl, display_server_url
+from triune.util.threaded_auth import ThreadedAuth
 
 if TYPE_CHECKING:
     from triune._runner_startup import RunnerStartupProgress
@@ -107,6 +104,7 @@ logger = logging.getLogger(__name__)
 _SERVER_READY_INITIAL_POLL_SECONDS = 0.05
 _SERVER_READY_BACKOFF_POLL_SECONDS = 0.1
 _SERVER_READY_FAST_POLL_WINDOW_SECONDS = 1.0
+_SERVER_READY_TIMEOUT_SECONDS = 45.0
 
 # Remote ``--server`` runners are disposable subprocesses created for
 # the CLI session. A one-second grace gives SIGTERM enough time to
@@ -141,7 +139,7 @@ _PER_TURN_TIMEOUT_S = 120.0
 _LOOP_TIMEOUT_S = 1800.0  # 30 min total
 
 # Optional bearer token for remote triune servers that sit
-# behind an auth proxy (for example Databricks Apps). When set, the
+# behind an authentication proxy. When set, the
 # CLI sends ``Authorization: Bearer <value>`` on every HTTP request it
 # makes to the remote server.
 _REMOTE_AUTH_TOKEN_ENV = "TRIUNE_REMOTE_AUTH_TOKEN"
@@ -162,26 +160,32 @@ _MATERIALIZED_OVERRIDE_DIRS: dict[Path, Path] = {}
 
 
 def _default_cli_model() -> str:
-    """
-    Return the model used when neither YAML nor CLI flag picks one.
+    """Resolve the default model for an ad-hoc agent before packaging it."""
+    from triune.llms.routing import validate_model_route
+    from triune.onboarding.provider_config import (
+        default_provider_for_harness,
+        load_config,
+        surface_default_model,
+    )
 
-    Reads ``TRIUNE_MODEL`` first, then resolves the Databricks OpenAI-family
-    default from the provider catalog. Resolution happens during materialization
-    so the bundle remains self-contained on its eventual runner.
-
-    :returns: The explicit environment model or discovered catalog default.
-    :raises click.ClickException: If no explicit or catalog model is available.
-    """
-    configured = os.environ.get(_TRIUNE_MODEL_ENV_VAR)
-    if configured is not None:
-        return configured
     try:
-        return resolve_catalog_model("databricks", family="openai").model_id
+        model = os.environ.get(_TRIUNE_MODEL_ENV_VAR, "").strip()
+        if not model:
+            provider = default_provider_for_harness(load_config(), "openai-agents")
+            if provider is not None:
+                model = surface_default_model(provider, "openai") or ""
+            if not model:
+                catalog = provider.name if provider is not None else "openai"
+                model = resolve_catalog_model(catalog, family="openai").model_id
+        validate_model_route(model)
+        return model
     except ModelResolutionError as exc:
         raise click.ClickException(
             "No default model is available for this ad-hoc agent. Pass --model, "
-            "set TRIUNE_MODEL, or retry when Databricks catalog discovery is available."
+            "set TRIUNE_MODEL, or configure a provider default with triune setup."
         ) from exc
+    except TriuneError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -199,7 +203,7 @@ class ChatOverrides:
         ``executor.config.harness`` for ``spec_version`` bundles (the
         only location that format's parser reads).
     :param model: ``--model`` value, e.g.
-        ``"databricks-claude-sonnet-4-6"``. ``None`` unchanged.
+        ``"claude-sonnet-4-6"``. ``None`` unchanged.
     :param system_prompt: ``--system-prompt`` value — overrides the
         YAML's top-level ``prompt`` field (mapped to
         ``AgentSpec.instructions`` by the adapter). ``None``
@@ -237,14 +241,17 @@ class LocalServer:
         the WebSocket tunnel, e.g. ``"runner_0123456789abcdef"``.
     :param runner_proc: The runner subprocess handle, spawned as a
         sibling of the server by :func:`_start_local_server`.
-        ``None`` when no runner was started (shouldn't happen in
-        normal operation).
+        ``None`` while waiting for the server to accept requests.
+    :param runner_log_path: Captured runner output for early exit diagnostics.
+    :param startup_deadline: Monotonic deadline shared by health and tunnel polling.
     """
 
     proc: subprocess.Popen[bytes]
     log_path: Path
     runner_id: str | None = None
     runner_proc: subprocess.Popen[bytes] | None = None
+    runner_log_path: Path | None = None
+    startup_deadline: float | None = None
 
 
 @dataclass(frozen=True)
@@ -336,13 +343,13 @@ def run_chat(
     :param target: Path to an agent directory/bundle, or a server URL.
     :param client_tools: Optional client-side tool set name.
     :param server_url: Optional server URL to use with a local
-        agent path, e.g. ``"https://example.databricksapps.com"``.
+        agent path, e.g. ``"https://chat.example.test"``.
         ``None`` starts a local server for path targets.
     :param harness: CLI ``--harness`` override, e.g. ``"claude-sdk"``.
         Applied only to local-mode targets (YAML path / directory);
         ignored for remote server URLs.
     :param model: CLI ``--model`` override, e.g.
-        ``"databricks-claude-sonnet-4-6"``. Local-mode only.
+        ``"claude-sonnet-4-6"``. Local-mode only.
     :param prompt: CLI ``-p`` / ``--prompt`` — send one user turn,
         print the response, and exit.
     :param system_prompt: CLI ``--system-prompt`` — overrides the
@@ -684,218 +691,65 @@ def _remote_headers(
     server_url: str | None = None,
     *,
     host_id: str | None,
-    org_id: str | None = None,
 ) -> dict[str, str]:
-    """
-    Build headers for remote AP-server requests.
-
-    Resolution order:
-      1. explicit ``TRIUNE_REMOTE_AUTH_TOKEN`` env var
-      2. stored OIDC token from ``~/.triune/auth_tokens.json``
-         (populated by ``triune login``)
-      3. stored Databricks Apps pointer record for ``server_url``
-         (populated by ``triune login <apps-url>``) — mints a
-         fresh workspace OAuth token via the SDK
-      4. ambient Databricks CLI / ``~/.databrickscfg`` credentials
-         (the SDK's default resolution; no profile is threaded)
-
-    This lets ``triune run --server <apps-url>`` work against
-    Databricks Apps after a one-time ``triune login <apps-url>``,
-    without forcing the user to manually copy a bearer into an env var.
-
-    :param server_url: Optional remote server URL for looking up
-        stored OIDC tokens, e.g. ``"http://localhost:6767"``.
-    :param host_id: The host a request is scoped to, or ``None`` when the
-        caller has no host to name (a host-less read, or a runner-internal
-        request that keys off the runner-env host_id). Required-keyword with
-        no default so every call site consciously decides — pass the request
-        path's host when it has one rather than silently defaulting to unkeyed.
-    :param org_id: Workspace selector captured from the current server URL, or
-        ``None`` to fall back to the stored login record.
-    :returns: Headers to pass to httpx / TriuneClient.
-    """
-    # Resolve the bearer in the documented precedence order (one credential
-    # source per branch), then merge the workspace-routing header.
-    headers: dict[str, str] = {}
-    token = os.environ.get(_REMOTE_AUTH_TOKEN_ENV)
+    """Build server headers without searching unrelated credential stores."""
+    from triune.cli_auth import (
+        REFRESH_MIN_REMAINING_SECONDS,
+        load_token,
+        refresh_stored_token,
+        server_request_headers,
+    )
     from triune.util.proxy_bearer import read_proxy_bearer
 
-    if token and (token := token.strip()):
-        # 1. Explicit env-var token.
-        headers["Authorization"] = f"Bearer {token}"
-    elif server_url and (proxy_bearer := read_proxy_bearer(server_url)):
-        # 1b. A managed sandbox host behind an authenticating front door: the
-        # launcher-refreshed proxy bearer (see triune.util.proxy_bearer).
-        headers["Authorization"] = f"Bearer {proxy_bearer}"
-    elif server_url:
-        from triune.cli_auth import load_token
-
-        # 2. Stored OIDC session token from `triune login`.
-        oidc_token = load_token(server_url)
-        if oidc_token:
-            headers["Authorization"] = f"Bearer {oidc_token}"
-        else:
-            # 3. Databricks Apps pointer record → mint a fresh workspace token.
-            record_token = _stored_databricks_record_token(server_url)
-            if record_token:
-                headers["Authorization"] = f"Bearer {record_token}"
-    if "Authorization" not in headers:
-        # 4. Ambient ~/.databrickscfg credentials.
-        creds = _read_databrickscfg(None)
-        if creds is not None and creds.token:
-            headers["Authorization"] = f"Bearer {creds.token}"
-    # Workspace routing: when a ?o= selector was recorded at login, name the
-    # workspace or the request routes to the account. Merged onto the result
-    # because these ad-hoc requests carry no httpx Auth. ``host_id`` pins a
-    # host-scoped request to the server replica holding that host's tunnel
-    # (translated to the routing header inside the builder); callers derive it
-    # from the request path.
-    if server_url:
-        from triune.cli_auth import databricks_request_headers
-
-        headers.update(databricks_request_headers(server_url, host_id=host_id, org_id=org_id))
-    return headers
+    token = os.environ.get(_REMOTE_AUTH_TOKEN_ENV, "").strip()
+    if not server_url:
+        return {"Authorization": f"Bearer {token}"} if token else {}
+    if not token:
+        token = (
+            read_proxy_bearer(server_url)
+            or load_token(server_url, min_remaining_seconds=REFRESH_MIN_REMAINING_SECONDS)
+            or refresh_stored_token(server_url)
+            or load_token(server_url)
+            or ""
+        )
+    return server_request_headers(bearer_token=token, host_id=host_id)
 
 
-# Reuse the SDK's in-memory token cache for each server.
-_databricks_auth_cache: dict[str, _ReusedDatabricksTokenSource] = {}
+class _ServerTokenAuth(ThreadedAuth):
+    """Refresh Triune credentials and session affinity for a single server."""
 
-
-def _stored_databricks_record_token(server_url: str) -> str | None:
-    """Mint a workspace token from a stored Databricks Apps record.
-
-    ``triune login <apps-url>`` stores a pointer record naming the
-    workspace that fronts the app; this resolves it to a fresh bearer
-    via the Databricks CLI's host-keyed OAuth cache. One-shot — callers
-    that issue many requests should use :class:`_DatabricksTokenAuth`,
-    which reuses the SDK config across requests.
-
-    :param server_url: The remote server URL, e.g.
-        ``"https://myapp-123.aws.databricksapps.com"``.
-    :returns: A bearer token, or ``None`` when no pointer record is
-        stored or the workspace credentials don't resolve.
-    """
-    from triune.cli_auth import load_databricks_workspace_host
-
-    workspace_host = load_databricks_workspace_host(server_url)
-    if workspace_host is None:
-        return None
-    source = _databricks_auth_cache.get(server_url)
-    if source is None:
-        source = _ReusedDatabricksTokenSource(host=workspace_host)
-        _databricks_auth_cache[server_url] = source
-    return source.current_token()
-
-
-class _DatabricksTokenAuth(httpx.Auth):
-    """
-    httpx Auth that authenticates via the Databricks SDK, refreshing
-    OAuth tokens transparently.
-
-    Resolution order:
-      1. static env-var token (``TRIUNE_REMOTE_AUTH_TOKEN``)
-      2. stored OIDC token (from ``triune login``)
-      3. Databricks SDK credentials — resolved ONCE and reused, so the
-         SDK serves the cached token from memory and only re-runs the
-         Databricks CLI near expiry (not on every request).
-    """
-
-    def __init__(
-        self,
-        server_url: str | None = None,
-        *,
-        session_id: str | None = None,
-    ) -> None:
-        """
-        :param server_url: Remote server URL for looking up stored
-            OIDC tokens, e.g. ``"http://localhost:6767"``.
-        :param session_id: Session whose traffic is pinned to its host replica.
-            Discovery requests use the default workspace routing.
-        """
-        self._server_url = server_url
+    def __init__(self, server_url: str, *, session_id: str | None = None) -> None:
+        self._server_url = ServerUrl(server_url).api_base
+        self._base = httpx.URL(self._server_url)
         self._session_id = session_id
-        raw = os.environ.get(_REMOTE_AUTH_TOKEN_ENV)
-        self._static_token = raw.strip() if raw else None
-        # Lazily-resolved, then reused, SDK auth (one Config → one token
-        # cache). Resolving per request rebuilt Config and shelled out to
-        # the Databricks CLI (~0.5s) every time — a heavy tax on the
-        # long-lived transcript-forwarder client that posts reply items.
-        self._sdk_token_source = _ReusedDatabricksTokenSource(server_url)
 
     def pin_session(self, session_id: str | None) -> None:
-        """Repoint this auth at a different session's host.
-
-        ``auth_flow`` reads ``get_session_host(self._session_id)`` per request,
-        so changing the pinned session id changes which host replica the slice
-        key routes to — without rebuilding the client. Used when a client
-        outlives the session it was built for (e.g. a ``--fork`` in the REPL
-        resumes under a new conversation id on a new host).
-
-        :param session_id: The session id to pin to, or ``None`` to unpin.
-        """
+        """Follow a fork's host on subsequent requests."""
         self._session_id = session_id
 
-    def _sdk_token(self) -> str | None:
-        """
-        Return a bearer token from the reused SDK auth, or ``None``.
-
-        Resolves Databricks SDK auth on first use and reuses it, so
-        repeat requests hit the SDK's in-memory token cache instead of
-        re-shelling to the Databricks CLI. A stored Databricks Apps
-        pointer record for the server (from ``triune login
-        <apps-url>``) takes precedence over profile/ambient resolution
-        — the record names the exact workspace the Apps edge accepts
-        tokens from.
-
-        :returns: Bearer token string, or ``None`` when no Databricks
-            credentials resolve.
-        """
-        return self._sdk_token_source.current_token()
-
     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
-        """
-        Inject an ``Authorization`` header before each request.
-
-        Static env-var token takes precedence, then stored OIDC token,
-        then the reused Databricks SDK auth (which refreshes expired
-        OAuth tokens transparently). The stored ``X-Databricks-Org-Id``
-        selector (if any) is set first so the request routes to the
-        workspace, regardless of which credential branch sets the bearer.
-
-        :param request: The outgoing httpx request.
-        :yields: The request with auth header set.
-        """
-        if self._server_url:
-            from triune.cli_auth import databricks_request_headers
-
-            session_path = f"{httpx.URL(self._server_url).path.rstrip('/')}/v1/sessions/"
-            session_host = (
-                get_session_host(self._session_id)
-                if self._session_id and request.url.path.startswith(session_path)
-                else None
+        """Authenticate the next request without sending credentials to another mount."""
+        base = self._base
+        url = request.url
+        prefix = base.path.rstrip("/")
+        if (
+            url.scheme != base.scheme
+            or url.host != base.host
+            or url.port != base.port
+            or not (url.path == prefix or url.path.startswith(prefix + "/"))
+        ):
+            raise httpx.RequestError(
+                "Request is outside the configured Triune server", request=request
             )
-            request.headers.update(
-                databricks_request_headers(
-                    self._server_url,
-                    host_id=session_host,
-                )
-            )
-        if self._static_token:
-            request.headers["Authorization"] = f"Bearer {self._static_token}"
-        else:
-            # Check stored OIDC token from `triune login`, then fall back to
-            # the reused Databricks SDK auth.
-            oidc_token = None
-            if self._server_url:
-                from triune.cli_auth import load_token
-
-                oidc_token = load_token(self._server_url)
-            if oidc_token:
-                request.headers["Authorization"] = f"Bearer {oidc_token}"
-            else:
-                token = self._sdk_token()
-                if token:
-                    request.headers["Authorization"] = f"Bearer {token}"
+        session_id = self._session_id
+        host_id = (
+            get_session_host(session_id)
+            if session_id and url.path.startswith(f"{prefix}/v1/sessions/")
+            else None
+        )
+        # Drop a stale client default after a logout or a failed renewal.
+        request.headers.pop("Authorization", None)
+        request.headers.update(_remote_headers(server_url=self._server_url, host_id=host_id))
         yield request
 
 
@@ -906,9 +760,7 @@ def _server_headers(
     """
     Build non-auth HTTP headers for a Triune server client.
 
-    Auth is handled separately via :func:`_server_auth` which
-    returns an ``httpx.Auth`` that refreshes the Databricks OAuth
-    token on every request.
+    :func:`_server_auth` handles credentials separately.
 
     :param runner_id: Optional runner UUID, e.g.
         ``"runner_0123456789abcdef"``. Accepted for callers that
@@ -926,40 +778,17 @@ def _server_auth(
     *,
     session_id: str | None,
 ) -> httpx.Auth | None:
-    """
-    Build an httpx Auth for a remote Triune server client.
+    """Enable renewable session authentication for the requested server."""
+    from triune.cli_auth import stored_token_status
+    from triune.util.proxy_bearer import proxy_bearer_allowed_for
 
-    Returns a :class:`_DatabricksTokenAuth` when any credential
-    source is available (env var, stored ``triune login`` record,
-    or ambient Databricks credentials). Returns ``None`` for local
-    servers that don't need auth, so the caller can pass it straight
-    to ``TriuneClient(auth=...)``.
-
-    :param server_url: Optional remote server URL for looking up
-        stored OIDC tokens.
-    :param session_id: The single session this client drives, e.g.
-        ``"conv_abc123"``. When set, the auth pins every request to the
-        replica holding that session's runner tunnel (its host, looked up
-        in the session→host map). Required-keyword with no default so every
-        caller consciously decides: pass the session when known so its
-        traffic co-locates, or ``None`` before a session exists / for a
-        host-less client (the slice key then falls back to the runner-env
-        or CLI-own-host id inside ``databricks_request_headers``).
-    :returns: Auth instance, or ``None``.
-    """
-    raw = os.environ.get(_REMOTE_AUTH_TOKEN_ENV)
-    if raw and raw.strip():
-        return _DatabricksTokenAuth(server_url=server_url, session_id=session_id)
-    # Check stored `triune login` records: a session JWT or a
-    # Databricks Apps pointer record.
-    if server_url:
-        from triune.cli_auth import load_databricks_workspace_host, load_token
-
-        if load_token(server_url) or load_databricks_workspace_host(server_url):
-            return _DatabricksTokenAuth(server_url=server_url, session_id=session_id)
-    creds = _read_databrickscfg(None)
-    if creds is not None and creds.token:
-        return _DatabricksTokenAuth(server_url=server_url, session_id=session_id)
+    if server_url and (
+        os.environ.get(_REMOTE_AUTH_TOKEN_ENV, "").strip()
+        or proxy_bearer_allowed_for(server_url)
+        or stored_token_status(server_url) != "absent"
+        or os.environ.get("TRIUNE_HOST_SLICE_KEY_ENABLED") == "1"
+    ):
+        return _ServerTokenAuth(server_url, session_id=session_id)
     return None
 
 
@@ -1435,6 +1264,19 @@ def _require_url_target_for_agent(target: str, agent_name: str | None) -> None:
         )
 
 
+def _access_error_detail(base_url: str, status: int) -> str:
+    """Show an actionable error without printing an authentication response body."""
+    if status == 401:
+        return (
+            f"HTTP 401. Sign in with `{cli_invocation()} login {display_server_url(base_url)}`, "
+            "then retry"
+        )
+    return (
+        "HTTP 403. Check that you are using the intended account and ask the server "
+        "administrator to grant access"
+    )
+
+
 def _discovery_error(
     base_url: str, path: str, detail: str, *, what: str = "Agent discovery"
 ) -> click.ClickException:
@@ -1480,18 +1322,10 @@ def _discovery_get(
         resp.raise_for_status()
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        detail = f"returned HTTP {status}"
-        if status == 401:
-            detail += (
-                f". Sign in with `{cli_invocation()} login {display_server_url(base_url)}`, "
-                "then retry"
-            )
-        elif status == 403:
-            detail += (
-                ". Check that you are using the intended account and ask the server "
-                "administrator to grant access"
-            )
-        raise _discovery_error(base_url, path, detail, what=what) from exc
+        reason = (
+            _access_error_detail(base_url, status) if status in {401, 403} else f"HTTP {status}"
+        )
+        raise _discovery_error(base_url, path, f"returned {reason}", what=what) from exc
     try:
         body = resp.json()
     except ValueError as exc:
@@ -1849,6 +1683,10 @@ async def _prepare_chat_session_via_daemon(
                 )
                 return created.id, True
             except ClientTriuneError as exc:
+                if exc.status_code in {401, 403}:
+                    raise _server_setup_error(
+                        _access_error_detail(base_url, exc.status_code)
+                    ) from None
                 # Any create/fork/resume rejection here is a server-side answer, not
                 # a client bug worth a traceback: a wrong base URL that answers
                 # /health but has no session API, a fork of a session that is gone,
@@ -2099,7 +1937,7 @@ def _wait_for_remote_runner(
     """Wait until the remote server sees the local runner tunnel.
 
     :param base_url: Remote server base URL with no trailing slash,
-        e.g. ``"https://example.databricksapps.com"``.
+        e.g. ``"https://chat.example.test"``.
     :param runner_id: Runner id the local process advertises, e.g.
         ``"runner_0123456789abcdef"``.
     :param headers: Auth headers for the remote server.
@@ -2496,6 +2334,8 @@ def _run_headless_prompt(
         with _actionable_proxy_env(base_url):
             asyncio.run(_main())
     except ClientTriuneError as exc:
+        if exc.status_code in {401, 403}:
+            raise _server_setup_error(_access_error_detail(base_url, exc.status_code)) from None
         # SETUP-phase failure: SessionsChat.send raises on a terminal
         # ``session.status: failed`` (no response.failed is emitted).
         # Surface it the same way as a response.error event so headless
@@ -3049,7 +2889,7 @@ def _resolve_resume_target(
 
     :param base_url: Server base URL the SDK should target for
         the lookup, e.g. ``"http://127.0.0.1:9123"`` or
-        ``"https://example.databricksapps.com"``.
+        ``"https://chat.example.test"``.
     :param agent_name: The agent's registered name from the
         YAML's ``name:`` field.
     :param resume_conversation_id: An explicit
@@ -3149,7 +2989,7 @@ def _run_picker(
 
     :param base_url: Server base URL,
         e.g. ``"http://127.0.0.1:9123"`` or
-        ``"https://example.databricksapps.com"``.
+        ``"https://chat.example.test"``.
     :param agent_name: Agent's registered name.
     :param headers: Optional auth headers for the server,
         e.g. ``{"Authorization": "Bearer <token>"}``. Required
@@ -3201,7 +3041,7 @@ def _resolve_latest_conversation_id(
 
     :param base_url: Server base URL,
         e.g. ``"http://127.0.0.1:9123"`` or
-        ``"https://example.databricksapps.com"``.
+        ``"https://chat.example.test"``.
     :param agent_name: The agent's registered name from the
         YAML's ``name:`` field.
     :param headers: Optional auth headers for the server,
@@ -3396,7 +3236,7 @@ def _spec_declares_harness_or_model(raw: _YamlMapping) -> bool:
     True when the YAML's ``executor:`` block has harness or model.
 
     Either signal is enough for the spec-adapter's harness auto-pick
-    (``databricks-claude-*`` → ``claude-sdk``, etc.) — the
+    (``claude-*`` → ``claude-sdk``, etc.) — the
     default-model fallback only kicks in when BOTH are absent.
 
     Recognizes the harness in either shape: a flat ``executor.harness``
@@ -3486,7 +3326,7 @@ def _effective_openai_auth_model(
     :param raw: Parsed top-level YAML mapping.
     :param executor_block: Parsed ``executor`` mapping from ``raw``.
     :param overrides: CLI overrides that will be applied.
-    :returns: Effective model string, e.g. ``"databricks-gpt-5-4-mini"``,
+    :returns: Effective model string, e.g. ``"gateway/example-model"``,
         or ``None`` when neither CLI nor YAML names a model.
     """
     if overrides.model is not None:
@@ -3532,7 +3372,7 @@ def _should_inject_openai_env_auth_for_executor(
     # family, or the legacy global ``auth:`` block — is the user's explicit
     # setup choice; an ambient env key must NOT be baked over it (a shell
     # with OPENAI_API_KEY exported would silently hijack the configured
-    # Databricks/gateway routing). Configured sources reach the runner via
+    # provider routing). Configured sources reach the runner via
     # TRIUNE_CONFIG_HOME, so skipping injection loses nothing. The env
     # bake remains only for users whose SOLE credential is the env key.
     from triune.onboarding.provider_config import (
@@ -3617,11 +3457,7 @@ def _apply_overrides_to_raw(raw: _YamlMapping, overrides: ChatOverrides) -> None
                 env_model = os.environ.get(_TRIUNE_MODEL_ENV_VAR)
                 if env_model is not None:
                     executor_block["model"] = env_model
-    # When neither harness nor model is declared — after overrides —
-    # inject the ad-hoc default. Gated on harness absence so a YAML
-    # like ``claude_code_agent.yaml`` (declares harness, no model)
-    # doesn't get silently paired with the gpt-5-4 default, which
-    # the Databricks FM API rejects for Claude-typed entities.
+    # Respect an explicit harness even if no model is pinned.
     # Uses ``_spec_declares_harness_or_model`` — must agree with the
     # ``needs_fallback`` gate in :func:`_materialize_override_bundle`.
     # Resolve once before bundling so the runner receives a self-contained spec.
@@ -3890,7 +3726,12 @@ def _start_local_server(
     :returns: The server handle bundling the subprocess and
         the path to its captured stdout/stderr log file.
     """
-    log_path, log_fh = open_process_log_file("server", root=_triune_log_dir())
+    from triune.cli import _start_cli_runner_process, _validate_local_startup
+    from triune.runner.identity import token_bound_runner_id
+
+    # This command connects directly to its child. A runner binding does
+    # not supply the user identity required by a trusted proxy.
+    source, single_user = _validate_local_startup()
     if ephemeral:
         data_tmpdir = tempfile.mkdtemp(prefix="ap-chat-data-")
         db_path = Path(data_tmpdir) / "chat.db"
@@ -3906,9 +3747,6 @@ def _start_local_server(
     # a file has no such limit. The child dup's the fd at Popen time,
     # so we close our parent-side handle immediately after spawn —
     # explicit close beats GC ordering for fd lifetime management.
-    from triune.cli import _start_cli_runner_process
-    from triune.runner.identity import token_bound_runner_id
-
     # Generate a binding token and derive the runner_id from it.
     # Both the server and runner receive the token so the server's
     # tunnel route accepts exactly this runner's WebSocket upgrade.
@@ -3918,34 +3756,13 @@ def _start_local_server(
     # Build the server's child environment. The tunnel token lets the
     # server restrict its runner-tunnel allowlist to the sibling runner
     # we spawn below (read by server() via TRIUNE_RUNNER_TUNNEL_TOKEN).
-    #
-    # Accounts opt-in: when the parent shell selects accounts mode
-    # (TRIUNE_AUTH_PROVIDER=accounts), inject the per-spawn
-    # base URL + cookie secret so the spawned server's
-    # AccountsConfig.from_env() can satisfy its required-fields check.
-    # Mirrors the same logic in cli.py:_ensure_local_triune_server; see
-    # the comment block there for the full UX explanation. (Two
-    # spawn paths exist because `triune run --server ""` goes
-    # through _ensure_local_triune_server while `triune run` with
-    # an agent spec and no --server flag goes through here.)
     child_env = {
         **os.environ,
         "TRIUNE_RUNNER_TUNNEL_TOKEN": binding_token,
-        PROCESS_LOG_FILE_ENV_VAR: str(log_path),
-        # Single-user loopback runtime — see ensure_local_triune_server for why
-        # this lets the host tunnel re-own this machine's host_id across an
-        # auth-mode flip without weakening the deployed multi-user boundary.
-        "TRIUNE_LOCAL_SINGLE_USER": "1",
+        "TRIUNE_LOCAL_SINGLE_USER": "1" if single_user else "0",
     }
-    # Mirror create_auth_provider's resolution so this spawn path agrees
-    # with the daemon path (host/local_server.py::ensure_local_triune_server):
-    # header is the env-unset default; TRIUNE_AUTH_ENABLED=1 opts into
-    # accounts (or oidc when TRIUNE_OIDC_* is set). In header/oidc mode we
-    # must NOT mint an accounts cookie secret (those modes never read it).
-    from triune.server.auth import resolve_auth_source
-
-    _accounts_mode = resolve_auth_source() == "accounts"
-    if _accounts_mode:
+    if source == "accounts":
+        # Per-command servers use a fresh secret unless the operator supplied one.
         if "TRIUNE_ACCOUNTS_COOKIE_SECRET" not in os.environ:
             child_env["TRIUNE_ACCOUNTS_COOKIE_SECRET"] = secrets.token_hex(32)
         # Always override BASE_URL — the parent's value (if any) almost
@@ -3953,17 +3770,10 @@ def _start_local_server(
         # one. Surprises here ("why is my magic URL wrong?") are worse
         # than discarding an out-of-date setting.
         child_env["TRIUNE_ACCOUNTS_BASE_URL"] = f"http://127.0.0.1:{port}"
-    # Propagate executor.profile from the spec as DATABRICKS_CONFIG_PROFILE
-    # (spec self-containment: the YAML's own declaration is the only thing
-    # that selects a Databricks workspace here — there is no CLI override).
-    # This ensures the Triune server and its runner subprocess resolve credentials
-    # for the right Databricks workspace (LLM calls, compaction, etc.).
-    if "DATABRICKS_CONFIG_PROFILE" not in child_env:
-        _spec = load_spec(agent_path)
-        if _spec.executor.profile:
-            child_env["DATABRICKS_CONFIG_PROFILE"] = _spec.executor.profile
 
-    try:
+    log_path, log_fh = open_process_log_file("server", root=_triune_log_dir())
+    with log_fh:
+        child_env[PROCESS_LOG_FILE_ENV_VAR] = str(log_path)
         with child_logging_popen_kwargs(child_env) as logging_kwargs:
             server_proc: subprocess.Popen[bytes] = subprocess.Popen(
                 [
@@ -3989,22 +3799,22 @@ def _start_local_server(
                 **_proc.spawn_kwargs(),
                 **logging_kwargs,
             )
-    finally:
-        log_fh.close()
 
-    # Spawn the runner as a sibling subprocess (not a child of the
-    # server). The runner retries its WS tunnel connection until the
-    # server is ready, so launching them concurrently is safe.
-    # If the runner fails to start, kill the already-running server
-    # so the caller's finally block doesn't orphan it.
-    _prewarm_spec = agent_path if agent_path.exists() else None
+    server = LocalServer(
+        proc=server_proc,
+        log_path=log_path,
+        startup_deadline=time.monotonic() + _SERVER_READY_TIMEOUT_SECONDS,
+    )
     try:
+        # The runner requests credentials before opening its tunnel. Cold server
+        # startup must not consume the runner's limited authentication attempts.
+        _wait_for_server(port, server)
         runner = _start_cli_runner_process(
             server_url=f"http://127.0.0.1:{port}",
             tunnel_token=binding_token,
             runner_id=runner_id,
             workspace_cwd=Path.cwd(),
-            prewarm_spec_path=_prewarm_spec,
+            prewarm_spec_path=agent_path if agent_path.exists() else None,
             isolate_session=True,
             # Route runner stdio to a log file; otherwise its INFO logs
             # paint onto the parent REPL / one-shot stderr.
@@ -4014,17 +3824,32 @@ def _start_local_server(
         _stop_server(server_proc)
         raise
 
-    return LocalServer(
-        proc=server_proc,
-        log_path=log_path,
+    return replace(
+        server,
         runner_id=runner_id,
         runner_proc=runner.proc,
+        runner_log_path=runner.log_path,
     )
 
 
-def _wait_for_server(port: int, server: LocalServer, timeout: float = 45.0) -> None:
+def _check_local_processes(server: LocalServer) -> None:
+    """Reject stale readiness responses from a server or runner that has exited."""
+    if server.proc.poll() is not None:
+        _raise_server_failed(server)
+    if server.runner_proc is not None and server.runner_proc.poll() is not None:
+        from triune._runner_startup import format_runner_log_tail
+
+        raise _server_setup_error(
+            f"Local runner exited early with code {server.runner_proc.returncode}."
+            f"{format_runner_log_tail(server.runner_log_path)}"
+        )
+
+
+def _wait_for_server(
+    port: int, server: LocalServer, timeout: float = _SERVER_READY_TIMEOUT_SECONDS
+) -> None:
     """
-    Poll until the server responds.
+    Wait for the spawned server, then for its tunnel when a runner is attached.
 
     :param port: The server port.
     :param server: The launched server handle. Used to detect
@@ -4035,13 +3860,29 @@ def _wait_for_server(port: int, server: LocalServer, timeout: float = 45.0) -> N
     """
     base_url = f"http://127.0.0.1:{port}"
     start = time.monotonic()
-    deadline = time.monotonic() + timeout
+    deadline = start + timeout
+    if server.startup_deadline is not None:
+        deadline = min(deadline, server.startup_deadline)
     while time.monotonic() < deadline:
-        if server.proc.poll() is not None:
-            _raise_server_failed(server)
+        _check_local_processes(server)
         try:
             resp = _server_get(f"{base_url}/health", timeout=2.0)
             if resp.status_code == 200:
+                # Another listener can claim the port between selection and bind.
+                try:
+                    health = resp.json()
+                except ValueError:
+                    health = None
+                if (
+                    not isinstance(health, dict)
+                    or health.get("status") != "ok"
+                    or health.get("pid") != server.proc.pid
+                ):
+                    raise _server_setup_error(
+                        f"Cannot verify the local server on port {port}. "
+                        f"Server log: {server.log_path}"
+                    )
+                _check_local_processes(server)
                 runner_id = server.runner_id
                 if runner_id is None:
                     return
@@ -4050,6 +3891,7 @@ def _wait_for_server(port: int, server: LocalServer, timeout: float = 45.0) -> N
                     timeout=2.0,
                 )
                 if runner_resp.status_code == 200 and runner_resp.json()["online"] is True:
+                    _check_local_processes(server)
                     return
         except httpx.TransportError:
             # A starting server can reset a socket or time out before it is ready.
@@ -4093,7 +3935,7 @@ def _raise_server_failed(server: LocalServer) -> None:
         tail = "\n".join(lines[-_SERVER_LOG_TAIL_LINES:]) if lines else "(empty log file)"
     except OSError as e:
         tail = f"(could not read log file: {e})"
-    raise click.ClickException(
+    raise _server_setup_error(
         "Server failed to start.\n"
         f"  Server log:  {server.log_path}\n"
         "  Re-run the server directly to see its output:\n"
@@ -4126,15 +3968,13 @@ def _stop_local_server(server: LocalServer) -> None:
     """
     from triune.cli import _stop_cli_runner_process
 
-    if server.runner_proc is not None:
-        try:
+    try:
+        if server.runner_proc is not None:
             _stop_cli_runner_process(server.runner_proc)
-        except (OSError, RuntimeError, subprocess.SubprocessError):
-            logger.warning(
-                "Failed to stop local runner cleanly",
-                exc_info=True,
-            )
-    _stop_server(server.proc)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        logger.warning("Failed to stop local runner cleanly", exc_info=True)
+    finally:
+        _stop_server(server.proc)
 
 
 # ---------------------------------------------------------------------------
@@ -4390,7 +4230,7 @@ def _run_repl(
                     effective_resume_id,
                     fork_host if isinstance(fork_host, str) and fork_host else None,
                 )
-                if isinstance(server_auth, _DatabricksTokenAuth):
+                if isinstance(server_auth, _ServerTokenAuth):
                     server_auth.pin_session(effective_resume_id)
                 click.echo(
                     f"Conversation forked. To return to the previous "
@@ -4504,6 +4344,8 @@ def _run_one_shot(
         with _actionable_proxy_env(base_url):
             asyncio.run(_main())
     except ClientTriuneError as exc:
+        if exc.status_code in {401, 403}:
+            raise _server_setup_error(_access_error_detail(base_url, exc.status_code)) from None
         # A turn that fails before the LLM stream starts (SETUP-phase
         # failure: spec resolution, spawn-env build) ends with only a
         # ``session.status: failed`` event, which SessionsChat.send

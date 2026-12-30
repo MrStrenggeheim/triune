@@ -32,14 +32,30 @@ async function eventually(probe, label, timeout = 30_000) {
 }
 
 function isolatedEnv(configDir) {
+  // Keep platform launch settings without inheriting accounts or provider credentials.
+  const allowed = new Set([
+    "PATH",
+    "SystemRoot",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "VIRTUAL_ENV",
+    "ELECTRON_OVERRIDE_DIST_PATH",
+  ]);
   return {
-    ...Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([key]) =>
-          !/^(TRIUNE_|RUNNER_|OPENAI_|ANTHROPIC_|DATABRICKS_|MLFLOW_)/.test(key) &&
-          key !== "ELECTRON_RUN_AS_NODE",
-      ),
-    ),
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(key))),
+    HOME: path.dirname(configDir),
+    USERPROFILE: path.dirname(configDir),
     PYTHONPATH: REPO_ROOT,
     TRIUNE_CONFIG_HOME: configDir,
     TRIUNE_DATA_DIR: path.join(configDir, "data"),

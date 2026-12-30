@@ -18,6 +18,7 @@
 const { spawn } = require("child_process");
 
 const cli = require("./triune_cli");
+const { normalizeServerTarget } = require("./url");
 
 /** Max seconds to wait for `host` to print its connected marker before giving up. */
 const CONNECT_TIMEOUT_MS = 30000;
@@ -123,7 +124,7 @@ function ownsLiveHost(key) {
  * (or fails / times out). On success the child keeps running; the caller
  * registers it. Never rejects.
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @returns {Promise<{ ok: boolean, child: import("child_process").ChildProcess, holder: {text: string}, error?: string }>}
  */
@@ -132,20 +133,16 @@ function spawnHostChild(cliCommand, serverUrl) {
     const holder = { text: "" };
     let child;
     try {
-      const { executable, prefixArgs } = cli.cliCommandParts(cliCommand);
       // `--non-interactive`: the desktop owns the sign-in step (ensureServerAuth
       // runs `triune login` first), so the host daemon must never try its own
       // interactive login. Without the flag, an unauthed connect relies on the
       // spawned child's stdin not being a TTY to bail — with it, the CLI raises a
       // deterministic "run `triune login`" error that `isAuthError` classifies,
       // so any residual auth gap becomes a fast, surfaced authError, not a hang.
-      child = spawn(
-        executable,
-        [...prefixArgs, "host", "--server", serverUrl, "--non-interactive"],
-        {
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
+      child = spawn(cliCommand, ["host", "--server", serverUrl, "--non-interactive"], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: cli.cliEnvironment(),
+      });
     } catch (err) {
       resolve({ ok: false, child: null, holder, error: err.message });
       return;
@@ -197,11 +194,12 @@ function spawnHostChild(cliCommand, serverUrl) {
  * error on the conflict, and we must not kill a daemon we didn't start. Adopted
  * connections report ownedByDesktop:false.
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @returns {Promise<{ ok: boolean, ownedByDesktop: boolean, adopted?: boolean, error?: string }>}
  */
 async function ensureHostConnected(cliCommand, serverUrl) {
+  normalizeServerTarget(serverUrl);
   const key = cli.normalizeServerUrl(serverUrl);
   if (key === "") return { ok: false, ownedByDesktop: false, error: "missing server URL" };
   if (ownsLiveHost(key)) return { ok: true, ownedByDesktop: true };
@@ -227,7 +225,7 @@ async function ensureHostConnected(cliCommand, serverUrl) {
  * The actual connect: adopt a daemon already serving this target, else spawn
  * and track one. Serialized per target by ensureHostConnected.
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @param {string} key Normalized server URL.
  * @returns {Promise<{ ok: boolean, ownedByDesktop: boolean, adopted?: boolean, error?: string }>}
@@ -286,7 +284,7 @@ async function connectHost(cliCommand, serverUrl, key) {
  * daemon we merely adopted is asked to stop via the CLI (the user explicitly
  * toggled off, so honoring that is correct even for an adopted daemon).
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
@@ -307,34 +305,22 @@ async function disconnectHost(cliCommand, serverUrl) {
 
 /**
  * Ensure the CLI is authenticated for a server before connecting a host to it.
- * Local (loopback) servers need no auth. For a remote server, this asks the
- * server itself (a `GET /v1/me` probe via {@link module:triune_cli.probeServerAuth})
- * rather than trusting the on-disk token file — a Databricks pointer record has
- * no readable expiry, so a stale file would otherwise falsely report "authed"
- * and skip the login that should open the browser. When not authed it runs
- * `triune login <url>` (browser/OIDC/Databricks), which is idempotent: a
- * live-but-expired Databricks access token refreshes silently with no browser,
- * and only a dead grant opens the sign-in browser. Managed `isaac triune` hosts
- * always prepare their app-specific grant: a legacy token can pass the probe.
- *
- * Returns ok for an already-authed unmanaged CLI, when the server is unreachable (so the connect
- * attempt can raise its own, clearer error), or after a successful login. On
+ * Check /v1/me before login on remote servers.
+ * If the server is unreachable, let the connection attempt explain the failure. On
  * login failure returns `{ ok:false, authError:true, error }` so the UI can
  * offer a sign-in/retry affordance instead of a generic failure.
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @param {{ onLogin?: () => void }} [opts] `onLogin` fires just before the login
  *   (which may open the browser) runs.
  * @returns {Promise<{ ok: boolean, authError?: boolean, error?: string }>}
  */
 async function ensureServerAuth(cliCommand, serverUrl, { onLogin } = {}) {
+  normalizeServerTarget(serverUrl);
   if (cli.isLoopbackServer(serverUrl)) return { ok: true };
   const probe = await cli.probeServerAuth(serverUrl);
-  const managedTriune = cli.cliCommandParts(cliCommand).prefixArgs[0] === "triune";
-  // A legacy token can pass /v1/me but cannot supply the managed host's OAuth grant.
-  // Skip unreachable servers so the connect attempt reports the connectivity error.
-  if ((!managedTriune && probe.authed) || !probe.reachable) return { ok: true };
+  if (probe.authed || !probe.reachable) return { ok: true };
   onLogin?.();
   const res = await cli.loginServer(cliCommand, serverUrl);
   if (res.ok) return { ok: true };
@@ -346,7 +332,7 @@ async function ensureServerAuth(cliCommand, serverUrl, { onLogin } = {}) {
   return {
     ok: false,
     authError: true,
-    error: `Sign-in to ${serverUrl} didn't complete. A browser window should have opened. Finish signing in and try again (or run \`${cli.cliCommandParts(cliCommand).displayName} login ${serverUrl}\` in a terminal).`,
+    error: `Sign-in to ${serverUrl} didn't complete. A browser window should have opened. Finish signing in and try again (or run \`triune login ${serverUrl}\` in a terminal).`,
   };
 }
 
@@ -354,11 +340,12 @@ async function ensureServerAuth(cliCommand, serverUrl, { onLogin } = {}) {
  * Restart this machine's host connection: stop (awaiting the daemon down), then
  * reconnect.
  *
- * @param {Parameters<typeof cli.cliCommandParts>[0]} cliCommand
+ * @param {string} cliCommand
  * @param {string} serverUrl
  * @returns {Promise<{ ok: boolean, ownedByDesktop: boolean, error?: string }>}
  */
 async function restartHost(cliCommand, serverUrl) {
+  normalizeServerTarget(serverUrl);
   await disconnectHost(cliCommand, serverUrl);
   return ensureHostConnected(cliCommand, serverUrl);
 }

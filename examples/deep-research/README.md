@@ -30,7 +30,7 @@ deep-research/
 
 This example's brain uses the `claude-sdk` harness, so it needs a Claude
 provider configured (`triune setup`) — an Anthropic API key, a Claude
-subscription, an OpenAI-compatible gateway, or a Databricks workspace.
+subscription or an Anthropic-compatible gateway.
 
 The Keenable MCP endpoint (`https://api.keenable.ai/mcp`) has a **keyless
 public mode** (rate-limited), so the search side runs with zero signup:

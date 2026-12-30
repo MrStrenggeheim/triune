@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: multi-turn context retention user journey (mock LLM).
 
 Exercises multi-turn context retention where the agent receives
@@ -53,7 +54,6 @@ def test_multi_turn_research_workflow(
         name=f"research-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a research assistant that remembers facts.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

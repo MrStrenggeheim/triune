@@ -305,16 +305,11 @@ describe("useInstallHarness + useInstallingHarnesses (concurrent installs)", () 
   }
 
   const HOST = "host_1";
-  const installResult = (
-    harness: string,
-    readiness: Record<string, boolean | string>,
-    gateway: Record<string, boolean>,
-  ) =>
+  const installResult = (harness: string, readiness: Record<string, boolean | string>) =>
     mockResponse({
       object: "harness_install",
       harness,
       configured_harnesses: readiness,
-      gateway_inference: gateway,
       version: null,
     });
 
@@ -368,49 +363,32 @@ describe("useInstallHarness + useInstallingHarnesses (concurrent installs)", () 
     // the /install route), so Codex's response already reflects Pi still
     // installing (binary-missing).
     codex.resolve(
-      installResult(
-        "codex-native",
-        {
-          "codex-native": "needs-auth",
-          "pi-native": "binary-missing",
-        },
-        { "codex-native": false },
-      ),
+      installResult("codex-native", {
+        "codex-native": "needs-auth",
+        "pi-native": "binary-missing",
+      }),
     );
     await waitFor(() => expect(result.current.installing.has("codex-native")).toBe(false));
     expect(result.current.installing.has("pi-native")).toBe(true); // Pi still going
     const hosts = client.getQueryData<
       {
         configured_harnesses?: Record<string, unknown>;
-        gateway_inference?: Record<string, boolean> | null;
       }[]
     >(["hosts", { includeSandbox: false }]);
     expect(hosts?.[0].configured_harnesses?.["codex-native"]).toBe("needs-auth");
-    expect(hosts?.[0].gateway_inference).toEqual({ "codex-native": false });
 
     // Resolve Pi: it clears too and its response (again the full map) reflects
     // both harnesses' final readiness.
-    pi.resolve(
-      installResult(
-        "pi-native",
-        { "codex-native": "needs-auth", "pi-native": true },
-        { "codex-native": false, "pi-native": true },
-      ),
-    );
+    pi.resolve(installResult("pi-native", { "codex-native": "needs-auth", "pi-native": true }));
     await waitFor(() => expect(result.current.installing.has("pi-native")).toBe(false));
     const hosts2 = client.getQueryData<
       {
         configured_harnesses?: Record<string, unknown>;
-        gateway_inference?: Record<string, boolean> | null;
       }[]
     >(["hosts", { includeSandbox: false }]);
     expect(hosts2?.[0].configured_harnesses?.["pi-native"]).toBe(true);
     // Codex's readiness is still present (the server's full map carries it).
     expect(hosts2?.[0].configured_harnesses?.["codex-native"]).toBe("needs-auth");
-    expect(hosts2?.[0].gateway_inference).toEqual({
-      "codex-native": false,
-      "pi-native": true,
-    });
   });
 });
 
@@ -421,7 +399,7 @@ describe("useHostModelOptions", () => {
         models: [
           {
             id: "sonnet",
-            model: "system.ai.claude-sonnet-4-6[1m]",
+            model: "team.claude-sonnet-4-6[1m]",
             displayName: "Sonnet 4.6",
           },
         ],

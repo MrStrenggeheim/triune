@@ -9,9 +9,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from triune.connections.github import GithubConnectionStore
+from triune.db.db_models import workspace_scope
+from triune.db.utils import now_epoch
 from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
 from triune.server.github_app import GitHubTokenSet
 from triune.server.routes.host_credentials import create_host_credentials_router
+from triune.stores.host_store import HostStore
 
 
 class SecretBox:  # test double for the KMS SecretCipher: key- and context-bound
@@ -61,7 +64,7 @@ class _BoomStore:
         raise RuntimeError("db down")
 
 
-def _app(host_store: _FakeHostStore, *, github_store) -> TestClient:
+def _app(host_store: _FakeHostStore | HostStore, *, github_store) -> TestClient:
     app = FastAPI()
     # The generic route reads app.state.<provider>_{store,client}, populated by
     # the connection-provider wiring in create_app.
@@ -94,6 +97,39 @@ def test_returns_github_credential_for_valid_host_token(db_uri: str) -> None:
         "token": "ghu_live",
         "login": "octocat",
     }
+
+
+def test_broker_isolates_identical_host_and_owner_ids_by_workspace(db_uri: str) -> None:
+    hosts = HostStore(db_uri)
+    store = GithubConnectionStore(db_uri, SecretBox("enc-secret"))
+    host_id = "a" * 32
+    owner = "alice@example.test"
+    for workspace in (7, 8):
+        with workspace_scope(workspace):
+            hosts.register_managed_host(
+                host_id=host_id,
+                name="managed",
+                user_id=owner,
+                token=f"host-{workspace}",
+                provider="modal",
+                sandbox_id="sandbox",
+                token_expires_at=now_epoch() + 3600,
+            )
+            store.upsert(
+                owner,
+                github_login="alice",
+                github_user_id=42,
+                tokens=GitHubTokenSet(f"secret-{workspace}", None, None, None, "repo"),
+            )
+
+    url = f"/v1/hosts/{host_id}/credentials/github"
+    client = _app(hosts, github_store=store)
+    with workspace_scope(7):
+        denied = client.get(url, headers={MANAGED_HOST_TOKEN_HEADER: "host-8"})
+        assert denied.status_code == 401
+        allowed = client.get(url, headers={MANAGED_HOST_TOKEN_HEADER: "host-7"})
+        assert allowed.status_code == 200
+        assert allowed.json()["token"] == "secret-7"
 
 
 def test_unauthenticated_without_or_with_bad_token(db_uri: str) -> None:

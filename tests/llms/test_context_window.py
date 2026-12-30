@@ -156,11 +156,6 @@ def test_compute_llm_cost_derives_cache_rates_from_input_when_unpublished() -> N
     """
     With no published cache rates, derive them from the input rate via the
     standard ratios: cache read at 0.10x input, cache write at 1.25x input.
-
-    ``databricks-*`` catalog entries omit cache pricing, so this fallback is
-    what every relay/native session on the gateway is billed by. Pricing cache
-    reads at the full input rate (the old fallback) over-charged cache-heavy
-    sessions ~10x — the bug this fixes.
     """
     pricing = ModelPricing(
         input_per_token=2e-6,
@@ -251,13 +246,13 @@ def test_fetch_model_pricing_ambiguous_catalog_is_unpriced(
         "find_catalog_models",
         lambda _model: [
             ModelInfo(
-                name="system.ai.kimi-k3-a",
+                name="kimi-k3-a",
                 provider="system.ai",
                 input_price=2.0,
                 output_price=9.0,
             ),
             ModelInfo(
-                name="system.ai.kimi-k3-b",
+                name="kimi-k3-b",
                 provider="system.ai",
                 input_price=3.0,
                 output_price=15.0,
@@ -265,7 +260,7 @@ def test_fetch_model_pricing_ambiguous_catalog_is_unpriced(
         ],
     )
 
-    assert fetch_model_pricing("system.ai.kimi-k3") is None
+    assert fetch_model_pricing("kimi-k3") is None
 
 
 @pytest.mark.skipif(
@@ -299,46 +294,6 @@ def test_fetch_model_pricing_omits_cache_rates_when_absent(
     assert pricing.input_per_token == pytest.approx(1.25e-6)
     assert pricing.cache_read_per_token is None
     assert pricing.cache_write_per_token is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eb457261c4a1d9"
-)
-def test_fetch_model_pricing_databricks_alias_falls_back_to_base_model(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A ``databricks-<base>`` alias absent from the Databricks catalog is
-    priced from the base model's underlying-provider catalog.
-
-    Models served through the Databricks gateway are reported as
-    ``databricks-claude-opus-4-8``, which the Databricks catalog may not
-    list even though anthropic's ``claude-opus-4-8`` is priced. Without the
-    de-prefix fallback, every unpinned claude-sdk agent on the Databricks
-    gateway (which defaults to ``databricks-claude-opus-4-8``) would show
-    "unpriced" — the exact gap reported for the debbie/debby supervisors.
-    """
-    monkeypatch.setattr(
-        context_window,
-        "find_catalog_models",
-        lambda _model: [
-            ModelInfo(
-                name="catalog-model",
-                provider="anthropic",
-                input_price=15.0,
-                output_price=75.0,
-            )
-        ],
-    )
-
-    pricing = fetch_model_pricing("databricks-claude-opus-4-8")
-    assert pricing is not None, (
-        "databricks-claude-opus-4-8 was not priced — the databricks→base "
-        "fallback did not reach anthropic's claude-opus-4-8."
-    )
-    # Priced from the base model's rates (15 / 75 per million), not the
-    # databricks sonnet entry (3 / 15).
-    assert pricing.input_per_token == pytest.approx(15e-6)
-    assert pricing.output_per_token == pytest.approx(75e-6)
 
 
 @pytest.mark.skipif(
@@ -397,8 +352,7 @@ def test_encoded_context_window_resolves_anthropic_1m_beta_suffix() -> None:
     assert _encoded_context_window("anthropic/claude-opus-4-8[1m]") == 1_000_000
     assert _encoded_context_window("claude-sonnet-4-6[1m]") == 1_000_000
     assert _encoded_context_window("CLAUDE-OPUS-4-8[1M]") == 1_000_000
-    # Databricks-hosted Claude (contains "claude") also resolves.
-    assert _encoded_context_window("databricks-claude-opus-4-8[1m]") == 1_000_000
+    assert _encoded_context_window("anthropic/claude-opus-4-8[1m]") == 1_000_000
     # Without the suffix the encoded path defers to catalog metadata.
     assert _encoded_context_window("claude-opus-4-8") is None
     # The rule is Claude-scoped: a non-Claude id ending in [1m] is NOT forced to

@@ -108,8 +108,7 @@ _LOCAL_SINGLE_USER_ENV = "TRIUNE_LOCAL_SINGLE_USER"
 # Name of the trusted identity header read in header-auth mode.
 # Overridable so deploys behind a proxy that uses a different header
 # name (e.g. Cloudflare Access' ``Cf-Access-Authenticated-User-Email``)
-# work without an extra proxy transform. Defaults to the oauth2-proxy /
-# Databricks Apps convention. See :func:`resolve_auth_header`.
+# work without an extra proxy transform. See :func:`resolve_auth_header`.
 _AUTH_HEADER_ENV = "TRIUNE_AUTH_HEADER"
 _DEFAULT_AUTH_HEADER = "X-Forwarded-Email"
 
@@ -325,19 +324,21 @@ def resolve_auth_header_strip_prefix() -> str:
     return os.environ.get(_AUTH_HEADER_STRIP_PREFIX_ENV, "").strip()
 
 
+class AuthConfigurationError(RuntimeError):
+    """A startup error that names the invalid setting without exposing its value."""
+
+
 def _auth_enabled() -> bool:
-    """Whether multi-user auth is opted in via the enable switch.
-
-    Reads ``TRIUNE_AUTH_ENABLED``. The explicit-falsy kill-switch
-    semantics mean ``TRIUNE_AUTH_ENABLED=0`` disables auth even
-    though the var is "set", which is how the Docker entrypoint lets an
-    operator opt back out of the default-on accounts mode.
-
-    :returns: ``True`` when multi-user auth should be enabled.
-    """
-    if os.environ.get(_AUTH_ENABLED_ENV, "").strip():
-        return env_var_is_truthy(_AUTH_ENABLED_ENV, default=False)
-    return False
+    """Only an unset switch inherits the local server default."""
+    raw = os.environ.get(_AUTH_ENABLED_ENV)
+    if raw is None:
+        return False
+    value = raw.strip().lower()
+    if value in _TRUTHY_STRINGS:
+        return True
+    if value in ("0", "false", "no"):
+        return False
+    raise AuthConfigurationError("TRIUNE_AUTH_ENABLED must be 1, true, yes, 0, false or no.")
 
 
 def resolve_auth_source() -> str:
@@ -365,16 +366,19 @@ def resolve_auth_source() -> str:
       - otherwise → ``"accounts"`` (the built-in username+password
         login flow).
 
-    :returns: The resolved source string, e.g. ``"accounts"``,
-        ``"header"``, or ``"oidc"`` (or any explicit lower-cased value of
-        ``TRIUNE_AUTH_PROVIDER``). The caller is responsible for
-        rejecting unknown values.
+    :returns: The resolved source, ``"accounts"``, ``"header"``, or ``"oidc"``.
+    :raises AuthConfigurationError: An invalid switch or provider was set.
     """
-    raw_source = os.environ.get("TRIUNE_AUTH_PROVIDER")
-    if raw_source and raw_source.strip():
-        return raw_source.strip().lower()
+    enabled = _auth_enabled()
+    source = os.environ.get("TRIUNE_AUTH_PROVIDER", "").strip().lower()
+    if source:
+        if source not in ("header", "oidc", "accounts"):
+            raise AuthConfigurationError(
+                "Unknown TRIUNE_AUTH_PROVIDER. Choose header, oidc or accounts."
+            )
+        return source
     # Opt-in multi-user — see create_auth_provider's docstring.
-    if _auth_enabled():
+    if enabled:
         # An operator-supplied OIDC issuer selects the native
         # authorization-code flow; otherwise the built-in accounts flow.
         if os.environ.get("TRIUNE_OIDC_ISSUER", "").strip():
@@ -476,6 +480,14 @@ class UnifiedAuthProvider(AuthProvider):
         header_name: str | None = None,
         header_strip_prefix: str | None = None,
     ) -> None:
+        if source not in ("header", "oidc", "accounts"):
+            raise ValueError("Unknown authentication source")
+        if (
+            source == "oidc"
+            and oidc_config is not None
+            and oidc_config.provider_type not in ("oidc", "github")
+        ):
+            raise ValueError("Unknown OIDC provider type")
         self._source = source
         self._oidc_config = oidc_config
         self._accounts_config = accounts_config
@@ -693,6 +705,16 @@ class UnifiedAuthProvider(AuthProvider):
         except jwt.InvalidTokenError:
             return None
 
+        # Browser sign-ins carry the configured provider type. Runner and
+        # grant tokens use the auth source, including "oidc" for GitHub.
+        provider = payload.get("provider")
+        if provider != self._source and not (
+            self._source == "oidc"
+            and self._oidc_config is not None
+            and provider == self._oidc_config.provider_type
+        ):
+            return None
+
         user_id = payload.get("sub")
         if not isinstance(user_id, str) or not user_id or user_id in _RESERVED_USERS:
             return None
@@ -895,7 +917,7 @@ def create_auth_provider() -> AuthProvider:
 
     Opt-in multi-user (accounts / OIDC)
     -----------------------------------
-    Set ``TRIUNE_AUTH_ENABLED=1`` (or any truthy value) to turn on
+    Set ``TRIUNE_AUTH_ENABLED=1`` (or ``true`` or ``yes``) to turn on
     multi-user auth. With no OIDC config present this selects
     ``accounts`` mode — the built-in login flow with
     first-user-is-admin setup. Set the ``TRIUNE_OIDC_*`` env vars
@@ -907,7 +929,7 @@ def create_auth_provider() -> AuthProvider:
     leaves it off. An explicit ``TRIUNE_AUTH_PROVIDER`` always wins
     over this switch — it only governs the env-unset default. Deploys
     behind an SSO proxy that injects ``X-Forwarded-Email`` set
-    ``TRIUNE_AUTH_PROVIDER=header`` (Databricks Apps, oauth2-proxy);
+    ``TRIUNE_AUTH_PROVIDER=header`` (e.g. oauth2-proxy);
     proxies that authenticate with a different header name also set
     ``TRIUNE_AUTH_HEADER`` (e.g.
     ``Cf-Access-Authenticated-User-Email`` for Cloudflare Access — see
@@ -924,11 +946,6 @@ def create_auth_provider() -> AuthProvider:
     :raises RuntimeError: On unknown source or invalid config.
     """
     source = resolve_auth_source()
-
-    if source not in ("header", "oidc", "accounts"):
-        raise RuntimeError(
-            f"Unknown TRIUNE_AUTH_PROVIDER={source!r}. Valid: 'header', 'oidc', 'accounts'"
-        )
 
     oidc_config: OIDCConfig | None = None
     accounts_config: AccountsConfig | None = None

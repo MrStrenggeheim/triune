@@ -16,9 +16,7 @@ Platform notes that shape this launcher:
   server-managed launches fast.
 - **No local port forwarding.** Islo can run commands and upload files
   through its API, but it does not provide a local-to-sandbox port
-  forward for the in-sandbox App OAuth callback. The CLI therefore
-  skips that auth step automatically, just as it does for Modal and
-  Daytona.
+  forward.
 """
 
 # Modified for Triune.

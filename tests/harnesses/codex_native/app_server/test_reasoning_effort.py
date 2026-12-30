@@ -86,7 +86,7 @@ def test_gateway_restrictions_still_apply_to_catalog_supported_efforts(
 def test_effort_uses_the_matching_models_advertised_levels(
     effort: str | None, supported: list[str], expected: str | None, schema: str
 ) -> None:
-    """Both catalog shapes and model aliases use the model's own ordered ladder."""
+    """Both catalog shapes use the exact model’s ordered effort ladder."""
     catalog: object
     if schema == "debug":
         catalog = {
@@ -104,10 +104,7 @@ def test_effort_uses_the_matching_models_advertised_levels(
                 "supportedReasoningEfforts": [{"reasoningEffort": value} for value in supported],
             }
         ]
-    assert (
-        app_server.clamp_codex_effort_for_model(effort, "system.ai.gpt-5-6-sol", catalog)
-        == expected
-    )
+    assert app_server.clamp_codex_effort_for_model(effort, "gpt-5.6-sol", catalog) == expected
 
 
 @pytest.mark.parametrize(

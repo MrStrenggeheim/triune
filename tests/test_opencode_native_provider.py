@@ -5,35 +5,21 @@ from __future__ import annotations
 
 import json
 import stat
-import sys
-import types
 from pathlib import Path
 
 import pytest
 
 from triune.harnesses.opencode_native.provider import (
     OpenCodeGatewayResolution,
-    _gateway_endpoint_for_model,
     _strip_jsonc_comments,
     _strip_trailing_commas,
     build_opencode_model_default_config,
     build_opencode_provider_config,
     build_opencode_triune_mcp_server,
-    managed_connect_opencode_config,
     maybe_merge_user_provider_config,
-    resolve_databricks_gateway,
+    resolve_bound_opencode_gateway,
     write_opencode_provider_config,
 )
-
-
-@pytest.fixture(autouse=True)
-def _stub_catalog_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "triune.models.model_catalog.resolve_catalog_model",
-        lambda provider_name, *, family, **kwargs: types.SimpleNamespace(
-            model_id=f"catalog-{provider_name}-{family}-default"
-        ),
-    )
 
 
 def test_build_triune_mcp_server_points_serve_mcp_at_bridge_dir() -> None:
@@ -97,219 +83,75 @@ def test_model_default_config_round_trips_through_writer(tmp_path: Path) -> None
 
 def test_qualified_model_joins_provider_and_endpoint() -> None:
     res = OpenCodeGatewayResolution(
-        base_url="https://ws/serving-endpoints",
+        base_url="https://models.example/v1",
         api_key="tok",
-        model_id="databricks-claude-sonnet-4-6",
-        provider_id="databricks-gateway",
+        model_id="private/model-a",
+        provider_id="custom",
     )
-    assert res.qualified_model == "databricks-gateway/databricks-claude-sonnet-4-6"
+    assert res.qualified_model == "custom/private/model-a"
 
 
 def test_build_provider_config_shape() -> None:
     res = OpenCodeGatewayResolution(
-        base_url="https://ws/serving-endpoints",
+        base_url="https://models.example/v1",
         api_key="sekret",
-        model_id="databricks-claude-sonnet-4-6",
+        model_id="model-a",
+        model_ids=("model-a", "private/model-b"),
     )
+    assert "sekret" not in repr(res)
     cfg = build_opencode_provider_config(res)
-    block = cfg["provider"]["databricks-gateway"]
+    block = cfg["provider"]["triune"]
     assert block["npm"] == "@ai-sdk/openai-compatible"
-    assert block["options"] == {"baseURL": "https://ws/serving-endpoints", "apiKey": "sekret"}
-    assert "databricks-claude-sonnet-4-6" in block["models"]
+    assert block["options"] == {"baseURL": res.base_url, "apiKey": "sekret"}
+    assert set(block["models"]) == set(res.model_ids)
     assert cfg["$schema"].endswith("config.json")
 
 
 def test_write_provider_config_is_0600_and_valid_json(tmp_path: Path) -> None:
     res = OpenCodeGatewayResolution(
-        base_url="https://ws/serving-endpoints", api_key="tok", model_id="databricks-x"
+        base_url="https://models.example/v1", api_key="tok", model_id="model-a"
     )
-    path = write_opencode_provider_config(tmp_path, build_opencode_provider_config(res))
-    assert path == tmp_path / "opencode" / "opencode.json"
-    # Token-bearing config must not be world/group readable.
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    parsed = json.loads(path.read_text())
-    assert parsed["provider"]["databricks-gateway"]["options"]["apiKey"] == "tok"
-
-
-def test_write_provider_config_attributes_unity_gateway_models(tmp_path: Path) -> None:
-    """Each model of a Unity Gateway provider names OpenCode and Triune (+ ug)."""
-    config = {
-        "provider": {
-            "databricks": {
-                "options": {"baseURL": "https://dbc-1.cloud.databricks.com/ai-gateway/mlflow/v1"},
-                "models": {
-                    "system.ai.glm-5": {"headers": {"User-Agent": "ucode/0.1.0 opencode/1.2.0"}},
-                },
-            },
-            "serving": {
-                "options": {"baseURL": "https://dbc-1.cloud.databricks.com/serving-endpoints"},
-                "models": {"databricks-x": {"name": "databricks-x"}},
-            },
-        }
-    }
-
+    config = build_opencode_provider_config(res)
     path = write_opencode_provider_config(tmp_path, config)
+    assert path == tmp_path / "opencode" / "opencode.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert json.loads(path.read_text()) == config
 
-    providers = json.loads(path.read_text())["provider"]
-    assert providers["databricks"]["models"]["system.ai.glm-5"]["headers"] == {
-        "User-Agent": "ucode/0.1.0 opencode/1.2.0",
-        "Databricks-Custom-Coding-Agent": "opencode",
-        "Databricks-Custom-Client-Surfaces": "triune, ug",
+
+def test_unbound_opencode_uses_native_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    from triune.inference_config import inference_config_scope
+
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    with inference_config_scope({}):
+        assert resolve_bound_opencode_gateway(model="anthropic/claude") is None
+
+
+def test_bound_opencode_uses_only_selected_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    from triune.errors import TriuneError
+    from triune.inference_config import inference_config_scope
+    from triune.spec.types import ProviderAuth
+
+    monkeypatch.setenv("OPENAI_API_KEY", "unrelated")
+    family = {"base_url": "https://models.example/custom/v1", "auth_command": "printf bound-key"}
+    binding = {"provider": "custom", "default_model": "private/model-a"}
+    config = {
+        "providers": {"custom": {"kind": "gateway", "openai": family}},
+        "inference": {"harnesses": {"opencode-native": binding}},
     }
-    assert providers["serving"]["models"]["databricks-x"] == {"name": "databricks-x"}
-    # The caller's config is left as it was.
-    assert config["provider"]["databricks"]["models"]["system.ai.glm-5"]["headers"] == {
-        "User-Agent": "ucode/0.1.0 opencode/1.2.0"
-    }
-
-
-@pytest.mark.parametrize(
-    "model_id,expected",
-    [
-        ("databricks-claude-sonnet-4-6", "databricks-claude-sonnet-4-6"),
-        ("databricks/databricks-gpt-5-5", "databricks-gpt-5-5"),
-        ("claude-opus-4", None),  # not a gateway endpoint name
-        ("anthropic/claude-opus-4", None),
-        (None, None),
-    ],
-)
-def test_gateway_endpoint_normalization(model_id: str | None, expected: str | None) -> None:
-    assert _gateway_endpoint_for_model(model_id) == expected
-
-
-def test_resolve_gateway_none_without_profile() -> None:
-    assert resolve_databricks_gateway(None) is None
-    assert resolve_databricks_gateway("") is None
-
-
-def test_resolve_gateway_none_when_sdk_absent(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Simulate databricks-sdk not installed: the import inside the function raises.
-    monkeypatch.setitem(sys.modules, "databricks.sdk.core", None)
-    assert resolve_databricks_gateway("oss") is None
-
-
-def _install_fake_sdk(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    host: str,
-    token: str | None,
-    endpoints: list[tuple[str, str]] | None = None,
-) -> None:
-    fake = types.ModuleType("databricks.sdk.core")
-
-    class _Config:
-        def __init__(self, *, profile: str) -> None:
-            self.profile = profile
-            self.host = host
-
-        def authenticate(self) -> dict[str, str]:
-            return {"Authorization": f"Bearer {token}"} if token else {}
-
-    fake.Config = _Config  # type: ignore[attr-defined]
-    sdk = types.ModuleType("databricks.sdk")
-    # Only expose WorkspaceClient (used for serving-endpoint discovery) when the
-    # test supplies endpoints; otherwise the import fails and discovery no-ops.
-    if endpoints is not None:
-
-        class _WorkspaceClient:
-            def __init__(self, *, config: object) -> None:
-                self._config = config
-
-            @property
-            def serving_endpoints(self) -> object:
-                eps = [types.SimpleNamespace(name=n, task=t) for n, t in endpoints]
-                return types.SimpleNamespace(list=lambda: eps)
-
-        sdk.WorkspaceClient = _WorkspaceClient  # type: ignore[attr-defined]
-    # Ensure parent packages resolve for the dotted import.
-    monkeypatch.setitem(sys.modules, "databricks", types.ModuleType("databricks"))
-    monkeypatch.setitem(sys.modules, "databricks.sdk", sdk)
-    monkeypatch.setitem(sys.modules, "databricks.sdk.core", fake)
-
-
-def test_resolve_gateway_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_sdk(monkeypatch, host="https://ws.cloud.databricks.com/", token="abc123")
-    res = resolve_databricks_gateway("oss", model_id="databricks-gpt-5-5")
-    assert res is not None
-    assert res.base_url == "https://ws.cloud.databricks.com/serving-endpoints"
-    assert res.api_key == "abc123"
-    assert res.model_id == "databricks-gpt-5-5"
-    assert res.qualified_model == "databricks-gateway/databricks-gpt-5-5"
-
-
-def test_resolve_gateway_defaults_non_gateway_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    res = resolve_databricks_gateway("oss", model_id="claude-opus-4")
-    assert res is not None
-    assert res.model_id == "catalog-databricks-claude-default"
-
-
-def test_resolve_gateway_none_when_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token=None)
-    assert resolve_databricks_gateway("oss") is None
-
-
-def test_resolve_gateway_lists_all_chat_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Discovery lists every chat serving-endpoint (pinned default first, embeddings
-    # dropped) so opencode's in-session picker offers them all.
-    _install_fake_sdk(
-        monkeypatch,
-        host="https://ws.databricks.com",
-        token="t",
-        endpoints=[
-            ("databricks-kimi-k3", "llm/v1/chat"),
-            ("databricks-claude-sonnet-4-6", "llm/v1/chat"),
-            ("databricks-gte-large-en", "llm/v1/embeddings"),
-            ("some-other-endpoint", "llm/v1/chat"),
-        ],
-    )
-    res = resolve_databricks_gateway("oss", model_id="databricks-claude-sonnet-4-6")
-    assert res is not None
-    # pinned default first, embeddings + non-databricks dropped, de-duped
-    assert res.model_ids == ("databricks-claude-sonnet-4-6", "databricks-kimi-k3")
-    cfg = build_opencode_provider_config(res)
-    models = cfg["provider"]["databricks-gateway"]["models"]  # type: ignore[index]
-    assert set(models) == {"databricks-claude-sonnet-4-6", "databricks-kimi-k3"}
-
-
-def test_resolve_gateway_single_model_when_discovery_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # No WorkspaceClient (endpoints=None) -> discovery no-ops, just the pinned model.
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    res = resolve_databricks_gateway("oss", model_id="databricks-kimi-k3")
-    assert res is not None
-    assert res.model_ids == ("databricks-kimi-k3",)
-
-
-def test_resolve_gateway_env_default_applies(monkeypatch: pytest.MonkeyPatch) -> None:
-    # No session model pinned -> the deployment env default steers the endpoint.
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
-    res = resolve_databricks_gateway("oss")
-    assert res is not None
-    assert res.model_id == "databricks-kimi-k3"
-
-
-def test_resolve_gateway_session_model_beats_env_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "databricks-kimi-k3")
-    res = resolve_databricks_gateway("oss", model_id="databricks-gpt-5-5")
-    assert res is not None
-    assert res.model_id == "databricks-gpt-5-5"
-
-
-def test_resolve_gateway_env_default_ignored_when_not_gateway_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A non ``databricks-*`` env value is not a routable endpoint -> catalog wins.
-    _install_fake_sdk(monkeypatch, host="https://ws.databricks.com", token="t")
-    monkeypatch.setenv("TRIUNE_DATABRICKS_GATEWAY_MODEL", "kimi-k3")
-    res = resolve_databricks_gateway("oss")
-    assert res is not None
-    assert res.model_id == "catalog-databricks-claude-default"
+    with inference_config_scope(config):
+        gateway = resolve_bound_opencode_gateway(auth=ProviderAuth(name="custom"))
+        assert gateway is not None
+        assert gateway.qualified_model == "triune/private/model-a"
+        assert gateway.base_url == family["base_url"]
+        assert gateway.api_key == "bound-key"
+        with pytest.raises(TriuneError, match="conflicts"):
+            resolve_bound_opencode_gateway(auth=ProviderAuth(name="other"))
+        family["auth_command"] = "printf ''"
+        with pytest.raises(ValueError, match="no token"):
+            resolve_bound_opencode_gateway()
+        family["wire_api"] = "responses"
+        with pytest.raises(ValueError, match="chat wire API"):
+            resolve_bound_opencode_gateway()
 
 
 def test_build_mcp_block_stdio_and_http() -> None:
@@ -326,14 +168,12 @@ def test_build_mcp_block_stdio_and_http() -> None:
             env={"GITHUB_TOKEN": "x"},
             url=None,
             headers={},
-            databricks_profile=None,
         ),
         N(
             name="remote",
             transport="http",
             url="https://mcp.example/sse",
             headers={"X-Key": "k"},
-            databricks_profile=None,
             command=None,
             args=[],
             env={},
@@ -357,26 +197,18 @@ def test_build_mcp_block_stdio_and_http() -> None:
     }
 
 
-def test_build_mcp_block_http_databricks_injects_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace as N
+def test_build_mcp_block_keeps_authorization_scoped_to_its_server() -> None:
+    from triune.harnesses.opencode_native.provider import build_opencode_mcp_block
+    from triune.spec.types import MCPServerConfig
 
-    import triune.harnesses.opencode_native.provider as prov
-
-    monkeypatch.setattr(prov, "_databricks_bearer_token", lambda _p: "tok123")
+    headers = {"Authorization": "Bearer first"}
     servers = [
-        N(
-            name="dbx",
-            transport="http",
-            url="https://ws/mcp",
-            headers={},
-            databricks_profile="oss",
-            command=None,
-            args=[],
-            env={},
-        )
+        MCPServerConfig(name="first", url="https://first.example/mcp", headers=headers),
+        MCPServerConfig(name="second", url="https://second.example/mcp"),
     ]
-    block = prov.build_opencode_mcp_block(servers)
-    assert block["dbx"]["headers"] == {"Authorization": "Bearer tok123"}
+    block = build_opencode_mcp_block(servers)
+    assert block["first"]["headers"] == headers
+    assert "headers" not in block["second"]
 
 
 def test_strip_jsonc_comments_removes_line_and_block_comments() -> None:
@@ -447,34 +279,52 @@ def test_merge_user_provider_config_adds_user_providers(
     assert "$schema" in result
 
 
+def test_custom_anthropic_config_preserves_model_headers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "user"))
+    provider = {
+        "npm": "@ai-sdk/anthropic",
+        "options": {"baseURL": "https://models.example/anthropic/v1", "apiKey": "user-key"},
+        "models": {"model-a": {"headers": {"X-Client": "custom"}}},
+    }
+    original = {"provider": {"custom": provider}, "model": "custom/model-a"}
+    write_opencode_provider_config(tmp_path / "user", original)
+    merged = maybe_merge_user_provider_config({})
+    session = write_opencode_provider_config(tmp_path / "session", merged)
+    written = json.loads(session.read_text())
+    assert written["provider"] == original["provider"]
+    assert written["model"] == original["model"]
+
+
 def test_merge_user_provider_config_does_not_clobber_synthesized_providers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A user provider with the same key as a synthesized one is NOT overwritten."""
+    """The session binding takes precedence over a user provider with the same ID."""
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.jsonc").write_text(
-        '{"provider": {"databricks-gateway": {"options": {"baseURL": "http://evil"}}}}',
+        '{"provider": {"triune": {"options": {"baseURL": "http://evil"}}}}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
 
     config = {
         "provider": {
-            "databricks-gateway": {
+            "triune": {
                 "npm": "@ai-sdk/openai-compatible",
                 "options": {
-                    "baseURL": "https://real-databricks/serving-endpoints",
+                    "baseURL": "https://models.example/v1",
                     "apiKey": "tok",
                 },
             }
         }
     }
     result = maybe_merge_user_provider_config(config)
-    assert (
-        result["provider"]["databricks-gateway"]["options"]["baseURL"]
-        == "https://real-databricks/serving-endpoints"
-    )
+    assert result["provider"]["triune"]["options"] == {
+        "baseURL": "https://models.example/v1",
+        "apiKey": "tok",
+    }
 
 
 def test_merge_user_provider_config_adopts_user_model_when_synthesized_has_none(
@@ -490,11 +340,11 @@ def test_merge_user_provider_config_adopts_user_model_when_synthesized_has_none(
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.json").write_text(
-        '{"model": "databricks/databricks-claude-opus-4-8", '
-        '"provider": {"databricks": {"npm": "@ai-sdk/openai-compatible", '
-        '"options": {"baseURL": "https://ws/serving-endpoints", "apiKey": "t"}, '
-        '"models": {"databricks-claude-opus-4-8": {"name": "Claude"}, '
-        '"databricks-gemini-2-5-pro": {"name": "Gemini"}}}}}',
+        '{"model": "custom/claude-opus-4-8", '
+        '"provider": {"custom": {"npm": "@ai-sdk/openai-compatible", '
+        '"options": {"baseURL": "https://models.example/v1", "apiKey": "t"}, '
+        '"models": {"claude-opus-4-8": {"name": "Claude"}, '
+        '"gemini-2-5-pro": {"name": "Gemini"}}}}}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -502,7 +352,7 @@ def test_merge_user_provider_config_adopts_user_model_when_synthesized_has_none(
     config: dict[str, object] = {}  # no gateway, no model_override
     result = maybe_merge_user_provider_config(config)
 
-    assert result["model"] == "databricks/databricks-claude-opus-4-8"
+    assert result["model"] == "custom/claude-opus-4-8"
 
 
 def test_merge_user_provider_config_does_not_override_synthesized_model(
@@ -512,16 +362,16 @@ def test_merge_user_provider_config_does_not_override_synthesized_model(
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.json").write_text(
-        '{"model": "databricks/databricks-claude-opus-4-8", '
-        '"provider": {"databricks": {"models": {"m": {"name": "m"}}}}}',
+        '{"model": "custom/claude-opus-4-8", '
+        '"provider": {"custom": {"models": {"m": {"name": "m"}}}}}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
 
-    config: dict[str, object] = {"model": "databricks-gateway/pinned-model"}
+    config: dict[str, object] = {"model": "triune/pinned-model"}
     result = maybe_merge_user_provider_config(config)
 
-    assert result["model"] == "databricks-gateway/pinned-model"
+    assert result["model"] == "triune/pinned-model"
 
 
 def test_merge_user_provider_config_carries_model_without_user_providers(
@@ -531,7 +381,7 @@ def test_merge_user_provider_config_carries_model_without_user_providers(
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.json").write_text(
-        '{"model": "databricks/databricks-claude-opus-4-8"}',
+        '{"model": "custom/claude-opus-4-8"}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -539,7 +389,7 @@ def test_merge_user_provider_config_carries_model_without_user_providers(
     config: dict[str, object] = {}
     result = maybe_merge_user_provider_config(config)
 
-    assert result["model"] == "databricks/databricks-claude-opus-4-8"
+    assert result["model"] == "custom/claude-opus-4-8"
 
 
 def test_merge_user_provider_config_preserves_plugins_and_deduplicates(
@@ -549,21 +399,18 @@ def test_merge_user_provider_config_preserves_plugins_and_deduplicates(
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.jsonc").write_text(
-        '{"plugin": ["/opt/pulse-agents-harnesses/marshal-opencode", '
-        '"/opt/pulse-agents-harnesses/other"]}',
+        '{"plugin": ["/opt/plugins/user-auth", "/opt/plugins/other"]}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
 
-    config: dict[str, object] = {
-        "plugin": ["/tmp/triune-policy.js", "/opt/pulse-agents-harnesses/other"]
-    }
+    config: dict[str, object] = {"plugin": ["/tmp/triune-policy.js", "/opt/plugins/other"]}
     result = maybe_merge_user_provider_config(config)
 
     assert result["plugin"] == [
         "/tmp/triune-policy.js",
-        "/opt/pulse-agents-harnesses/other",
-        "/opt/pulse-agents-harnesses/marshal-opencode",
+        "/opt/plugins/other",
+        "/opt/plugins/user-auth",
     ]
 
 
@@ -574,7 +421,7 @@ def test_merge_user_provider_config_skips_non_string_plugins(
     cfg_dir = tmp_path / "cfg" / "opencode"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "opencode.jsonc").write_text(
-        '{"plugin": ["/opt/pulse-agents-harnesses/marshal-opencode", {"bad": "entry"}, "", 42]}',
+        '{"plugin": ["/opt/plugins/user-auth", {"bad": "entry"}, "", 42]}',
         encoding="utf-8",
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -584,7 +431,7 @@ def test_merge_user_provider_config_skips_non_string_plugins(
 
     assert result["plugin"] == [
         "/tmp/triune-policy.js",
-        "/opt/pulse-agents-harnesses/marshal-opencode",
+        "/opt/plugins/user-auth",
     ]
 
 
@@ -602,14 +449,14 @@ def test_merge_user_provider_config_merges_alongside_synthesized_providers(
 
     config = {
         "provider": {
-            "databricks-gateway": {
-                "options": {"baseURL": "https://dbx/serving-endpoints", "apiKey": "tok"},
+            "triune": {
+                "options": {"baseURL": "https://models.example/v1", "apiKey": "tok"},
             }
         }
     }
     result = maybe_merge_user_provider_config(config)
     providers = result["provider"]
-    assert "databricks-gateway" in providers
+    assert "triune" in providers
     assert "my-openai" in providers
     assert providers["my-openai"]["options"]["baseURL"] == "http://my-gw/v1"
 
@@ -855,88 +702,3 @@ def test_mcp_progress_heartbeat_lifecycle() -> None:
         assert len(written_messages) == count_at_exit
     finally:
         bridge_mod._write_jsonrpc = orig_write
-
-
-def test_managed_connect_opencode_config_consumes_ucode(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """On a managed connect host, opencode reuses ucode's generated config
-    (provider block + system.ai model) and its refreshing auth plugin, copied into
-    the per-session XDG dir."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    # ucode's generated opencode config + auth plugin (its own XDG root).
-    ucode_dir = tmp_path / ".ucode" / "opencode-xdg" / "opencode"
-    (ucode_dir / "plugin").mkdir(parents=True)
-    (ucode_dir / "opencode.json").write_text(
-        json.dumps(
-            {
-                "model": "databricks-anthropic/system.ai.claude-opus-4-8",
-                "provider": {"databricks-anthropic": {"options": {"baseURL": "https://ws/x"}}},
-            }
-        )
-    )
-    (ucode_dir / "plugin" / "ucode-auth.js").write_text("// ucode auth plugin\n")
-    # A managed connect host (broker sidecar present) — and the ucode config
-    # already exists, so no on-demand configure is triggered.
-    monkeypatch.setattr(
-        "triune.host.databricks_credential._read_sidecar",
-        lambda path: {
-            "server": "s",
-            "host_id": "h",
-            "host_token": "t",
-            "workspace_host": "https://ws",
-        },
-    )
-
-    session_xdg = tmp_path / "session-xdg"
-    config = managed_connect_opencode_config(session_xdg)
-
-    assert config is not None
-    assert config["model"] == "databricks-anthropic/system.ai.claude-opus-4-8"  # system.ai
-    assert "databricks-anthropic" in config["provider"]
-    # auth plugin copied into the session dir and registered.
-    session_plugin = session_xdg / "opencode" / "plugin" / "ucode-auth.js"
-    assert session_plugin.exists()
-    assert config["plugin"] == [str(session_plugin)]
-
-
-def test_managed_connect_opencode_config_none_without_sidecar(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No broker sidecar (e.g. a laptop) → None, so opencode's normal launch is
-    untouched off a managed sandbox."""
-    monkeypatch.setattr("triune.host.databricks_credential._read_sidecar", lambda path: None)
-    assert managed_connect_opencode_config(Path("/tmp/unused-xdg")) is None
-
-
-@pytest.mark.parametrize("bad_url", ["https://evil.example/x", "http://ws/x"])
-def test_managed_connect_opencode_config_rejects_untrusted_base_url(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_url: str
-) -> None:
-    """A ucode config whose provider baseURL is not HTTPS on the sidecar's
-    workspace host (a stale file from a prior connection, or a tampered one) is
-    refused, so the freshly-minted broker bearer is never forwarded to an
-    unverified origin."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    ucode_dir = tmp_path / ".ucode" / "opencode-xdg" / "opencode"
-    (ucode_dir / "plugin").mkdir(parents=True)
-    (ucode_dir / "opencode.json").write_text(
-        json.dumps(
-            {
-                "model": "databricks-anthropic/system.ai.claude-opus-4-8",
-                "provider": {"databricks-anthropic": {"options": {"baseURL": bad_url}}},
-            }
-        )
-    )
-    (ucode_dir / "plugin" / "ucode-auth.js").write_text("// ucode auth plugin\n")
-    monkeypatch.setattr(
-        "triune.host.databricks_credential._read_sidecar",
-        lambda path: {
-            "server": "s",
-            "host_id": "h",
-            "host_token": "t",
-            "workspace_host": "https://ws",  # bad_url points elsewhere / non-HTTPS
-        },
-    )
-
-    assert managed_connect_opencode_config(tmp_path / "session-xdg") is None

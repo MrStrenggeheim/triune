@@ -113,63 +113,45 @@ _SERVERS: list[dict[str, str]] = [
     },
 ]
 
-# Markdown prose shown at the top of the rendered reference. Covers
-# what the API is, the self-hosted base URL, and the deployment-driven
-# auth model (there is no bearer/API-key scheme — see
-# ``triune/server/auth.py``).
+# Describe the available login methods without declaring a global requirement.
+# The server chooses a provider and has public endpoints such as /health.
 _INFO_DESCRIPTION: str = """\
-Triune is an open-source meta-harness for building and running AI \
-agents. This is the REST API exposed by the Triune server: use it to \
-create and drive **sessions**, manage **agents**, **hosts**, and \
-**runners**, attach **contextual policies**, post **comments**, and work \
-with session **resources** — files, terminals, and sandboxed \
-environments.
+Triune is a self-hosted workspace for running AI agents.
+Use this API to manage sessions, agents, hosts, runners, policies, comments, files and terminals.
 
 ## Base URL
 
-Triune is self-hosted. The server binds `http://127.0.0.1:6767` by \
-default (`triune server`); point the base URL at your own deployment.
+A local server normally listens on `http://127.0.0.1:6767`.
+Use your deployment's full base address, including any reverse proxy path.
 
 ## Authentication
 
-There is no API-key or bearer-token scheme. Identity is supplied by the \
-deployment's configured auth provider (`TRIUNE_AUTH_PROVIDER`):
-
-- **Trusted proxy header** (default) — an upstream proxy injects an \
-identity header (`X-Forwarded-Email`, configurable). Single-user local \
-runtimes fall back to a reserved `local` user.
-- **Session cookie** — a signed session cookie minted after an \
-interactive OIDC or accounts login. It is named `ap_session` over HTTP \
-(the advertised local default) and `__Host-ap_session` under HTTPS, where \
-the `__Host-` prefix guards against subdomain cookie-tossing.
-
-Auth is configured server-side; clients send the cookie or proxy header \
-according to your deployment.
+- **Local use.** A single-user loopback server uses the shared `local` identity.
+  Keep access limited to your own devices.
+- **Accounts and OIDC.** Browser sign-in sets a signed session cookie.
+  Clients such as the CLI use `Authorization: Bearer <token>` after `triune login`.
+  Some actions require a browser session.
+- **Trusted proxy.** The proxy authenticates the user and injects the configured identity header.
+  Strip user-supplied identity headers at the proxy and restrict direct access to the server.
 
 ## Streaming
 
-`GET /v1/sessions/{session_id}/stream` streams Server-Sent Events \
-(`text/event-stream`). Each event conforms to the `ServerStreamEvent` \
-schema documented below.
+`GET /v1/sessions/{session_id}/stream` streams Server-Sent Events (`text/event-stream`).
+Each event follows the `ServerStreamEvent` schema.
 """
 
-# Auth representations. Triune has no bearer/API-key scheme — identity
-# arrives via a trusted-proxy header or a signed session cookie,
-# selected by ``TRIUNE_AUTH_PROVIDER``. We model both as OpenAPI
-# ``apiKey`` schemes so SDK generators and the reference can surface
-# them. We deliberately do NOT assert a top-level ``security``
-# requirement: the active scheme is deployment-specific, and public
-# endpoints (``/health``, ``/api/version``) require none — the prose in
-# :data:`_INFO_DESCRIPTION` carries the human-facing explanation.
 _SECURITY_SCHEMES: dict[str, dict[str, str]] = {
+    "cliBearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Triune session token issued by the selected accounts or OIDC server.",
+    },
     "proxyHeaderAuth": {
         "type": "apiKey",
         "in": "header",
         "name": "X-Forwarded-Email",
         "description": (
-            "Trusted-proxy identity header (header-auth mode, the "
-            "default). The header name is configurable via "
-            "``TRIUNE_AUTH_HEADER``."
+            "The trusted proxy sets the identity header configured by `TRIUNE_AUTH_HEADER`."
         ),
     },
     "sessionCookieAuth": {
@@ -182,11 +164,8 @@ _SECURITY_SCHEMES: dict[str, dict[str, str]] = {
         # in ``accounts_config.py`` / ``oidc.py``.
         "name": "ap_session",
         "description": (
-            "Signed session cookie minted after an interactive OIDC or "
-            "accounts login (oidc / accounts auth modes). Named "
-            "``ap_session`` over HTTP (the advertised local default); "
-            "under HTTPS the secure ``__Host-ap_session`` prefixed form "
-            "is used instead."
+            "Signed browser session for accounts or OIDC. "
+            "The cookie is `ap_session` over HTTP and `__Host-ap_session` over HTTPS."
         ),
     },
 }

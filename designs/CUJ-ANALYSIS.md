@@ -129,9 +129,7 @@ CUJs:
 - **Default model / provider resolution** — chain: CLI `--model` → YAML `executor.model` → env
   (`ANTHROPIC_DEFAULT_MODEL`) → `~/.triune/config.yaml` → per-harness default. `chat.py:600`.
   Model catalog `model_catalog.py` (backs `sys_list_models`).
-- **Provider / credential resolution** — spec auth block (`spec/types.py` ExecutorAuth) → env →
-  CLI login → ambient detection (`onboarding/ambient.py:500`). Types: databricks profile, api_key,
-  openai-compatible base_url, oauth, ambient. [→ 2.G]
+- **Provider credentials** — select a named provider or API key in `executor.auth` (see §2.G).
 - **Propagate the user's OWN harness config into triune (#3)** — claude-native `use_claude_config`
   flag (`claude_native.py:349`): default = triune-*managed* isolated HOME + MCP relay; `True` passes
   through the user's `~/.claude/{.credentials.json,settings.json,.mcp/**}` + hooks
@@ -191,7 +189,7 @@ proxy for allowlisted hosts (`inner/egress.py`; private IPs + cloud metadata blo
 injection** (placeholder token in-sandbox; real secret swapped in by the proxy on allowed requests —
 `inner/credential_proxy.py`, §2.G). Resolution `inner/sandbox.py`.
 
-Adjacent: skills (`load_skill`), web search/fetch, upload/download, UC-function tools, `export_agent`.
+Adjacent: skills (`load_skill`), web search/fetch, upload/download, `export_agent`.
 
 ### 2.D  Policies, approvals & elicitations ✅
 
@@ -342,44 +340,22 @@ injection (agent holds a placeholder, proxy swaps the real secret). Mapped under
 
 **First-run setup** — `triune setup` (`cli.py` / `cli_config.py`): provider picker, **ambient detection**
 (`onboarding/ambient.py` scans installed CLIs — Claude.app, Codex, LM Studio), saves `~/.triune/config.yaml`.
-Databricks profile aliasing reuses same-host profiles to avoid redundant OAuth (`onboarding/setup.py:_alias_profile`).
 
-**The three credential relationships:**
-
-1. **LLM creds** — resolved per provider (spec auth → env → CLI login → ambient). **Refresh:** Databricks
-   `_DatabricksBearerAuth.auth_flow()` calls `Config.authenticate()` **every request** (`databricks_executor.py:289`),
-   handles 401 + login-redirect, covers ~1h OAuth. API-key / subscription providers = static (no refresh).
-2. **Runner ↔ server** — `runner/_entry.py:_make_auth_token_factory` (`:271`): stored OIDC token
-   (`~/.triune/auth_tokens.json`) OR Databricks OAuth via SDK; `_RunnerDatabricksAuth` refreshes per request
-   (handles 401/302, retry-once). ⚠️ **WS tunnel handshake injects the Bearer once at open — no per-message refresh** (§6).
-3. **Client ↔ server** — `server/auth.py:resolve_auth_source` (`:193`), `UnifiedAuthProvider` (`:250`). Three modes:
-   **header** (`X-Forwarded-Email` from upstream proxy — default), **accounts** (built-in user/pass → cookie),
-   **oidc** (auth-code+PKCE → cookie). Cookie `__Host-ap_session` (HS256, validated every request). CLI: `triune login`
-   → browser OAuth → token to `auth_tokens.json` (`0600`, with `expires_at`; **no background refresh** — expired →
-   re-login). Databricks Apps: stores a *pointer record* (no token; minted fresh) + `?o=` org selector →
-   `X-Databricks-Org-Id` header on every request.
-
-**Token refresh — chat path vs policy path (your explicit Q):**
-- **Chat / active turn** — runner callbacks (`_RunnerDatabricksAuth`) + LLM executor (`_DatabricksBearerAuth`) both
-  **refresh per request** → survive the ~1h OAuth lifetime. ✅
-- ⚠️ **Policy-hook path (native) — the known bug.** `runner/app.py:1137-1145` snapshots the auth token **once** into
-  `policy_hook.json` (`TRIUNE_POLICY_AUTH`). The native PreToolUse hook reads it and **never refreshes** → after ~1h
-  the token expires → `/policies/evaluate` POST 401 → hook **fails CLOSED** (`native_policy_hook.py`) → tool calls
-  blocked even though chat still works. The relay/comment path uses `_make_auth_token_factory()` per call (fresh), so
-  it's unaffected. Fix = rewrite `policy_hook.json` per turn. [memory: native-hook-token-expiry-failclosed,
-  reportedly fixed PR #1439 — **verify current state in code**]
+1. **Models** use the selected provider, explicit key or harness login.
+2. **Runner** callbacks use delegated credentials or the configured server login.
+3. **Server** access uses accounts, trusted headers or OIDC when enabled.
+   See [login and host authentication](../feature-map/login-and-host-auth.md) for token renewal and isolation.
 
 **Caching:**
 | What | Where | TTL | Invalidation |
 |---|---|---|---|
 | MLflow model catalog (per provider) | `onboarding/providers/__init__.py` | **1 h** | TTL expiry |
 | Provider model listing | `model_catalog.py:61` | **5 min** | TTL expiry |
-| Provider resolution (auth/base-url/profile) | — | **none** | resolved fresh per call |
+| Provider resolution (auth/base URL) | — | **none** | resolved fresh per call |
 | Agent bundle (spec + extracted dir) | `runtime/agent_cache.py` | **none** | explicit evict on delete; warm-swap on update |
 | Native session state / policy token | `bridge.json`, `policy_hook.json` | one-shot snapshot | re-created on relaunch (→ stale-token bug) |
 
-Adjacent: sandbox credential proxy (`inner/credential_proxy.py` — L7 MITM injects creds for git/gh, **no refresh**);
-Databricks workspace OAuth token-cache shared across aliased profiles.
+See the [sandbox credential proxy](SANDBOX_CREDENTIAL_PROXY.md) for Git credentials.
 
 ---
 
@@ -493,9 +469,6 @@ source-of-truth (SoT) anchor → issue/PR refs.
   `turn/interrupt` RPC._
 
 ### Model selection [§2.B]
-- 🟠 **claude-sdk silently bills Opus when Sonnet was selected** (cost/billing). SoT: `claude_sdk_executor.py:1910`
-  `model = _DATABRICKS_CLAUDE_DEFAULT_MODEL` fires when the override is None. Issue #1128 · real fix PR #1146 ·
-  ⚠️ #1570/#1563 (frontend, in `main`) do **not** fix it.
 - **(code-pass) Native mid-session model override may not affect the running turn** — next turn only.
 
 ### Subagents & runner dispatch [§2.F]

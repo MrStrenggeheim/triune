@@ -11,7 +11,6 @@ const vm = require("node:vm");
 function loadMainHarness({
   settings = {},
   serverUrl = "https://server.example/app",
-  sessionCookies = [],
   forceDevUpdateConfig = false,
   dialogResponses = [{ response: 1, checkboxChecked: false }],
   saveDialogResult = { canceled: false, filePath: "/tmp/desktop-diagnostics.jsonl" },
@@ -40,12 +39,6 @@ function loadMainHarness({
     exportedDiagnostics: [],
     setApplicationMenu: [],
     aboutOpens: [],
-    expiredAccess: [],
-    removedRefresh: [],
-    authRequests: [],
-    cookieReads: [],
-    cookieRemovals: [],
-    reloads: 0,
   };
 
   const sender = {
@@ -56,9 +49,6 @@ function loadMainHarness({
     webContents: {
       getURL: () => serverUrl,
       send: (channel, payload) => calls.sent.push({ channel, payload }),
-      reload: () => {
-        calls.reloads++;
-      },
     },
     isMinimized: () => false,
     restore: () => {},
@@ -143,19 +133,7 @@ function loadMainHarness({
     },
     nativeTheme: { shouldUseDarkColors: false, on: () => {} },
     screen: {},
-    session: {
-      defaultSession: {
-        cookies: {
-          get: async (filter) => {
-            calls.cookieReads.push(filter);
-            return sessionCookies;
-          },
-          remove: async (url, name) => {
-            calls.cookieRemovals.push([url, name]);
-          },
-        },
-      },
-    },
+    session: { defaultSession: {} },
     shell: {},
     systemPreferences: {
       getUserDefault: (key, type) =>
@@ -180,31 +158,6 @@ function loadMainHarness({
       }),
     },
     "./localhost_cors": { registerLocalhostCors: () => {} },
-    "./url": {
-      normalizeUrl: (url) => url,
-      expandDatabricksWorkspaceUrl: async (url) => url,
-    },
-    "./workspace-chrome": { registerWorkspaceChromeHide: () => {} },
-    "./workspace-root-bounce": { registerWorkspaceRootBounce: () => {} },
-    // databricks-session (transitively) requires electron's `net`, unresolvable
-    // under the sandbox's real require; behavior is covered in databricks-*.test.js.
-    "./databricks-session": {
-      ensureDatabricksSession: async (_ses, origin) => {
-        calls.authRequests.push(origin);
-        return origin;
-      },
-    },
-    "./databricks-oauth": {
-      hasOAuthClient: true,
-      expireStoredAccessToken: (origin) => {
-        calls.expiredAccess.push(origin);
-        return true;
-      },
-      removeStoredRefreshToken: (origin) => {
-        calls.removedRefresh.push(origin);
-        return true;
-      },
-    },
     "./triune_cli": {
       isExecutableFile: () => false,
       resolveCliPath: () => null,
@@ -442,54 +395,23 @@ describe("developer-mode menu wiring", () => {
     const server = menu.template.find((item) => item.label === "Server");
     const authentication = debug.submenu.find((item) => item.id === "debug_authentication");
     assert.equal(authentication.label, "Authentication");
-    for (const id of [
-      "simulate_session_expiry",
-      "simulate_oauth_token_expiry",
-      "invalidate_oauth_refresh_token",
-    ]) {
+    for (const id of ["simulate_session_expiry", "invalidate_oauth_refresh_token"]) {
       assert.equal(typeof authentication.submenu.find((item) => item.id === id)?.click, "function");
       assert.equal(findMenuItem({ template: [server] }, id), null);
     }
   });
 
-  it("clears the focused workspace cookie without forcing a reload or renewal", async (t) => {
-    const origin = "https://workspace.cloud.databricks.com";
+  it("disables session actions until the shell has attached an OIDC session", (t) => {
     const harness = loadMainHarness({
       isPackaged: false,
       platform: "linux",
-      serverUrl: `${origin}/triune`,
-      sessionCookies: [
-        { name: "DBAUTH", domain: ".workspace.cloud.databricks.com", path: "/", secure: true },
-      ],
-    });
-    t.after(harness.cleanup);
-    harness.api.buildMenu();
-    findMenuItem(harness.calls.setApplicationMenu.at(-1), "simulate_session_expiry").click();
-    await flushPromises();
-    assert.deepEqual(plain(harness.calls.cookieReads), [{ url: origin, name: "DBAUTH" }]);
-    assert.deepEqual(harness.calls.cookieRemovals, [[`${origin}/`, "DBAUTH"]]);
-    assert.equal(harness.calls.reloads, 0);
-    assert.deepEqual(harness.calls.authRequests, []);
-  });
-
-  it("changes cached tokens without starting a refresh or reload", async (t) => {
-    const origin = "https://workspace.cloud.databricks.com";
-    const harness = loadMainHarness({
-      isPackaged: false,
-      platform: "linux",
-      serverUrl: `${origin}/triune`,
+      serverUrl: "https://team.example/",
     });
     t.after(harness.cleanup);
     harness.api.buildMenu();
     const menu = harness.calls.setApplicationMenu.at(-1);
-    findMenuItem(menu, "simulate_oauth_token_expiry").click();
-    findMenuItem(menu, "invalidate_oauth_refresh_token").click();
-    await flushPromises();
-    assert.deepEqual(harness.calls.expiredAccess, [origin]);
-    assert.deepEqual(harness.calls.removedRefresh, [origin]);
-    assert.deepEqual(harness.calls.authRequests, []);
-    assert.equal(harness.calls.reloads, 0);
-    assert.deepEqual(harness.calls.showMessageBox, []);
+    assert.equal(findMenuItem(menu, "simulate_session_expiry").enabled, false);
+    assert.equal(findMenuItem(menu, "invalidate_oauth_refresh_token").enabled, false);
   });
 
   // TRIUNE-FULL-AUDIT-3d583ace0d1683
@@ -520,11 +442,7 @@ describe("developer-mode menu wiring", () => {
     assert.equal(hasDebugMenu(menu), true);
     const authentication = findMenuItem(menu, "debug_authentication");
     assert.equal(authentication.label, "Authentication");
-    for (const id of [
-      "simulate_session_expiry",
-      "simulate_oauth_token_expiry",
-      "invalidate_oauth_refresh_token",
-    ]) {
+    for (const id of ["simulate_session_expiry", "invalidate_oauth_refresh_token"]) {
       assert.equal(typeof findMenuItem(menu, id)?.click, "function");
     }
   });

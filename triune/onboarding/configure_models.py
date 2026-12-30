@@ -31,14 +31,12 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from triune.onboarding.ambient import DetectedProvider
-from triune.onboarding.databricks_config import databricks_sdk_installed
 from triune.onboarding.interactive import ACCENT, console, encodable
 from triune.onboarding.provider_config import (
     ANTHROPIC_FAMILY,
     BEDROCK_KIND,
     CHAT_WIRE_API,
     CLI_CONFIG_KIND,
-    DATABRICKS_KIND,
     GATEWAY_KIND,
     GEMINI_FAMILY,
     KEY_KIND,
@@ -54,7 +52,7 @@ from triune.onboarding.provider_config import (
 # decorative — the kind word follows it — and degrades to an ASCII stand-in
 # (see _KIND_ASCII_GLYPH) on a console that can't encode emoji.
 # The ADMISSION TICKETS glyph (subscription) carries a VARIATION SELECTOR-16 so
-# terminals render it as a 2-cell emoji (matching 🔑 / 🌐 / 🧱 and the 🎟️ in
+# terminals render it as a 2-cell emoji (matching 🔑 / 🌐 and the 🎟️ in
 # README.oss.md) instead of a cramped 1-cell text glyph — that VS16, not extra
 # padding, is what aligns the subscription label with the wider glyphs.
 # (rich >= 14's cell_len counts such a VS16-forced wide emoji as 2 cells —
@@ -64,7 +62,6 @@ _KIND_GLYPH: dict[str, str] = {
     SUBSCRIPTION_KIND: "\N{ADMISSION TICKETS}\N{VARIATION SELECTOR-16}",
     GATEWAY_KIND: "\N{GLOBE WITH MERIDIANS}",
     LOCAL_KIND: "\N{DESKTOP COMPUTER}\N{VARIATION SELECTOR-16}",
-    DATABRICKS_KIND: "\N{BRICK}",
     # GEAR carries a VS16 for the same 2-cell-emoji rendering reason as the
     # ADMISSION TICKETS glyph above.
     CLI_CONFIG_KIND: "\N{GEAR}\N{VARIATION SELECTOR-16}",
@@ -82,7 +79,6 @@ _KIND_ASCII_GLYPH: dict[str, str] = {
     SUBSCRIPTION_KIND: "Sb",
     GATEWAY_KIND: "Gw",
     LOCAL_KIND: "Lc",
-    DATABRICKS_KIND: "Db",
     CLI_CONFIG_KIND: "Cf",
     BEDROCK_KIND: "Cl",
 }
@@ -96,7 +92,6 @@ _KIND_STYLE: dict[str, str] = {
     SUBSCRIPTION_KIND: "magenta",
     GATEWAY_KIND: "cyan",
     LOCAL_KIND: "green",
-    DATABRICKS_KIND: "red",
     CLI_CONFIG_KIND: "blue",
 }
 
@@ -267,7 +262,6 @@ _PROVIDER_DISPLAY_NAME: dict[str, str] = {
     "fireworks_ai": "Fireworks AI",
     "gemini": "Google Gemini",
     "google": "Google Gemini",
-    "databricks": "Databricks",
     "ollama": "Ollama",
 }
 
@@ -309,7 +303,7 @@ def kind_glyph(kind: str) -> str:
     listing degrades rather than dying on the write.
 
     :param kind: A provider kind, e.g. ``"key"``, ``"subscription"``,
-        ``"gateway"``, ``"local"``, or ``"databricks"``.
+        ``"gateway"`` or ``"local"``.
     :returns: The kind's glyph (e.g. ``"🔑"`` for ``"key"``), or an
         empty string for an unknown kind.
     """
@@ -335,7 +329,6 @@ def credential_label(
     kind: str,
     provider_name: str,
     *,
-    profile: str | None = None,
     display_name: str | None = None,
 ) -> str:
     """A friendly, jargon-free label for a configured credential.
@@ -344,35 +337,27 @@ def credential_label(
     surface — the ``configure harness`` menus/listing and the ``/model``
     REPL readout — so a subscription always reads as ``"Subscription"``
     (never the raw ``"claude"`` / brand name), a vendor key names the
-    vendor + ``"API Key"``, and Databricks names its profile.
+    vendor and indicates API key authentication.
     Pair with :func:`kind_glyph` for
     the glyph prefix.
 
     :param kind: The provider kind, e.g. ``"key"``, ``"subscription"``,
-        ``"gateway"``, ``"local"``, ``"databricks"``, or ``"cli-config"``.
+        ``"gateway"``, ``"local"``, or ``"cli-config"``.
     :param provider_name: The provider id keyed under ``providers:``,
         e.g. ``"openai"`` or ``"my-proxy"``.
-    :param profile: The Databricks profile name for a ``databricks``
-        credential, e.g. ``"oss"``; ``None`` for other kinds (and for a
-        databricks credential whose profile is unknown to the caller).
     :param display_name: The provider's own display name for a
         ``cli-config`` credential — the ``name`` field of its
-        ``[model_providers.X]`` table, e.g. ``"Databricks Unity Gateway"``;
+        ``[model_providers.X]`` table,
         ``None`` for other kinds (and when the table named none, falling
         back to *provider_name*).
     :returns: A human label, e.g. ``"Subscription"``, ``"Anthropic API
-        Key"``, ``"Databricks (oss)"``, ``"Databricks Unity Gateway"``, or a
-        gateway's display name.
+        Key"``, or a gateway name.
     """
     if kind == SUBSCRIPTION_KIND:
         # Within a harness there is only one subscription, so the plan
         # name adds no information — just "Subscription".
         return "Subscription"
-    if kind == DATABRICKS_KIND:
-        return f"Databricks ({profile})" if profile else "Databricks"
     if kind == CLI_CONFIG_KIND:
-        # Use the entry name (e.g. "isaac-databricks-codex" → "Isaac-Databricks-Codex")
-        # so cli-config providers show consistently alongside other provider kinds.
         return provider_display_name(provider_name)
     if kind == KEY_KIND:
         return f"{provider_display_name(provider_name)} API Key"
@@ -435,16 +420,13 @@ def add_menu_options() -> list[AddOption]:
     entry, and any OpenAI/Anthropic-compatible proxy uses the gateway entry.
 
     :returns: The ordered :class:`AddOption` list backing the add menu.
-        Each label is prefixed with its kind glyph (🔑 / 🎟️ / 🌐 / 🧱).
+        Each label is prefixed with its kind glyph.
 
         Order is chosen so it reads well both in the full menu and in
         each family-scoped subset (:func:`add_menu_options_for_family`,
         which filters while preserving this order): the first-party API
-        key(s) and subscription(s) lead, the cross-vendor extras
-        (Gateway, OpenRouter) follow alphabetically, and Databricks sits
-        just above the catch-all "Other provider" at the bottom. Scoped
-        to one family this collapses to: API key → subscription →
-        Gateway [→ OpenRouter] → Databricks [→ Other].
+        key(s) and subscription(s) lead, followed by Gateway, OpenRouter,
+        Other provider and Bedrock.
     """
 
     def _opt(text: str, description: str, kind: str, **kw: object) -> AddOption:
@@ -508,20 +490,6 @@ def add_menu_options() -> list[AddOption]:
             KEY_KIND,
             provider="openrouter",
         ),
-        # Databricks sits just above the catch-all "Other provider". The
-        # option stays visible without the `databricks` extra (so it remains
-        # discoverable), but its description carries the install hint and
-        # selecting it aborts with the same hint (_configure_harness_add).
-        _opt(
-            "Databricks — workspace",
-            "Route harnesses through a Databricks workspace's Unity Gateway (via ucode)."
-            if databricks_sdk_installed()
-            # Markup-safe (rendered via Text.from_markup): no literal
-            # brackets, so the extra is named in prose here and the exact
-            # `triune[databricks]` command appears on selection.
-            else "Requires the Databricks extra — select for the install command.",
-            DATABRICKS_KIND,
-        ),
         _opt(
             "Other provider — API key",
             "Groq, DeepSeek, xAI, Mistral, Together AI, Fireworks, …",
@@ -546,14 +514,13 @@ def _add_option_families(opt: AddOption) -> frozenset[str]:
     Used to scope the add menu to the harness the user drilled into
     (``configure harness`` → Claude / Codex / Gemini / Pi → "Add a
     provider"): a Claude add should not offer an OpenAI-only key, and vice
-    versa. Gemini gateways and Gemini-scoped Databricks profiles drive native
-    agy. Gemini credentials never drive Pi.
+    versa. Gemini gateways drive native agy and never Pi.
 
     :param opt: One add-menu option.
     :returns: The surfaces this option can configure — a subset of
         ``{"anthropic", "openai", "gemini", "pi"}``.
     """
-    if opt.kind in {GATEWAY_KIND, DATABRICKS_KIND}:
+    if opt.kind == GATEWAY_KIND:
         return frozenset({ANTHROPIC_FAMILY, OPENAI_FAMILY, GEMINI_FAMILY, PI_SURFACE})
     if opt.kind == BEDROCK_KIND:
         # Bedrock mode drives only the native Claude terminal (anthropic
@@ -588,8 +555,7 @@ def add_menu_options_for_family(family: str) -> list[AddOption]:
 
     Scopes :func:`add_menu_options` to *family* so the ``configure
     harness`` per-harness "Add a provider" flow only offers credentials
-    that can drive that harness (plus gateways / Databricks, which serve
-    every surface). Order is preserved from :func:`add_menu_options`.
+    that can drive that harness. Preserve the order from :func:`add_menu_options`.
 
     :param family: ``"anthropic"`` (Claude), ``"openai"`` (Codex), or
         ``"pi"`` (Pi).
@@ -598,17 +564,7 @@ def add_menu_options_for_family(family: str) -> list[AddOption]:
     options = [opt for opt in add_menu_options() if family in _add_option_families(opt)]
     if family == GEMINI_FAMILY:
         for index, opt in enumerate(options):
-            if opt.kind == DATABRICKS_KIND:
-                options[index] = replace(
-                    opt,
-                    label=f"{kind_glyph(DATABRICKS_KIND)} Databricks — profile",
-                    description=(
-                        "Use a Databricks CLI profile with the workspace's native Gemini API."
-                        if databricks_sdk_installed()
-                        else opt.description
-                    ),
-                )
-            elif opt.kind == GATEWAY_KIND:
+            if opt.kind == GATEWAY_KIND:
                 options[index] = replace(
                     opt,
                     label=f"{kind_glyph(GATEWAY_KIND)} Gemini API gateway — URL + key",
@@ -742,19 +698,15 @@ def _entry_models_summary(entry: ProviderEntry) -> str:
     """Return a short model summary for a provider listing row.
 
     For inline-family kinds (``key`` / ``gateway`` / ``local``) this is
-    the family default model(s); subscription/databricks describe their
-    auth source instead (the model is picked by the CLI / profile).
+    the family default model(s). CLI entries describe the auth source.
 
     :param entry: The provider entry to summarize.
     :returns: A display string, e.g. ``"claude-sonnet-4-6"`` (a key with a
         default), ``"base_url set"`` (a gateway with no default model),
-        ``"via claude CLI"`` (a subscription), or ``"profile: oss"`` (a
-        databricks profile).
+        or ``"via claude CLI"`` (a subscription).
     """
     if entry.kind == SUBSCRIPTION_KIND:
         return _subscription_auth_summary(entry)
-    if entry.kind == DATABRICKS_KIND:
-        return f"profile: {entry.profile}"
     if entry.kind == CLI_CONFIG_KIND:
         return f"~/.{entry.cli}/config.toml: {entry.model_provider}"
     # Inline-family kinds: list each family's default model, else note the
@@ -932,21 +884,14 @@ def build_cli_config_provider_entry(
 
     A cli-config provider pins a custom model provider defined in the
     harness CLI's own config file (today: a ``[model_providers.X]`` table
-    in ``~/.codex/config.toml`` with self-contained auth, e.g. the
-    Databricks Unity Gateway written by ``isaac configure codex``). The
+    in ``~/.codex/config.toml`` with self-contained auth). The
     provider definition and credential stay in that file; this entry only
     records which provider the launch selects.
 
     :param cli: The CLI whose config file defines the provider —
         ``"codex"`` (the only CLI with config-file model providers today).
-    :param model_provider: The ``[model_providers.X]`` id to pin, e.g.
-        ``"Databricks"``.
-    :param display_name: The provider table's ``name`` field, snapshotted
-        for display, e.g. ``"Databricks Unity Gateway"``; ``None`` omits it
-        (labels fall back to the entry name).
-    :returns: A provider entry body, e.g. ``{"kind": "cli-config", "cli":
-        "codex", "model_provider": "Databricks", "display_name":
-        "Databricks Unity Gateway"}``.
+    :param model_provider: The ``[model_providers.X]`` id to pin.
+    :param display_name: Optional name from the selected provider table.
     """
     body: dict[str, object] = {
         "kind": CLI_CONFIG_KIND,
@@ -1012,14 +957,3 @@ def build_gateway_provider_entry(
             block["models"] = {"default": models[family]}
         body[family] = block
     return body
-
-
-def build_databricks_provider_entry(profile: str) -> dict[str, object]:
-    """Build a ``kind: databricks`` provider entry body.
-
-    :param profile: The Databricks profile name from
-        ``~/.databrickscfg``, e.g. ``"oss"``.
-    :returns: A provider entry body, e.g.
-        ``{"kind": "databricks", "profile": "oss"}``.
-    """
-    return {"kind": DATABRICKS_KIND, "profile": profile}

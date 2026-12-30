@@ -758,84 +758,6 @@ describe("HarnessFixDialog", () => {
     },
   );
 
-  it("shows the Isaac setup fallback without calling the credential endpoint", async () => {
-    vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === "/v1/harnesses") return json(catalog);
-      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
-      throw new Error(`Unexpected URL: ${url} ${init?.method}`);
-    });
-    renderDialog();
-    const user = userEvent.setup();
-
-    expect(screen.getByLabelText("API key")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
-    expect(screen.getByText("triune setup")).toBeVisible();
-    expect(screen.getByText(/Databricks — workspace/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
-    expect(
-      vi
-        .mocked(authenticatedFetch)
-        .mock.calls.every(([input]) => !String(input).endsWith("/credential")),
-    ).toBe(true);
-  });
-
-  it("finishes Isaac setup when Check again reports gateway readiness", async () => {
-    vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === "/v1/harnesses") return json(catalog);
-      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
-      if (url.endsWith("/harnesses/refresh")) {
-        expect(init).toEqual({ method: "POST" });
-        return json({
-          configured_harnesses: { "codex-native": true },
-          gateway_inference: { "codex-native": true },
-        });
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-    const props = renderDialog();
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
-    await user.click(screen.getByRole("button", { name: "Check again" }));
-
-    await waitFor(() =>
-      expect(props.onFixed).toHaveBeenCalledWith({
-        configuredHarnesses: { "codex-native": true },
-        credentialKind: "isaac",
-        gatewayInference: { "codex-native": true },
-      }),
-    );
-    expect(showToast).toHaveBeenCalledWith("Codex is ready on Local laptop");
-    expect(props.onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  // TRIUNE-FULL-AUDIT-f8455b2fe90262
-  it.skip("keeps Isaac setup open when Check again is not ready", async () => {
-    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === "/v1/harnesses") return json(catalog);
-      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
-      if (url.endsWith("/harnesses/refresh")) {
-        return json({
-          configured_harnesses: { "codex-native": "needs-auth" },
-          gateway_inference: { "codex-native": false },
-        });
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-    const props = renderDialog();
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
-    await user.click(screen.getByRole("button", { name: "Check again" }));
-
-    expect(await screen.findByText("Still not signed in on Local laptop.")).toBeVisible();
-    expect(props.onFixed).not.toHaveBeenCalled();
-    expect(props.onOpenChange).not.toHaveBeenCalledWith(false);
-  });
-
   it("shows Claude's server command without interactive login and succeeds after Check again", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
@@ -845,7 +767,6 @@ describe("HarnessFixDialog", () => {
         expect(init).toEqual({ method: "POST" });
         return json({
           configured_harnesses: { "claude-native": true },
-          gateway_inference: null,
         });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -874,7 +795,6 @@ describe("HarnessFixDialog", () => {
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "claude-native": true },
         credentialKind: "personal",
-        gatewayInference: null,
       }),
     );
   });
@@ -976,7 +896,7 @@ describe("HarnessFixDialog", () => {
       if (url === "/v1/harnesses") return json(catalog);
       if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
       if (url === "/v1/hosts/host%2F1/harnesses/refresh") {
-        return json({ configured_harnesses: { "claude-native": true }, gateway_inference: null });
+        return json({ configured_harnesses: { "claude-native": true } });
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -993,7 +913,6 @@ describe("HarnessFixDialog", () => {
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "claude-native": true },
         credentialKind: "personal",
-        gatewayInference: null,
       }),
     );
   });
@@ -1004,15 +923,14 @@ describe("HarnessFixDialog", () => {
     renderDialog();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
-    await user.click(screen.getByRole("button", { name: "Copy triune setup" }));
+    await user.click(screen.getByRole("button", { name: "Copy login command" }));
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith("Couldn't copy — select and copy manually.", {
         duration: 0,
       }),
     );
-    expect(screen.getByRole("button", { name: "Copy triune setup" })).toHaveTextContent("Copy");
+    expect(screen.getByRole("button", { name: "Copy login command" })).toHaveTextContent("Copy");
   });
 
   // TRIUNE-FULL-AUDIT-b1ee7a73bbfacc
@@ -1024,7 +942,6 @@ describe("HarnessFixDialog", () => {
       if (url.endsWith("/harnesses/refresh")) {
         return json({
           configured_harnesses: { "codex-native": "needs-auth" },
-          gateway_inference: { "codex-native": false },
         });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -1071,7 +988,6 @@ describe("HarnessFixDialog", () => {
               owner: "me",
               status: "online",
               configured_harnesses: { "codex-native": true },
-              gateway_inference: { "codex-native": false },
             },
           ],
         });
@@ -1088,35 +1004,6 @@ describe("HarnessFixDialog", () => {
       expect(props.onFixed).toHaveBeenCalledWith({
         configuredHarnesses: { "codex-native": true },
         credentialKind: "personal",
-        gatewayInference: { "codex-native": false },
-      }),
-    );
-  });
-
-  it("labels a gateway-backed refresh as Isaac even from the personal phase", async () => {
-    vi.mocked(authenticatedFetch).mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === "/v1/harnesses") return json(catalog);
-      if (url.endsWith("/credentials/detected")) return json({ credentials: [] });
-      if (url.endsWith("/harnesses/refresh")) {
-        return json({
-          configured_harnesses: { "codex-native": true },
-          gateway_inference: { "codex-native": true },
-        });
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-    const props = renderDialog();
-    const user = userEvent.setup();
-
-    await screen.findByRole("button", { name: "Copy login command" });
-    await user.click(screen.getByRole("button", { name: "Check again" }));
-
-    await waitFor(() =>
-      expect(props.onFixed).toHaveBeenCalledWith({
-        configuredHarnesses: { "codex-native": true },
-        credentialKind: "isaac",
-        gatewayInference: { "codex-native": true },
       }),
     );
   });
@@ -1184,7 +1071,7 @@ describe("HarnessFixDialog", () => {
     );
   });
 
-  it("installs without a body and then offers Isaac alongside other credentials", async () => {
+  it("installs without a body and offers personal sign-in", async () => {
     vi.mocked(authenticatedFetch).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/v1/harnesses") return json(catalog);
@@ -1202,7 +1089,6 @@ describe("HarnessFixDialog", () => {
         expect(init).toEqual({ method: "POST" });
         return json({
           configured_harnesses: { "codex-native": true },
-          gateway_inference: { "codex-native": true },
         });
       }
       throw new Error(`Unexpected URL: ${url}`);
@@ -1211,32 +1097,14 @@ describe("HarnessFixDialog", () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Install" }));
-    await user.click(await screen.findByRole("button", { name: /Use Isaac/ }));
-    expect(
-      await screen.findByRole("heading", { name: "Set up Isaac for Codex on Local laptop" }),
-    ).toBeVisible();
+    expect(await screen.findByText("Sign in with your subscription")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(props.onFixed).toHaveBeenCalled());
     expect(props.onFixed).toHaveBeenCalledWith({
       configuredHarnesses: { "codex-native": true },
-      credentialKind: "isaac",
-      gatewayInference: { "codex-native": true },
+      credentialKind: "personal",
       version: "1.0.0",
     });
-  });
-
-  // TRIUNE-FULL-AUDIT-ab1c66b3f4b467
-  it.skip.each([
-    ["claude-native", "Claude Code"],
-    ["codex-native", "Codex"],
-    ["pi-native", "Pi"],
-  ])("offers Isaac as an alternative for %s", (harness, harnessLabel) => {
-    renderDialog({ harness, harnessLabel });
-
-    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
-    if (harness === "pi-native") {
-      expect(screen.queryByText("Sign in with your subscription")).toBeNull();
-    }
   });
 
   // TRIUNE-FULL-AUDIT-2f3adcf95e078d
@@ -1328,7 +1196,6 @@ describe("HarnessFixDialog", () => {
     expect(
       await screen.findByText("Codex was updated but still needs to be set up on Local laptop."),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
     expect(props.onFixed).not.toHaveBeenCalled();
   });
 
@@ -1412,7 +1279,6 @@ describe("HarnessFixDialog", () => {
     });
     renderDialog();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /Use Isaac/ }));
     await user.click(screen.getByRole("button", { name: "Check again" }));
 
     expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
@@ -1424,7 +1290,6 @@ describe("HarnessFixDialog", () => {
     resolveRefresh?.(
       json({
         configured_harnesses: { "codex-native": "needs-auth" },
-        gateway_inference: null,
       }),
     );
     expect(await screen.findByRole("button", { name: "Check again" })).toBeEnabled();
@@ -1433,7 +1298,6 @@ describe("HarnessFixDialog", () => {
   // TRIUNE-FULL-AUDIT-1df94df8751866
   it.skip("includes reversed native aliases in credential families", async () => {
     renderDialog({ harness: "native-codex", harnessLabel: "Codex" });
-    expect(screen.getByRole("button", { name: /Use Isaac/ })).toBeVisible();
     expect(screen.getByText("Sign in with your subscription")).toBeVisible();
   });
 });

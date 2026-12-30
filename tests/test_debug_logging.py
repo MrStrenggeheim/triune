@@ -11,327 +11,20 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-import httpx
 import pytest
 
 from triune import debug_logging as dl
-
-# The numeric ID is synthetic. The parser needs a provider-shaped host.
-_INSERT_URL = (
-    "https://1000000000000001.zerobus.us-west-2.cloud.databricks.com"
-    "/zerobus/v1/tables/example.telemetry.client_logs/insert"
-)
-_TABLE = "example.telemetry.client_logs"
-
-
-@pytest.fixture
-def _configured_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_ENV_VAR, "secret")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com/")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
 
 
 @pytest.fixture(autouse=True)
 def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        dl.CLIENT_ID_ENV_VAR,
-        dl.CLIENT_SECRET_ENV_VAR,
-        dl.CLIENT_SECRET_COMMAND_ENV_VAR,
-        dl.WORKSPACE_URL_ENV_VAR,
-        dl.ENDPOINT_ENV_VAR,
         dl.USER_ID_ENV_VAR,
         dl.PRIMARY_SESSION_ID_ENV_VAR,
         dl.RUNNER_ID_ENV_VAR,
-        dl.ORIGIN_WORKSPACE_ID_ENV_VAR,
-        dl.APP_NAME_ENV_VAR,
-        dl.SERVER_URL_ENV_VAR,
         dl.SSE_LOG_TO_FILE_ENV_VAR,
     ):
         monkeypatch.delenv(name, raising=False)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-eade1b713b1610"
-)
-def test_disabled_without_env() -> None:
-    assert dl.config_from_env() is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd7326d35324f2"
-)
-def test_config_parses_table_and_workspace_id(_configured_env: None) -> None:
-    config = dl.config_from_env()
-    assert config is not None
-    assert config.table == _TABLE
-    assert config.workspace_id == "1000000000000001"
-    # Trailing slash on the workspace URL is trimmed so token minting can append.
-    assert config.workspace_url == "https://ws.cloud.databricks.com"
-
-
-def test_config_accepts_client_secret_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper --format raw")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-
-    config = dl.config_from_env()
-
-    assert config is not None
-    assert config.client_secret is None
-    assert config.client_secret_command == ("credential-helper", "--format", "raw")
-
-
-def test_config_rejects_two_client_secret_sources(
-    monkeypatch: pytest.MonkeyPatch, _configured_env: None
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    assert dl.config_from_env() is None
-
-
-def test_client_secret_command_is_lazy_and_memory_cached(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper --format raw")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-
-    command_calls: list[tuple[str, ...]] = []
-
-    def run(command: tuple[str, ...], **kwargs: object) -> object:
-        command_calls.append(command)
-        assert kwargs["stdin"] is dl.subprocess.DEVNULL
-        return type("Completed", (), {"returncode": 0, "stdout": "secret-from-provider\n"})()
-
-    class Client:
-        def post(self, _url: str, **kwargs: object) -> httpx.Response:
-            assert kwargs["auth"] == ("cid", "secret-from-provider")
-            return httpx.Response(200, json={"access_token": "token", "expires_in": 3600})
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    source = dl._TokenSource(config, Client())  # type: ignore[arg-type]
-    assert command_calls == []
-
-    assert source.token() == "token"
-    assert source.token() == "token"
-    assert command_calls == [("credential-helper", "--format", "raw")]
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        dl.subprocess.TimeoutExpired("credential-helper", 30),
-        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
-    ],
-    ids=["timeout", "invalid-encoding"],
-)
-def test_client_secret_command_errors_do_not_escape(
-    monkeypatch: pytest.MonkeyPatch, error: BaseException
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-
-    def run(*_: object, **__: object) -> object:
-        raise error
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    source = dl._TokenSource(config, client=None)  # type: ignore[arg-type]
-    assert source.token() is None
-
-
-@pytest.mark.parametrize(("returncode", "stdout"), [(1, "secret\n"), (0, " \n")])
-def test_client_secret_command_rejects_unsuccessful_or_empty_output(
-    monkeypatch: pytest.MonkeyPatch, returncode: int, stdout: str
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-
-    def run(*_: object, **__: object) -> object:
-        return type("Completed", (), {"returncode": returncode, "stdout": stdout})()
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    source = dl._TokenSource(config, client=None)  # type: ignore[arg-type]
-    assert source.token() is None
-
-
-def test_token_mint_auth_rejection_reruns_client_secret_command(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-    secrets = iter(("old-secret", "new-secret"))
-    command_calls = 0
-
-    def run(*_: object, **__: object) -> object:
-        nonlocal command_calls
-        command_calls += 1
-        return type("Completed", (), {"returncode": 0, "stdout": next(secrets)})()
-
-    class Client:
-        def __init__(self) -> None:
-            self.auth: list[object] = []
-
-        def post(self, _url: str, **kwargs: object) -> httpx.Response:
-            self.auth.append(kwargs["auth"])
-            if len(self.auth) == 1:
-                return httpx.Response(401, text="invalid client")
-            return httpx.Response(200, json={"access_token": "token", "expires_in": 3600})
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    client = Client()
-    source = dl._TokenSource(config, client)  # type: ignore[arg-type]
-
-    assert source.token() is None
-    assert source.token() == "token"
-    assert command_calls == 2
-    assert client.auth == [("cid", "old-secret"), ("cid", "new-secret")]
-
-
-def test_insert_auth_rejection_refreshes_credentials_and_retries_same_batch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-    secrets = iter(("old-secret", "new-secret"))
-    command_calls = 0
-
-    def run(*_: object, **__: object) -> object:
-        nonlocal command_calls
-        command_calls += 1
-        return type("Completed", (), {"returncode": 0, "stdout": next(secrets)})()
-
-    class Client:
-        def __init__(self) -> None:
-            self.insert_payloads: list[object] = []
-
-        def post(self, url: str, **kwargs: object) -> httpx.Response:
-            if url.endswith("/oidc/v1/token"):
-                secret = kwargs["auth"][1]  # type: ignore[index]
-                return httpx.Response(
-                    200, json={"access_token": f"token-for-{secret}", "expires_in": 3600}
-                )
-            self.insert_payloads.append(kwargs["content"])
-            if len(self.insert_payloads) == 1:
-                assert kwargs["headers"] == {  # type: ignore[comparison-overlap]
-                    "Authorization": "Bearer token-for-old-secret",
-                    "Content-Type": "application/json",
-                }
-                return httpx.Response(401, text="expired token")
-            assert kwargs["headers"] == {  # type: ignore[comparison-overlap]
-                "Authorization": "Bearer token-for-new-secret",
-                "Content-Type": "application/json",
-            }
-            return httpx.Response(200)
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    client = Client()
-    sink = object.__new__(dl.ZerobusLogHandler)
-    sink._config = config
-    sink._client = client  # type: ignore[assignment]
-    sink._tokens = dl._TokenSource(config, client)  # type: ignore[arg-type]
-    sink._delivered_any = False
-    batch: list[dl.DebugLogRow] = [{"message": "same batch"}]
-
-    sink._post(batch)
-
-    assert command_calls == 2
-    assert client.insert_payloads == [json.dumps(batch), json.dumps(batch)]
-
-
-def test_client_secret_command_runs_on_uploader_thread(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
-    command_started = threading.Event()
-    release_command = threading.Event()
-    delivered = threading.Event()
-    command_thread: list[threading.Thread] = []
-
-    def run(_command: tuple[str, ...], **_: object) -> object:
-        command_thread.append(threading.current_thread())
-        command_started.set()
-        assert release_command.wait(timeout=1.0)
-        return type("Completed", (), {"returncode": 0, "stdout": "secret\n"})()
-
-    class Client:
-        def post(self, url: str, **_: object) -> httpx.Response:
-            if url.endswith("/oidc/v1/token"):
-                return httpx.Response(200, json={"access_token": "token", "expires_in": 3600})
-            delivered.set()
-            return httpx.Response(200)
-
-        def close(self) -> None:
-            pass
-
-    monkeypatch.setattr(dl.subprocess, "run", run)
-    monkeypatch.setattr(dl.httpx, "Client", lambda **_: Client())
-    config = dl.config_from_env()
-    assert config is not None
-    sink = dl.ZerobusLogHandler(config, "server")
-    try:
-        record = logging.LogRecord("triune.test", logging.INFO, __file__, 1, "ready", (), None)
-        sink.emit(record)
-
-        assert command_started.wait(timeout=1.0)
-        assert command_thread == [sink._thread]
-        assert not delivered.is_set()
-        release_command.set()
-        assert delivered.wait(timeout=1.0)
-    finally:
-        release_command.set()
-        sink.close()
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6bd20bca821b41"
-)
-def test_malformed_endpoint_disables(
-    monkeypatch: pytest.MonkeyPatch, _configured_env: None
-) -> None:
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, "https://host.example.com/no-tables-segment")
-    assert dl.config_from_env() is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f7be5f8139a54e"
-)
-def test_authorization_details_splits_catalog_schema_table(_configured_env: None) -> None:
-    config = dl.config_from_env()
-    assert config is not None
-    source = dl._TokenSource(config, client=None)  # type: ignore[arg-type]
-    by_type = {
-        entry["object_type"]: entry["object_full_path"]
-        for entry in json.loads(source._authorization_details())
-    }
-    assert by_type == {
-        "CATALOG": "triune",
-        "SCHEMA": "triune.triune_daniel",
-        "TABLE": _TABLE,
-    }
 
 
 @pytest.mark.skipif(
@@ -831,14 +524,8 @@ def test_current_user_id_scope_resets() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-424463fc8e9720"
 )
-def test_emit_revives_closed_uploader(_configured_env: None) -> None:
-    # dictConfig() (uvicorn) calls logging.shutdown() → close() on the handler,
-    # and os.fork() (the zygote) kills the thread — both leave it attached to
-    # root. A subsequent emit must revive it so records keep getting delivered
-    # instead of queuing forever.
-    config = dl.config_from_env()
-    assert config is not None
-    sink = dl.ZerobusLogHandler(config, "server")
+def test_emit_revives_closed_uploader() -> None:
+    sink = dl.DebugLogHandler("server", lambda _batch: None)
     try:
         first_thread = sink._thread
         assert first_thread.is_alive()
@@ -859,7 +546,7 @@ def test_emit_revives_closed_uploader(_configured_env: None) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-62daba7af52033"
 )
-def test_custom_send_receives_prepared_rows_without_zerobus_config(
+def test_custom_send_receives_prepared_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
@@ -912,10 +599,10 @@ def test_attach_is_noop_when_disabled() -> None:
     target = logging.getLogger("test.debug_logging.disabled")
     target.handlers.clear()
     dl.attach_debug_log_sink([target], source="runner", level=logging.INFO)
-    assert not any(isinstance(h, dl.ZerobusLogHandler) for h in target.handlers)
+    assert not any(isinstance(h, dl.DebugLogHandler) for h in target.handlers)
 
 
-def test_attach_uses_custom_send_without_zerobus_config(
+def test_attach_uses_custom_send(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
@@ -944,7 +631,7 @@ def test_attach_uses_custom_send_without_zerobus_config(
         assert delivered.wait(timeout=1.0)
         assert batches[0][0]["message"] == "custom delivery"
         # The audit-event logger is wired sink-only and non-propagating, so
-        # request audit rows reach the table but never the on-disk/stderr logs.
+        # request audit rows stay out of on-disk and stderr logs.
         audit_logger = dl.audit_event_logger()
         assert audit_logger.propagate is False
         assert sink in audit_logger.handlers
@@ -972,32 +659,38 @@ def test_runner_primary_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e752f3c697fc6d"
 )
-def test_close_does_not_revive_while_old_worker_is_in_flight(
-    _configured_env: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_close_does_not_revive_while_old_worker_is_in_flight(caplog) -> None:
     gate = threading.Event()
-    client = _FakeZerobus([httpx.ConnectError("offline"), 200], insert_gate=gate)
-    sink, logger = _live_zerobus_sink(monkeypatch, client)
+    entered = threading.Event()
+    delivered = threading.Event()
+    messages: list[str] = []
+
+    def send(batch: list[dl.DebugLogRow]) -> None:
+        if not entered.is_set():
+            entered.set()
+            gate.wait(timeout=3)
+            raise RuntimeError("private response")
+        messages.extend(str(row["message"]) for row in batch)
+        delivered.set()
+
+    sink = dl.DebugLogHandler("runner", send)
+    logger = _sink_logger("test.debug_logging.inflight", sink)
     old_thread = sink._thread
     try:
         logger.info("in flight")
-        assert client.in_insert.wait(timeout=2)
+        assert entered.wait(timeout=2)
         sink.close(timeout=0.1)
         assert old_thread.is_alive()
         logger.info("late during close")
         assert sink._thread is old_thread
-        assert sink._drain_deadline is not None
-        gate.set()  # the old insert fails after its shutdown deadline
+        gate.set()
         old_thread.join(timeout=2)
         assert not old_thread.is_alive()
-        assert client.inserts == 1  # no retry after the deadline
-        logger.info("after worker stopped")  # non-terminal reconfiguration can revive
+        assert "private response" not in caplog.text
+        logger.info("after worker stopped")
         assert sink._thread is not old_thread
-        for _ in range(100):
-            if client.inserts == 2:
-                break
-            time.sleep(0.01)
-        assert client.inserted == ["after worker stopped"]
+        assert delivered.wait(timeout=2)
+        assert messages == ["after worker stopped"]
     finally:
         gate.set()
         logger.removeHandler(sink)
@@ -1062,237 +755,24 @@ def test_close_waits_for_emit_before_stopping_worker(monkeypatch: pytest.MonkeyP
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6e5fdc84447327"
 )
-def test_attach_suppresses_handler_init_failure(
-    _configured_env: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Handler construction (httpx client, uploader thread, probe timer) failing
-    # must not break configure_process_logging(), per the module's best-effort
-    # contract — attach swallows it and stays disabled.
+def test_attach_suppresses_handler_init_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dl, "_active_sink", None)
 
-    def _boom(config: dl.DebugLogConfig, source: str) -> dl.ZerobusLogHandler:
+    def _boom(source: str, send: dl.DebugLogSend) -> dl.DebugLogHandler:
         raise RuntimeError("handler init failed")
 
-    monkeypatch.setattr(dl, "ZerobusLogHandler", _boom)
+    monkeypatch.setattr(dl, "DebugLogHandler", _boom)
     target = logging.getLogger("test.debug_logging.initfail")
     target.handlers.clear()
-    dl.attach_debug_log_sink([target], source="server", level=logging.INFO)
+    dl.attach_debug_log_sink([target], source="server", level=logging.INFO, send=lambda _: None)
     assert target.handlers == []
     assert dl._active_sink is None
-
-
-# ── origin workspace_id / app_name resolution ───────────────────────────────
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-392cdd0262169b"
-)
-def test_parse_app_host_basic() -> None:
-    assert dl._parse_databricks_app_host(
-        "https://triune-1000000000000001.aws.databricksapps.com/c/abc123"
-    ) == ("triune", "1000000000000001")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cf633646f53c75"
-)
-def test_parse_app_host_hyphenated_app_name() -> None:
-    # The app name may contain hyphens; only the final numeric segment is the
-    # workspace id, so the split must be on the LAST hyphen.
-    assert dl._parse_databricks_app_host(
-        "https://my-cool-app-1000000000000001.aws.databricksapps.com"
-    ) == ("my-cool-app", "1000000000000001")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-813332e4354e3d"
-)
-def test_parse_app_host_non_apps_urls_yield_nothing() -> None:
-    # Managed service (dbc-<hash> host), localhost, a custom domain, and empty
-    # input carry no parseable Databricks Apps identity.
-    assert dl._parse_databricks_app_host(
-        "https://dbc-00000001-0001.cloud.databricks.com/triune"
-    ) == (None, None)
-    assert dl._parse_databricks_app_host("http://localhost:8000") == (None, None)
-    assert dl._parse_databricks_app_host("https://triune.example.com") == (None, None)
-    assert dl._parse_databricks_app_host(None) == (None, None)
-    assert dl._parse_databricks_app_host("") == (None, None)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ead9abfc88237"
-)
-def test_parse_app_host_rejects_malformed_labels() -> None:
-    # A databricksapps host with no hyphen, or a non-numeric final segment, is
-    # not a valid <app_name>-<workspace_id> label.
-    assert dl._parse_databricks_app_host("https://noworkspaceid.aws.databricksapps.com") == (
-        None,
-        None,
-    )
-    assert dl._parse_databricks_app_host("https://app-notanumber.aws.databricksapps.com") == (
-        None,
-        None,
-    )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-565aa1cc4cd38c"
-)
-def test_process_identity_from_databricks_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Databricks App: the platform-injected env is authoritative.
-    monkeypatch.setenv(dl.ORIGIN_WORKSPACE_ID_ENV_VAR, "111222333")
-    monkeypatch.setenv(dl.APP_NAME_ENV_VAR, "triune")
-    assert dl._process_identity() == ("111222333", "triune")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-27f4809183505a"
-)
-def test_process_identity_from_server_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Runner/host connected to a Databricks App: both parsed from the server URL.
-    monkeypatch.setenv(
-        dl.SERVER_URL_ENV_VAR, "https://triune-1000000000000001.aws.databricksapps.com"
-    )
-    assert dl._process_identity() == ("1000000000000001", "triune")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9612f694f01069"
-)
-def test_process_identity_env_beats_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Explicit DATABRICKS_* env wins over a (possibly divergent) URL parse.
-    monkeypatch.setenv(dl.ORIGIN_WORKSPACE_ID_ENV_VAR, "999")
-    monkeypatch.setenv(dl.APP_NAME_ENV_VAR, "envapp")
-    monkeypatch.setenv(dl.SERVER_URL_ENV_VAR, "https://urlapp-111.aws.databricksapps.com")
-    assert dl._process_identity() == ("999", "envapp")
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-6cbdb62447675c"
-)
-def test_process_identity_managed_service_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Managed service: no DATABRICKS_* env and the server URL is a dbc-<hash> host,
-    # not an Apps URL. Identity arrives per-record, so the process constant is empty.
-    monkeypatch.setenv(
-        dl.SERVER_URL_ENV_VAR, "https://dbc-00000001-0001.cloud.databricks.com/triune"
-    )
-    assert dl._process_identity() == (None, None)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-083953743ad25b"
-)
-def test_process_identity_unset_is_none() -> None:
-    # OSS / local: nothing set anywhere.
-    assert dl._process_identity() == (None, None)
-
-
-_HOSTED_API = "https://example.databricks.com/api/2.0/triune"
-
-
-@pytest.fixture
-def _data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
-    return tmp_path
-
-
-def _fail_get(url: str, **kwargs: object) -> httpx.Response:
-    raise AssertionError(f"unexpected probe of {url}")
-
-
-def test_publish_origin_identity_probes_without_changing_auth_state(
-    _data_dir: Path, origin_identity_probe: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # An unauthenticated header can attribute logs but cannot update login state.
-    from triune.cli_auth import load_databricks_org_id
-
-    calls: list[str] = []
-
-    def fake_get(url: str, **kwargs: object) -> httpx.Response:
-        calls.append(url)
-        return httpx.Response(401, headers={"x-databricks-org-id": "123456"})
-
-    monkeypatch.setattr(httpx, "get", fake_get)
-
-    assert dl.publish_origin_identity(_HOSTED_API) == "123456"
-    assert calls == [f"{_HOSTED_API}/v1/me"]
-    assert dl._process_identity()[0] == "123456"
-    assert load_databricks_org_id(_HOSTED_API) is None
-    assert not (_data_dir / "auth_tokens.json").exists()
-
-    monkeypatch.setattr(httpx, "get", _fail_get)
-    assert dl.publish_origin_identity(_HOSTED_API) == "123456"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb79e8c29792e5"
-)
-def test_publish_origin_identity_prefers_url_selector(
-    _data_dir: Path, origin_identity_probe: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(httpx, "get", _fail_get)
-    assert dl.publish_origin_identity(f"{_HOSTED_API}?o=123") == "123"
-    assert dl._process_identity()[0] == "123"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0aae55f2b2a92f"
-)
-def test_publish_origin_identity_skips_non_workspace_servers(
-    _data_dir: Path, origin_identity_probe: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(httpx, "get", _fail_get)
-    assert dl.publish_origin_identity("http://127.0.0.1:6767") is None
-    assert dl.publish_origin_identity("https://triune-1.aws.databricksapps.com") is None
-    assert dl._process_identity() == (None, None)
-
-
-@pytest.mark.parametrize(
-    "response",
-    [
-        httpx.Response(401),
-        httpx.Response(401, headers={"x-databricks-org-id": "not-an-id"}),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2db1520c26b7c9"
-)
-def test_publish_origin_identity_ignores_missing_or_malformed_header(
-    _data_dir: Path,
-    origin_identity_probe: None,
-    monkeypatch: pytest.MonkeyPatch,
-    response: httpx.Response,
-) -> None:
-    monkeypatch.setattr(httpx, "get", lambda url, **kwargs: response)
-    assert dl.publish_origin_identity(_HOSTED_API) is None
-    assert dl._process_identity()[0] is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9f5753695db75"
-)
-def test_publish_origin_identity_probes_unreachable_server_once(
-    _data_dir: Path, origin_identity_probe: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[str] = []
-
-    def unreachable(url: str, **kwargs: object) -> httpx.Response:
-        calls.append(url)
-        raise httpx.ConnectError("unreachable")
-
-    monkeypatch.setattr(httpx, "get", unreachable)
-    assert dl.publish_origin_identity(_HOSTED_API) is None
-    assert dl.publish_origin_identity(_HOSTED_API) is None
-    assert len(calls) == 1
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-231170478e144e"
 )
-def test_record_to_row_prefers_record_workspace_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The managed service stamps record.workspace_id per request; it wins over
-    # the process-constant fallback.
-    monkeypatch.setenv(dl.ORIGIN_WORKSPACE_ID_ENV_VAR, "process999")
+def test_record_to_row_prefers_record_workspace_id() -> None:
     record = logging.LogRecord("triune.server", logging.INFO, __file__, 1, "hi", (), None)
     record.workspace_id = "perrequest111"
     assert dl.record_to_row(record, source="server")["workspace_id"] == "perrequest111"
@@ -1301,29 +781,10 @@ def test_record_to_row_prefers_record_workspace_id(monkeypatch: pytest.MonkeyPat
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-049c8d9be40e83"
 )
-def test_record_to_row_blank_record_workspace_id_falls_back(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Outside a request the managed filter sets record.workspace_id = "" — an
-    # empty value must fall through to the process constant, not win.
-    monkeypatch.setenv(dl.ORIGIN_WORKSPACE_ID_ENV_VAR, "process999")
+def test_record_to_row_blank_record_workspace_id_is_absent() -> None:
     record = logging.LogRecord("triune.server", logging.INFO, __file__, 1, "hi", (), None)
     record.workspace_id = ""
-    assert dl.record_to_row(record, source="server")["workspace_id"] == "process999"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68fcec5aa8f208"
-)
-def test_record_to_row_origin_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Databricks App: both columns come from the process constant when the record
-    # carries none.
-    monkeypatch.setenv(dl.ORIGIN_WORKSPACE_ID_ENV_VAR, "1000000000000001")
-    monkeypatch.setenv(dl.APP_NAME_ENV_VAR, "triune")
-    record = logging.LogRecord("triune.server", logging.INFO, __file__, 1, "hi", (), None)
-    row = dl.record_to_row(record, source="server")
-    assert row["workspace_id"] == "1000000000000001"
-    assert row["app_name"] == "triune"
+    assert dl.record_to_row(record, source="server")["workspace_id"] is None
 
 
 @pytest.mark.skipif(
@@ -1513,10 +974,10 @@ def test_sse_file_sink_preserves_per_session_order(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-062e4db330ad16"
 )
-def test_sse_file_sink_is_independent_of_table_and_stops_propagation(
+def test_sse_file_sink_is_independent_of_sender_and_stops_propagation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _reset_sse_file_sink: None
 ) -> None:
-    # File sink on, ZeroBus table sink off: SSE logging is still enabled, and the
+    # File sink on, custom sender off: SSE logging is still enabled, and the
     # SSE logger must not propagate (so events never reach the on-disk/stderr logs).
     monkeypatch.setattr(dl, "_active_sink", None)
     monkeypatch.setenv(dl.SSE_LOG_TO_FILE_ENV_VAR, "1")
@@ -1689,261 +1150,3 @@ def test_close_drain_stops_at_the_deadline_and_counts_the_rest(
     dropped = int(drop.getMessage().split("dropped ")[1].split(" ")[0])
     assert 0 < len(delivered) < 500
     assert len(delivered) + dropped == 500  # nothing both sent and dropped
-
-
-class _FakeZerobus:
-    """Fake httpx client: mints a token, answers inserts from a script."""
-
-    def __init__(
-        self,
-        outcomes: list[object],
-        *,
-        mint_delay: float = 0.0,
-        insert_delay: float = 0.0,
-        mint_gate: threading.Event | None = None,
-        insert_gate: threading.Event | None = None,
-    ) -> None:
-        self._outcomes = outcomes
-        self._mint_delay = mint_delay
-        self._insert_delay = insert_delay
-        self._mint_gate = mint_gate
-        self._insert_gate = insert_gate
-        self.mints = 0
-        self.inserts = 0
-        self.insert_timeouts: list[float] = []
-        self.inserted: list[str] = []
-        self.in_mint = threading.Event()
-        self.in_insert = threading.Event()
-
-    def post(self, url: str, **kwargs: object) -> httpx.Response:
-        if url.endswith("/oidc/v1/token"):
-            self.mints += 1
-            self.in_mint.set()
-            if self._mint_gate is not None:
-                self._mint_gate.wait(timeout=10)
-            time.sleep(self._mint_delay)
-            return httpx.Response(200, json={"access_token": "token", "expires_in": 3600})
-        self.inserts += 1
-        self.insert_timeouts.append(float(kwargs["timeout"]))  # type: ignore[arg-type]
-        self.in_insert.set()
-        if self._insert_gate is not None:
-            self._insert_gate.wait(timeout=10)
-        time.sleep(self._insert_delay)
-        outcome = self._outcomes[min(self.inserts, len(self._outcomes)) - 1]
-        if isinstance(outcome, BaseException):
-            raise outcome
-        assert isinstance(outcome, int)
-        if outcome == 200:
-            self.inserted.extend(r["message"] for r in json.loads(str(kwargs["content"])))
-        return httpx.Response(outcome)
-
-    def close(self) -> None:
-        pass
-
-
-def _bare_zerobus_sink(client: _FakeZerobus) -> dl.ZerobusLogHandler:
-    config = dl.config_from_env()
-    assert config is not None
-    sink = object.__new__(dl.ZerobusLogHandler)
-    sink._config = config
-    sink._client = client  # type: ignore[assignment]
-    sink._tokens = dl._TokenSource(config, client)  # type: ignore[arg-type]
-    sink._delivered_any = False
-    return sink
-
-
-@pytest.mark.parametrize(
-    ("outcomes", "inserts"),
-    [
-        # The insert may have landed: resending could duplicate it.
-        ([httpx.ReadTimeout("slow")], 1),
-        ([httpx.RemoteProtocolError("reset")], 1),
-        # Never sent: safe to retry.
-        ([httpx.ConnectError("offline")], 3),
-        ([httpx.ConnectError("blip"), 200], 2),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-AUDIT-20261203-088"
-)
-def test_post_retries_only_requests_that_cannot_have_landed(
-    _configured_env: None,
-    monkeypatch: pytest.MonkeyPatch,
-    outcomes: list[object],
-    inserts: int,
-) -> None:
-    monkeypatch.setattr(dl.time, "sleep", lambda _s: None)
-    client = _FakeZerobus(outcomes)
-    _bare_zerobus_sink(client)._post([{"message": "m"}])
-    assert client.inserts == inserts
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7e5d354a0afa26"
-)
-def test_post_during_the_drain_fits_the_deadline(_configured_env: None) -> None:
-    client = _FakeZerobus([200])
-    sink = _bare_zerobus_sink(client)
-    sink._drain_deadline = time.monotonic() + 0.5
-
-    sink._post([{"message": "m"}])
-
-    assert client.inserts == 1
-    assert 0 < client.insert_timeouts[0] <= 0.5
-
-
-@pytest.mark.parametrize(
-    ("budget", "mint_delay"),
-    [(-1.0, 0.0), (0.25, 0.2)],
-    ids=["spent-deadline", "mint-uses-up-the-budget"],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c96ea23cc4faac"
-)
-def test_post_sends_nothing_without_time_left(
-    _configured_env: None, budget: float, mint_delay: float
-) -> None:
-    client = _FakeZerobus([200], mint_delay=mint_delay)
-    sink = _bare_zerobus_sink(client)
-    sink._drain_deadline = time.monotonic() + budget
-
-    with pytest.raises(dl._ShutdownDeadline):
-        sink._post([{"message": "m"}])
-
-    assert client.inserts == 0
-    assert client.mints == (0 if budget < 0 else 1)  # no mint starts without time left
-
-
-def test_shutdown_mint_never_runs_an_unresolved_secret_command(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The secret command is an unbounded subprocess; never run it at shutdown."""
-    monkeypatch.setenv(dl.CLIENT_ID_ENV_VAR, "cid")
-    monkeypatch.setenv(dl.CLIENT_SECRET_COMMAND_ENV_VAR, "credential-helper")
-    monkeypatch.setenv(dl.WORKSPACE_URL_ENV_VAR, "https://ws.cloud.databricks.com")
-    monkeypatch.setenv(dl.ENDPOINT_ENV_VAR, _INSERT_URL)
-    config = dl.config_from_env()
-    assert config is not None
-    ran: list[object] = []
-    monkeypatch.setattr(dl.subprocess, "run", lambda *a, **_k: ran.append(a))
-    tokens = dl._TokenSource(config, _FakeZerobus([200]))  # type: ignore[arg-type]
-
-    assert tokens.token(deadline=time.monotonic() + 1) is None
-    assert ran == []
-
-
-def _live_zerobus_sink(
-    monkeypatch: pytest.MonkeyPatch, client: _FakeZerobus
-) -> tuple[dl.ZerobusLogHandler, logging.Logger]:
-    monkeypatch.setattr(dl.DebugLogHandler, "_FLUSH_WAIT", 0.01)
-    monkeypatch.setattr(dl.httpx, "Client", lambda **_: client)
-    config = dl.config_from_env()
-    assert config is not None
-    sink = dl.ZerobusLogHandler(config, "host")
-    return sink, _sink_logger(f"test.debug_logging.live.{id(sink)}", sink)
-
-
-def _dropped_counts(caplog: pytest.LogCaptureFixture) -> list[int]:
-    return [
-        int(r.getMessage().split("dropped ")[1].split(" ")[0])
-        for r in caplog.records
-        if "shutdown deadline passed" in r.getMessage()
-    ]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e0cbe5e8d4749a"
-)
-def test_close_reports_all_rows_discarded_after_post_budget_expires(
-    _configured_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Once the worker exits, one diagnostic accounts for its discarded rows."""
-    monkeypatch.setattr(dl, "_diag_last", {})
-    caplog.set_level(logging.WARNING, logger=dl.__name__)
-    gate = threading.Event()
-    # The pre-close insert succeeds; the drain's next batch then fails before
-    # reaching ZeroBus until _post() itself runs out of budget mid-retry, and
-    # the drain drops the rest of the queue.
-    client = _FakeZerobus(
-        [200, httpx.ConnectError("offline")], insert_gate=gate, insert_delay=0.15
-    )
-    sink, logger = _live_zerobus_sink(monkeypatch, client)
-    try:
-        logger.info("first")
-        assert client.in_insert.wait(timeout=2)
-        for i in range(249):
-            logger.info("row %d", i)
-        threading.Timer(0.05, gate.set).start()  # the pre-close insert returns mid-close
-        sink.close(timeout=0.5)
-    finally:
-        logger.removeHandler(sink)
-    sink._thread.join(timeout=5)  # accounting can finish after close() returns
-
-    drops = _dropped_counts(caplog)
-    assert client.inserted == ["first"]
-    assert drops == [249]  # one diagnostic, every unsent row counted
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-7fe6ac3fe98a66"
-)
-def test_close_deadline_is_observed_after_inflight_token_mint(
-    _configured_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A mint that began before close() and finishes after the deadline starts no insert."""
-    monkeypatch.setattr(dl, "_diag_last", {})
-    caplog.set_level(logging.WARNING, logger=dl.__name__)
-    mint_gate = threading.Event()
-    client = _FakeZerobus([200], mint_gate=mint_gate)
-    sink, logger = _live_zerobus_sink(monkeypatch, client)
-    try:
-        logger.info("waiting on the token")
-        assert client.in_mint.wait(timeout=2)
-        sink.close(timeout=0.2)
-        mint_gate.set()  # the mint finishes only after the deadline
-    finally:
-        logger.removeHandler(sink)
-    sink._thread.join(timeout=5)
-
-    assert client.inserts == 0
-    assert _dropped_counts(caplog) == [1]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-5916b77f56af67"
-)
-def test_close_deadline_is_observed_after_inflight_insert_fails(
-    _configured_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A failed pre-close insert isn't retried past the deadline with a fresh 10s timeout."""
-    monkeypatch.setattr(dl, "_diag_last", {})
-    caplog.set_level(logging.WARNING, logger=dl.__name__)
-    insert_gate = threading.Event()
-    client = _FakeZerobus([httpx.ConnectError("offline")], insert_gate=insert_gate)
-    sink, logger = _live_zerobus_sink(monkeypatch, client)
-    try:
-        logger.info("in flight")
-        assert client.in_insert.wait(timeout=2)
-        sink.close(timeout=0.2)
-        insert_gate.set()  # fails with ConnectError after the deadline
-    finally:
-        logger.removeHandler(sink)
-    sink._thread.join(timeout=5)
-
-    assert client.inserts == 1
-    assert _dropped_counts(caplog) == [1]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-75ea5c70cda29e"
-)
-def test_near_deadline_auth_rejection_does_not_start_a_new_mint(_configured_env: None) -> None:
-    client = _FakeZerobus([401, 200], insert_delay=0.25)
-    sink = _bare_zerobus_sink(client)
-    sink._drain_deadline = time.monotonic() + 0.3  # the 401 lands with ~0.05s left
-
-    with pytest.raises(dl._ShutdownDeadline):
-        sink._post([{"message": "m"}])
-
-    assert client.mints == 1
-    assert client.inserts == 1

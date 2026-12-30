@@ -93,7 +93,7 @@ def test_import_item_payload_preserves_routing_decision_model_and_agent() -> Non
         "type": "routing_decision",
         "status": "completed",
         "response_id": "resp_1",
-        "model": "databricks-claude-opus-4-8",
+        "model": "custom-model",
         "applied": True,
         "rationale": "deep reasoning",
         "agent": "claude_code",
@@ -102,7 +102,7 @@ def test_import_item_payload_preserves_routing_decision_model_and_agent() -> Non
     payload = _import_item_payload(exported)
 
     # Both fields must survive intact — no collision, no loss.
-    assert payload["data"]["model"] == "databricks-claude-opus-4-8"
+    assert payload["data"]["model"] == "custom-model"
     assert payload["data"]["agent"] == "claude_code"
 
 

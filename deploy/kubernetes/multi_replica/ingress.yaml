@@ -93,9 +93,9 @@ data:
   http-snippets: |
     # Let Kubernetes change membership; individual requests must not fail over.
     proxy_next_upstream off;
-    map $http_x_databricks_triune_slice_key $triune_host_key {
+    map $http_x_triune_slice_key $triune_host_key {
         ""      $arg_triune_slice_key;
-        default $http_x_databricks_triune_slice_key;
+        default $http_x_triune_slice_key;
     }
   server-snippets: |
     add_header X-Triune-Upstream $upstream_addr always;

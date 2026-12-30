@@ -114,9 +114,9 @@ def test_build_route_request_sends_the_message_as_the_routing_prompt() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-e07ce766ec1e12"
 )
 def test_build_route_request_forwards_an_explicit_model_ask() -> None:
-    body = _build({"message": "fix the typo", "model": "system.ai.glm-5-2"})
+    body = _build({"message": "fix the typo", "model": "gpt-5.4"})
 
-    assert body["requested_model"] == "system.ai.glm-5-2"
+    assert body["requested_model"] == "gpt-5.4"
     assert body["prompt"] == "fix the typo"
 
 
@@ -155,7 +155,7 @@ def test_rewrite_injects_the_spawn_slug_and_passes_message_verbatim(
     advertise_router(tmp_path)
     router.response = {
         "action": "rewrite",
-        "model": "databricks-gpt-5-6-luna",
+        "model": "gpt-5-6-luna",
         "rationale": "cheapest arm",
         "decision_id": "d1",
     }
@@ -180,75 +180,12 @@ def test_rewrite_injects_the_spawn_slug_and_passes_message_verbatim(
 
 
 @pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-460f63b66799df"
-)
-def test_glm_rewrite_spawns_under_the_gateways_own_spelling(
-    tmp_path: Path,
-    router: _Router,
-) -> None:
-    # GLM has no codex slug of its own; triune adds it to the session's
-    # catalog under the exact id the gateway serves, so that id IS the slug.
-    advertise_router(tmp_path)
-    router.response = {"action": "rewrite", "model": "system.ai.glm-5-2", "rationale": "delegate"}
-
-    out = _route(_payload(), router_dir=tmp_path)
-
-    assert out is not None
-    assert out["hookSpecificOutput"]["updatedInput"]["model"] == "system.ai.glm-5-2"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-73bee583989ff8"
-)
-def test_glm_rewrite_clamps_an_effort_glm_refuses(
-    tmp_path: Path,
-    router: _Router,
-) -> None:
-    # Codex refuses the pairing client-side ("Reasoning effort `xhigh` is not
-    # supported for model `system.ai.glm-5-2`"), so an inherited session
-    # default would fail the spawn the router just approved.
-    advertise_router(tmp_path)
-    router.response = {"action": "rewrite", "model": "system.ai.glm-5-2", "rationale": "delegate"}
-
-    out = _route(_payload(reasoning_effort="xhigh"), router_dir=tmp_path)
-
-    assert out is not None
-    assert out["hookSpecificOutput"]["updatedInput"]["reasoning_effort"] == "medium"
-
-
-@pytest.mark.parametrize("effort", ["low", "medium", "high"])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8bde2827c11d85"
-)
-def test_an_effort_glm_accepts_is_left_alone(
-    tmp_path: Path,
-    router: _Router,
-    effort: str,
-) -> None:
-    advertise_router(tmp_path)
-    router.response = {"action": "rewrite", "model": "system.ai.glm-5-2", "rationale": "delegate"}
-
-    out = _route(_payload(reasoning_effort=effort), router_dir=tmp_path)
-
-    assert out is not None
-    assert out["hookSpecificOutput"]["updatedInput"]["reasoning_effort"] == effort
-
-
-@pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5e40d3dfed97c"
 )
-def test_an_unset_effort_stays_unset(
-    tmp_path: Path,
-    router: _Router,
-) -> None:
-    # Codex then applies the model's own catalog default, which is inside its
-    # ladder; inventing a value would override a user default needlessly.
+def test_an_unset_effort_stays_unset(tmp_path: Path, router: _Router) -> None:
     advertise_router(tmp_path)
-    router.response = {"action": "rewrite", "model": "system.ai.glm-5-2", "rationale": "delegate"}
-
+    router.response = {"action": "rewrite", "model": "gpt-5.4", "rationale": "delegate"}
     out = _route(_payload(), router_dir=tmp_path)
-
-    assert out is not None
     assert "reasoning_effort" not in out["hookSpecificOutput"]["updatedInput"]
 
 
@@ -261,7 +198,7 @@ def test_a_pick_codex_cannot_spawn_allows_the_spawn_unchanged(
     advertise_router(tmp_path)
     router.response = {
         "action": "rewrite",
-        "model": "databricks-claude-sonnet-5",
+        "model": "claude-sonnet-5",
         "rationale": "r",
     }
 
@@ -274,7 +211,7 @@ def test_a_pick_codex_cannot_spawn_allows_the_spawn_unchanged(
         # A rewrite is otherwise invisible — codex reports no model change — so
         # the routed model is announced in the TUI.
         (
-            {"action": "rewrite", "model": "databricks-gpt-5-6-luna", "rationale": "cheap"},
+            {"action": "rewrite", "model": "gpt-5-6-luna", "rationale": "cheap"},
             # The slug the spawn actually runs on, not the catalog id.
             "Using Smart Routing. Routing to gpt-5.6-luna.",
         ),
@@ -328,7 +265,7 @@ def test_the_notice_names_a_model_the_router_substituted(
     expected_notice: str,
 ) -> None:
     advertise_router(tmp_path)
-    router.response = {"action": "rewrite", "model": "databricks-gpt-5-6-luna", "rationale": "r"}
+    router.response = {"action": "rewrite", "model": "gpt-5-6-luna", "rationale": "r"}
     tool_input = {} if asked is None else {"model": asked}
 
     out = _route(_payload(**tool_input), router_dir=tmp_path)

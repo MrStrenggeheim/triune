@@ -43,14 +43,6 @@ export interface Host {
    * "nothing configured".
    */
   configured_harnesses?: Record<string, boolean | string> | null;
-  /**
-   * Whether each harness family's launch on this host resolves an
-   * AI-Gateway-backed inference config, e.g. `{"claude-native": true,
-   * "codex": false}`. Smart Routing's apply layer only works on gateway-backed
-   * inference. `null`/absent (or a missing key) means unknown — an older host
-   * or server — and must not gate anything away; only an explicit `false` does.
-   */
-  gateway_inference?: Record<string, boolean> | null;
 }
 
 interface HostsResponse {
@@ -240,7 +232,6 @@ export interface InstallHarnessResult {
   harness: string;
   configured_harnesses: Record<string, boolean | string>;
   version: string | null;
-  gateway_inference: Record<string, boolean> | null;
 }
 
 async function responseDetail(res: Response): Promise<string> {
@@ -256,7 +247,6 @@ async function responseDetail(res: Response): Promise<string> {
 
 export interface RefreshHarnessesResult {
   configured_harnesses: Record<string, boolean | string>;
-  gateway_inference: Record<string, boolean> | null;
 }
 
 /** Force the selected host to refresh harness readiness. */
@@ -280,7 +270,6 @@ export function useRefreshHarnesses() {
             ? {
                 ...host,
                 configured_harnesses: result.configured_harnesses,
-                gateway_inference: result.gateway_inference,
               }
             : host,
         ),
@@ -344,7 +333,6 @@ export function useInstallHarness(hostId: string, update = false) {
             ? {
                 ...h,
                 configured_harnesses: result.configured_harnesses,
-                gateway_inference: result.gateway_inference,
               }
             : h,
         ),

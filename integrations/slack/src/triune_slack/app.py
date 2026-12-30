@@ -18,21 +18,14 @@ from triune_slack.approvals import (
 )
 from triune_slack.auth_manager import AuthManager, pack_user_key
 from triune_slack.config import ConfigError, load_settings
-from triune_slack.databricks_oauth import DatabricksOAuthClient
 from triune_slack.service import SlackTriuneService
 from triune_slack.setup import SetupFlow
 from triune_slack.store import SQLiteStore
 from triune_slack.tokens import EncryptedTokenStore, InMemoryTokenStore, TokenStore
 from triune_slack.triune import TriuneClientPool
-from triune_slack.webauth import WebAuthServer
 
 
 async def run() -> None:
-    # Config comes from real environment variables only — mirroring `triune
-    # server` (the core CLI loads no .env). Whatever populates the environment
-    # (your shell, `uv run`, the Docker/Databricks deploy) is the single source
-    # of truth; there is no in-app .env loading. See integrations/slack/README.
-    #
     # A missing/invalid config raises ConfigError with an operator-friendly,
     # pre-formatted message. Print it plainly and exit non-zero — no traceback,
     # no logging setup (which hasn't run yet). SystemExit(2) is the conventional
@@ -43,26 +36,17 @@ async def run() -> None:
         print(f"triune-slack: {exc}", file=sys.stderr)
         raise SystemExit(2) from None
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
-    # force=True so this wins even when an entry point (e.g. the Databricks App
-    # wrapper) already called basicConfig at import — otherwise a second
-    # basicConfig is a no-op and LOG_LEVEL is silently ignored, pinning us to
-    # whatever the first call set and hiding slack_sdk's connection diagnostics.
     logging.basicConfig(
         level=level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         force=True,
     )
-    # The Slack SDK/Bolt loggers carry the connection diagnostics (DNS, TLS,
-    # websocket handshake) needed to diagnose an outbound-egress failure. Pin
-    # them to the configured level so LOG_LEVEL=DEBUG actually surfaces them.
-    for name in ("slack_sdk", "slack_bolt"):
-        logging.getLogger(name).setLevel(level)
+    # HTTP request lines include login tickets and Slack debug payloads include
+    # the complete approval link. Keep both out of service logs.
+    for name in ("httpx", "httpcore", "slack_sdk", "slack_bolt"):
+        logging.getLogger(name).setLevel(max(level, logging.WARNING))
     logger = logging.getLogger(__name__)
-    logger.info(
-        "Starting Triune Slack bot server=%s database=%s",
-        settings.server_url,
-        settings.database_path,
-    )
+    logger.info("Starting Triune Slack bot")
 
     store = SQLiteStore(settings.database_path)
     await store.initialize()
@@ -94,35 +78,10 @@ async def run() -> None:
     async def _on_token_changed(team_id: str, user_id: str, server_url: str) -> None:
         await pool.invalidate(server_url, pack_user_key(team_id, user_id))
 
-    # Databricks web-auth mode: the server is fronted by the Databricks Apps
-    # proxy, which the device/OIDC probe can't drive. Instead the bot runs its
-    # own custom U2M OAuth app (authorization code + PKCE, offline_access) via an
-    # enrollment page it serves as a Databricks App: a Slack user signs in and
-    # the bot stores the resulting durable, refreshable token as their bearer.
-    # The OAuth client is shared as the AuthManager's rotator so refresh/revoke
-    # hit the workspace, not the Triune server. The web server shares the token
-    # store, so a token it writes is immediately usable by the bot.
-    webauth: WebAuthServer | None = None
-    enrollment_url = None
-    rotator: DatabricksOAuthClient | None = None
-    if settings.server_auth_mode == "databricks":
-        rotator = DatabricksOAuthClient(
-            settings.databricks_workspace_host or "",
-            client_id=settings.databricks_oauth_client_id or "",
-            client_secret=settings.databricks_oauth_client_secret or "",
-            scopes=settings.databricks_oauth_scopes_normalized,
-            redirect_uri=settings.databricks_redirect_uri,
-        )
-        webauth = WebAuthServer(
-            settings, token_store, on_enrolled=_on_token_changed, oauth_client=rotator
-        )
-        enrollment_url = webauth.enrollment_url
-
     auth_manager = AuthManager(
         token_store,
         on_token_changed=_on_token_changed,
         client_secret=settings.device_client_secret,
-        rotator=rotator,
     )
     pool.set_auth_resolver(auth_manager.resolve_auth)
 
@@ -131,7 +90,6 @@ async def run() -> None:
         pool=pool,
         server_url=settings.server_url,
         auth_manager=auth_manager,
-        enrollment_url=enrollment_url,
         default_agent_id=settings.default_agent_id,
         default_host_type=settings.default_host_type,
     )
@@ -149,10 +107,6 @@ async def run() -> None:
 
     handler = AsyncSocketModeHandler(app, settings.slack_app_token)
     try:
-        # Inside the try so a webauth-start failure still runs the finally cleanup
-        # (store/pool/auth_manager close, webauth.stop is idempotent).
-        if webauth is not None:
-            await webauth.start()
         logger.info("Connecting to Slack Socket Mode")
         await handler.start_async()  # type: ignore[no-untyped-call]
     except Exception:
@@ -165,12 +119,10 @@ async def run() -> None:
     finally:
         logger.info("Shutting down Triune Slack bot")
         await service.shutdown()
-        # Cancel any in-flight login/enrollment poll tasks (and their httpx
+        # Cancel any in-flight login poll tasks (and their httpx
         # clients) so they aren't abandoned mid-poll.
         await auth_manager.shutdown()
         await pool.aclose_all()
-        if webauth is not None:
-            await webauth.stop()
 
 
 def _register_error_handler(app: AsyncApp, logger: logging.Logger) -> None:

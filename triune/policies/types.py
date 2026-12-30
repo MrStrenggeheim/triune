@@ -34,6 +34,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, cast
 
+from triune.errors import ErrorCode, TriuneError
+from triune.llms.routing import parse_model_string
 from triune.spec.types import Phase, PolicyAction, StateUpdate
 
 if TYPE_CHECKING:
@@ -174,7 +176,7 @@ class EvaluationContext:
     :param model: The model the session is currently using —
         the conversation's ``model_override`` when set (e.g. via
         a mid-session ``/model`` change), else the agent spec's
-        ``llm.model``, e.g. ``"databricks-claude-opus-4-8"`` or
+        ``llm.model``, e.g. ``"claude-opus-4-8"`` or
         the native tier alias ``"opus"``. Injected by the engine
         before each policy dispatch (resolved at engine-build
         time) so callables can gate on the active model (e.g. a
@@ -290,7 +292,7 @@ class PolicyResult:
         denied ASK must leave no trace). ``None`` means "no
         state changes." e.g.
         ``[StateUpdate(key="call_count", action=StateUpdateAction.INCREMENT, value=1)]``.
-    :param deciding_policy_workspace_id: Databricks workspace id
+    :param deciding_policy_workspace_id: Workspace id
         that owns the deciding policy (``deciding_policies[0]``).
         Engine-set on DENY / ASK when the deciding policy is a
         workspace-scoped stored row; ``None`` for YAML /
@@ -401,10 +403,7 @@ class PolicyLLMClient:
         primary ``_model`` call fails. Same provider-prefixed
         format as ``_model``. Empty (the default) preserves
         single-model behaviour — one attempt, no fallback loop.
-        ``_connection``/``_request_timeout`` are shared across the
-        primary and every fallback, so same-provider fallbacks are
-        the reliable case (a cross-provider fallback only works when
-        ``_connection`` is ``None``).
+        A configured connection may only be shared within one provider.
     """
 
     _client: Client
@@ -412,6 +411,19 @@ class PolicyLLMClient:
     _connection: dict[str, str] | None
     _request_timeout: int
     _fallback_models: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self._connection:
+            for model in self._fallback_models:
+                self._check_provider(model)
+
+    def _check_provider(self, model: str) -> None:
+        """Never pass a provider's credentials to a different adapter."""
+        if parse_model_string(model).provider != parse_model_string(self._model).provider:
+            raise TriuneError(
+                "Policy model changes across providers require a separate connection.",
+                code=ErrorCode.INVALID_INPUT,
+            )
 
     async def create(
         self,
@@ -452,6 +464,7 @@ class PolicyLLMClient:
             exception when no fallbacks are configured.
         """
         create_response = cast(_CreateResponse, self._client.responses.create)
+        explicit_connection = "connection_params" in kwargs
         connection_params = cast(
             "dict[str, str] | None",
             kwargs.pop("connection_params", self._connection),
@@ -461,15 +474,21 @@ class PolicyLLMClient:
         # An explicit model override opts out of the fallback chain —
         # honour exactly what the caller asked for.
         if "model" in kwargs:
+            model = cast(str, kwargs.pop("model"))
+            if connection_params and not explicit_connection:
+                self._check_provider(model)
             return await create_response(
                 input=input,
-                model=cast(str, kwargs.pop("model")),
+                model=model,
                 connection_params=connection_params,
                 timeout=timeout,
                 instructions=instructions,
                 **kwargs,
             )
 
+        if explicit_connection and connection_params:
+            for model in self._fallback_models:
+                self._check_provider(model)
         candidates = [self._model, *self._fallback_models]
         last_exc: Exception | None = None
         for index, model in enumerate(candidates):

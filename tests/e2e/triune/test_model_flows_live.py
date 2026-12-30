@@ -72,13 +72,24 @@ def rig(tmp_path_factory: pytest.TempPathFactory) -> Iterator[ModelFlowsRig]:
 
 
 @pytest.fixture(scope="module")
-def shaped_host(rig: ModelFlowsRig) -> Callable[[str], str]:
+def shaped_host(rig: ModelFlowsRig, mock_llm_server_url: str) -> Callable[[str], str]:
     """Return ``ensure(shape) -> host_id``, restarting the host on change."""
     current: dict[str, str] = {}
 
     def _ensure(shape: str) -> str:
         if current.get("shape") != shape:
-            rig.start_host(shape_providers(shape))
+            if shape.endswith("-gateway"):
+                from tests.e2e.conftest import set_mock_served_models
+
+                set_mock_served_models(
+                    mock_llm_server_url,
+                    (
+                        ["claude-sonnet-4-6", "claude-opus-4-6"]
+                        if shape.startswith("claude")
+                        else ["gpt-5.4", "gpt-5.4-mini"]
+                    ),
+                )
+            rig.start_host(shape_providers(shape, mock_llm_server_url))
             current["shape"] = shape
         return rig.host_id
 
@@ -373,7 +384,7 @@ def test_row4_claude_gateway_rows_are_labeled_not_raw(
 
     rows = [opt for opt in options if not opt.lower().startswith("default")]
     assert rows, "the gateway claude picker offered no rows"
-    raw = [opt for opt in rows if "system.ai." in opt or "databricks-" in opt]
+    raw = [opt for opt in rows if opt.strip() in {"claude-sonnet-4-6", "claude-opus-4-6"}]
     assert not raw, f"raw wire spellings render as display names on the gateway shape: {raw}"
 
 
@@ -409,16 +420,16 @@ def test_row8_explicit_pick_runs_exactly_the_pick(
 
 
 # ---------------------------------------------------------------------------
-# Shape: codex · databricks kind (gateway)
+# Shape: codex · explicit endpoint
 # ---------------------------------------------------------------------------
 
 
-def test_row2_codex_databricks_picker_is_populated_and_decorated(
+def test_row2_codex_gateway_picker_is_populated_and_decorated(
     rig: ModelFlowsRig, shaped_host: Callable[[str], str]
 ) -> None:
     """The codex gateway dropdown is non-empty with decorated names + default."""
     require_clis("codex")
-    shaped_host("codex-databricks")
+    shaped_host("codex-gateway")
     with browser_ui(rig.base_url) as ui:
         ui.open_landing()
         ui.pick_agent("Codex")
@@ -427,7 +438,7 @@ def test_row2_codex_databricks_picker_is_populated_and_decorated(
         options = ui.open_model_dropdown("new-chat-landing-config-model")
 
     rows = [opt for opt in options if not opt.lower().startswith("default")]
-    assert rows, "the codex databricks-kind picker is EMPTY — finding C's failure mode"
+    assert rows, "the codex gateway-kind picker is EMPTY — finding C's failure mode"
     assert any("GPT" in opt for opt in rows), (
         f"rows are not decorated with codex's display names: {options}"
     )
@@ -442,7 +453,7 @@ def test_row5_host_boot_is_warm_and_nonblocking(
     """Host boot: online immediately; picker rows present with no session."""
     require_clis("codex", "claude")
     started = time.monotonic()
-    host_id = shaped_host("codex-databricks")
+    host_id = shaped_host("codex-gateway")
     online_after = time.monotonic() - started
     # Registration must not wait on the probes (claude's alone is ~6s+).
     assert online_after < 45.0, f"host took {online_after:.1f}s to register"
@@ -467,7 +478,7 @@ def test_row11_gear_rows_equal_new_chat_rows(
 ) -> None:
     """Picker↔gear parity: the in-session gear offers the new-chat rows."""
     require_clis("codex")
-    host_id = shaped_host("codex-databricks")
+    host_id = shaped_host("codex-gateway")
     prelaunch = {
         row["id"]
         for row in host_model_options(rig.base_url, host_id, "codex-native").get("models", [])
@@ -491,7 +502,7 @@ def test_row7_codex_chip_matches_config_copy_and_pane(
 ) -> None:
     """Codex Default create: chip, config-copy pin, and pane footer agree."""
     require_clis("codex")
-    shaped_host("codex-databricks")
+    shaped_host("codex-gateway")
     with browser_ui(rig.base_url) as ui:
         ui.open_landing()
         session_id, pane = _create_session(ui, "Codex")
@@ -502,9 +513,9 @@ def test_row7_codex_chip_matches_config_copy_and_pane(
         (line.strip() for line in reversed(pane_text.splitlines()) if "default" in line.lower()),
         "",
     )
-    pinned = codex_config_copy_model(session_id)
+    pinned = codex_config_copy_model(session_id, rig.host_home)
     assert pinned, "the launch left no model = pin in the private config copy"
-    comparable = pinned.replace("databricks-", "").replace("-", "").replace(".", "").lower()
+    comparable = pinned.replace("-", "").replace(".", "").lower()
     chip_flat = chip.replace("-", "").replace(".", "").lower()
     assert comparable in chip_flat or chip_flat in comparable, (
         f"chip {chip!r} disagrees with the config-copy pin {pinned!r} "
@@ -564,7 +575,7 @@ def test_row9_codex_subscription_default_first_turn_succeeds(
     assert "invalid_request_error" not in settled and "not supported" not in settled, (
         f"the Default launch pinned a model the account cannot serve — the "
         f"stale-config-line class (finding B). Pane:\n{settled[-600:]}\n"
-        f"(config-copy pin: {codex_config_copy_model(session_id)!r})"
+        f"(config-copy pin: {codex_config_copy_model(session_id, rig.host_home)!r})"
     )
 
 
@@ -716,7 +727,7 @@ def test_row18_cold_resume_honors_the_persisted_model_override(
     resumed.wait_for_pane()
     pane_text = resumed.wait_for_text(ready)
     if harness == "codex-native":
-        pinned = codex_config_copy_model(session_id)
+        pinned = codex_config_copy_model(session_id, rig.host_home)
         assert pinned == override, (
             f"the relaunch pinned {pinned!r} in the config copy, not {override!r}"
         )
@@ -738,8 +749,8 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
     """
     A codex resume honors an override stored in the gateway spelling.
 
-    The realistic bite is a databricks-profile session whose persisted
-    ``/model`` is a gateway id (``databricks-gpt-5-6-sol``) while the catalog
+    The realistic bite is a gateway session whose persisted
+    ``/model`` is a gateway id (``gpt-5-6-sol``) while the catalog
     lists codex's own slug (``gpt-5.6-sol``). The launch translates between the
     two, so the relaunch must fold the spellings rather than refuse the model
     as "not in this host's current model list" (a raw string-equality check
@@ -754,7 +765,7 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
     harness = "codex-native"
     ready = _COLD_RESUME_HARNESSES[harness][2]
     require_clis("codex")
-    host_id = shaped_host("codex-databricks")
+    host_id = shaped_host("codex-gateway")
 
     def _rows() -> list[dict[str, Any]] | None:
         try:
@@ -763,7 +774,7 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
             return None
         return payload.get("models") or None
 
-    rows = wait_for(_rows, timeout=180.0, what="the boot-warmed codex-databricks catalog")
+    rows = wait_for(_rows, timeout=180.0, what="the boot-warmed codex-gateway catalog")
     # A non-default codex-slug row, respelled the gateway way. Only meaningful
     # when the catalog spells it as a codex slug and the raw check misses it.
     slug = next(
@@ -776,7 +787,7 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
     )
     if slug is None:
         pytest.skip(f"this catalog offers no non-default row to respell: {rows}")
-    override = "databricks-" + slug.replace(".", "-")
+    override = slug.replace(".", "-")
     if catalog_contains(rows, override) or codex_reachable_model_slug(override, rows) is None:
         pytest.skip(
             f"the gateway respelling {override!r} does not exercise the fold "
@@ -822,7 +833,7 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
 
     wait_for(_replies(1), timeout=150.0, what="the first reply")
 
-    # Persist the GATEWAY spelling, the way a databricks route / API client
+    # Persist the GATEWAY spelling, the way a gateway route / API client
     # does; the live switch folds it to codex's slug and the pane reports that.
     rest_patch_session(rig.base_url, session_id, model_override=override)
     rest_post_user_message(rig.base_url, session_id, "Reply with exactly: switched. Nothing else.")
@@ -848,7 +859,7 @@ def test_row18b_codex_cold_resume_honors_a_gateway_spelled_override(
     ), f"the resumed pane runs {reported!r}, not the folded {override!r} (session {session_id})"
     resumed.wait_for_pane()
     resumed.wait_for_text(ready)
-    pinned = codex_config_copy_model(session_id)
+    pinned = codex_config_copy_model(session_id, rig.host_home)
     assert pinned is not None and comparable_model_id(pinned) == comparable_model_id(override), (
         f"the relaunch pinned {pinned!r} in the config copy, not a fold of {override!r}"
     )

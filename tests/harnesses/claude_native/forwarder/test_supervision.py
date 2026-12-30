@@ -590,7 +590,7 @@ def test_unbounded_transient_retries_keep_delay_capped_without_overflow() -> Non
     # computes both operands, so an unclamped exponent overflows float at
     # attempt ~1025 and raises OverflowError out of record_failure.
     tracker = forwarder._PostRetryTracker(base_delay_s=1.0, max_delay_s=30.0)
-    exc = httpx.RequestError("Databricks token refresh returned no token")
+    exc = httpx.RequestError("Runner token refresh returned no token")
     for _ in range(2000):
         decision = tracker.record_failure("k", exc, session_id="conv_retry")
         assert decision.exhausted is False

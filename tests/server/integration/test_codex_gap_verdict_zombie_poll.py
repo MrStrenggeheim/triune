@@ -4,8 +4,8 @@ when the previous chunk's disconnect was never detected (zombie waiter).
 
 The codex-native harness long-polls ``POST /hooks/codex-elicitation-request``
 in chunks, re-POSTing the SAME JSON-RPC envelope, so the elicitation id
-(``codex_elicitation_id``) is stable across re-parks. A proxy (e.g. Databricks
-Apps) can sever a chunk client-side while holding the backend connection open:
+(``codex_elicitation_id``) is stable across re-parks.
+A proxy can sever a chunk client-side while holding the backend connection open:
 the harness abandons the chunk, but the server never observes a disconnect and
 the chunk's waiter stays parked as a zombie.
 

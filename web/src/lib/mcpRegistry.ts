@@ -1,7 +1,6 @@
 // Modified for Triune.
 import { authenticatedFetch } from "./identity";
 import { withBasePath } from "./basePath";
-import { databricksConnectUrl } from "./databricksIntegration";
 
 export interface ConnectorAccess {
   tools: string[];
@@ -20,7 +19,7 @@ export interface RegistryService {
   id: string;
   title: string;
   description: string;
-  auth: "none" | "bearer" | "oauth" | "github" | "databricks";
+  auth: "none" | "bearer" | "oauth" | "github";
   connected: boolean;
   tools: string[];
   connect_provider: string;
@@ -49,19 +48,9 @@ export async function registryRequest<T>(path = "", init?: RequestInit): Promise
   return response.json() as Promise<T>;
 }
 
-export function authorizeRegistryService(
-  service: RegistryService,
-  signal: AbortSignal,
-  workspace?: string,
-) {
-  if (service.auth === "databricks" && !workspace?.trim()) {
-    return Promise.reject(new Error("Enter your Databricks workspace URL."));
-  }
+export function authorizeRegistryService(service: RegistryService, signal: AbortSignal) {
   const returnTo = withBasePath("/settings/connectors");
-  const url =
-    service.auth === "databricks"
-      ? databricksConnectUrl(workspace!.trim(), returnTo)
-      : connectorSignInUrl(service, returnTo);
+  const url = connectorSignInUrl(service, returnTo);
   const popup = window.open("about:blank", "_blank", "popup,width=600,height=720");
   if (!popup) return Promise.reject(new Error("Allow pop-ups to connect this account."));
   // The provider page must not be able to navigate the session window.

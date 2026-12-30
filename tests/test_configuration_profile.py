@@ -305,33 +305,27 @@ def test_launcher_can_check_onboarding_without_network_and_env_selects_server(
     assert result.exit_code == 0 and result.output.strip() == "pending"
 
 
-async def test_workspace_selector_uses_normal_auth_and_routing(tmp_path, monkeypatch):
+async def test_nested_server_mount_uses_only_its_own_login(tmp_path, monkeypatch):
     import httpx
 
     import triune.configuration_commands as commands
     import triune.runner._entry as entry
-    from triune.cli_auth import (
-        load_databricks_org_id,
-        open_server_client,
-        store_databricks_org_id,
-    )
+    from triune.cli_auth import open_server_client, store_token
 
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     auth_file = tmp_path / "auth_tokens.json"
     monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: auth_file)
-    base = "https://workspace.example/api/2.0/triune"
-    store_databricks_org_id(base, "111")
+    base = "https://chat.example.test/team"
+    store_token(base, token="test-token", user_id="u", expires_at=4e9)
     original_auth = auth_file.read_bytes()
     identity = PreferenceNamespace(authority_id="a", user_id="u", workspace_id="222")
 
     def token_factory(**options):
         assert options["server_url"] == base
-        assert load_databricks_org_id(base) == "222"
         return lambda: "test-token"
 
     def respond(request):
         assert str(request.url) == base + "/v1/preferences/configuration"
-        assert request.headers["X-Databricks-Org-Id"] == "222"
         assert request.headers["Authorization"] == "Bearer test-token"
         return httpx.Response(200, json=ConfigurationSnapshot(identity=identity).model_dump())
 
@@ -343,7 +337,35 @@ async def test_workspace_selector_uses_normal_auth_and_routing(tmp_path, monkeyp
             *args, **kwargs, transport=httpx.MockTransport(respond)
         ),
     )
-    result = await commands._request(base + "?o=222")
+    with pytest.raises(ValueError, match="selectors"):
+        await commands._request(base + "?o=222")
+    result = await commands._request(base + "/")
     assert result.identity == identity
     assert auth_file.read_bytes() == original_auth
-    assert commands.onboarding_marker(base + "?o=222") == commands.onboarding_marker(base)
+    assert commands.onboarding_marker(base + "/") == commands.onboarding_marker(base)
+
+
+@pytest.mark.parametrize("field", ["model", "opencode_model"])
+def test_retired_snapshot_stays_readable_but_cannot_replace_settings(field, tmp_path, monkeypatch):
+    from triune.configuration_commands import _import_snapshot
+    from triune.configuration_profile import ConfigurationSave
+
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    config = tmp_path / "config.yaml"
+    original = b"model: configured\n"
+    config.write_bytes(original)
+    identity = PreferenceNamespace(authority_id="test", user_id="person", workspace_id="0")
+    snapshot = ConfigurationSnapshot(
+        identity=identity,
+        configuration=PortableConfiguration.model_validate({field: "system.ai.old"}),
+    )
+    restored = ConfigurationSnapshot.model_validate_json(snapshot.model_dump_json())
+    assert restored.configuration is not None
+    with pytest.raises(ValueError, match="Unsupported model route"):
+        ConfigurationSave(
+            identity=identity, expected_revision=0, configuration=restored.configuration
+        )
+    with pytest.raises(ValueError, match="Unsupported model route"):
+        _import_snapshot(restored, None, {config: original})
+    assert config.read_bytes() == original
+    assert not list(tmp_path.glob("*.before-import-*"))

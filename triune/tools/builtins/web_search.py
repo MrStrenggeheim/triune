@@ -5,7 +5,7 @@ Backend selection is determined by the harness, not the model name:
 
 - **OpenAI Responses-compatible harnesses** (``openai-agents`` / ``codex``) →
   passthrough to OpenAI's native ``web_search_preview`` (server-side).
-- **Other harnesses** (``claude-sdk``, ``databricks-*``, etc.) → use the
+- **Other harnesses** (for example, ``claude-sdk``) → use the
   ``search_provider`` named in the spec. Both keyless backends (no
   ``api_key``) and keyed ones are supported; the ``_BACKENDS`` registry
   at the bottom of this module is the single source of truth for which

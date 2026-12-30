@@ -246,7 +246,7 @@ async def test_event_context_carries_injected_model(
     engine = _build_engine(
         conversation_store,
         [_model_capturing_policy(bucket)],
-        initial_model="databricks-claude-opus-4-8",
+        initial_model="claude-opus-4-8",
     )
     await engine.evaluate(
         EvaluationContext(
@@ -255,7 +255,7 @@ async def test_event_context_carries_injected_model(
             tool_name="sys_os_shell",
         )
     )
-    assert bucket["model"] == "databricks-claude-opus-4-8"
+    assert bucket["model"] == "claude-opus-4-8"
 
 
 @pytest.mark.asyncio

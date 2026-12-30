@@ -89,7 +89,7 @@ final class ManagedConfigurationTests: XCTestCase {
   func testRejectsUnsupportedPresetsBeforeOfferingThem() {
     for entry in [
       "https://user@server.test", "https://server.test/?ticket=test", "https://server.test/#secret",
-      "https://workspace.databricks.com", "https://app.databricksapps.com",
+      "https://server.test/team?o=123", "https://server.test/a/../outside",
     ] {
       assertFails(
         ["serverUrls": ["https://server.test", entry]],

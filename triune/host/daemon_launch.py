@@ -92,31 +92,48 @@ def open_daemon_client(
     on a single server replica. Baking the host_id routing header into the
     client's headers at construction pins all of them to that replica, ahead
     of the first request regardless of the caller's call order. The builder
-    (:func:`~triune.cli_auth.databricks_request_headers`) emits the header
-    only on a host-sharded mount, so an unsharded server is unaffected.
+    (:func:`~triune.cli_auth.server_request_headers`) emits the header
+    only when replica routing is enabled.
 
-    :param base_url: Triune server base URL, e.g. the workspace API mount.
-    :param headers: Base HTTP headers (auth bearer, workspace routing); not
-        mutated — a fresh dict carries the merged routing headers.
+    :param base_url: Triune server base URL, including its reverse proxy path.
+    :param headers: Base HTTP headers. Merging preserves the original mapping.
     :param host_id: The host to pin to, e.g. ``"host_abc123"``; ``None`` (a
         hostless / local session) leaves routing to the default fallback.
     :param auth: Optional per-request ``httpx.Auth`` (e.g. token refresh).
     :param timeout: Optional httpx timeout for the client.
     :returns: An ``httpx.AsyncClient`` whose requests all name *host_id*.
     """
-    from triune_client._http import is_loopback_url
+    from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
+    from triune.telemetry.request_headers import INSTALLATION_ID_HEADER
+    from triune.util.server_url import ServerUrl
 
-    from triune.cli_auth import databricks_request_headers
-
-    pinned = {**headers, **databricks_request_headers(base_url, host_id=host_id)}
-    # A proxy cannot reach a loopback server, so local targets bypass it.
-    return httpx.AsyncClient(
-        base_url=base_url,
-        headers=pinned,
+    # Rebuild machine and routing headers under the current opt-out settings.
+    managed = {TRIUNE_SLICE_KEY_HEADER.lower(), INSTALLATION_ID_HEADER.lower()}
+    client = open_server_client(
+        ServerUrl(api_base=base_url).api_base,
+        headers={key: value for key, value in headers.items() if key.lower() not in managed},
+        host_id=host_id,
         auth=auth,
         timeout=timeout,
-        trust_env=not is_loopback_url(base_url),
     )
+    base = client.base_url
+    prefix = base.path.rstrip("/")
+
+    async def check_server(request: httpx.Request) -> None:
+        url = request.url
+        if (
+            url.scheme != base.scheme
+            or url.host != base.host
+            or url.port != base.port
+            or not (url.path == prefix or url.path.startswith(prefix + "/"))
+            or ".." in url.path.split("/")
+        ):
+            raise httpx.RequestError(
+                "Request is outside the configured Triune server", request=request
+            )
+
+    client.event_hooks["request"].append(check_server)
+    return client
 
 
 async def wait_for_host_online(

@@ -19,8 +19,7 @@ Only the core and its two SDK wheels ship in the server release.
 It edits ONLY the ``[project].version`` line and the sibling ``==``
 pins, matched by package name — never a blind version-string replace —
 so unrelated version literals (host/runner wire-protocol versions,
-docstring examples, third-party dependency floors like
-``databricks-mcp>=0.9.0``) are left untouched.
+docstring examples and third-party dependency floors) are left untouched.
 
 The desktop app (``web/electron/package.json``) and private SPA
 (``web/package.json``) are intentionally OUT of scope: neither is part

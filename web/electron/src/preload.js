@@ -157,12 +157,7 @@ contextBridge.exposeInMainWorld("triuneDesktop", {
    * @param {"start" | "stop" | "restart"} action
    */
   controlHost: (action) => ipcRenderer.invoke("triune:host-control", action),
-  /**
-   * Desktop feature gates the server can't know about — currently
-   * `{ databricksInternalFeatures }` from macOS Managed Preferences, scoped
-   * to the window's server (true only on Databricks-managed servers).
-   * Resolves null off a connected server.
-   */
+  /** Desktop capabilities for a connected server, or null while unpinned. */
   getDesktopFeatures: () => ipcRenderer.invoke("triune:get-desktop-features"),
   /**
    * Subscribe to host status-change pings. Fired only on real events (a host
@@ -524,12 +519,8 @@ contextBridge.exposeInMainWorld("triuneSetup", {
   getManagedServerNames: () => ipcRenderer.invoke("triune:get-managed-server-names"),
   /** Names servers gave themselves in their manifest, origin → name (display only). */
   getServerNames: () => ipcRenderer.invoke("triune:get-server-names"),
-  /** Wizard capabilities, e.g. `{v2Forced}` — v2Forced disables "Switch to
-   *  legacy" because the env var pins the selector on. */
+  /** Wizard availability, operator override and previous successful connections. */
   getSetupCapabilities: () => ipcRenderer.invoke("triune:get-setup-capabilities"),
-  /** Whether the local launcher bundles the CLI for this server.
-   *  @param {string} url */
-  getRunnerOptions: (url) => ipcRenderer.invoke("triune:get-runner-options", url),
   /** Connect the onboarding runner on this machine to `url`. Resolves
    *  `{ok, error?}`; output streams via onRunnerConnectLog.
    *  @param {string} url @param {"local"} runner */
@@ -577,7 +568,7 @@ contextBridge.exposeInMainWorld("triuneSetup", {
   setServerSelectorV2: (enabled) => ipcRenderer.invoke("triune:set-server-selector-v2", enabled),
   /**
    * Whether the `triune` CLI is installed/runnable, e.g.
-   * `{installed, path, version, source, installCommand}`.
+   * `{installed, path, version, source, installCommand, installSupported, localLaunchSupported, localServerRunning, localServerUrl}`.
    */
   getCliStatus: () => ipcRenderer.invoke("triune:get-cli-status"),
   /**

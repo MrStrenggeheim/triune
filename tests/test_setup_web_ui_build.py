@@ -1,18 +1,22 @@
 # Modified for Triune.
-"""Tests for the web UI build prerequisites in ``setup.py``."""
+"""Wheel staging, bundled resources and web build prerequisites in ``setup.py``."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest import mock
 
 import pytest
+
+from scripts.attribution import PACKAGE_FILES
 
 
 def _load_setup_module() -> ModuleType:
@@ -29,6 +33,8 @@ def _load_setup_module() -> ModuleType:
     setuptools = ModuleType("setuptools")
     setuptools.setup = mock.Mock()  # type: ignore[attr-defined]
     setuptools_command = ModuleType("setuptools.command")
+    setuptools_wheel = ModuleType("setuptools.command.bdist_wheel")
+    setuptools_wheel.bdist_wheel = type("bdist_wheel", (), {})  # type: ignore[attr-defined]
     setuptools_build_py = ModuleType("setuptools.command.build_py")
     setuptools_build_py.build_py = type("build_py", (), {})  # type: ignore[attr-defined]
     with mock.patch.dict(
@@ -36,6 +42,7 @@ def _load_setup_module() -> ModuleType:
         {
             "setuptools": setuptools,
             "setuptools.command": setuptools_command,
+            "setuptools.command.bdist_wheel": setuptools_wheel,
             "setuptools.command.build_py": setuptools_build_py,
         },
     ):
@@ -53,52 +60,101 @@ def _run_node_version_check(module: ModuleType, version_output: str) -> str:
         return module._require_supported_node()
 
 
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    """Use the production build configuration with a small, isolated source tree."""
+    root = Path(__file__).resolve().parents[1]
+    source = tmp_path / "checkout"
+    for name in ("setup.py", "pyproject.toml", "README.md", *PACKAGE_FILES):
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / name, target)
+    for name in ("triune/onboarding/agent", "triune/resources/pi_native"):
+        shutil.copytree(root / name, source / name, ignore=shutil.ignore_patterns("__pycache__"))
+    (source / "triune/__init__.py").touch()
+    static = source / "triune/server/static"
+    static.mkdir(parents=True)
+    (static / "api_only_landing.html").write_text("API")
+    return source
+
+
+def _build_wheel(source: Path) -> Path:
+    command = [sys.executable, "-m", "build", "--wheel"]
+    if shutil.which("uv"):
+        command.extend(["--installer", "uv"])
+    subprocess.run(
+        command, cwd=source, env={**os.environ, "TRIUNE_SKIP_WEB_UI": "true"}, check=True
+    )
+    (wheel,) = (source / "dist").glob("*.whl")
+    return wheel
+
+
+def test_wheel_rejects_skip_build() -> None:
+    module = _load_setup_module()
+    with pytest.raises(SystemExit, match="--skip-build"):
+        module._IsolatedWheel.run(SimpleNamespace(skip_build=True))
+
+
 @pytest.mark.parametrize("include_bundle", [True, False])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-95099a6fa2b059"
 )
-def test_frontend_staging_replaces_obsolete_assets(tmp_path: Path, include_bundle: bool) -> None:
-    module = _load_setup_module()
-    checkout = tmp_path / "checkout"
+def test_frontend_staging_replaces_obsolete_assets(checkout: Path, include_bundle: bool) -> None:
     source = checkout / "triune/server/static/web-ui"
-    staged = tmp_path / "build/lib/triune/server/static/web-ui"
-    staged.mkdir(parents=True)
-    (staged / "old-hash.js").write_text("obsolete")
-    neighbor = staged.parent / "api_only_landing.html"
-    neighbor.write_text("keep")
+    if include_bundle and os.name == "posix":
+        shared = checkout.parent / "other-build"
+        shared.mkdir()
+        (checkout / "build").symlink_to(shared, target_is_directory=True)
+    retired = checkout / "build/lib/triune/retired.py"
+    obsolete = checkout / "build/lib/triune/server/static/web-ui/old-hash.js"
+    test_script = "triune/resources/pi_native/triune_pi_native_extension.test.js"
+    manifest = checkout / "triune.egg-info/SOURCES.txt"
+    for path in (retired, obsolete):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("obsolete")
+    manifest.parent.mkdir()
+    manifest.write_text(test_script + "\n")
     if include_bundle:
         source.mkdir(parents=True)
         (source / "index.html").write_text("new entry")
         (source / "current-hash.js").write_text("current")
-    command = SimpleNamespace(build_lib=str(tmp_path / "build/lib"))
-    with mock.patch.object(module, "__file__", str(checkout / "setup.py")):
-        module._GenerateBuildInfo._bundle_web_ui(command)
-    assert not (staged / "old-hash.js").exists()
-    assert neighbor.read_text() == "keep"
-    if include_bundle:
-        assert (staged / "index.html").read_text() == "new entry"
-        assert (staged / "current-hash.js").read_text() == "current"
-        assert sorted(path.name for path in source.iterdir()) == [
-            "current-hash.js",
-            "index.html",
-        ]
-    else:
-        assert not staged.exists()
+    with zipfile.ZipFile(_build_wheel(checkout)) as wheel:
+        names = set(wheel.namelist())
+        assert "triune/retired.py" not in names
+        assert test_script not in names
+        assert "triune/resources/pi_native/triune_pi_native_extension.js" in names
+        assert wheel.read("triune/server/static/api_only_landing.html") == b"API"
+        web = "triune/server/static/web-ui/"
+        assert {name for name in names if name.startswith(web)} == (
+            {web + "index.html", web + "current-hash.js"} if include_bundle else set()
+        )
+        for path in (checkout / "triune/onboarding/agent").rglob("*"):
+            if path.is_file():
+                assert wheel.read(path.relative_to(checkout).as_posix()) == path.read_bytes()
+    assert retired.read_text() == obsolete.read_text() == "obsolete"
+    if include_bundle and os.name == "posix":
+        assert (checkout / "build").is_symlink()
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b606340f990b1a"
 )
-def test_frontend_staging_preserves_in_place_resources(tmp_path: Path) -> None:
-    module = _load_setup_module()
-    source = tmp_path / "triune/server/static/web-ui"
+def test_frontend_staging_preserves_in_place_resources(checkout: Path, tmp_path: Path) -> None:
+    source = checkout / "triune/server/static/web-ui"
     source.mkdir(parents=True)
     entry = source / "index.html"
     entry.write_text("retained")
-    command = SimpleNamespace(build_lib=str(tmp_path))
-    with mock.patch.object(module, "__file__", str(tmp_path / "setup.py")):
-        module._GenerateBuildInfo._bundle_web_ui(command)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "neighbor.txt").write_text("keep")
+    (checkout / "setup.cfg").write_text(
+        "[build]\nbuild_lib = .\n[bdist_wheel]\nbdist_dir = ../shared\n"
+    )
+    with zipfile.ZipFile(_build_wheel(checkout)) as wheel:
+        assert wheel.read("triune/server/static/web-ui/index.html") == b"retained"
+        assert "neighbor.txt" not in wheel.namelist()
     assert entry.read_text() == "retained"
+    assert (shared / "neighbor.txt").read_text() == "keep"
 
 
 @pytest.mark.skipif(

@@ -1,6 +1,6 @@
 # Modified for Triune.
 """Provider-agnostic connection routes: the shared OAuth connect / callback /
-status / disconnect flow for per-user integrations (GitHub, Databricks, ...).
+status / disconnect flow for per-user integrations.
 
 A provider supplies a :class:`ConnectionHooks` with only the bits that differ —
 where to send the user (``begin``), how to exchange the code and persist the
@@ -59,7 +59,7 @@ class ConnectionHooks(Protocol):
     signing, CSRF/replay binding, redirect sanitising, the endpoints — is shared
     in :func:`create_connection_router`."""
 
-    #: URL segment + status marker, e.g. ``"github"`` / ``"databricks"``.
+    #: URL segment + status marker, e.g. ``"github"``.
     provider: str
     #: Connection store exposing ``get(user_id)`` and ``delete(user_id)``.
     store: Any

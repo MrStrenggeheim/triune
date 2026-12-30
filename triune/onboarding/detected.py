@@ -44,13 +44,14 @@ from triune.onboarding.provider_config import (
     load_providers,
     provider_families,
     set_default_provider,
+    valid_setup_endpoint,
 )
 from triune.util.env_credentials import getenv_nonempty_with_triune_prefix
 
 _logger = logging.getLogger(__name__)
 # The families auto-default resolution walks, in a stable order. ``gemini``
-# is included so a detected-only GEMINI_API_KEY (the antigravity-sdk harness's
-# credential) auto-becomes the gemini-family default in the read-time merge,
+# is included so a detected GEMINI_API_KEY becomes the native agy
+# Gemini default in the read-time merge,
 # matching how a detected anthropic / openai key auto-defaults.
 _FAMILIES = (ANTHROPIC_FAMILY, OPENAI_FAMILY, GEMINI_FAMILY)
 
@@ -68,8 +69,8 @@ def dismissed_detection_names(config: dict[str, object]) -> frozenset[str]:
     """Return the detection names the user has dismissed in *config*.
 
     :param config: The parsed config mapping, e.g.
-        ``{"dismissed_detections": ["codex-databricks"], "providers": {...}}``.
-    :returns: The dismissed names, e.g. ``frozenset({"codex-databricks"})``;
+        ``{"dismissed_detections": ["codex-proxy"], "providers": {...}}``.
+    :returns: The dismissed names, e.g. ``frozenset({"codex-proxy"})``;
         empty when the key is absent or not a list (a malformed value is
         treated as "nothing dismissed" — the next dismissal write self-heals
         it into a proper list).
@@ -169,15 +170,7 @@ def _synthesize_entry(det: DetectedProvider) -> dict[str, object] | None:
             base_url, wire_api = vendor.base_url, vendor.wire_api
         else:
             base_url, wire_api = default_base_url_for_family(det.family), None
-            # An ``OPENAI_API_KEY`` detection honors a companion
-            # ``OPENAI_BASE_URL`` (the same convention the OpenAI SDK reads,
-            # matching the interactive wizard / non-interactive onboarding /
-            # ``provider_selection._read_credentials_from_env``). Without
-            # this, an env key pointed at an OpenAI-compatible gateway (e.g.
-            # the Databricks Unity Gateway) is synthesized against
-            # ``api.openai.com`` and every request 401s — the credential is a
-            # gateway token, not an OpenAI key. Scoped to the openai family's
-            # canonical vendor (not a third-party endpoint, handled above).
+            # Keep each detected key paired with its configured endpoint.
             if det.family == OPENAI_FAMILY and env_var in (
                 "OPENAI_API_KEY",
                 "TRIUNE_OPENAI_API_KEY",
@@ -217,6 +210,9 @@ def _synthesize_entry(det: DetectedProvider) -> dict[str, object] | None:
                         "Skipping detected Gemini key: GOOGLE_GEMINI_BASE_URL is invalid"
                     )
                     return None
+        if not valid_setup_endpoint(base_url):
+            _logger.debug("Skipping a detected key with an invalid API endpoint.")
+            return None
         return build_key_provider_entry(
             det.family, base_url, api_key_ref, default_model, wire_api=wire_api
         )
@@ -246,7 +242,7 @@ def synthesize_detected_entries(
     :returns: Raw provider entries keyed by the detection name, e.g.
         ``{"anthropic": {"kind": "key", ...}, "codex": {"kind":
         "subscription", "cli": "codex"}}``. A detected GEMINI_API_KEY is
-        adopted as a ``gemini``-family ``key`` provider (the antigravity-sdk
+        adopted as a ``gemini``-family ``key`` provider (the native agy
         surface) — see :data:`triune.onboarding.ambient._ENV_KEY_FAMILY`.
         Only detections that map to no triune family at all (a ``family``-less
         :class:`DetectedProvider`) are skipped. The mapping preserves detection

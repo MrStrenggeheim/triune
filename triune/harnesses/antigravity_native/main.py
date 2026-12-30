@@ -495,7 +495,7 @@ def _run_with_remote_server(
     bridge.
 
     :param base_url: Remote Triune server base URL, e.g.
-        ``"https://example.databricks.com"``.
+        ``"https://triune.example.org"``.
     :param spec_path: Generated Antigravity wrapper agent spec.
     :param session_id: Optional existing Triune session id.
     :param resume_picker: When ``True`` and ``session_id is None``, run the
@@ -511,10 +511,12 @@ def _run_with_remote_server(
         conversation URL after the session is prepared.
     :returns: None.
     """
-    from triune.chat import _bundle_agent, _remote_headers
+    from triune.chat import _bundle_agent, _remote_headers, _server_auth
     from triune.cli import _ensure_host_daemon
     from triune.host.identity import load_or_create_host_identity
+    from triune.util.server_url import ServerUrl
 
+    base_url = ServerUrl(api_base=base_url).api_base
     # This machine's host id keys the WebSocket attach handshake (and its
     # reconnects) to the replica holding the runner's tunnel; the CLI can set WS
     # headers, so it rides the header (emitted only on a host-sharded deployment).
@@ -577,6 +579,7 @@ def _run_with_remote_server(
                 headers=headers,
                 prepared=prepared,
                 recover=_recover,
+                reader_auth=_server_auth(server_url=base_url, session_id=prepared.session_id),
             )
             if resolved_session_id is None:
                 echo_native_resume_hint(
@@ -1065,10 +1068,7 @@ async def _launch_and_record(
         launch_env={**os.environ, **env_overrides},
     )
     # Lead the args so the flag is never swallowed by a later positional.
-    argv = [argv[0], f"--gemini_dir={agy_gemini_dir(bridge_dir)}", *argv[1:]]
-    from triune.harnesses.antigravity_native.gateway import wrap_agy_gateway_launch
-
-    argv = wrap_agy_gateway_launch([command, *argv[1:]], env_overrides)
+    argv = [command, f"--gemini_dir={agy_gemini_dir(bridge_dir)}", *argv[1:]]
     _update_progress(startup_progress, "Starting Antigravity terminal...")
     launched = await _launch_antigravity_terminal(
         client,
@@ -1111,6 +1111,7 @@ async def _attach_terminal(
     headers: dict[str, str],
     prepared: PreparedAntigravityTerminal,
     recover: Callable[[], Awaitable[None]] | None,
+    reader_auth: httpx.Auth | None = None,
 ) -> None:
     """
     Attach to the prepared agy terminal, tearing it down on real exit.
@@ -1144,15 +1145,13 @@ async def _attach_terminal(
         UI through the reader + executor — so the TUI looking empty while web
         turns flow is inherent to the RPC model, not a bug.
 
-        The reader does NOT have refresh-capable auth here: it snapshots
-        ``headers`` (the local server has none; a remote server's bearer is used
-        for its lifetime — ``recover`` refreshes the *attach* headers on reconnect
-        but not the reader's client). There is no pre-tool policy audit on this
-        path; real-time elicitation is the enforcement surface now.
+        The remote reader renews its bearer independently of terminal
+        reconnects. Local sessions use the local server's headers.
 
     :param base_url: Triune server base URL.
     :param headers: HTTP auth headers (mutated in place by ``recover``).
     :param prepared: Prepared terminal details.
+    :param reader_auth: Server-scoped credentials for the CLI's RPC reader.
     :param recover: Optional async reconnect-recovery callback. ``None``
         disables reconnect (the local-server flow owns the server
         lifecycle and has nothing to reconnect to).
@@ -1165,10 +1164,7 @@ async def _attach_terminal(
             run_reader_with_bridge(
                 base_url=base_url,
                 headers=headers,
-                # The CLI has no refresh-capable auth flow (the bearer in
-                # ``headers``, if any, is used as-is); only the runner threads an
-                # ``httpx.Auth``.
-                auth=None,
+                auth=reader_auth,
                 session_id=prepared.session_id,
                 bridge_dir=prepared.bridge_dir,
             ),

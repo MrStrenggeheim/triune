@@ -51,7 +51,7 @@ import "./pdfViewer.css";
 // Point pdf.js at its worker via a real Worker instance, mirroring
 // monacoSetup.ts. Only the `new Worker(new URL(..., import.meta.url))` pattern
 // gets emitted as a content-hashed asset by BOTH Vite (standalone) and the
-// embed library build (which the universe monolith's rspack then re-emits). A
+// embed library build (which the embedding application's bundler then re-emits). A
 // `workerSrc` string — whether from `?url` or `new URL(...).toString()` — is
 // treated as a generic asset and INLINED as a `data:` URL in the embed lib
 // build; the browser can't load a module worker from a data: URL, which is why

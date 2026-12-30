@@ -25,6 +25,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import postcss from "postcss";
 import { defineConfig, transformWithOxc, type Plugin } from "vite";
+import { hostRoutingDefine } from "./vite.hostRouting";
 
 const SCOPE = ".triune-app";
 
@@ -319,6 +320,7 @@ export default defineConfig({
   // React reads process.env.NODE_ENV; replace at build time so the bundle
   // runs in a host without a `process` global.
   define: {
+    ...hostRoutingDefine,
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
   build: {

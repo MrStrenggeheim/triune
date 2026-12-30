@@ -1,22 +1,7 @@
 // Modified for Triune.
 import XCTest
 
-/// UI smoke test for the deep-link consent flow (the surface the [F-CR-7] fix
-/// lives behind), driven in the simulator via the DEBUG-only `--triune-open-url`
-/// launch seam added by F-CR-6 (#3179).
-///
-/// NOTE: this does NOT exercise the cross-origin redirect itself. A deep link
-/// to `localhost` infers `http` (`DeepLink.parse`), and
-/// `WorkspaceURLExpander.expandIfNeeded`'s workspace probe is https-only — so
-/// for a loopback link the probe never fires. The redirect-blocking policy is
-/// verified over a real local network by `WorkspaceURLExpanderRedirectTests`,
-/// and the `response.url` defense-in-depth check by
-/// `WorkspaceURLExpanderTests.testRejectsResponseFromDifferentOrigin`.
-///
-/// What this test does verify end-to-end: a `triune://` deep link to an
-/// unknown server presents the consent alert, approving it runs the
-/// post-consent `expandIfNeeded` path, and the WebView loads the approved
-/// server — i.e. the consent flow still works with the fix in place.
+/// Opening a link to an unknown origin requires consent before discovery or navigation.
 @MainActor
 final class RedirectConsentUITests: XCTestCase {
   func testDeepLinkConsentOpensApprovedServer() throws {

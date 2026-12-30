@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: multi-turn recovery user journey (mock LLM).
 
 Exercises the multi-turn conversation lifecycle:
@@ -60,7 +61,6 @@ def test_multi_turn_recovery_journey(
         name=f"cancel-recover-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse assistant. Echo back codewords exactly.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

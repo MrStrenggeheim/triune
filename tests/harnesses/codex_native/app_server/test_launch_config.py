@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import os
 import sys
 from pathlib import Path
@@ -23,372 +22,10 @@ from tests.harnesses.codex_native.app_server._support import (
     _disable_codex_startup_rpc,
     _test_app_server,
 )
-from triune.errors import ErrorCategory, ErrorImpact, classify_exception
 from triune.harnesses.codex_native.app_server import (
-    CodexDatabricksProfileMissingError,
     build_codex_native_server,
     codex_terminal_env,
 )
-from triune.runner.native.orchestration import _native_terminal_start_error_payload
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f0c2316dc63d50"
-)
-def test_build_codex_native_server_profile_error_names_profile(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Missing Databricks profile errors identify the runner-visible profile.
-
-    The native Codex terminal can fail before the TUI launches if the
-    runner process cannot resolve the Databricks profile it was given.
-    The message must include that profile name so operators can tell a
-    stale/missing runner env apart from a generic Codex startup failure.
-    """
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._find_codex_cli",
-        lambda: sys.executable,
-    )
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._databricks_gateway_host",
-        lambda _profile: None,
-    )
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "missing-databrickscfg"))
-
-    with pytest.raises(OSError, match="profile 'oss'") as caught:
-        build_codex_native_server(
-            socket_path=tmp_path / "codex.sock",
-            codex_home=tmp_path / "codex-home",
-            cwd=tmp_path,
-            model=None,
-            profile="oss",
-            bridge_dir=tmp_path / "bridge",
-            ap_server_url=None,
-            ap_auth_headers={},
-        )
-
-    # The person must fix the profile, so the failure is attributed to config
-    # and its message names the fix.
-    assert isinstance(caught.value, CodexDatabricksProfileMissingError)
-    assert classify_exception(caught.value) == (ErrorCategory.CONFIG, ErrorImpact.BLOCKING)
-    assert "databricks auth login --profile oss" in str(caught.value)
-    payload = _native_terminal_start_error_payload(caught.value, "Codex", session_id="conv_1")
-    assert str(caught.value) in payload["message"]
-    assert "see the runner log" not in payload["message"]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2505e7246778d0"
-)
-def test_build_codex_native_server_uses_profile_host_without_static_token(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Native Codex accepts Databricks CLI OAuth profiles without static tokens.
-
-    A default Triune install may not include ``databricks-sdk`` in the
-    runner process. In that case a bearer cannot be minted at startup, but the
-    profile's host is still enough: Codex gets an ``auth.command`` that runs
-    ``databricks auth token --profile`` at request time.
-    """
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._find_codex_cli",
-        lambda: sys.executable,
-    )
-    cfg_path = tmp_path / "databrickscfg"
-    cfg_path.write_text(
-        "\n".join(
-            [
-                "[oss]",
-                "host = https://example.cloud.databricks.com",
-                "auth_type = databricks-cli",
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
-
-    # This test exercises the profile-host base URL + auth command, not model
-    # resolution. Force live codex discovery offline so the build makes no
-    # model-services network call for the profile host; the explicit
-    # ``model="test-model"`` is then used as-is.
-    def _discovery_offline(_profile: str | None) -> object:
-        raise RuntimeError("model discovery is offline in this test")
-
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        _discovery_offline,
-    )
-
-    app_server = build_codex_native_server(
-        socket_path=tmp_path / "codex.sock",
-        codex_home=tmp_path / "codex-home",
-        cwd=tmp_path,
-        model="test-model",
-        profile="oss",
-        bridge_dir=tmp_path / "bridge",
-        ap_server_url=None,
-        ap_auth_headers={},
-    )
-
-    overrides = "\n".join(app_server.config_overrides)
-    assert "https://example.cloud.databricks.com/ai-gateway/codex/v1" in overrides
-    assert 'databricks auth token --profile \\"oss\\"' in overrides
-
-
-_UCODE_HOST = "https://example.cloud.databricks.com"
-# Differs from the profile-derived gateway so the tests tell the two routes apart.
-_UCODE_BASE_URL = "https://ucode-gateway.example.com/codex/v1"
-_UCODE_AUTH = f"ug auth-token --host {_UCODE_HOST} --profile ug-oauth-example"
-
-
-def _ucode_codex_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: dict[str, Any] | None
-) -> str:
-    """
-    Build a native Codex server for the ``oss`` profile with *codex* as ucode's entry.
-
-    :param tmp_path: Per-test directory for the profile file and ucode state.
-    :param monkeypatch: Fixture used to isolate the profile, ucode state, and discovery.
-    :param codex: ucode's ``codex`` agent entry for the profile host, or ``None``
-        for no ucode state at all.
-    :returns: The server's config overrides joined by newlines.
-    """
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._find_codex_cli",
-        lambda: sys.executable,
-    )
-    cfg_path = tmp_path / "databrickscfg"
-    cfg_path.write_text(
-        f"[oss]\nhost = {_UCODE_HOST}\nauth_type = databricks-cli\n", encoding="utf-8"
-    )
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
-    state_path = tmp_path / "ucode-state.json"
-    if codex is not None:
-        state = {"workspaces": {_UCODE_HOST: {"agents": {"codex": codex}}}}
-        state_path.write_text(json.dumps(state), encoding="utf-8")
-    monkeypatch.setattr("triune.onboarding.ucode_state._STATE_PATH", state_path)
-
-    def _discovery_offline(_profile: str | None) -> object:
-        raise RuntimeError("model discovery is offline in this test")
-
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        _discovery_offline,
-    )
-    app_server = build_codex_native_server(
-        socket_path=tmp_path / "codex.sock",
-        codex_home=tmp_path / "codex-home",
-        cwd=tmp_path,
-        model="test-model",
-        profile="oss",
-        bridge_dir=tmp_path / "bridge",
-        ap_server_url=None,
-        ap_auth_headers={},
-    )
-    return "\n".join(app_server.config_overrides)
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a58971014a8f0f"
-)
-def test_build_codex_native_server_takes_gateway_and_auth_from_ucode_state(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    ucode's ``codex`` entry supplies the gateway, auth command, and refresh cadence.
-
-    ucode is the source of truth for Databricks routing, as it already is for
-    native Claude, so a profile whose workspace ucode configured uses ucode's
-    gateway and login instead of ``databricks auth token --profile``.
-    """
-    overrides = _ucode_codex_overrides(
-        tmp_path,
-        monkeypatch,
-        {
-            "base_url": _UCODE_BASE_URL,
-            "auth_command": _UCODE_AUTH,
-            # ucode writes Codex's cadence inside its ``auth`` table.
-            "auth": {"refresh_interval_ms": 60000},
-        },
-    )
-
-    assert json.dumps(_UCODE_BASE_URL) in overrides
-    assert json.dumps(_UCODE_AUTH) in overrides
-    assert "refresh_interval_ms=60000" in overrides
-    assert "databricks auth token" not in overrides
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a10aedef31874c"
-)
-def test_build_codex_native_server_defaults_cadence_without_one_in_ucode_state(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A ucode entry without a refresh cadence keeps the default cadence."""
-    overrides = _ucode_codex_overrides(
-        tmp_path, monkeypatch, {"base_url": _UCODE_BASE_URL, "auth_command": _UCODE_AUTH}
-    )
-
-    assert json.dumps(_UCODE_AUTH) in overrides
-    assert "refresh_interval_ms=900000" in overrides
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-dd81910d229c77"
-)
-def test_build_codex_native_server_preserves_structured_ucode_auth(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The native launch retains ucode's direct argv and OAuth refresh deadline."""
-    auth = {
-        "command": "/opt/tools with spaces/ug",
-        "args": ["auth-token", "--profile", 'gateway "profile"', "--host", _UCODE_HOST],
-        "timeout_ms": 180000,
-        "refresh_interval_ms": 60000,
-    }
-    overrides = _ucode_codex_overrides(
-        tmp_path,
-        monkeypatch,
-        {"base_url": _UCODE_BASE_URL, "auth_command": _UCODE_AUTH, "auth": auth},
-    )
-    provider = tomllib.loads(overrides)["model_providers"]["triune_databricks"]
-    assert provider["auth"] == auth
-    assert provider["base_url"] == _UCODE_BASE_URL
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b3d5036beb41fb"
-)
-def test_build_codex_native_server_preserves_legacy_auth_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A legacy shell helper can also supply its own refresh deadline."""
-    overrides = _ucode_codex_overrides(
-        tmp_path,
-        monkeypatch,
-        {
-            "base_url": _UCODE_BASE_URL,
-            "auth_command": _UCODE_AUTH,
-            "auth": {"timeout_ms": 180000},
-        },
-    )
-    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
-    assert auth == {
-        "command": "sh",
-        "args": ["-c", _UCODE_AUTH],
-        "timeout_ms": 180000,
-        "refresh_interval_ms": 900000,
-    }
-
-
-@pytest.mark.parametrize("timeout", [None, 0, -1, True, "180000", 1.5])
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bf9c0eafeaba5c"
-)
-def test_build_codex_native_server_defaults_invalid_ucode_auth_timeout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, timeout: object
-) -> None:
-    """Malformed state cannot emit an invalid Codex auth deadline."""
-    overrides = _ucode_codex_overrides(
-        tmp_path,
-        monkeypatch,
-        {
-            "base_url": _UCODE_BASE_URL,
-            "auth_command": _UCODE_AUTH,
-            "auth": {"timeout_ms": timeout},
-        },
-    )
-    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
-    assert auth["timeout_ms"] == 15000
-
-
-@pytest.mark.parametrize(
-    "structured",
-    [
-        {"command": "", "args": []},
-        {"command": 1, "args": []},
-        {"command": "ug", "args": "auth-token"},
-        {"command": "ug", "args": ["auth-token", None]},
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a963f4ecaef9f9"
-)
-def test_build_codex_native_server_falls_back_from_malformed_auth_argv(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, structured: dict[str, object]
-) -> None:
-    """An invalid structured command keeps the working legacy shell helper."""
-    overrides = _ucode_codex_overrides(
-        tmp_path,
-        monkeypatch,
-        {"base_url": _UCODE_BASE_URL, "auth_command": _UCODE_AUTH, "auth": structured},
-    )
-    auth = tomllib.loads(overrides)["model_providers"]["triune_databricks"]["auth"]
-    assert auth["command"] == "sh"
-    assert auth["args"] == ["-c", _UCODE_AUTH]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f2808e8cec3de7"
-)
-def test_build_codex_native_server_keeps_profile_path_when_ucode_state_is_unreadable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """An unreadable ucode state file falls back to the profile path without a traceback."""
-
-    def _unreadable(_workspace_url: str) -> object:
-        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-    monkeypatch.setattr("triune.onboarding.ucode_state.read_ucode_state", _unreadable)
-    with caplog.at_level(logging.INFO, logger="triune.harnesses.codex_native.app_server"):
-        overrides = _ucode_codex_overrides(tmp_path, monkeypatch, None)
-
-    assert f"{_UCODE_HOST}/ai-gateway/codex/v1" in overrides
-    assert 'databricks auth token --profile \\"oss\\"' in overrides
-    # The gateway lookup's warning names the host; discovery's own fallback names the profile.
-    warnings = [
-        r
-        for r in caplog.records
-        if f"could not read ucode state for {_UCODE_HOST!r}" in r.getMessage()
-    ]
-    assert warnings
-    assert not any(r.exc_info for r in warnings)
-
-
-@pytest.mark.parametrize(
-    "codex",
-    [None, {}, {"base_url": _UCODE_BASE_URL}, {"auth_command": _UCODE_AUTH}],
-    ids=["no-state", "empty-entry", "base-url-only", "auth-only"],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-295694acec228e"
-)
-def test_build_codex_native_server_keeps_profile_path_without_usable_ucode_entry(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    codex: dict[str, Any] | None,
-) -> None:
-    """
-    Without a ucode entry naming both a base URL and auth, the profile path is kept.
-
-    A half-written entry would pair one workspace's gateway with another login,
-    so it never overrides the profile-derived gateway and auth.
-    """
-    overrides = _ucode_codex_overrides(tmp_path, monkeypatch, codex)
-
-    assert f"{_UCODE_HOST}/ai-gateway/codex/v1" in overrides
-    assert _UCODE_BASE_URL not in overrides
-    assert "ug auth-token" not in overrides
-    assert 'databricks auth token --profile \\"oss\\"' in overrides
 
 
 @pytest.mark.skipif(
@@ -405,7 +42,6 @@ def test_native_codex_resource_attributes_reach_server_and_terminal(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path,
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path=sys.executable,
     )
@@ -438,7 +74,6 @@ def test_build_codex_native_server_without_bypass_emits_no_bypass_config(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path,
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         ap_server_url=None,
         ap_auth_headers={},
@@ -474,7 +109,6 @@ def test_build_codex_native_server_bypass_emits_full_access_config(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path,
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         ap_server_url=None,
         ap_auth_headers={},
@@ -486,80 +120,13 @@ def test_build_codex_native_server_bypass_emits_full_access_config(
 
 
 @pytest.mark.parametrize(
-    ("model", "expected_pin"),
+    ("model", "extra_overrides"),
     [
-        pytest.param(None, "gpt-5.4-mini", id="default-launch"),
-        pytest.param("gpt-5.5", "gpt-5.5", id="explicit-pick"),
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8b17e604ad0996"
-)
-def test_build_codex_native_server_pins_profile_resolved_model(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    model: str | None,
-    expected_pin: str,
-) -> None:
-    """
-    A profile launch pins the model it routes to, in codex's own spelling.
-
-    A launch naming no model still gets a concrete model from the profile's
-    catalog via ``-c model=``, which outranks the ``config.toml`` copied from
-    the user's shared home. Leaving ``pinned_model`` unset there let the
-    forwarder mirror the shared file's stale model back as this session's
-    ``model_override`` (live-caught: a session running
-    ``databricks-gpt-5-6-luna`` reported the shared file's ``gpt-5.4``).
-    The pin uses codex's spelling because that is the vocabulary
-    ``config.toml`` and every reader of it — including the web catalog's
-    row ids — compare in.
-    """
-    from triune.harnesses.codex_native import app_server as codex_native_app_server
-
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._find_codex_cli",
-        lambda: sys.executable,
-    )
-    monkeypatch.setattr(
-        codex_native_app_server,
-        "_databricks_launch_materialization",
-        lambda *, model, profile, codex_path: (
-            codex_native_app_server._DatabricksLaunchMaterialization(
-                config_overrides=[f'model="{model or "databricks-gpt-5-4-mini"}"'],
-                model=model or "databricks-gpt-5-4-mini",
-                host="https://ws.example",
-            )
-        ),
-    )
-
-    app_server = build_codex_native_server(
-        socket_path=tmp_path / "codex.sock",
-        codex_home=tmp_path / "codex-home",
-        cwd=tmp_path,
-        model=model,
-        profile="oss",
-        bridge_dir=tmp_path / "bridge",
-        ap_server_url=None,
-        ap_auth_headers={},
-    )
-
-    assert app_server.pinned_model == expected_pin
-
-
-@pytest.mark.parametrize(
-    ("model", "profile", "extra_overrides"),
-    [
-        # Subscription: an explicit pick and a catalog-resolved Default.
-        ("gpt-5.5", None, ['model_provider="openai"']),
-        ("gpt-5.6-terra", None, ['model_provider="openai"']),
-        ("org/Model+🚀@Preview", None, ['model_provider="openai"']),
-        ("system.ai.gpt-6-1-sol", None, ['model_provider="openai"']),
-        ("databricks-gpt-5-6-sol", None, None),
-        # cli-config: the user's own provider table rides the config copy.
-        ("gpt-5.5", None, ['model_provider="Databricks"']),
-        # Databricks profile: Default and an explicit pick.
-        (None, "oss", None),
-        ("databricks-gpt-5-5", "oss", None),
+        ("gpt-5.5", ['model_provider="openai"']),
+        ("gpt-5.6-terra", ['model_provider="openai"']),
+        ("org/Model+🚀@Preview", ['model_provider="openai"']),
+        ("gpt-5.6-sol", None),
+        ("gpt-5.5", ['model_provider="custom"']),
     ],
 )
 @pytest.mark.skipif(
@@ -568,46 +135,20 @@ def test_build_codex_native_server_pins_profile_resolved_model(
 def test_launch_argv_and_config_pin_name_the_same_model(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    model: str | None,
-    profile: str | None,
+    model: str,
     extra_overrides: list[str] | None,
 ) -> None:
-    """
-    The argv ``-c model=`` and the config copy's pin never drift apart.
-
-    Both artifacts are written from one resolved value, on EVERY provider
-    shape and for Default and explicit picks alike — the structural end of
-    the stale-config-line class where a copied ``model =`` governed a
-    session the argv never named. On the profile shape the file
-    deliberately holds codex's own spelling (the vocabulary its readers
-    compare in) while argv carries the wire spelling; the guard asserts
-    they name the same model, and byte-identity everywhere else.
-    """
-    from triune.harnesses.codex_native import app_server as codex_native_app_server
-    from triune.models.codex_model_vocabulary import comparable_model_id
+    """The CLI model argument and private configuration use the same exact ID."""
 
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server._find_codex_cli",
         lambda: sys.executable,
     )
-    monkeypatch.setattr(
-        codex_native_app_server,
-        "_databricks_launch_materialization",
-        lambda *, model, profile, codex_path: (
-            codex_native_app_server._DatabricksLaunchMaterialization(
-                config_overrides=[f'model="{model or "databricks-gpt-5-6-luna"}"'],
-                model=model or "databricks-gpt-5-6-luna",
-                host="https://ws.example",
-            )
-        ),
-    )
-
     app_server = build_codex_native_server(
         socket_path=tmp_path / "codex.sock",
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path,
         model=model,
-        profile=profile,
         bridge_dir=tmp_path / "bridge",
         ap_server_url=None,
         ap_auth_headers={},
@@ -622,12 +163,7 @@ def test_launch_argv_and_config_pin_name_the_same_model(
     assert len(argv_models) == 1, app_server.config_overrides
     assert tomllib.loads(f"model={argv_models[0]}")["model"] == json.loads(argv_models[0])
     argv_model = json.loads(argv_models[0]) if argv_models[0].startswith('"') else argv_models[0]
-    pinned = app_server.pinned_model
-    assert pinned, "every launch must pin a model"
-    assert comparable_model_id(argv_model) == comparable_model_id(pinned)
-    if profile is None:
-        assert argv_model == pinned
-        assert pinned == model
+    assert argv_model == app_server.pinned_model == model
 
 
 @pytest.mark.skipif(
@@ -672,7 +208,6 @@ def test_build_codex_native_server_owns_add_dir_roots(tmp_path: Path) -> None:
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path / "workspace",
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path="/opt/codex/bin/codex",
         terminal_launch_args=("--add-dir", "attachments", "--add-dir=/shared"),
@@ -754,7 +289,7 @@ async def test_start_clamps_effort_to_catalog(
     (source_home / "config.toml").write_text(original)
     monkeypatch.setenv("CODEX_HOME", str(source_home))
     server = _test_app_server(tmp_path, tmp_path / "codex-home", tmp_path / "bridge", tmp_path)
-    server.pinned_model = "databricks-gpt-5-4" if pin_model else None
+    server.pinned_model = "gpt-5.4" if pin_model else None
     server.pinned_effort = requested
     server.model_catalog_rows = [
         {
@@ -945,16 +480,16 @@ class TestPinCodexConfigModel:
         config = tmp_path / "config.toml"
         config.write_text(
             'model = "gpt-5.5"\n'
-            'model_provider = "Databricks"\n'
+            'model_provider = "Proxy"\n'
             'model_reasoning_effort = "xhigh"\n'
             "[profiles.default]\n"
             'model = "table-scoped-stays"\n',
             encoding="utf-8",
         )
-        _pin_codex_config_model(tmp_path, "databricks-gpt-5-4-mini")
+        _pin_codex_config_model(tmp_path, "gpt-5.4-mini")
         text = config.read_text(encoding="utf-8")
-        assert 'model = "databricks-gpt-5-4-mini"' in text.splitlines()[0]
-        assert 'model_provider = "Databricks"' in text
+        assert 'model = "gpt-5.4-mini"' in text.splitlines()[0]
+        assert 'model_provider = "Proxy"' in text
         assert 'model_reasoning_effort = "xhigh"' in text
         assert 'model = "table-scoped-stays"' in text
         assert "gpt-5.5" not in text
@@ -986,11 +521,9 @@ class TestPinCodexConfigModel:
         home = tmp_path / "codex-home"
         home.mkdir()
         (home / "config.toml").symlink_to(shared)
-        _pin_codex_config_model(home, "databricks-gpt-5-4-mini")
+        _pin_codex_config_model(home, "gpt-5.4-mini")
         assert not (home / "config.toml").is_symlink()
-        assert 'model = "databricks-gpt-5-4-mini"' in (home / "config.toml").read_text(
-            encoding="utf-8"
-        )
+        assert 'model = "gpt-5.4-mini"' in (home / "config.toml").read_text(encoding="utf-8")
         assert shared.read_text(encoding="utf-8") == 'model = "gpt-5.5"\n'
 
     @pytest.mark.skipif(
@@ -1011,8 +544,8 @@ class TestPinCodexConfigModel:
         (home / "config.toml").write_text('model = "gpt-5.5"\n', encoding="utf-8")
         bridge_dir = tmp_path
         # read_codex_config_model resolves codex-home under the bridge dir.
-        _pin_codex_config_model(home, "databricks-gpt-5-4-mini")
-        assert read_codex_config_model(bridge_dir) == "databricks-gpt-5-4-mini"
+        _pin_codex_config_model(home, "gpt-5.4-mini")
+        assert read_codex_config_model(bridge_dir) == "gpt-5.4-mini"
 
 
 class TestPinCodexConfigEffort:

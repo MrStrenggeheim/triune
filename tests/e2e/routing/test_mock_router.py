@@ -10,27 +10,84 @@ if the mock's rule table is itself pinned. This module pins it two ways:
   answered by the running mock, so the wire shape, the menu injection and the
   menu rejection are exercised end to end without a gateway.
 
-These are fast and need no server, host or CLI, so they run whenever the
-suite's opt-in gate is set.
+These use loopback HTTP without launching the host or a terminal.
 """
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+import httpx
 import pytest
 
+from tests.e2e.conftest import reset_mock_llm
 from tests.e2e.routing._mock_router import (
     CLAUDE_ARMS,
     CODEX_ARMS,
+    MENUS,
     MockRouter,
     decide,
     missing_arms,
     scenario_for,
     select_route,
 )
-from tests.e2e.routing.conftest import MODEL_PREFIXES, prompts
+from tests.e2e.routing.conftest import MODEL_PREFIXES, _routing_process_env, prompts
+from triune.host.identity_env import HOST_TOKEN_ENV_VAR
 from triune.server.smart_routing import ExternalRoutingClient
 
 pytestmark = pytest.mark.smart_routing
+
+
+def test_routing_process_env_isolates_managed_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ambient = {
+        HOST_TOKEN_ENV_VAR,
+        "TRIUNE_HOST_ID",
+        "TRIUNE_HOST_NAME",
+        "TRIUNE_PROXY_BEARER_FILE",
+        "TRIUNE_RUNNER_INITIAL_AUTH_TOKEN",
+        "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN",
+        "TRIUNE_ACCOUNTS_COOKIE_SECRET",
+        "TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD",
+        "TRIUNE_AUTH_PROVIDER",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_API_KEY",
+    }
+    for name in ambient:
+        monkeypatch.setenv(name, "synthetic")
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("TRIUNE_HARNESS_TMP_PARENT", str(tmp_path / "harnesses"))
+    config = tmp_path / "config"
+    env = _routing_process_env(tmp_path, config)
+    assert ambient.isdisjoint(env)
+    assert os.environ[HOST_TOKEN_ENV_VAR] == "synthetic"
+    assert env["SHELL"] == "/bin/sh"
+    assert env["HOME"] == str(tmp_path)
+    assert env["TRIUNE_CONFIG_HOME"] == str(config)
+    assert env["TRIUNE_HARNESS_TMP_PARENT"] == str(tmp_path / "harnesses")
+    assert env["TRIUNE_AUTH_ENABLED"] == "0"
+    assert env["TRIUNE_LOCAL_SINGLE_USER"] == "1"
+
+
+def test_routing_models_are_independent_of_general_mock_resets(
+    routing_model_url: str,
+    mock_llm_server_url: str,
+) -> None:
+    def catalog(endpoint: str) -> list[str]:
+        response = httpx.get(f"{endpoint}/v1/models", trust_env=False)
+        response.raise_for_status()
+        return [row["id"] for row in response.json()["data"]]
+
+    assert routing_model_url != mock_llm_server_url
+    expected = [*CLAUDE_ARMS, *CODEX_ARMS]
+    assert catalog(routing_model_url) == expected
+    reset_mock_llm(mock_llm_server_url)
+    assert catalog(mock_llm_server_url) == []
+    assert catalog(routing_model_url) == expected
 
 
 def _client(mock_router: MockRouter) -> ExternalRoutingClient:
@@ -43,6 +100,7 @@ def _client(mock_router: MockRouter) -> ExternalRoutingClient:
         base_url=mock_router.base_url,
         router_name="task_v1",
         model_prefixes=list(MODEL_PREFIXES),
+        menus=MENUS,
     )
 
 
@@ -120,8 +178,8 @@ def test_the_harness_tag_is_echoed_verbatim_never_read() -> None:
 @pytest.mark.parametrize(
     ("catalog", "expected"),
     [
-        ({"claude-native": ["databricks-claude-sonnet-5"]}, "databricks-claude-sonnet-5"),
-        ({"codex-native": ["databricks-gpt-5-6-luna"]}, "databricks-gpt-5-6-luna"),
+        ({"claude-native": ["catalog/claude-sonnet-5"]}, "catalog/claude-sonnet-5"),
+        ({"codex-native": ["catalog/gpt-5-6-luna"]}, "catalog/gpt-5-6-luna"),
     ],
 )
 async def test_real_client_round_trips_the_mock(
@@ -147,15 +205,13 @@ async def test_real_client_round_trips_the_mock(
 
 
 async def test_real_client_surfaces_a_menu_rejection(mock_router: MockRouter) -> None:
-    """A non-task_v1 client sends no menu, and the mock rejects it as the gateway does."""
+    """A client without explicit menus sends only the narrow catalog."""
     client = ExternalRoutingClient(
         base_url=mock_router.base_url,
-        # Any name but task_v1 makes the seam skip menu injection, which is
-        # exactly the narrowed-menu case the real router 400s on.
         router_name="task_v2",
         model_prefixes=list(MODEL_PREFIXES),
     )
-    result = await client.route("hi", {"codex-native": ["databricks-gpt-5-6-luna"]})
+    result = await client.route("hi", {"codex-native": ["catalog/gpt-5-6-luna"]})
     assert result is None
     assert "requires its full menu" in (client.last_error or "")
     assert mock_router.snapshot()[-1].status == 400

@@ -54,7 +54,7 @@ import { useTriuneAnalytics } from "@/lib/analyticsEmit";
 /**
  * Link props: react-router-dom's `LinkProps` plus an optional `componentId` an
  * embedding host can use for per-link analytics. Standalone ignores it; the
- * Databricks host maps it to a namespaced analytics id (see the routing IoC
+ * embedding host maps it to a namespaced analytics id (see the routing IoC
  * override). Optional so existing call sites are unchanged.
  */
 export type TriuneLinkProps = ComponentPropsWithoutRef<typeof RRLink> & { componentId?: string };
@@ -112,12 +112,12 @@ function rebasePath(path: string, basename: string): string {
   if (!path.startsWith("/")) return path;
   // Avoid double-prefixing if already under the basename. The basename ends at
   // the first `/`, `?`, or `#` (or end of string) — so `/mount`, `/mount/c/x`,
-  // and `/mount?o=1` are all "already under `/mount`", but a distinct segment
+  // and `/mount?view=1` are all "already under `/mount`", but a distinct segment
   // like `/mounting` is not. Checking only `=== basename` / `${basename}/`
   // missed the query/hash forms: a mount-absolute path carrying a search (e.g.
-  // the settings Back target `/mount?o=123`, captured from
+  // the settings Back target `/mount?view=123`, captured from
   // `useLocation()` which already includes the basename) fell through and got
-  // prefixed again → `/mount/mount?o=123`, a 404.
+  // prefixed again → `/mount/mount?view=123`, a 404.
   if (path === basename) return path;
   if (path.startsWith(basename)) {
     const boundary = path[basename.length];

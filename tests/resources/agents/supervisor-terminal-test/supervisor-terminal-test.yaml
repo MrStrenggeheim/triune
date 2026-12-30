@@ -29,9 +29,8 @@ prompt: |
   unless the user asks.
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6
   harness: claude-sdk
-  profile: test-profile
 
 os_env:
   type: caller_process
@@ -58,6 +57,5 @@ tools:
       terminal config to you, so ``bash`` is available. Reply
       with one short line summarizing what you did.
     executor:
-      model: databricks-claude-sonnet-4-6
+      model: claude-sonnet-4-6
       harness: claude-sdk
-      profile: test-profile

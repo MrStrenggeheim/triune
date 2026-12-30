@@ -142,11 +142,9 @@ def test_missing_native_id_distinguishes_committed_context_from_a_first_prompt()
 
 
 def test_named_login_clears_ambient_auth_and_routing(monkeypatch):
-    for name in ("OPENAI_BASE_URL", "DATABRICKS_CODEX_TOKEN", "CLAUDE_CODE_USE_BEDROCK"):
+    for name in ("OPENAI_BASE_URL", "CLAUDE_CODE_USE_BEDROCK"):
         monkeypatch.setenv(name, "unused-fixture")
-    assert {"OPENAI_BASE_URL", "DATABRICKS_CODEX_TOKEN", "CODEX_API_KEY"} <= set(
-        account_auth_env_unset("codex-native")
-    )
+    assert {"OPENAI_BASE_URL", "CODEX_API_KEY"} <= set(account_auth_env_unset("codex-native"))
     assert {"ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK"} <= set(
         account_auth_env_unset("claude-native")
     )

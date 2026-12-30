@@ -91,14 +91,29 @@ class OidcSessionControllerTest {
     }
 
     @Test
-    fun `a server without native sign-in loads as before`() {
-        manifest = ServerManifest.BASELINE
+    fun `a remote accounts server loads the selected URL without a browser login`() {
+        manifest = ServerManifest.parse(mobileManifestBody().toByteArray(), SERVER)
 
         controller.connect(SERVER, interactive = true)
 
         assertEquals(listOf("progress:CONNECTING", "legacy:$SERVER"), host.events)
         assertTrue(server.requests.isEmpty())
         assertFalse(controller.handlesNavigation("$SERVER/auth/login"))
+    }
+
+    @Test
+    fun `a remote server cannot fall back to another login after failed discovery`() {
+        val incomplete = ServerManifest.Auth(ServerManifest.Mode.OIDC, "ap_session", emptyList())
+        for (invalid in listOf(ServerManifest.BASELINE, ServerManifest(1.0, incomplete))) {
+            manifest = invalid
+            controller.connect(SERVER, interactive = true)
+            assertNull(controller.supportedServer)
+            assertTrue(host.events.last().startsWith("setup:"))
+        }
+        assertTrue(host.launches.isEmpty())
+        assertTrue(server.requests.isEmpty())
+        assertTrue(jar.writes.isEmpty())
+        assertFalse(host.events.any { it.startsWith("load:") || it.startsWith("legacy:") })
     }
 
     @Test
@@ -350,7 +365,8 @@ class OidcSessionControllerTest {
             URI("${OidcRedirect.REDIRECT_URI}?state=$state&code=c"),
         )
 
-        assertTrue(controller.resumeHandedOffSignIn())
+        assertFalse(controller.resumeHandedOffSignIn())
+        controller.connect(SERVER, interactive = false, resumeCallback = true)
 
         assertEquals("load:$SERVER", host.events.last())
         assertEquals("handed-off", jar.values["ap_session"])

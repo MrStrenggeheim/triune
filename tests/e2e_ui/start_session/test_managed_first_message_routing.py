@@ -75,6 +75,7 @@ def managed_replicas(
             key: value
             for key, value in os.environ.items()
             if not key.startswith(("TRIUNE_RUNNER_", "TRIUNE_HOST_"))
+            and key != "TRIUNE_AUTH_PROVIDER"
         },
         "PYTHONPATH": str(_REPO_ROOT),
         "TRIUNE_CONFIG_HOME": str(config),
@@ -82,7 +83,9 @@ def managed_replicas(
         "TRIUNE_BUILTIN_AGENT_DIRS": str(tmp_path / "routing_probe.yaml"),
         "TRIUNE_DATA_DIR": str(tmp_path / "data"),
         "TRIUNE_SKIP_ONBOARD": "1",
+        "TRIUNE_AUTH_ENABLED": "0",
         "TRIUNE_LOCAL_SINGLE_USER": "1",
+        "TRIUNE_HOST_SLICE_KEY_ENABLED": "1",
         "TRIUNE_INTERNAL_WS_ORIGIN": "",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "OPENAI_API_KEY": "mock-key",
@@ -109,7 +112,6 @@ def managed_replicas(
                     **env,
                     "TRIUNE_URL": urls["ingress"],
                     "TRIUNE_AUTH_TOKEN": "",
-                    "VITE_DATABRICKS_WORKSPACE": "true",
                 }
             else:
                 argv = [

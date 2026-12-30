@@ -1095,7 +1095,7 @@ def test_scope_token_never_cached_so_no_path_bypass() -> None:
 def test_plain_session_token_still_cached_and_path_agnostic() -> None:
     """Regression: a non-scoped session token is cached and works anywhere."""
     provider = _make_oidc_provider()
-    token = mint_session_token("alice@example.com", _COOKIE_SECRET, 3600, "google")
+    token = mint_session_token("alice@example.com", _COOKIE_SECRET, 3600, "github")
     assert provider._check_cookie(_req("/auth/users", bearer=token)) == "alice@example.com"
     assert len(provider._cookie_cache) == 1
     # A second call on any path is served identically.

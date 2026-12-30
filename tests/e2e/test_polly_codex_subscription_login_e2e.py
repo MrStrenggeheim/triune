@@ -70,7 +70,6 @@ _CREDENTIAL_ENV_BASE_PREFIXES = (
     "ANTHROPIC_",
     "CLAUDE_",
     "OPENAI_",
-    "DATABRICKS_",
     "AWS_",
     "GOOGLE_",
     "GEMINI_",

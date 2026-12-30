@@ -6,12 +6,32 @@ import XCTest
 
 @MainActor
 final class ConnectionErrorTests: XCTestCase {
+  func testWebKitKeepsCookiesSeparateAcrossPortsAndReopensTheSameStore() async throws {
+    let host = "test-\(UUID().uuidString.lowercased()).example.test"
+    let server = URL(string: "https://\(host)")!
+    let other = URL(string: "https://\(host):8443")!
+    let first = WKWebsiteDataStore(forIdentifier: server.triuneStoreIdentifier)
+    let second = WKWebsiteDataStore(forIdentifier: other.triuneStoreIdentifier)
+    XCTAssertTrue(first.isPersistent)
+    XCTAssertNotEqual(first.identifier, second.identifier)
+    let cookie = try XCTUnwrap(
+      OidcSessionToken(token: "synthetic", expiresAt: Date().addingTimeInterval(3600))
+        .sessionCookie(named: "ap_session", serverURL: server))
+    await first.httpCookieStore.setCookie(cookie)
+    let reopened = WKWebsiteDataStore(forIdentifier: server.triuneStoreIdentifier)
+    let saved = await OidcWebSession.persistedCookies(in: reopened)
+    let isolated = await OidcWebSession.persistedCookies(in: second)
+    await first.httpCookieStore.delete(cookie)
+    XCTAssertEqual(saved.first { $0.name == "ap_session" }?.value, "synthetic")
+    XCTAssertTrue(isolated.isEmpty)
+  }
+
   func testDNSFailuresKeepTheirLocalizedMessage() throws {
     try XCTSkipIf(true, "TRIUNE-AUDIT-20261203-184")
     for code in [URLError.cannotFindHost, .dnsLookupFailed] {
       let error = URLError(code)
       XCTAssertEqual(
-        TriuneWebView.Coordinator.workspaceErrorMessage(error), error.localizedDescription)
+        TriuneWebView.Coordinator.connectionErrorMessage(error), error.localizedDescription)
     }
   }
 
@@ -20,7 +40,7 @@ final class ConnectionErrorTests: XCTestCase {
     let error = NSError(
       domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost,
       userInfo: [NSLocalizedDescriptionKey: "Serveur introuvable"])
-    XCTAssertEqual(TriuneWebView.Coordinator.workspaceErrorMessage(error), "Serveur introuvable")
+    XCTAssertEqual(TriuneWebView.Coordinator.connectionErrorMessage(error), "Serveur introuvable")
   }
 
   func testNetworkErrorsKeepTheirOriginalMessage() {
@@ -31,7 +51,7 @@ final class ConnectionErrorTests: XCTestCase {
     ] {
       let error = URLError(code)
       XCTAssertEqual(
-        TriuneWebView.Coordinator.workspaceErrorMessage(error), error.localizedDescription)
+        TriuneWebView.Coordinator.connectionErrorMessage(error), error.localizedDescription)
     }
   }
 
@@ -40,7 +60,7 @@ final class ConnectionErrorTests: XCTestCase {
     let error = NSError(
       domain: "TriuneTests", code: NSURLErrorCannotFindHost,
       userInfo: [NSLocalizedDescriptionKey: "Unrelated failure"])
-    XCTAssertEqual(TriuneWebView.Coordinator.workspaceErrorMessage(error), "Unrelated failure")
+    XCTAssertEqual(TriuneWebView.Coordinator.connectionErrorMessage(error), "Unrelated failure")
   }
 
   func testNavigationFailureCallbacksPreserveTheLocalizedError() async throws {
@@ -52,7 +72,7 @@ final class ConnectionErrorTests: XCTestCase {
     defer { withExtendedLifetime(server) {} }
     let url = URL(string: "http://localhost:\(server.port)")!
     let error = URLError(.cannotFindHost, userInfo: [NSURLErrorFailingURLErrorKey: url])
-    // Nil is reserved for silent workspace cancellation; page-load failures always carry a message.
+    // Nil is reserved for sign-in cancellation; page-load failures always carry a message.
     var failures: [(URL, String?)] = []
     let view = TriuneWebView(
       initialURL: url, model: WebViewModel(), settings: SettingsStore(defaults: defaults),

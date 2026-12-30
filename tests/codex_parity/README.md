@@ -204,16 +204,6 @@ pytest tests/codex_parity \
 
 You can also set `CODEX_TEST_BINS` to an `os.pathsep`-separated list.
 
-At Databricks, use the internal PyPI proxy when syncing the Python test
-environment:
-
-```bash
-uv --no-config run --frozen \
-  --default-index https://mirror.example.com/simple/ \
-  --group test \
-  pytest tests/codex_parity --codex-parity --codex-bin "$(which codex)" -q
-```
-
 ## Why This Shape
 
 Mocking the Triune-to-Codex API would test our assumptions about Codex's

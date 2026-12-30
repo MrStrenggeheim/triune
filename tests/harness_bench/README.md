@@ -19,32 +19,37 @@ python -m tests.harness_bench --list
 # Force the declared-only matrix: no turns and no credentials required.
 python -m tests.harness_bench --no-live
 
-# Probe one harness. Credentials are resolved like `triune run`.
-python -m tests.harness_bench --harness codex
+# Probe one harness with explicit provider settings.
+python -m tests.harness_bench --live --harness codex
 
 # Run only Reasoning (plus its automatic Basic turn prerequisite).
-python -m tests.harness_bench --harness codex --dimension reasoning
+python -m tests.harness_bench --live --harness codex --dimension reasoning
 
 # Pin one harness to an exact model for this run.
-python -m tests.harness_bench --harness codex=system.ai.gpt-5-6-sol
+python -m tests.harness_bench --live --harness codex=gpt-5.4
 
 # Mix custom and default models in a multi-harness run.
-python -m tests.harness_bench \
-  --harness codex=system.ai.gpt-5-6-sol \
+python -m tests.harness_bench --live \
+  --harness codex=gpt-5.4 \
   --harness claude-sdk
 
-# Override the configured/ambient Databricks profile.
-python -m tests.harness_bench --harness codex --profile my-profile
-
 # Probe several harnesses concurrently with the live table.
-python -m tests.harness_bench --jobs 4 --rich
+python -m tests.harness_bench --live --jobs 4 --rich
 ```
 
-Without `--live` or `--no-live`, the CLI runs live when gateway credentials are
-resolvable and otherwise renders the declared matrix offline. Credential
-resolution follows `triune run`: existing ambient `OPENAI_*` routing is
-preserved; otherwise `--profile` overrides the configured profile. By default,
-exit code 0 means no drift was found; it does not mean the probes ran.
+The CLI and Python APIs default to an offline matrix even when credentials are available.
+Pass `--live` to the CLI or `live=True` to the Python API for live probes.
+For pytest, opt in with `--integration` and supply the matching environment variables.
+
+| Model API | Endpoint | Credential |
+| --- | --- | --- |
+| OpenAI (Codex, OpenAI Agents) | `OPENAI_BASE_URL` | `OPENAI_API_KEY` |
+| Anthropic (Claude) | `ANTHROPIC_BASE_URL` | `ANTHROPIC_API_KEY` |
+
+Pi uses the Anthropic pair for Claude models and the OpenAI pair for other models.
+Native harnesses that manage their own login need only their CLI credentials.
+The bench writes environment references into its temporary provider configuration.
+Supply both variables for each selected API and keep secrets out of reports.
 
 ### Using results in automation
 
@@ -82,15 +87,7 @@ This option does not install a Resolve or repository-wide gate.
 
 ### Flags
 
-- `--live` / `--no-live` -- force live probing or the declared-only matrix.
-  `--live` requires resolvable gateway credentials, unless every selected
-  harness authenticates its own model (`agy`, cursor, goose, hermes, kimi,
-  kiro, pi and qwen natives), in which case the vendor CLI's own login is
-  enough. Auto-live is still keyed on the gateway, so a bare run on a
-  credential-less machine renders the declared matrix rather than starting
-  vendor CLIs unasked.
-- `--profile NAME` -- optional Databricks profile override; it is not required
-  when config or ambient `OPENAI_*` already supplies credentials.
+- `--live` runs probes. `--no-live` renders declarations only (the default).
 - `--require-complete` -- require conclusive results for every selected check;
   must be paired with `--live`. See exit codes above.
 - `--harness NAME[=MODEL]` -- probe one harness (repeatable), optionally

@@ -80,7 +80,7 @@ class Driver(Protocol):
         reflects whether the transport honored the interrupt."""
 
     @staticmethod
-    def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+    def unavailable(profile: BenchProfile) -> str | None:
         """Return a skip reason if this driver cannot run *profile*, else None."""
 
 

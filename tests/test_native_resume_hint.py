@@ -29,11 +29,11 @@ def test_format_native_resume_command_includes_remote_context(
 
     command = format_native_resume_command(
         native_command="claude",
-        server="https://example.databricks.com",
+        server="https://proxy.example.test",
         session_id="conv_abc",
     )
 
-    assert command == ("triune claude --server https://example.databricks.com --resume conv_abc")
+    assert command == ("triune claude --server https://proxy.example.test --resume conv_abc")
 
 
 def test_format_native_resume_command_uses_launcher_prefix(

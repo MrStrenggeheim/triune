@@ -196,7 +196,6 @@ _SENSITIVE_HIDDEN_NAMES: frozenset[str] = frozenset(
         ".azure",
         ".gcloud",
         ".config",
-        ".databrickscfg",
     }
 )
 
@@ -415,7 +414,7 @@ class SeatbeltSandboxBackend(SandboxBackend):
         # in logs for audit. Spec entries that match the canonical
         # default ``.venv`` are silent.
         for name in cwd_allow_hidden:
-            if name in _SENSITIVE_HIDDEN_NAMES:
+            if name in _SENSITIVE_HIDDEN_NAMES or name.lower().endswith("cfg"):
                 _LOGGER.warning(
                     "darwin_seatbelt: cwd_allow_hidden grants the agent "
                     "access to %r under cwd; this dotfile commonly "

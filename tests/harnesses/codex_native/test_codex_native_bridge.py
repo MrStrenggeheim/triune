@@ -224,7 +224,7 @@ def test_read_codex_config_model_returns_top_level_model(bridge_dir: Path) -> No
     returned the wrong key or None, a ``/model`` downgrade would never take
     effect on the next tool call.
     """
-    _write_config(bridge_dir, 'model_provider = "databricks"\nmodel = "gpt-5.4"\n')
+    _write_config(bridge_dir, 'model_provider = "proxy"\nmodel = "gpt-5.4"\n')
 
     assert read_codex_config_model(bridge_dir) == "gpt-5.4"
 
@@ -333,9 +333,9 @@ def test_write_codex_config_model_replaces_top_level_key(bridge_dir: Path) -> No
     """
     _write_config(
         bridge_dir,
-        'model = "databricks-gpt-5-5"\n'
-        'model_provider = "databricks"\n'
-        "[model_providers.databricks]\n"
+        'model = "gpt-5.5"\n'
+        'model_provider = "proxy"\n'
+        "[model_providers.proxy]\n"
         'model = "section-model-not-touched"\n',
     )
 
@@ -343,7 +343,7 @@ def test_write_codex_config_model_replaces_top_level_key(bridge_dir: Path) -> No
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
     body = (codex_home_for_bridge_dir(bridge_dir) / "config.toml").read_text()
     assert 'model = "section-model-not-touched"' in body
-    assert 'model_provider = "databricks"' in body
+    assert 'model_provider = "proxy"' in body
 
 
 @pytest.mark.skipif(
@@ -351,7 +351,7 @@ def test_write_codex_config_model_replaces_top_level_key(bridge_dir: Path) -> No
 )
 def test_write_codex_config_model_inserts_when_absent(bridge_dir: Path) -> None:
     """A config with no top-level ``model`` gains one at the top."""
-    _write_config(bridge_dir, 'model_provider = "databricks"\n')
+    _write_config(bridge_dir, 'model_provider = "proxy"\n')
 
     assert write_codex_config_model(bridge_dir, "gpt-5.6-luna") is True
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
@@ -381,7 +381,7 @@ def test_write_codex_config_effort_replaces_top_level_key(bridge_dir: Path) -> N
         bridge_dir,
         'model = "gpt-5.5"\n'
         'model_reasoning_effort = "medium"\n'
-        "[model_providers.databricks]\n"
+        "[model_providers.proxy]\n"
         'model_reasoning_effort = "section-effort-not-touched"\n',
     )
 
@@ -448,7 +448,7 @@ def test_write_codex_config_model_replaces_key_after_multiline_array(bridge_dir:
     """The model writer shares the array-aware scan (same duplicate-key hazard)."""
     _write_config(
         bridge_dir,
-        'notify = [\n["notify-send", "Codex"],\n]\nmodel = "databricks-gpt-5-5"\n',
+        'notify = [\n["notify-send", "Codex"],\n]\nmodel = "gpt-5.5"\n',
     )
 
     assert write_codex_config_model(bridge_dir, "gpt-5.6-luna") is True
@@ -495,8 +495,8 @@ def test_write_codex_config_model_clamps_stale_effort_for_capped_model(bridge_di
     """
     _write_config(bridge_dir, 'model = "gpt-5.5"\nmodel_reasoning_effort = "xhigh"\n')
 
-    assert write_codex_config_model(bridge_dir, "databricks-glm-5-2") is True
-    assert read_codex_config_model(bridge_dir) == "databricks-glm-5-2"
+    assert write_codex_config_model(bridge_dir, "glm-5-2") is True
+    assert read_codex_config_model(bridge_dir) == "glm-5-2"
     assert read_codex_config_effort(bridge_dir) == "medium"
 
 
@@ -505,7 +505,7 @@ def test_write_codex_config_model_clamps_stale_effort_for_capped_model(bridge_di
 )
 def test_write_codex_config_model_replaces_quoted_key(bridge_dir: Path) -> None:
     """A quoted top-level ``"model"`` key is the same key — replaced, not duplicated."""
-    _write_config(bridge_dir, '"model" = "databricks-gpt-5-5"\n')
+    _write_config(bridge_dir, '"model" = "gpt-5.5"\n')
 
     assert write_codex_config_model(bridge_dir, "gpt-5.6-luna") is True
     assert read_codex_config_model(bridge_dir) == "gpt-5.6-luna"
@@ -844,14 +844,14 @@ def test_bridge_startup_failure_round_trips_structured_fields(bridge_dir: Path) 
     write_bridge_startup_error(
         bridge_dir,
         "Codex is waiting for a sign-in in this session's terminal.",
-        code="databricks_sign_in_pending",
-        title="Codex can't start until you sign in to Databricks",
+        code="sign_in_pending",
+        title="Codex can't start until you sign in",
         remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD.",
     )
     failure = read_bridge_startup_failure(bridge_dir)
     assert failure is not None
-    assert failure.code == "databricks_sign_in_pending"
-    assert failure.title == "Codex can't start until you sign in to Databricks"
+    assert failure.code == "sign_in_pending"
+    assert failure.title == "Codex can't start until you sign in"
     assert failure.remediation is not None
     assert "HQ7M-2KPD" in failure.remediation
     assert read_bridge_startup_error(bridge_dir) == failure.message

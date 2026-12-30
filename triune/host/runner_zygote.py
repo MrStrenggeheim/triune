@@ -40,9 +40,11 @@ import time
 from pathlib import Path
 from typing import BinaryIO
 
+from triune.host.identity_env import HOST_TOKEN_ENV_VAR
 from triune.inner import _proc
 from triune.process_logging import child_logging_popen_kwargs
 from triune.runner._zygote import ZYGOTE_CONTROL_FD_ENV_VAR
+from triune.runner.identity import RUNNER_AUTH_SECRET_ENV_VARS
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +235,15 @@ class ZygoteManager:
         :returns: The spawned zygote process.
         :raises OSError: If the interpreter could not be spawned.
         """
-        env = {**os.environ, ZYGOTE_CONTROL_FD_ENV_VAR: str(child_fd)}
+        # The forkserver preloads code. Session credentials arrive on the private
+        # control socket only when the host launches a particular runner.
+        excluded = RUNNER_AUTH_SECRET_ENV_VARS | {HOST_TOKEN_ENV_VAR}
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in excluded and not key.startswith("TRIUNE_DEBUG_LOG_")
+        }
+        env[ZYGOTE_CONTROL_FD_ENV_VAR] = str(child_fd)
         # glibc reads these once, when its allocator initializes at exec. This is
         # the only exec on the zygote path — forked runners just replace
         # os.environ, far too late to matter — so the cap must be applied here to

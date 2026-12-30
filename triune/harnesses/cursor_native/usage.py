@@ -257,8 +257,7 @@ def _usage_post_body(acc: _UsageAccumulator) -> dict[str, object]:
     ``cumulative_input_tokens`` is sent INCLUSIVE of cache reads (cursor's
     semantics); the server splits ``cumulative_cache_read_input_tokens`` back
     out and prices it at the cache-read rate. ``model`` lets the server price
-    the tokens via the MLflow catalog (absent/unpriced models show tokens with
-    cost "—").
+    the tokens when a rate is available. Unpriced models still show usage.
     """
     data: dict[str, object] = {
         "cumulative_input_tokens": acc.input_tokens,

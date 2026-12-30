@@ -16,10 +16,7 @@ Platform constraints that shape this launcher:
   :meth:`ModalSandboxLauncher.keep_alive` can only restate the cap — a
   Modal-hosted Triune host must be re-created daily.
 - **No inbound port forwarding.** Modal tunnels expose sandbox ports to
-  the public internet but provide no local→sandbox path, so the
-  in-sandbox App OAuth flow (which forwards the browser's callback port)
-  is unsupported: ``supports_local_port_forward`` stays ``False`` and
-  the CLI skips the in-sandbox App OAuth step automatically.
+  the public internet but provide no local→sandbox path.
 - **No kill handle on exec'd processes.** The SDK's process handle
   exposes wait/poll/streams only, so
   :meth:`ModalSandboxLauncher.exec_foreground` records the remote pid in
@@ -256,10 +253,7 @@ class _ModalRemoteProcess(RemoteProcess):
         Best-effort cleanup. DEVIATION from the base contract: Modal's
         SDK exposes no way to kill an exec'd process (the handle has
         only wait/poll/streams), so a still-running process is left to
-        die with the sandbox (at most 24 hours). In practice this path
-        is unreachable: the only ``stream_exec`` consumer is the OAuth
-        login flow, which the bootstrap blocks on Modal before any
-        process is spawned.
+        die with the sandbox (at most 24 hours).
         """
         # Nothing to reap if the process already exited; nothing we CAN
         # do if it hasn't (see docstring).
@@ -280,8 +274,6 @@ class ModalSandboxLauncher(SandboxLauncher):
     # Public PyPI is reachable from the local wheel build (no corp-proxy
     # requirement for Modal users); ambient uv config applies.
     wheel_build_index_url: ClassVar[str | None] = None
-    # Modal tunnels are sandbox→public only; there is no local→sandbox
-    # path, so the App OAuth flow is unsupported (use --no-auth).
     supports_local_port_forward: ClassVar[bool] = False
 
     def __init__(self, *, image: str | None = None, secrets: Sequence[str] | None = None) -> None:

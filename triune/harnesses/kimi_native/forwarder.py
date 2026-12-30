@@ -718,8 +718,7 @@ def _row_to_item(line_no: int, row: dict[str, object]) -> KimiWireItem | None:
             time_ms=time_ms,
         )
     if row_type == "llm.request":
-        # Prefer the provider-resolved model id (e.g. ``system.ai.kimi-k3``)
-        # over the configured alias (e.g. ``kimi-k3-databricks``).
+        # Prefer the provider-resolved model ID over the configured alias.
         model = row.get("model")
         if not (isinstance(model, str) and model):
             model = row.get("modelAlias")
@@ -1486,19 +1485,11 @@ async def forward_kimi_wire_to_session(
     :param post_backoff_initial_s: Initial backoff after a failed POST, doubling
         up to a cap so an auth/rate-limit outage never becomes a request storm.
     """
-    # Route the transcript mirror to the replica holding this session's runner
-    # tunnel: the POST /events is published to that pod's in-process session
-    # stream, so an off-replica POST persists the item (shows on reload) but the
-    # live SSE tail never sees it ("no stream until refresh"). Unlike the other
-    # native forwarders, this client carries no _RunnerDatabricksAuth (whose
-    # auth_flow would stamp the key), so key the shared headers dict directly
-    # from the runner-env host_id (databricks_request_headers with no explicit
-    # host_id reads TRIUNE_RUNNER_SLICE_KEY; emitted only on the workspace
-    # mount). One point covers the client default + every helper POST below,
-    # which all forward this same dict.
-    from triune.cli_auth import databricks_request_headers
+    # Route all event posts to the runner's replica so live SSE sees the
+    # transcript. Reapply current routing and telemetry preferences on resume.
+    from triune.native.native_policy_hook import server_hook_headers
 
-    headers = {**headers, **databricks_request_headers(base_url)}
+    headers = server_hook_headers(headers)
     state = _read_state(bridge_dir)
     wire_path = Path(state.wire_path) if state is not None else None
     last_line = state.last_line if state is not None else 0

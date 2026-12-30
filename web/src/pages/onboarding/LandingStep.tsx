@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { normalizeServerUrl } from "@/pages/onboarding/ServerSelectStep";
+import { INVALID_SERVER_URL, normalizeServerUrl, serverAddress } from "./serverTargets";
 import type { ConnectProgress } from "@/pages/onboarding/ServerSelectorV2";
 import { ConnectStatus } from "@/pages/onboarding/primitives";
 import { ownServerName } from "@/lib/serverNames";
@@ -27,11 +27,8 @@ function teamName(url: string): string {
   return host.split(".")[0] || host;
 }
 
-function displayUrl(url: string): string {
-  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
-}
-
 export function LandingStep({
+  initialUrl,
   managedServers,
   managedServerNames,
   serverNames,
@@ -44,6 +41,7 @@ export function LandingStep({
   onJoinManaged,
   onJoinUrl,
 }: {
+  initialUrl?: string;
   managedServers: string[];
   /** Display names for preset servers, server URL → name. */
   managedServerNames?: Record<string, string>;
@@ -73,14 +71,17 @@ export function LandingStep({
     if (connecting) setMenuOpen(false);
   }, [connecting]);
   const hasPresets = managedServers.length > 0;
-  const [selection, setSelection] = useState<string>();
+  const [selection, setSelection] = useState(initialUrl);
   const selectedUrl = selection ?? managedServers[0];
   const [typedUrl, setTypedUrl] = useState("");
   const [invalid, setInvalid] = useState(false);
   const selectTyped = () => {
     const url = normalizeServerUrl(typedUrl);
-    if (url === null) setInvalid(true);
-    else {
+    if (url === null) {
+      setInvalid(true);
+      setTypedUrl("");
+    } else {
+      setTypedUrl("");
       setSelection(url);
       setMenuOpen(false);
     }
@@ -92,8 +93,13 @@ export function LandingStep({
   const nameOf = (url: string) =>
     managedServerNames && Object.hasOwn(managedServerNames, url) ? managedServerNames[url] : null;
   const listedName = (url: string) => {
-    const own = ownServerName(serverNames, url);
-    return nameOf(url) ?? (own ? `${own} (${displayUrl(url)})` : displayUrl(url));
+    const managed = managedServers.includes(url);
+    const name = managed ? nameOf(url) : ownServerName(serverNames, url);
+    const address = serverAddress(url);
+    if (name) return `${name} · ${address}`;
+    return managed && servers.length === 1 && new URL(url).pathname === "/"
+      ? teamName(url)
+      : address;
   };
 
   return (
@@ -129,12 +135,7 @@ export function LandingStep({
             <Users className="size-4" />
             <span className="truncate" title={selectedUrl}>
               Join your team (
-              <span className="opacity-80 font-normal">
-                {managedServers.includes(selectedUrl)
-                  ? (nameOf(selectedUrl) ?? teamName(selectedUrl))
-                  : listedName(selectedUrl)}
-              </span>
-              )
+              <span className="opacity-80 font-normal">{listedName(selectedUrl)}</span>)
             </span>
           </Button>
           <DropdownMenu
@@ -173,12 +174,12 @@ export function LandingStep({
                         className="px-1.5 data-[active=true]:bg-muted data-[active=true]:font-medium [&>[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
                       >
                         <Users className="size-4" aria-hidden />
-                        <span className="truncate" title={url}>
+                        <span className="min-w-0 wrap-anywhere whitespace-normal" title={url}>
                           {name ? (
                             <>
                               {name}{" "}
                               <span className="text-sm text-muted-foreground">
-                                ({getHostnameFromUrl(url)})
+                                ({serverAddress(url)})
                               </span>
                             </>
                           ) : (
@@ -217,8 +218,8 @@ export function LandingStep({
                 </Button>
               </div>
               {invalid && (
-                <p role="alert" className="px-2 pb-1 text-sm text-destructive">
-                  Enter a valid http(s) server URL.
+                <p role="alert" className="px-2 pb-1 text-sm whitespace-normal text-destructive">
+                  {INVALID_SERVER_URL}
                 </p>
               )}
             </DropdownMenuContent>
@@ -241,8 +242,3 @@ export function LandingStep({
     </div>
   );
 }
-
-const getHostnameFromUrl = (url: string) => {
-  const urlObject = new URL(url);
-  return urlObject.hostname;
-};

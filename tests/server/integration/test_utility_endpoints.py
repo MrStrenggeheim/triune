@@ -196,15 +196,13 @@ async def test_info_advertises_installable_harnesses_when_enabled(
 # The flag is the SPA's and the CLI's first gate: with it false, no Smart
 # Routing surface exists anywhere (no top-level harness row, no per-harness
 # Model option, no bundle-agent brain option), and ``--smart-routing`` is a hard
-# error. It reports whether the SERVER can route at all — a host whose CLIs run
-# off a personal subscription is gated separately, per harness, off the host's
-# ``gateway_inference`` map.
+# error. It reports whether the server can route.
 
 
 async def test_info_reports_smart_routing_off_without_a_router(
     client: httpx.AsyncClient,
 ) -> None:
-    """No ``routing:`` block and no Databricks provider means no routing."""
+    """Without a configured routing client, the server advertises no routing."""
     resp = await client.get("/v1/info")
     assert resp.status_code == 200
     assert resp.json()["smart_routing_enabled"] is False
@@ -218,7 +216,7 @@ async def test_info_reports_smart_routing_off_without_a_router(
         # Caps with neither routing capability.
         (SimpleNamespace(routing_client=None, policy_llm_connection_factory=None), False),
         # A configured RoutingClient (a server ``llm:`` block, or
-        # ``routing.provider=external``, or the Databricks-provider default).
+        # ``routing.provider=external``).
         (SimpleNamespace(routing_client=object(), policy_llm_connection_factory=None), True),
         # A managed deployment supplies its own client from this factory.
         (SimpleNamespace(routing_client=None, policy_llm_connection_factory=lambda: None), True),
@@ -240,17 +238,13 @@ async def test_info_smart_routing_enabled_tracks_the_servers_routing_capability(
 
 # ── GET /v1/info: smart_routing_sources ──────────────────
 #
-# Which router can answer, not whether routing exists. A harness whose inference
-# is not AI-Gateway-backed can only be served by the built-in judge, so the SPA
-# and the CLI read this to pick a source instead of hiding the surface.
-# ``smart_routing_enabled`` is unchanged and stays the "is routing configured at
-# all" answer.
+# Each source is advertised independently.
 
 
 def _external_client() -> object:
     from triune.server.smart_routing import ExternalRoutingClient
 
-    return ExternalRoutingClient(base_url="https://ws.example.invalid", router_name="task_v1")
+    return ExternalRoutingClient(base_url="https://ws.example.invalid", router_name="team-router")
 
 
 def _sources_caps(*, external: bool, local: bool, factory: bool) -> object:
@@ -275,7 +269,7 @@ def _sources_caps(*, external: bool, local: bool, factory: bool) -> object:
             _sources_caps(external=False, local=False, factory=False),
             {"external": False, "oss": False},
         ),
-        # The workspace Unity Gateway alone: no fallback for an ungatewayed harness.
+        # An explicitly configured external router.
         (
             _sources_caps(external=True, local=False, factory=False),
             {"external": True, "oss": False},
@@ -285,8 +279,6 @@ def _sources_caps(*, external: bool, local: bool, factory: bool) -> object:
             _sources_caps(external=False, local=True, factory=False),
             {"external": False, "oss": True},
         ),
-        # Both — the normal Databricks posture, and the only one that can serve
-        # a gateway-backed AND an ungatewayed harness.
         (_sources_caps(external=True, local=True, factory=False), {"external": True, "oss": True}),
         # A managed deployment supplies its own client from the factory; that
         # counts as an OSS source, exactly as smart_routing_enabled treats it.

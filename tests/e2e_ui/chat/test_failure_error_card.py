@@ -67,7 +67,7 @@ def _seed_error_item(
     :param code: Error classifier, e.g. ``"required_terminal_exited"``.
     :param message: Raw error message stored alongside the code.
     :param level: ``"info"`` seeds a neutral notice instead of a failure.
-    :param title: Optional card headline, e.g. ``"Signed in to Databricks"``.
+    :param title: Optional card headline, e.g. ``"Signed in"``.
     :param remediation: Optional next step shown in the expanded body.
     :raises RuntimeError: If the server under test isn't one we spawned.
     """
@@ -159,10 +159,10 @@ def test_provider_auth_recovery_command_copies_to_clipboard(
             "source": "execution",
             "error": {
                 "code": "PROVIDER_AUTH_REQUIRED",
-                "message": "Your Databricks model credential is unavailable or expired.",
+                "message": "Your model credential is unavailable or expired.",
                 "title": "Sign in to continue",
                 "cause": "Triune could not obtain a model credential for this session.",
-                "remediation": "ucode configure",
+                "remediation": "triune setup",
             },
         },
     )
@@ -174,7 +174,7 @@ def test_provider_auth_recovery_command_copies_to_clipboard(
     expect(copy_button).to_be_visible()
     copy_button.click()
     expect(pill.get_by_role("button", name="Recovery command copied")).to_be_visible()
-    assert page.evaluate("() => navigator.clipboard.readText()") == "ucode configure"
+    assert page.evaluate("() => navigator.clipboard.readText()") == "triune setup"
 
 
 def test_runner_disconnect_card_clears_when_the_runner_reports_a_live_status(
@@ -290,7 +290,7 @@ def test_live_native_failure_status_surfaces_each_turn(
 
 
 @pytest.mark.parametrize("status_includes_output", [False, True], ids=["stored", "forwarded"])
-def test_databricks_rate_limit_is_retryable_live_and_after_reload(
+def test_provider_rate_limit_is_retryable_live_and_after_reload(
     page: Page,
     seeded_session: tuple[str, str],
     status_includes_output: bool,
@@ -299,11 +299,7 @@ def test_databricks_rate_limit_is_retryable_live_and_after_reload(
     base_url, session_id = seeded_session
     prompt = "Which parts are missing from this today?"
     response_id = "native_turn_rate_limit"
-    message = (
-        "API Error: Request rejected (429) · REQUEST_LIMIT_EXCEEDED: Exceeded "
-        "workspace input tokens per minute rate limit for databricks-test-model. "
-        "Work with your Databricks account team to request a higher FMAPI rate limit tier."
-    )
+    message = "API Error: 429 Too Many Requests. Input token rate limit exceeded for test-model."
     seed_committed_turn(session_id, prompt=prompt, reply=message, response_id=response_id)
 
     page.goto(f"{base_url}/c/{session_id}")
@@ -384,8 +380,7 @@ def test_codex_model_rejection_shows_recovery_hint_live_and_after_reload(
     session_id = created["session_id"]
     try:
         message = (
-            "The 'system.ai.gpt-6-1-sol' model is not supported when using Codex "
-            "with a ChatGPT account."
+            "The 'custom-model' model is not supported when using Codex with a ChatGPT account."
         )
         page.goto(f"{live_server}/c/{session_id}")
         expect(page.get_by_test_id("view-mode-chat")).to_be_visible(timeout=15_000)
@@ -665,10 +660,10 @@ def test_sign_in_card_opens_the_live_link_and_reports_when_none_is_pending(
     seeded_session: tuple[str, str],
 ) -> None:
     """
-    The Databricks sign-in card fetches the link from the host at click time.
+    The sign-in card fetches the link from the host at click time.
 
     A launcher parked on a sign-in prompt fails the turn with
-    ``databricks_sign_in_pending``. The card never stores the one-time address:
+    ``sign_in_pending``. The card never stores the one-time address:
     its button asks the host what the terminal shows now. With a prompt on
     screen it opens that address in a new tab; once nothing is pending (here,
     the real server-to-runner round trip for a session with no terminal) it
@@ -681,9 +676,9 @@ def test_sign_in_card_opens_the_live_link_and_reports_when_none_is_pending(
     base_url, session_id = seeded_session
     _seed_error_item(
         session_id,
-        code="databricks_sign_in_pending",
+        code="sign_in_pending",
         message="Codex is waiting for a sign-in in this session's terminal.",
-        title="Codex can't start until you sign in to Databricks",
+        title="Codex can't start until you sign in",
         remediation=(
             "Open the sign-in link and sign in. Codex continues on its own once the "
             "sign-in completes; then send your message again."
@@ -693,7 +688,7 @@ def test_sign_in_card_opens_the_live_link_and_reports_when_none_is_pending(
     pill = page.locator('[data-testid="error-pill"][data-level="error"]')
     expect(pill).to_be_visible(timeout=15_000)
     expect(pill.get_by_test_id("error-headline")).to_have_text(
-        "Codex can't start until you sign in to Databricks"
+        "Codex can't start until you sign in"
     )
     open_link = pill.get_by_role("button", name="Open sign-in link")
     expect(open_link).to_be_visible()
@@ -732,7 +727,7 @@ def test_sign_in_completed_notice_shows_its_line_without_a_click(
     seeded_session: tuple[str, str],
 ) -> None:
     """
-    The "Signed in to Databricks" notice shows what to do next without expanding.
+    The "Signed in" notice shows what to do next without expanding.
 
     The runner posts this ``level: "info"`` item once the launcher moved past
     its sign-in prompt and the agent is ready. Notice pills render collapsed,
@@ -746,15 +741,15 @@ def test_sign_in_completed_notice_shows_its_line_without_a_click(
     base_url, session_id = seeded_session
     _seed_error_item(
         session_id,
-        code="databricks_sign_in_completed",
+        code="sign_in_completed",
         message="Codex is ready. Send your message again.",
         level="info",
-        title="Signed in to Databricks",
+        title="Signed in",
     )
     page.goto(f"{base_url}/c/{session_id}")
     pill = page.locator('[data-testid="error-pill"][data-level="info"]')
     expect(pill).to_be_visible(timeout=15_000)
-    expect(pill.get_by_test_id("error-headline")).to_have_text("Signed in to Databricks")
+    expect(pill.get_by_test_id("error-headline")).to_have_text("Signed in")
     expect(pill.get_by_test_id("error-notice-body")).to_have_text(
         "Codex is ready. Send your message again."
     )

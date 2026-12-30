@@ -3,8 +3,7 @@
 
 Proxy a real terminal WebSocket and close it twice, letting the browser
 reconnect each time. Repeated 4400 (wrong replica) responses can occur while
-a rollout changes the destination for a host. An OSS browser must keep
-retrying instead of taking the Databricks-only fallback that drops the key.
+a rollout changes the destination for a host. The browser must keep retrying.
 """
 
 from __future__ import annotations

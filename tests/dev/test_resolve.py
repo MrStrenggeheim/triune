@@ -303,14 +303,11 @@ def test_ticket_only_launch_forwards_the_linear_key_to_the_runner(
         ],
     )
     monkeypatch.setenv("LINEAR_API_KEY", "lin-key")
-    monkeypatch.delenv("DATABRICKS_LINEAR_API_KEY", raising=False)
-    monkeypatch.delenv("DATABRICKS_REPRO_LINEAR_TOKEN", raising=False)
     monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
 
     with pytest.raises(SystemExit):
         resolve.main()
 
-    # The daemon drops LINEAR_API_KEY and the runner drops unnamed DATABRICKS_ vars.
     env = launched["env"]
-    assert env["DATABRICKS_LINEAR_API_KEY"] == "lin-key"
-    assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "DATABRICKS_LINEAR_API_KEY"
+    assert env["LINEAR_API_KEY"] == "lin-key"
+    assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "LINEAR_API_KEY"

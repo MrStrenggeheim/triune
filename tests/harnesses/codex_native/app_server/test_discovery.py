@@ -153,8 +153,6 @@ async def test_discover_codex_model_options_strips_secrets_and_stops_process(
             "PATH": "/bin",
             "OPENAI_API_KEY": "openai-secret",
             "OPENAI_BASE_URL": "https://example.invalid/v1",
-            "DATABRICKS_BEARER": "databricks-secret",
-            "DATABRICKS_CODEX_TOKEN": "databricks-secret",
         },
     )
     monkeypatch.setattr(
@@ -241,14 +239,7 @@ async def test_probe_codex_model_options_uses_launch_config_and_marks_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """The probe boots Codex with the session-launch materialization.
-
-    Harness truth: the probe's rows are Codex's own ``model/list`` output
-    under the same Databricks routing a session launch gets — provider
-    overrides passed as ``-c`` args, ``DATABRICKS_HOST`` in env, a
-    persistent probe home — reduced to a single default marker naming the
-    launch-pinned model.
-    """
+    """The probe uses the selected provider and marks only its pinned model."""
     from triune.harnesses.codex_native import app_server as codex_native_app_server
 
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
@@ -256,23 +247,8 @@ async def test_probe_codex_model_options_uses_launch_config_and_marks_default(
         codex_native_app_server,
         "resolve_native_codex_launch",
         lambda *, model: codex_native_app_server.NativeCodexLaunch(
-            config_overrides=[],
-            model=None,
-            profile="oss",
-        ),
-    )
-    monkeypatch.setattr(
-        codex_native_app_server,
-        "_databricks_launch_materialization",
-        lambda *, model, profile, codex_path: (
-            codex_native_app_server._DatabricksLaunchMaterialization(
-                config_overrides=[
-                    'model="databricks-gpt-5-4"',
-                    'model_provider="triune_databricks"',
-                ],
-                model="databricks-gpt-5-4",
-                host="https://ws.example",
-            )
+            config_overrides=['model="gpt-5.4"', 'model_provider="triune_provider"'],
+            model="gpt-5.4",
         ),
     )
     monkeypatch.setattr(codex_native_app_server, "_clean_codex_env", lambda: {"PATH": "/bin"})
@@ -354,12 +330,11 @@ async def test_probe_codex_model_options_uses_launch_config_and_marks_default(
         {"id": "gpt-5.4", "displayName": "gpt-5.4", "isDefault": True},
     ]
     assert captured["config_overrides"] == [
-        'model="databricks-gpt-5-4"',
-        'model_provider="triune_databricks"',
+        'model="gpt-5.4"',
+        'model_provider="triune_provider"',
     ]
     env = captured["env"]
     assert isinstance(env, dict)
-    assert env["DATABRICKS_HOST"] == "https://ws.example"
     assert str(tmp_path / ".triune" / "cache" / "codex-model-probe") in env["CODEX_HOME"]
     assert Path(env["CODEX_HOME"]).is_dir()
 
@@ -377,28 +352,20 @@ async def test_probe_codex_model_options_probes_every_launch_shape(
     supplied: bool,
     config_model: str | None,
 ) -> None:
-    """A non-Databricks launch still probes, with its own overrides verbatim.
-
-    The plain Codex-login shape carries no ``DATABRICKS_HOST`` and no
-    provider overrides beyond what the launch resolved (here the dismissal
-    pin). With no launch-pinned model, Triune's Sol default wins when it is
-    visible; otherwise Codex's own default marker stands.
-    """
+    """Use the same provider overrides and default as a session launch."""
     from triune.harnesses.codex_native import app_server as codex_native_app_server
     from triune.models import model_catalog_store
 
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path))
-    ambient = NativeCodexLaunch(
-        config_overrides=['model_provider="openai"'], model=None, profile=None
-    )
+    ambient = NativeCodexLaunch(config_overrides=['model_provider="openai"'], model=None)
     spec_launch = NativeCodexLaunch(
         config_overrides=[
             'model_provider="spec_provider"',
-            'model_providers.spec_provider.base_url="https://provider.example/v1"',
+            'model_providers.spec_provider={base_url="https://provider.example/v1",'
+            'auth={command="test-helper",args=["synthetic-secret"]}}',
         ],
         model=None,
-        profile=None,
     )
     resolutions: list[None] = []
 
@@ -434,6 +401,11 @@ async def test_probe_codex_model_options_probes_every_launch_shape(
     ) -> object:
         captured["env"] = dict(env)
         captured["config_overrides"] = list(config_overrides)
+        if supplied:
+            config = cwd / "config.toml"
+            assert "synthetic-secret" in config.read_text()
+            if os.name == "posix":
+                assert config.stat().st_mode & 0o077 == 0
 
         async def _empty_stderr() -> str:
             return ""
@@ -484,11 +456,13 @@ async def test_probe_codex_model_options_probes_every_launch_shape(
     expected_rows[0 if config_model is None else 1]["isDefault"] = True
     assert rows == expected_rows
     expected_launch = spec_launch if supplied else ambient
-    assert captured["config_overrides"] == expected_launch.config_overrides
+    assert captured["config_overrides"] == expected_launch.config_overrides[:1]
     assert resolutions == ([] if supplied else [None])
     env = captured["env"]
     assert isinstance(env, dict)
-    assert "DATABRICKS_HOST" not in env
+    assert "CODEX_HOME" in env
+    if supplied:
+        assert not Path(env["CODEX_HOME"]).exists()
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(
         expected_launch, codex_path="/test/codex"
     )
@@ -513,7 +487,7 @@ def test_probe_codex_home_bridges_provider_tables_and_credential(
     """The probe home carries the provider tables its overrides name.
 
     A launch shape resolved off the user's ``config.toml`` pins only a
-    provider *name* (``-c model_provider="Databricks"``). Codex refuses to
+    provider *name* (``-c model_provider="Proxy"``). Codex refuses to
     load a config that names an undefined provider, exiting before it binds
     the listener, so a probe home holding only a credential yields no
     catalog at all. Minimal keeps the user's MCP/hook/plugin config out.
@@ -523,10 +497,10 @@ def test_probe_codex_home_bridges_provider_tables_and_credential(
     source = tmp_path / ".codex"
     source.mkdir()
     (source / "config.toml").write_text(
-        'model_provider = "Databricks"\n'
+        'model_provider = "Proxy"\n'
         "\n"
-        "[model_providers.Databricks]\n"
-        'base_url = "https://ws.example/serving-endpoints"\n'
+        "[model_providers.Proxy]\n"
+        'base_url = "https://proxy.example.test/openai/v1"\n'
         "\n"
         "[mcp_servers.slow]\n"
         'command = "sleep"\n'
@@ -536,11 +510,11 @@ def test_probe_codex_home_bridges_provider_tables_and_credential(
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.delenv("CODEX_HOME", raising=False)
 
-    home = codex_native_app_server._probe_codex_home(['model_provider="Databricks"'])
+    home = codex_native_app_server._probe_codex_home(['model_provider="Proxy"'])
 
     config = (home / "config.toml").read_text()
-    assert "[model_providers.Databricks]" in config
-    assert "https://ws.example/serving-endpoints" in config
+    assert "[model_providers.Proxy]" in config
+    assert "https://proxy.example.test/openai/v1" in config
     # The credential the account's catalog is gated on, in either spelling.
     assert (home / ".credentials.json").samefile(source / ".credentials.json")
     # Minimal: no MCPs to boot and no hooks to fire during a probe.
@@ -552,7 +526,7 @@ def test_probe_codex_home_bridges_provider_tables_and_credential(
     (source / "config.toml").write_text(
         'model_provider = "Other"\n\n[model_providers.Other]\nbase_url = "https://two.example"\n'
     )
-    home = codex_native_app_server._probe_codex_home(['model_provider="Databricks"'])
+    home = codex_native_app_server._probe_codex_home(['model_provider="Proxy"'])
     assert "https://two.example" in (home / "config.toml").read_text()
 
 
@@ -564,7 +538,7 @@ async def test_discovery_stderr_tail_is_bounded_and_redacted() -> None:
     stderr.feed_data(
         b"discarded prefix "
         + (b"x" * 128)
-        + b"\nError: Model provider `Databricks` not found; token=sk-abcdefghijklmnop\n"
+        + b"\nError: Model provider `Proxy` not found; token=sk-abcdefghijklmnop\n"
     )
     stderr.feed_eof()
 
@@ -573,7 +547,7 @@ async def test_discovery_stderr_tail_is_bounded_and_redacted() -> None:
         byte_limit=96,
     )
 
-    assert "Model provider `Databricks` not found" in detail
+    assert "Model provider `Proxy` not found" in detail
     assert "discarded prefix" not in detail
     assert "sk-abcdefghijklmnop" not in detail
     assert "[REDACTED]" in detail
@@ -587,7 +561,7 @@ async def test_discovery_early_exit_error_carries_redacted_codex_stderr() -> Non
         returncode = 1
 
     async def _stderr_tail() -> str:
-        return "Error: Model provider `Databricks` not found; token=[REDACTED]"
+        return "Error: Model provider `Proxy` not found; token=[REDACTED]"
 
     discovery = codex_native_app_server._CodexModelDiscoveryProcess(
         process=_DeadProcess(),  # type: ignore[arg-type]
@@ -598,7 +572,7 @@ async def test_discovery_early_exit_error_carries_redacted_codex_stderr() -> Non
 
     message = str(excinfo.value)
     assert "exited early (1)" in message
-    assert "Model provider `Databricks` not found" in message
+    assert "Model provider `Proxy` not found" in message
     assert "[REDACTED]" in message
 
 
@@ -811,7 +785,7 @@ def test_codex_catalog_fingerprint_tracks_configured_catalog(
     config = tmp_path / "config.toml"
     config.write_text('model = "first"\nmodel_catalog_json = "models.json"\n')
     monkeypatch.setattr(app_server, "_codex_home_config_source_from_env", lambda: tmp_path)
-    launch = NativeCodexLaunch([], None, None)
+    launch = NativeCodexLaunch([], None)
     before = app_server.codex_catalog_fingerprint(launch, codex_path=sys.executable)
 
     if change == "catalog-content":
@@ -916,7 +890,7 @@ async def test_codex_without_custom_catalog_keeps_models_and_default(
     monkeypatch.setattr(app_server, "_stop_codex_model_discovery_process", stop)
 
     rows = await app_server.probe_codex_model_options(
-        codex_path="/test/codex", launch=NativeCodexLaunch([], None, None)
+        codex_path="/test/codex", launch=NativeCodexLaunch([], None)
     )
     expected = [{"id": "first"}, {"id": "second"}]
     expected[0]["isDefault"] = True

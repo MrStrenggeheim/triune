@@ -98,9 +98,7 @@ final class SettingsStoreTests: XCTestCase {
   }
 
   func testKnownServerURLMatchesByOrigin() {
-    // A recorded server URL carries the workspace mount (/triune); a deep
-    // link matches by ORIGIN and reuses that recorded URL so the mount is
-    // already present — no probe needed.
+    // A conversation link identifies the origin and reuses the saved mount.
     let store = SettingsStore(defaults: defaults)
     store.rememberRecentServer(
       URL(string: "https://server.example.test/triune")!)

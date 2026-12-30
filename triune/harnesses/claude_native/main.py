@@ -18,7 +18,6 @@ import logging
 import os
 import re
 import secrets
-import shlex
 import shutil
 import signal
 import subprocess
@@ -41,7 +40,7 @@ from triune.util.json_types import JsonObject as _JsonObject
 if sys.platform != "win32":
     import termios
     import tty
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -64,6 +63,7 @@ import click
 import httpx
 import yaml
 from triune_client._http import is_loopback_url
+from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, WebSocketException
 from websockets.frames import Close
 
@@ -85,19 +85,15 @@ from triune._wrapper_labels import (
 from triune.claude_launcher import resolve_claude_launch
 from triune.cli_invocation import cli_invocation
 from triune.conversation_browser import conversation_url, open_conversation_link_if_enabled
-from triune.databricks_ai_gateway import (
-    CLAUDE_CODE_AGENT,
-    is_databricks_ai_gateway_url,
-    is_ug_route,
-    with_gateway_attribution_lines,
-)
 from triune.entities.session_resources import terminal_resource_id
 from triune.harnesses.claude_native.bridge import (
     BRIDGE_ID_LABEL_KEY,
     RESUME_COPY_MARKER_SUFFIX,
     ClaudeNativeHookInterpreterMismatchError,
+    ClaudeStaticKey,
     augment_claude_args,
     bridge_dir_for_bridge_id,
+    materialize_claude_api_key_helper,
     prepare_bridge_dir,
     read_active_session_id,
     read_claude_context_state,
@@ -127,18 +123,17 @@ from triune.host.daemon_launch import (
     wait_for_host_online,
     wait_for_runner_online,
 )
+from triune.host.identity_env import HOST_TOKEN_ENV_VAR
 from triune.inner._subprocess_lifecycle import (
     await_cleanup_task,
     terminate_direct_subprocess,
 )
-from triune.models import model_catalog
+from triune.llms.routing import validate_model_route
 from triune.models.claude_model_vocabulary import (
     ALIAS_MODEL_ENV_VARS,
     CUSTOM_MODEL_OPTION_ENV_VAR,
     CUSTOM_MODEL_OPTION_NAME_ENV_VAR,
-    LEGACY_CUSTOM_SLOT_ROW_ID,
     claude_model_alias,
-    served_canonical_overrides,
 )
 from triune.native._native_resume_hint import echo_native_resume_hint
 from triune.native.native_coding_agents import native_shell_terminal_spec
@@ -165,6 +160,7 @@ from triune.native.native_terminal import (
     terminal_attach_url as _attach_url,
 )
 from triune.process_logging import log_info_once
+from triune.runner.identity import RUNNER_AUTH_SECRET_ENV_VARS
 from triune.terminals.ws_common import (
     WS_CLOSE_TERMINAL_DETACHED,
     WS_CLOSE_TERMINAL_NOT_FOUND,
@@ -211,8 +207,7 @@ _DEFAULT_CLAUDE_COMMAND = "claude"
 _CLAUDE_TERMINAL_SCROLLBACK_LINES = 100_000
 _TERMINAL_NAME = "claude"
 _TERMINAL_SESSION_KEY = "main"
-_UCODE_CLAUDE_AGENT_NAME = "claude"
-_UCODE_CLAUDE_BASE_URL_ENV = "ANTHROPIC_BASE_URL"
+_ANTHROPIC_BASE_URL_ENV = "ANTHROPIC_BASE_URL"
 _ANTHROPIC_MODEL_ENV = "ANTHROPIC_MODEL"
 _ANTHROPIC_API_KEY_ENV = "ANTHROPIC_API_KEY"
 _ANTHROPIC_BEDROCK_BASE_URL_ENV = "ANTHROPIC_BEDROCK_BASE_URL"
@@ -221,10 +216,9 @@ _CLAUDE_CODE_USE_BEDROCK_ENV = "CLAUDE_CODE_USE_BEDROCK"
 # Bedrock mode reads the token from the env (not an apiKeyHelper), so a
 # provider ``auth_command`` is resolved to a concrete token at launch.
 _BEDROCK_AUTH_COMMAND_TIMEOUT_S = 15.0
+_BEDROCK_EXCLUDED_AUTH = (HOST_TOKEN_ENV_VAR, *sorted(RUNNER_AUTH_SECRET_ENV_VARS))
 _CLAUDE_CODE_NESTED_SESSION_ENV = "CLAUDECODE"
-_CLAUDE_CODE_API_KEY_HELPER_TTL_ENV = "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"
 _CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS_ENV = "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"
-_CLAUDE_CODE_USE_GATEWAY_ENV = "CLAUDE_CODE_USE_GATEWAY"
 #: Kill-switch Claude Code treats as covering nonessential startup traffic;
 #: the probe strips it so speed knobs never mask harness output.
 _CLAUDE_NONESSENTIAL_TRAFFIC_ENV = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
@@ -244,11 +238,6 @@ _CLAUDE_MODEL_PROBE_TIMEOUT_S = 20.0
 _CLAUDE_ALIAS_RESOLUTION_BUDGET_S = 30.0
 _CLAUDE_ALIAS_RESOLUTION_CONCURRENCY = 12
 _CLAUDE_CODE_ENABLE_TOOL_SEARCH_ENV = "ENABLE_TOOL_SEARCH"
-_CLAUDE_CODE_CUSTOM_HEADERS_ENV = "ANTHROPIC_CUSTOM_HEADERS"
-# Claude Code forwards the ANTHROPIC_CUSTOM_HEADERS value verbatim as
-# request headers. The Databricks Unity Gateway only serves Claude requests
-# in coding-agent mode when this header is present.
-_DATABRICKS_CODING_AGENT_HEADER = "x-databricks-use-coding-agent-mode: true"
 # Claude Code's agent view (the session list opened by `claude agents`, the
 # left-arrow shortcut on an empty prompt, or /background) lets the user hop to
 # other sessions inside the TUI.  Triune owns session switching in its own
@@ -260,32 +249,8 @@ _CLAUDE_CODE_DISABLE_AGENT_VIEW_ENV = "CLAUDE_CODE_DISABLE_AGENT_VIEW"
 # only in the pane, so a web-driven session shows an unanswerable prompt —
 # often with nobody attached to the terminal at all.
 _CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY_ENV = "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"
-# Claude Code env vars that pin each model-tier alias to a provider-specific
-# model ID.  When set, the /model picker shows these IDs as options rather
-# than normalising to canonical Anthropic names (which the Databricks gateway
-# rejects).  See https://code.claude.com/docs/en/model-config#override-model-ids-per-version
-_ANTHROPIC_DEFAULT_FABLE_MODEL_ENV = "ANTHROPIC_DEFAULT_FABLE_MODEL"
-_ANTHROPIC_DEFAULT_OPUS_MODEL_ENV = "ANTHROPIC_DEFAULT_OPUS_MODEL"
-_ANTHROPIC_DEFAULT_SONNET_MODEL_ENV = "ANTHROPIC_DEFAULT_SONNET_MODEL"
-_ANTHROPIC_DEFAULT_HAIKU_MODEL_ENV = "ANTHROPIC_DEFAULT_HAIKU_MODEL"
-_UCODE_CLAUDE_TIER_TO_ENV: dict[str, str] = {
-    "fable": _ANTHROPIC_DEFAULT_FABLE_MODEL_ENV,
-    "opus": _ANTHROPIC_DEFAULT_OPUS_MODEL_ENV,
-    "sonnet": _ANTHROPIC_DEFAULT_SONNET_MODEL_ENV,
-    "haiku": _ANTHROPIC_DEFAULT_HAIKU_MODEL_ENV,
-}
-# The 4 family aliases above pin one model ID each. Claude Code has exactly
-# one more independently-selectable /model picker slot beyond those
-# families — ANTHROPIC_CUSTOM_MODEL_OPTION — used here to surface Sonnet 5
-# as an opt-in *alongside* the "sonnet" alias, which stays pinned to the
-# workspace's existing default Sonnet (4.6). This keeps the default Sonnet
-# unchanged and adds the newer generation as a separate, explicit choice.
-# See https://code.claude.com/docs/en/model-config#custom-model-options
 _ANTHROPIC_CUSTOM_MODEL_OPTION_ENV = CUSTOM_MODEL_OPTION_ENV_VAR
 _ANTHROPIC_CUSTOM_MODEL_OPTION_NAME_ENV = CUSTOM_MODEL_OPTION_NAME_ENV_VAR
-_UCODE_CLAUDE_CUSTOM_TIER = LEGACY_CUSTOM_SLOT_ROW_ID
-_UCODE_CLAUDE_CUSTOM_TIER_LABEL = "Sonnet 5"
-_DEFAULT_UCODE_AUTH_REFRESH_INTERVAL_MS = 900_000
 _SESSION_LABELS = {
     "triune.ui": "terminal",
     _WRAPPER_LABEL_KEY: _WRAPPER_LABEL_VALUE,
@@ -420,43 +385,49 @@ class PreparedClaudeTerminal:
 
 
 @dataclass(frozen=True)
-class ClaudeNativeUcodeConfig:
-    """
-    Ucode-derived Claude Code launch configuration.
+class ClaudeNativeConfig:
+    """Provider settings for a native Claude launch.
 
-    :param env: Allowlisted environment variables for the ``claude``
-        terminal process, e.g. ``{"ANTHROPIC_BASE_URL":
-        "https://example.databricks.com/ai-gateway/anthropic"}``.
-    :param api_key_helper: Claude Code ``apiKeyHelper`` command from
-        ucode state, e.g. ``"databricks auth token --host
-        https://example.databricks.com ..."``. ``None`` writes no
-        ``apiKeyHelper`` (the Bedrock path delivers its credential via
-        ``AWS_BEARER_TOKEN_BEDROCK`` instead; Claude Code ignores
-        ``apiKeyHelper`` once ``CLAUDE_CODE_USE_BEDROCK=1``).
-    :param model: Optional model id from ucode state, e.g.
-        ``"databricks-claude-opus-4-7"``.
-    :param routable_models: Every Claude id this endpoint serves, newest
-        first, e.g. ``("databricks-claude-opus-5",
-        "databricks-claude-opus-4-8")``. A superset of the aliases in
-        ``env``, which only pin the newest of each family: an older
-        generation is still launchable (``--model`` takes an exact id),
-        so a router may pick it. Empty when the endpoint's catalog was
-        not enumerated (cached ucode state, managed settings, a
-        non-Databricks provider).
+    :param env: Environment passed to Claude Code.
+    :param api_key_helper: Configured token command or a static credential.
+    :param model: Optional provider default.
+    :param routable_models: Exact IDs declared by this provider or binding.
     :param model_overrides: Provider-scoped canonical-to-served rewrites for
         Claude Code's ``modelOverrides`` setting. Consumers treat both sides
         as opaque ids; an empty map means the provider supplied no reliable
         equivalence information.
+    :param bedrock_source_names: Credential source variables to remove after resolution.
     """
 
-    env: dict[str, str]
-    api_key_helper: str | None = None
+    env: dict[str, str] = field(repr=False)
+    api_key_helper: str | ClaudeStaticKey | None = field(default=None, repr=False)
     model: str | None = None
     routable_models: tuple[str, ...] = ()
     model_overrides: dict[str, str] = field(default_factory=dict)
+    bedrock_source_names: tuple[str, ...] = field(default=(), repr=False, compare=False)
+
+    @property
+    def uses_bedrock_bearer(self) -> bool:
+        return _AWS_BEARER_TOKEN_BEDROCK_ENV in self.env
+
+    def contains_credential(self, text: str) -> bool:
+        """Check child output before surfacing a title, probe result or error."""
+        helper = self.api_key_helper
+        token = (
+            helper.value
+            if isinstance(helper, ClaudeStaticKey)
+            else self.env.get(_AWS_BEARER_TOKEN_BEDROCK_ENV)
+        )
+        return bool(token and token in text)
+
+    def launch_error_contains_credential(self, error: BaseException) -> bool:
+        """Check the exception chain before exposing a terminal launch traceback."""
+        import traceback
+
+        return self.contains_credential("".join(traceback.format_exception(error)))
 
 
-def _serves_canonical_anthropic_ids(claude_config: ClaudeNativeUcodeConfig) -> bool:
+def _serves_canonical_anthropic_ids(claude_config: ClaudeNativeConfig) -> bool:
     """Whether the config's endpoint accepts canonical Anthropic ids and aliases.
 
     Bedrock and custom gateways route their own model ids only; the Anthropic
@@ -465,7 +436,7 @@ def _serves_canonical_anthropic_ids(claude_config: ClaudeNativeUcodeConfig) -> b
     """
     if claude_config.env.get(_ANTHROPIC_BEDROCK_BASE_URL_ENV):
         return False
-    base_url = claude_config.env.get(_UCODE_CLAUDE_BASE_URL_ENV)
+    base_url = claude_config.env.get(_ANTHROPIC_BASE_URL_ENV)
     if not base_url:
         return True
     host = (urlparse(base_url).hostname or "").lower()
@@ -475,13 +446,10 @@ def _serves_canonical_anthropic_ids(claude_config: ClaudeNativeUcodeConfig) -> b
 def _ambient_env_is_non_anthropic_gateway() -> bool:
     """Whether managed settings or the process env route through a gateway.
 
-    Used as the ``claude_config is None`` counterpart to
-    :func:`_serves_canonical_anthropic_ids`: when managed settings (e.g. Isaac)
-    set ``ANTHROPIC_BASE_URL`` to a Databricks gateway, the catalog and its
-    fingerprint must treat the env as a non-canonical endpoint.
+    Both the catalog and its fingerprint account for managed endpoint settings.
     """
     managed_base_url, _ = managed_claude_gateway_signal()
-    base_url = managed_base_url or os.environ.get(_UCODE_CLAUDE_BASE_URL_ENV, "")
+    base_url = managed_base_url or os.environ.get(_ANTHROPIC_BASE_URL_ENV, "")
     if not base_url:
         return False
     host = (urlparse(base_url).hostname or "").lower()
@@ -505,7 +473,7 @@ def _claude_family(token: str) -> str | None:
 def claude_catalog_serves_model(
     rows: list[dict[str, object]],
     model: str,
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> bool:
     """
     Whether a launch of *model* is backed by this config's catalog.
@@ -547,21 +515,11 @@ def claude_catalog_launch_spelling(
 ) -> str | None:
     """The catalog's own launch spelling for *model*, when a row denotes it.
 
-    A deployed spec pin or a routing pick can spell a served model in the
-    gateway/catalog namespace (``system.ai.claude-opus-4-8[1m]``,
-    ``databricks-claude-sonnet-5``) while the launch catalog lists the same
-    model bare — the mechanical ``databricks-`` / ``system.ai.`` prefixes and
-    case never distinguish models. Fold those away and return the matching
-    row's wire model (its id when the row carries no wire model): the
-    spelling this catalog vouches for as ``--model``. The ``[1m]`` marker
-    denotes a distinct request on the same model, so it never folds away.
+    Keep namespaces and context suffixes distinct. Resolve case differences
+    only when all matching rows agree on a single launch spelling.
 
-    An exact row keeps the caller's spelling. An id no row folds onto — or
-    one that folds onto several *different* launch spellings — returns
-    ``None``; the caller decides whether that refuses the launch.
-
-    :param rows: Catalog rows, e.g. ``[{"id": "opus", "model": "claude-opus-5"}]``.
-    :param model: A picker id or model id, e.g. ``"system.ai.claude-opus-5"``.
+    :param rows: The CLI's catalog rows.
+    :param model: The requested model ID.
     :returns: The catalog's launch spelling for the model, or ``None``.
     """
     from triune.models.claude_model_vocabulary import prefix_folded_model_id
@@ -599,7 +557,7 @@ def _endpoint_origin(url: str) -> str:
     return f"{parsed.scheme}://{host}"
 
 
-def claude_launch_endpoint_label(claude_config: ClaudeNativeUcodeConfig | None) -> str:
+def claude_launch_endpoint_label(claude_config: ClaudeNativeConfig | None) -> str:
     """
     Name where a launch config sends Claude Code's inference, for log lines.
 
@@ -609,13 +567,13 @@ def claude_launch_endpoint_label(claude_config: ClaudeNativeUcodeConfig | None) 
     :param claude_config: The resolved launch config, or ``None`` (Claude
         Code's own login).
     :returns: A short phrase, e.g. ``"the gateway at
-        https://example.databricks.com"``.
+        https://triune.example.test"``.
     """
     if claude_config is not None:
         bedrock_url = claude_config.env.get(_ANTHROPIC_BEDROCK_BASE_URL_ENV)
         if bedrock_url:
             return f"the Bedrock endpoint at {_endpoint_origin(bedrock_url)}"
-        base_url = claude_config.env.get(_UCODE_CLAUDE_BASE_URL_ENV)
+        base_url = claude_config.env.get(_ANTHROPIC_BASE_URL_ENV)
         if base_url:
             return f"the gateway at {_endpoint_origin(base_url)}"
     return "Claude Code's own login"
@@ -623,48 +581,22 @@ def claude_launch_endpoint_label(claude_config: ClaudeNativeUcodeConfig | None) 
 
 def resolve_claude_native_model_selection(
     model: str | None,
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> str | None:
-    """Resolve a Triune picker id to a model identifier Claude accepts.
-
-    Claude Code understands its built-in family aliases directly, but the
-    extra Sonnet 5 row uses Triune's ``sonnet_5`` id because it occupies
-    Claude Code's provider-configured custom model slot. Resolve that id to
-    the exact custom option, preserving provider suffixes such as ``[1m]``.
-    Direct Claude logins have no provider config, so the pick degrades to
-    the ``sonnet`` family alias, which Claude resolves itself.
-
-    Every other pick passes through verbatim: picker rows are pin-backed or
-    vouched for by the harness's own probe, so rewriting one switches the
-    pane to a model nobody chose (an unpinned family alias used to degrade
-    to the provider's default model this way — a Fable pick landed on
-    Opus). An out-of-band unpinned alias on a gateway endpoint now fails
-    visibly at inference instead of silently running the default.
-
-    :param model: Persisted picker id, built-in alias, or concrete model id.
-    :param claude_config: Resolved provider config for the terminal.
-    :returns: A model identifier suitable for ``--model`` or ``/model``.
-    """
-    if model != _UCODE_CLAUDE_CUSTOM_TIER:
-        return model
-    if claude_config is not None:
-        custom_model = claude_config.env.get(_ANTHROPIC_CUSTOM_MODEL_OPTION_ENV)
-        if custom_model:
-            return custom_model
-        provider_fallback = claude_config.env.get(_UCODE_CLAUDE_TIER_TO_ENV["sonnet"])
-        if provider_fallback:
-            return provider_fallback
-        if claude_config.model:
-            return claude_config.model
-    # No provider config pins the custom slot: hand Claude Code its own
-    # ``sonnet`` alias and let it resolve the current Sonnet itself.
-    return "sonnet"
+    """Validate a picker ID without substituting a provider's default model."""
+    if model:
+        validate_model_route(model)
+        if claude_config is not None and model in ALIAS_MODEL_ENV_VARS:
+            pin = claude_config.env.get(ALIAS_MODEL_ENV_VARS[model])
+            if pin:
+                validate_model_route(pin)
+    return model
 
 
 def claude_config_with_routed_arms_pinned(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     routed_arms: Sequence[str],
-) -> ClaudeNativeUcodeConfig | None:
+) -> ClaudeNativeConfig | None:
     """Repoint Claude Code's family aliases at the router's frozen arms.
 
     The terminal launches before the first turn decision, so ``/model`` can
@@ -692,12 +624,12 @@ def claude_config_with_routed_arms_pinned(
         if model_id is None:
             continue
         tier = next(
-            (family for family in _UCODE_CLAUDE_TIER_TO_ENV if family in normalized.split("-")),
+            (family for family in ALIAS_MODEL_ENV_VARS if family in normalized.split("-")),
             None,
         )
         if tier is None:
             continue
-        env_var = _UCODE_CLAUDE_TIER_TO_ENV[tier]
+        env_var = ALIAS_MODEL_ENV_VARS[tier]
         if env.get(env_var) == model_id:
             continue
         env[env_var] = model_id
@@ -709,9 +641,9 @@ def claude_config_with_routed_arms_pinned(
 
 
 def claude_config_with_launch_model_pinned(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     launch_model: str | None,
-) -> ClaudeNativeUcodeConfig | None:
+) -> ClaudeNativeConfig | None:
     """Pin an exact launch model into Claude Code's custom picker slot.
 
     The four family aliases are pinned to the NEWEST model each family
@@ -726,7 +658,7 @@ def claude_config_with_launch_model_pinned(
     :param claude_config: Resolved provider config for the terminal, or
         ``None`` (Claude's own login pins nothing).
     :param launch_model: The model this terminal launches with, e.g.
-        ``"databricks-claude-opus-4-8"``. Family aliases and ids already
+        ``"claude-opus-4-8"``. Family aliases and ids already
         covered by a pin need no slot.
     :returns: The config to launch with — ``claude_config`` itself when
         no slot change is needed, otherwise a copy with the custom-option
@@ -740,7 +672,7 @@ def claude_config_with_launch_model_pinned(
     if claude_config is None or not launch_model or not launch_model.strip():
         return claude_config
     model = launch_model.strip()
-    if model in _UCODE_CLAUDE_TIER_TO_ENV or model == _UCODE_CLAUDE_CUSTOM_TIER:
+    if model in ALIAS_MODEL_ENV_VARS:
         return claude_config
     if claude_model_command_arg(model, claude_config.env) is not None:
         # Already speakable: an alias pinned to exactly this id, or the
@@ -748,7 +680,7 @@ def claude_config_with_launch_model_pinned(
         return claude_config
     normalized = normalized_model_id(model)
     tier = next(
-        (family for family in _UCODE_CLAUDE_TIER_TO_ENV if family in normalized.split("-")),
+        (family for family in ALIAS_MODEL_ENV_VARS if family in normalized.split("-")),
         None,
     )
     env = dict(claude_config.env)
@@ -781,10 +713,10 @@ def _claude_model_display_name(tier: str, model_id: str) -> str:
     return f"{family} {'.'.join(version_parts)}" if version_parts else family
 
 
-def _managed_claude_model_config() -> ClaudeNativeUcodeConfig | None:
+def _managed_claude_model_config() -> ClaudeNativeConfig | None:
     """Read the model overrides Claude Code applies from managed settings."""
     allowed_env = {
-        *_UCODE_CLAUDE_TIER_TO_ENV.values(),
+        *ALIAS_MODEL_ENV_VARS.values(),
         _ANTHROPIC_CUSTOM_MODEL_OPTION_ENV,
         _ANTHROPIC_CUSTOM_MODEL_OPTION_NAME_ENV,
     }
@@ -804,12 +736,12 @@ def _managed_claude_model_config() -> ClaudeNativeUcodeConfig | None:
         if model_env:
             raw_default = raw_env.get(_ANTHROPIC_MODEL_ENV)
             default_model = raw_default.strip() if isinstance(raw_default, str) else None
-            return ClaudeNativeUcodeConfig(env=model_env, model=default_model or None)
+            return ClaudeNativeConfig(env=model_env, model=default_model or None)
     return None
 
 
 def managed_claude_gateway_signal() -> tuple[str | None, bool]:
-    """Read the AI-Gateway backing Claude Code applies from managed settings.
+    """Read the gateway Claude Code applies from managed settings.
 
     Managed settings win at Claude Code's actual launch, so an enterprise file
     can pin all inference through an AI Gateway even when triune's own
@@ -827,13 +759,11 @@ def managed_claude_gateway_signal() -> tuple[str | None, bool]:
 
 
 def claude_native_model_options(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[dict[str, object]]:
     """Return the model picker rows supported by a Claude launch config.
 
-    Databricks/ucode configs expose only aliases that were pinned to a live or
-    cached gateway model. When Claude owns its configuration, mirror managed
-    model overrides before falling back to the curated subscription catalog.
+    Use configured alias pins and the exact custom slot ID when available.
 
     :param claude_config: Launch config resolved for the session.
     :returns: Wire-ready model option objects.
@@ -842,7 +772,7 @@ def claude_native_model_options(
     effective_config = claude_config or _managed_claude_model_config()
     if effective_config is not None:
         default_model = (effective_config.model or "").removesuffix("[1m]")
-        for tier, env_var in _UCODE_CLAUDE_TIER_TO_ENV.items():
+        for tier, env_var in ALIAS_MODEL_ENV_VARS.items():
             model_id = effective_config.env.get(env_var)
             if model_id:
                 options.append(
@@ -858,11 +788,11 @@ def claude_native_model_options(
                 if custom_model:
                     custom_name = effective_config.env.get(
                         _ANTHROPIC_CUSTOM_MODEL_OPTION_NAME_ENV,
-                        _UCODE_CLAUDE_CUSTOM_TIER_LABEL,
+                        custom_model,
                     )
                     options.append(
                         {
-                            "id": _UCODE_CLAUDE_CUSTOM_TIER,
+                            "id": custom_model,
                             "model": custom_model,
                             "displayName": custom_name,
                             "isDefault": custom_model.removesuffix("[1m]") == default_model,
@@ -925,12 +855,46 @@ def _parse_claude_current_model(stdout: str) -> dict[str, str]:
     return resolved
 
 
+@contextlib.contextmanager
+def temporary_claude_settings(
+    config: ClaudeNativeConfig | None, *, include_model_overrides: bool = False
+) -> Iterator[list[str]]:
+    """Keep headless Claude's private settings and credential alive through child cleanup."""
+    if config is None:
+        yield []
+        return
+    overrides = config.model_overrides if include_model_overrides else None
+    try:
+        if not (config.api_key_helper or overrides):
+            yield []
+            return
+        with TemporaryDirectory(prefix="triune-claude-") as directory:
+            path = Path(directory) / "settings.json"
+            settings: dict[str, object] = {}
+            if config.api_key_helper:
+                settings["apiKeyHelper"] = materialize_claude_api_key_helper(
+                    path.parent, config.api_key_helper
+                )
+            if overrides:
+                settings["modelOverrides"] = overrides
+            with open(
+                path, "x", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)
+            ) as stream:
+                json.dump(settings, stream)
+            yield ["--settings", str(path)]
+    except Exception as exc:
+        if config.contains_credential(str(exc)):
+            raise RuntimeError("Claude Code credential dispatch failed.") from None
+        raise
+
+
+@contextlib.contextmanager
 def _claude_model_probe_invocation(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     extra_args: Sequence[str] = (),
     *,
     stream_input: bool = False,
-) -> tuple[str, list[str], dict[str, str]]:
+) -> Iterator[tuple[str, list[str], dict[str, str]]]:
     """
     Assemble one headless ``/model`` probe invocation.
 
@@ -964,9 +928,6 @@ def _claude_model_probe_invocation(
             *extra_args,
         ]
     )
-    if claude_config is not None and claude_config.api_key_helper:
-        args.extend(("--settings", json.dumps({"apiKeyHelper": claude_config.api_key_helper})))
-    command, launch_args = resolve_claude_launch("claude", args)
     env = dict(os.environ)
     env.update(build_native_claude_terminal_env(claude_config))
     env.update(
@@ -978,16 +939,18 @@ def _claude_model_probe_invocation(
     )
     # Mirrors the native terminal's env-unset list, plus the nonessential-
     # traffic kill-switch, so speed knobs never mask harness output.
-    env.pop("DATABRICKS_CONFIG_PROFILE", None)
     env.pop(_CLAUDE_CODE_NESTED_SESSION_ENV, None)
     env.pop(_CLAUDE_NONESSENTIAL_TRAFFIC_ENV, None)
     for name in native_claude_auth_env_unset(claude_config):
         env.pop(name, None)
-    return command, launch_args, env
+    with temporary_claude_settings(claude_config) as settings_args:
+        args.extend(settings_args)
+        command, launch_args = resolve_claude_launch("claude", args)
+        yield command, launch_args, env
 
 
 async def _resolve_claude_model_alias(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     alias: str,
 ) -> dict[str, str]:
     """
@@ -1002,43 +965,14 @@ async def _resolve_claude_model_alias(
     :returns: Whichever of ``{"model": …, "label": …}`` resolved; empty on
         any failure (the alias keeps its bare row).
     """
-    command, launch_args, env = _claude_model_probe_invocation(
-        claude_config,
-        ("--model", alias),
-    )
-    try:
-        process = await asyncio.create_subprocess_exec(
-            command,
-            *launch_args,
-            cwd=str(Path.home()),
-            env=env,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError:
-        _logger.debug("Claude alias resolution could not launch for %r", alias, exc_info=True)
+    result = await _execute_claude_probe(claude_config, ("--model", alias))
+    if result is None or result[0] != 0:
         return {}
-    try:
-        async with asyncio.timeout(_CLAUDE_MODEL_PROBE_TIMEOUT_S):
-            stdout, _stderr = await process.communicate()
-    except (TimeoutError, asyncio.CancelledError) as exc:
-        if process.returncode is None:
-            process.kill()
-        with contextlib.suppress(Exception):
-            await process.wait()
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        _logger.debug("Claude alias resolution timed out for %r", alias)
-        return {}
-    if process.returncode != 0:
-        _logger.debug("Claude alias resolution exited %s for %r", process.returncode, alias)
-        return {}
-    return _parse_claude_current_model(stdout.decode(errors="replace"))
+    return _parse_claude_current_model(result[1])
 
 
 async def _resolve_claude_model_aliases(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     aliases: Sequence[str],
 ) -> dict[str, dict[str, str]]:
     """
@@ -1205,14 +1139,11 @@ def _parse_claude_picker_models(stdout: str) -> list[dict[str, Any]] | None:
 
 
 async def _run_claude_model_probe(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     *,
     stream_input: bool,
 ) -> str | None:
     """Run a bounded client-side probe, with or without control initialization."""
-    command, launch_args, env = _claude_model_probe_invocation(
-        claude_config, stream_input=stream_input
-    )
     requests = [
         {
             "type": "control_request",
@@ -1231,41 +1162,60 @@ async def _run_claude_model_probe(
         if stream_input
         else None
     )
-    try:
-        process = await asyncio.create_subprocess_exec(
-            command,
-            *launch_args,
-            cwd=str(Path.home()),
-            env=env,
-            stdin=asyncio.subprocess.PIPE if stream_input else asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except OSError:
-        _logger.warning("Claude model probe could not launch the claude CLI", exc_info=True)
+    result = await _execute_claude_probe(claude_config, probe_input=probe_input)
+    if result is None:
         return None
-    try:
-        async with asyncio.timeout(_CLAUDE_MODEL_PROBE_TIMEOUT_S):
-            stdout, stderr = await process.communicate(probe_input)
-    except (TimeoutError, asyncio.CancelledError) as exc:
-        if process.returncode is None:
-            process.kill()
-        with contextlib.suppress(Exception):
-            await process.wait()
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        _logger.warning("Claude model probe timed out")
-        return None
-    text = stdout.decode(errors="replace")
-    if process.returncode != 0:
-        _logger.warning(
-            "Claude model probe exited %s: %s",
-            process.returncode,
-            stderr.decode(errors="replace").strip()[-500:],
-        )
+    status, text = result
+    if status != 0:
+        _logger.warning("Claude model probe exited %s", status)
         if not stream_input or _parse_claude_picker_models(text) is None:
             return None
     return text
+
+
+async def _execute_claude_probe(
+    claude_config: ClaudeNativeConfig | None,
+    extra_args: Sequence[str] = (),
+    *,
+    probe_input: bytes | None = None,
+) -> tuple[int, str] | None:
+    """Run a bounded CLI query while its private settings are available."""
+    with _claude_model_probe_invocation(
+        claude_config, extra_args, stream_input=probe_input is not None
+    ) as (command, launch_args, env):
+        try:
+            process = await asyncio.create_subprocess_exec(
+                command,
+                *launch_args,
+                cwd=str(Path.home()),
+                env=env,
+                stdin=asyncio.subprocess.PIPE
+                if probe_input is not None
+                else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError:
+            _logger.warning("Claude model probe could not launch the claude CLI")
+            return None
+        try:
+            async with asyncio.timeout(_CLAUDE_MODEL_PROBE_TIMEOUT_S):
+                stdout, _stderr = await process.communicate(probe_input)
+        except (Exception, asyncio.CancelledError) as exc:
+            if process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+            with contextlib.suppress(Exception):
+                await process.wait()
+            if not isinstance(exc, TimeoutError):
+                raise
+            _logger.warning("Claude model probe timed out")
+            return None
+        assert process.returncode is not None
+        text = stdout.decode(errors="replace")
+        if claude_config is not None and claude_config.contains_credential(text):
+            return None
+        return process.returncode, text
 
 
 def _parse_claude_legacy_models(stdout: str) -> list[dict[str, Any]]:
@@ -1293,7 +1243,7 @@ def _parse_claude_legacy_models(stdout: str) -> list[dict[str, Any]]:
 
 
 async def probe_claude_model_options(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> ClaudeModelProbe | None:
     """Read the CLI picker, falling back to /model for older Claude releases.
 
@@ -1361,7 +1311,7 @@ async def probe_claude_model_options(
     )
 
 
-def claude_catalog_fingerprint(claude_config: ClaudeNativeUcodeConfig | None) -> str:
+def claude_catalog_fingerprint(claude_config: ClaudeNativeConfig | None) -> str:
     """The launch fingerprint keying claude's shared model catalog.
 
     One formula for every consumer (host boot probe, runner launch, session
@@ -1383,12 +1333,13 @@ def claude_catalog_fingerprint(claude_config: ClaudeNativeUcodeConfig | None) ->
     ambient_gateway = None
     if claude_config is None:
         managed_base_url, _ = managed_claude_gateway_signal()
-        ambient_gateway = managed_base_url or os.environ.get(_UCODE_CLAUDE_BASE_URL_ENV)
+        ambient_gateway = managed_base_url or os.environ.get(_ANTHROPIC_BASE_URL_ENV)
+    helper = claude_config.api_key_helper if claude_config is not None else None
     return fingerprint_of(
         "claude-native",
-        "control-picker-v4",
+        "control-picker-v5",
         sorted(claude_config.env.items()) if claude_config is not None else None,
-        claude_config.api_key_helper if claude_config is not None else None,
+        ("static", helper.value) if isinstance(helper, ClaudeStaticKey) else helper,
         claude_config.model if claude_config is not None else None,
         sorted(claude_config.routable_models) if claude_config is not None else None,
         binary_identity(command),
@@ -1398,7 +1349,7 @@ def claude_catalog_fingerprint(claude_config: ClaudeNativeUcodeConfig | None) ->
 
 
 async def claude_model_catalog(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[dict[str, object]] | None:
     """
     The harness-truth catalog: probe rows with one truthful ``isDefault``.
@@ -1483,7 +1434,7 @@ async def claude_model_catalog(
 
 
 def stored_claude_catalog_rows(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[dict[str, Any]] | None:
     """The stored catalog rows for this config, or ``None`` when unknown.
 
@@ -1503,7 +1454,7 @@ def stored_claude_catalog_rows(
 
 
 def stored_claude_picker_values(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
     rows: Sequence[Mapping[str, object]] | None = None,
 ) -> list[str]:
     """The ``/model`` spellings this config's picker offers, without probing.
@@ -1529,7 +1480,7 @@ def stored_claude_picker_values(
 
 
 async def claude_launch_catalog(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[dict[str, object]] | None:
     """
     The shared catalog for this launch config: read the store, probe on miss.
@@ -1550,7 +1501,7 @@ async def claude_launch_catalog(
 
 
 async def claude_reprobed_launch_catalog(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[dict[str, object]] | None:
     """
     Re-probe this config's catalog now and return the fresh rows.
@@ -1570,7 +1521,7 @@ async def claude_reprobed_launch_catalog(
     )
 
 
-def claude_launch_catalog_is_stale(claude_config: ClaudeNativeUcodeConfig | None) -> bool:
+def claude_launch_catalog_is_stale(claude_config: ClaudeNativeConfig | None) -> bool:
     """
     Whether this config's stored catalog is past the freshness TTL.
 
@@ -1585,16 +1536,61 @@ def claude_launch_catalog_is_stale(claude_config: ClaudeNativeUcodeConfig | None
 
 
 def native_claude_auth_env_unset(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> tuple[str, ...]:
-    """Credentials that would override the explicitly configured auth helper."""
-    if claude_config is not None and claude_config.api_key_helper:
-        return (_ANTHROPIC_API_KEY_ENV, "ANTHROPIC_AUTH_TOKEN")
-    return ()
+    """Keep the selected credential on its own transport, including after rotation."""
+    from triune.util.env_credentials import env_names_with_triune_prefix, triune_prefixed_env_name
+
+    if claude_config is None:
+        return ()
+    helper = claude_config.api_key_helper
+    names = [_ANTHROPIC_API_KEY_ENV, "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
+    if claude_config.uses_bedrock_bearer:
+        if helper:
+            raise ValueError("Claude Code cannot combine Bedrock credentials with apiKeyHelper.")
+        token = claude_config.env[_AWS_BEARER_TOKEN_BEDROCK_ENV]
+        # The CLI consumes the selected bearer directly. Strip the source
+        # variables, competing logins and credentials for other providers.
+        names.extend(
+            (
+                _ANTHROPIC_BASE_URL_ENV,
+                "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+                "AWS_ACCESS_KEY_ID",
+                "AWS_SECRET_ACCESS_KEY",
+                "AWS_SESSION_TOKEN",
+                "OPENAI_API_KEY",
+                "CODEX_API_KEY",
+                "CODEX_ACCESS_TOKEN",
+                "GEMINI_API_KEY",
+            )
+        )
+        names = [alias for name in names for alias in env_names_with_triune_prefix(name)]
+        names.append(triune_prefixed_env_name(_AWS_BEARER_TOKEN_BEDROCK_ENV))
+        names.extend(_BEDROCK_EXCLUDED_AUTH)
+        names.extend(
+            name
+            for name in claude_config.bedrock_source_names
+            if name != _AWS_BEARER_TOKEN_BEDROCK_ENV
+        )
+    elif helper:
+        if not isinstance(helper, ClaudeStaticKey):
+            return tuple(names)
+        token = helper.value
+        names.extend(helper.source_names)
+    else:
+        return ()
+    # Never remove unrelated settings such as DO_NOT_TRACK because they
+    # match a local dummy key.
+    names.extend(
+        name
+        for name, value in os.environ.items()
+        if name.endswith(("_KEY", "_TOKEN", "_SECRET")) and value.strip() == token.strip()
+    )
+    return tuple(dict.fromkeys(names))
 
 
 def build_native_claude_terminal_env(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> dict[str, str]:
     """
     Build env overrides for a native Claude Code terminal process.
@@ -1606,7 +1602,7 @@ def build_native_claude_terminal_env(
     cannot see or answer (see
     :data:`_CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY_ENV`).
 
-    :param claude_config: Optional provider/ucode launch config, e.g.
+    :param claude_config: Optional provider launch config, e.g.
         one carrying ``{"ANTHROPIC_BASE_URL": "https://example.com"}``.
         ``None`` means use Claude Code's own native auth.
     :returns: Environment overrides for the terminal process, e.g.
@@ -1622,9 +1618,11 @@ def build_native_claude_terminal_env(
         terminal_env[_CLAUDE_CODE_ENABLE_TOOL_SEARCH_ENV] = "true"
         terminal_env[_CLAUDE_CODE_DISABLE_AGENT_VIEW_ENV] = "1"
         terminal_env[_CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY_ENV] = "1"
-    # A raw credential can override the helper or open Claude's API-key menu.
+    # Conflicting credentials in explicit overrides indicate an invalid launch.
     for name in native_claude_auth_env_unset(claude_config):
         if name in terminal_env:
+            if claude_config is not None and claude_config.uses_bedrock_bearer:
+                raise RuntimeError("Conflicting credentials in the Claude Bedrock environment.")
             raise RuntimeError(
                 "native-claude: apiKeyHelper is configured but the terminal env "
                 f"carries a raw {name}; the credential must reach "
@@ -1695,7 +1693,7 @@ def run_claude_native(
         e.g. ``"claude"``. Kept off the public CLI surface so v0
         always exposes Claude Code, while tests can supply a fake
         executable.
-    :param use_claude_config: When ``True``, skip Databricks/ucode auth
+    :param use_claude_config: When ``True``, skip provider auth
         and let Claude use its own existing ``~/.claude/`` configuration.
     :param auto_open_conversation: When ``True``, open the
         browser conversation URL after the session is prepared.
@@ -1722,11 +1720,7 @@ def run_claude_native(
     sanitized_args = _strip_resume_from_claude_args(claude_args)
     prompt = prompt if prompt and prompt.strip() else None
     startup_profiler.mark("claude args normalized")
-    # Resolve the launch config across all offerings: a configured provider
-    # (configure harnesses), the Databricks ucode profile, or Claude's own
-    # login — so `triune claude` honors the provider selection just like
-    # the in-process claude-sdk harness. ``use_claude_config`` forces the
-    # CLI's own ~/.claude config (skips all of it).
+    # Explicit CLI config bypasses provider resolution.
     startup_profiler.mark("resolving claude config")
     claude_config = None if use_claude_config else resolve_native_claude_config(spec=None)
     startup_profiler.mark(
@@ -1752,7 +1746,7 @@ def run_claude_native(
             )
         else:
             # The daemon-spawned runner launches ``claude`` itself and
-            # derives the ucode config from the provider config, so the
+            # derives the launch config from the provider config, so the
             # remote path takes neither ``command`` nor ``claude_config``.
             _run_with_remote_server(
                 server.rstrip("/"),
@@ -2886,278 +2880,49 @@ def _strip_resume_from_claude_args(args: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _ucode_config_for_profile(
-    profile: str | None,
-    *,
-    refresh_models: bool = True,
-) -> ClaudeNativeUcodeConfig | None:
-    """
-    Resolve native Claude Code launch config from ucode state.
+def _claude_credential_sources(entry: ProviderEntry) -> tuple[str, ...]:
+    """Record both spellings of a declared environment source before expansion."""
+    from triune.onboarding.provider_config import ANTHROPIC_FAMILY
+    from triune.util.env_credentials import _ENV_REF_RE, env_names_with_triune_prefix
 
-    The profile remains the explicit workspace selector. If no
-    profile is selected, or the profile has no matching ucode state,
-    the native wrapper leaves Claude Code's normal provider
-    configuration alone.
-
-    :param profile: Databricks CLI profile name, e.g.
-        ``"<your-profile>"``.
-    :param refresh_models: Query Databricks for the workspace's current Claude
-        model services before building the launch config. Tests and non-launch
-        lookups may disable it to use the cached ucode mapping directly.
-    :returns: Ucode-derived launch config, or ``None`` when no matching
-        ucode state exists.
-    :raises click.ClickException: If the selected workspace has a
-        malformed Claude ucode agent entry.
-    """
-    if not profile:
-        return None
-
-    from triune.onboarding.databricks_config import get_workspace_url_for_profile
-    from triune.onboarding.ucode_state import read_ucode_state
-
-    workspace_url = get_workspace_url_for_profile(profile)
-    if workspace_url is None:
-        return None
-    workspace_state = read_ucode_state(workspace_url)
-    if workspace_state is None:
-        return None
-    agent_state = workspace_state.agent(_UCODE_CLAUDE_AGENT_NAME)
-    if agent_state is None:
-        raise click.ClickException(
-            f"ucode state for profile {profile!r} does not include a Claude agent entry. "
-            f"Run `{cli_invocation()} setup` and add the Databricks workspace again."
-        )
-
-    base_url = agent_state.env.get(_UCODE_CLAUDE_BASE_URL_ENV) or agent_state.base_url
-    if base_url is None:
-        base_url = agent_state.base_urls.get(_UCODE_CLAUDE_AGENT_NAME)
-    if not base_url:
-        raise click.ClickException(
-            f"ucode state for profile {profile!r} is missing Claude base URL "
-            f"({_UCODE_CLAUDE_BASE_URL_ENV} / base_url). "
-            f"Run `{cli_invocation()} setup` and add the Databricks workspace again."
-        )
-    if not agent_state.auth_command:
-        raise click.ClickException(
-            f"ucode state for profile {profile!r} is missing Claude auth_command. "
-            f"Run `{cli_invocation()} setup` and add the Databricks workspace again."
-        )
-
-    refresh_interval_ms = (
-        agent_state.auth_refresh_interval_ms or _DEFAULT_UCODE_AUTH_REFRESH_INTERVAL_MS
-    )
-    claude_models = dict(workspace_state.claude_models)
-    routable_models: tuple[str, ...] = ()
-    if refresh_models:
-        live_models: dict[str, str] | None = None
-        try:
-            from triune.models.databricks_model_discovery import (
-                discover_databricks_claude_catalog,
-            )
-            from triune.runtime.credentials.databricks import (
-                resolve_databricks_workspace,
-            )
-
-            creds = resolve_databricks_workspace(profile)
-            live_catalog = discover_databricks_claude_catalog(creds.host, creds.token)
-            live_models = live_catalog.families
-            routable_models = live_catalog.model_ids
-        except Exception as exc:
-            # Recoverable fallback; frames are debug-only so a TTY-mirrored
-            # host console stays concise.
-            _logger.warning(
-                "native-claude: live Databricks model discovery failed for profile %r; "
-                "using cached ucode models (%s)",
-                profile,
-                exc,
-                exc_info=_logger.isEnabledFor(logging.DEBUG),
-            )
-        if live_models is not None:
-            if not workspace_state.fable_enabled:
-                live_models.pop("fable", None)
-                routable_models = tuple(
-                    model_id for model_id in routable_models if "fable" not in model_id.lower()
-                )
-            if not live_models:
-                raise click.ClickException(
-                    f"Databricks profile {profile!r} exposes no Claude model services. "
-                    "Ask a workspace admin to grant access, or run `ucode configure` "
-                    "after Claude models are enabled."
-                )
-            claude_models = live_models
-
-    env: dict[str, str] = {
-        _UCODE_CLAUDE_BASE_URL_ENV: base_url,
-        _CLAUDE_CODE_API_KEY_HELPER_TTL_ENV: str(refresh_interval_ms),
-        # This path always launches in gateway mode (CLAUDE_CODE_USE_GATEWAY=1),
-        # in which Claude Code negotiates the anthropic-beta set with the gateway
-        # rather than sending every flag blindly — so we do NOT disable
-        # experimental betas here. Disabling them also turns off MCP tool search
-        # (it rides on ``advanced-tool-use``), which reloads every MCP tool
-        # schema eagerly and inflates the context window. The Databricks gateway
-        # now accepts the flags Claude Code sends under CLAUDE_CODE_USE_GATEWAY=1
-        # (advanced-tool-use / prompt-caching-scope / advisor-tool), so the
-        # earlier ``CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`` workaround for
-        # 400 "invalid beta flag" is no longer needed on this path.
-        _CLAUDE_CODE_USE_GATEWAY_ENV: "1",
-        _CLAUDE_CODE_CUSTOM_HEADERS_ENV: with_gateway_attribution_lines(
-            _DATABRICKS_CODING_AGENT_HEADER, CLAUDE_CODE_AGENT, via_ug=True
-        ),
-    }
-    # Pin each Claude Code model-tier alias to the corresponding Databricks
-    # gateway model ID so that the /model picker natively shows gateway model
-    # names.  Without this Claude Code normalises the picked model to a
-    # canonical Anthropic name (e.g. "claude-opus-4-7[1m]") that the
-    # Databricks gateway rejects.
-    for tier, env_var in _UCODE_CLAUDE_TIER_TO_ENV.items():
-        model_id = claude_models.get(tier)
-        if model_id:
-            env[env_var] = model_id
-    custom_model_id = claude_models.get(_UCODE_CLAUDE_CUSTOM_TIER)
-    if custom_model_id:
-        env[_ANTHROPIC_CUSTOM_MODEL_OPTION_ENV] = custom_model_id
-        env[_ANTHROPIC_CUSTOM_MODEL_OPTION_NAME_ENV] = _UCODE_CLAUDE_CUSTOM_TIER_LABEL
-    # Preserve the cached default's family while refreshing its version. If it
-    # is unavailable, use ucode's normal family precedence (Opus, Sonnet,
-    # Haiku, then opt-in Fable) before the legacy hardcoded fallback.
-    configured_default = agent_state.model
-    default_model: str | None = None
-    if configured_default:
-        normalized_default = configured_default.removesuffix("[1m]")
-        default_model = next(
-            (
-                model_id
-                for model_id in claude_models.values()
-                if model_id.removesuffix("[1m]") == normalized_default
-            ),
-            None,
-        )
-        default_parts = re.split(r"[^a-z0-9]+", configured_default.lower())
-        if default_model is None:
-            for tier in _UCODE_CLAUDE_TIER_TO_ENV:
-                if tier in default_parts and tier in claude_models:
-                    default_model = claude_models[tier]
-                    break
-    if default_model is None:
-        default_model = next(
-            (
-                claude_models[tier]
-                for tier in ("opus", "sonnet", "haiku", "fable")
-                if tier in claude_models
-            ),
-            None,
-        )
-    # When ucode caches no model and live discovery was unavailable, default it
-    # so Claude Code doesn't fall back to a host-config Anthropic id the gateway
-    # rejects.
-    return ClaudeNativeUcodeConfig(
-        env=env,
-        api_key_helper=_profile_pinned_auth_command(
-            agent_state.auth_command, workspace_url, profile
-        ),
-        model=default_model
-        or configured_default
-        or model_catalog.resolve_catalog_model("databricks", family="claude").model_id,
-        routable_models=routable_models,
-        # Databricks discovery reports ids that wrap the canonical Claude id.
-        # Keep that translation here; launch consumers treat ids as opaque.
-        model_overrides=served_canonical_overrides(routable_models),
+    raw = entry.families[ANTHROPIC_FAMILY]
+    reference = raw.api_key_ref or raw.api_key or ""
+    if raw.api_key_ref and reference.startswith("env:"):
+        return env_names_with_triune_prefix(reference.removeprefix("env:"))
+    if reference.startswith("keychain:"):
+        return ()
+    return tuple(
+        name
+        for match in _ENV_REF_RE.finditer(reference)
+        for name in env_names_with_triune_prefix(match.group(1) or match.group(2))
     )
 
 
-def _profile_pinned_auth_command(
-    auth_command: str,
-    workspace_url: str,
-    profile: str,
-) -> str:
-    """Pin a Databricks-CLI token helper to the profile the config named.
-
-    ucode writes its own token command into ``~/.ucode/state.json``, and it
-    selects the workspace however ucode was configured — often by host. The
-    server's router client instead authenticates as the ``kind: databricks``
-    provider's named profile. When two ``~/.databrickscfg`` profiles point at
-    one host, those are two different identities: re-authing one leaves the
-    other's token expired, and the pane and the router disagree about whether
-    the workspace is reachable. The named profile is the authority, so the
-    helper is regenerated against it.
-
-    Preference, not exclusion: the named profile may itself hold no usable
-    credential (the config names ``DEFAULT`` while the user authenticated under
-    another profile), so ucode's recorded command stays in the helper as the
-    last resort. Without it the pane 401s on the first turn.
-
-    Only the recognizable ``databricks auth token`` shape is rewritten — an
-    enterprise deployment can configure a wholly different token command, and
-    this has no business guessing at its selector.
-
-    :param auth_command: The token command ucode recorded for this agent.
-    :param workspace_url: The profile's workspace, e.g.
-        ``"https://example.databricks.com"``.
-    :param profile: The ``~/.databrickscfg`` profile the config named.
-    :returns: The command to install as ``apiKeyHelper``.
-    """
-    if "databricks auth token" not in auth_command:
-        return auth_command
-    from triune.inner.databricks_executor import databricks_bearer_token_command
-
-    pinned = databricks_bearer_token_command(workspace_url, profile)
-    if pinned == auth_command:
-        return auth_command
-    _logger.info(
-        "native-claude: pinning the token helper to Databricks profile %r "
-        "(ucode's recorded command selects the workspace its own way)",
-        profile,
-    )
-    return databricks_bearer_token_command(workspace_url, profile, fallback_command=auth_command)
-
-
-def _provider_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcodeConfig | None:
+def _provider_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeConfig:
     """Build native Claude Code launch config from a generic provider.
 
-    The OSS counterpart to :func:`_ucode_config_for_profile`: it takes a
-    resolved ``key`` / ``gateway`` / ``local`` provider serving the
-    ``anthropic`` surface and injects the same knobs the native CLI needs —
-    ``ANTHROPIC_BASE_URL`` plus a token ``apiKeyHelper`` and the default
-    model — so a Claude Code terminal launched by ``triune`` routes
-    through the configured provider exactly like the in-process claude-sdk
-    harness does (:func:`triune.runtime.workflow.configure_agent_harness_with_provider`).
+    Explicit credentials stay paired with the configured Anthropic endpoint.
 
     :param entry: A resolved provider entry. Only ``key`` / ``gateway`` /
         ``local`` kinds serving the ``anthropic`` family produce a config.
-    :returns: The launch config, or ``None`` when the provider does not
-        serve the anthropic surface or carries no usable credential (the
-        caller then falls back to the CLI's own login).
+    :returns: The launch config for the selected provider.
     """
     from triune.onboarding.provider_config import ANTHROPIC_FAMILY
+    from triune.runtime.workflow import _provider_auth_command
 
     family = entry.family(ANTHROPIC_FAMILY)
     if family is None:
-        _logger.warning(
-            "native-claude: provider %r is the Claude default but does not serve the "
-            "anthropic surface — falling back to Claude Code's own login.",
-            entry.name,
-        )
-        return None
-    # Token delivery mirrors the claude-sdk executor: a dynamic auth_command
-    # is used verbatim; a static key becomes a ``printf`` apiKeyHelper (the
-    # runner env allowlist excludes ANTHROPIC_API_KEY, so the key must reach
-    # Claude Code via the helper, not the environment).
-    if family.auth_command:
-        api_key_helper = family.auth_command
-    elif family.api_key:
-        api_key_helper = f"printf %s {shlex.quote(family.api_key)}"
+        raise ValueError(f"Provider {entry.name!r} has no Anthropic endpoint.")
+    api_key_helper: ClaudeStaticKey | str
+    if family.api_key is not None and family.auth_command is None:
+        api_key_helper = ClaudeStaticKey(family.api_key, _claude_credential_sources(entry))
     else:
-        _logger.warning(
-            "native-claude: provider %r is the Claude default but has no usable "
-            "credential — falling back to Claude Code's own login.",
-            entry.name,
-        )
-        return None
+        api_key_helper = _provider_auth_command(family)
     log_info_once(
         _logger,
         "native-claude routing: provider %r (base_url=%s, model=%s)",
         entry.name,
-        family.base_url,
+        _endpoint_origin(family.base_url),
         family.default_model,
     )
     # Pin the alias vocabulary to the entry's declared models, so ``/model``
@@ -3177,19 +2942,14 @@ def _provider_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcod
         default_env_var = ALIAS_MODEL_ENV_VARS.get(base_alias)
         if default_env_var:
             pin_env.setdefault(default_env_var, family.default_model)
-    attribution_env: dict[str, str] = {}
-    if is_databricks_ai_gateway_url(family.base_url):
-        # Keep any headers the user already sends; the config env replaces theirs.
-        attribution_env[_CLAUDE_CODE_CUSTOM_HEADERS_ENV] = with_gateway_attribution_lines(
-            os.environ.get(_CLAUDE_CODE_CUSTOM_HEADERS_ENV),
-            CLAUDE_CODE_AGENT,
-            via_ug=is_ug_route(family.base_url),
-        )
-    return ClaudeNativeUcodeConfig(
+    for model_id in pin_env.values():
+        validate_model_route(model_id)
+    if family.default_model:
+        validate_model_route(family.default_model)
+    return ClaudeNativeConfig(
         env={
-            _UCODE_CLAUDE_BASE_URL_ENV: family.base_url,
+            _ANTHROPIC_BASE_URL_ENV: family.base_url,
             **pin_env,
-            **attribution_env,
             # Disable beta flags gateways reject (400 "invalid beta flag");
             # skip when CLAUDE_CODE_USE_GATEWAY=1 to keep tool search enabled.
             **(
@@ -3212,7 +2972,7 @@ def _provider_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcod
     )
 
 
-def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcodeConfig | None:
+def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeConfig:
     """Build native Claude Code launch config for Bedrock-style gateways.
 
     AWS Bedrock and Bedrock-compatible gateways (like corporate AI gateways)
@@ -3236,19 +2996,13 @@ def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcode
     credential for long runs.
 
     :param entry: A resolved provider entry with ``kind="bedrock"``.
-    :returns: The launch config, or ``None`` when the provider does not serve
-        the anthropic surface or carries no usable credential.
+    :returns: The launch config for the selected provider.
     """
     from triune.onboarding.provider_config import ANTHROPIC_FAMILY
 
     family = entry.family(ANTHROPIC_FAMILY)
     if family is None:
-        _logger.warning(
-            "native-claude: bedrock provider %r does not serve the anthropic surface "
-            "— falling back to Claude Code's own login.",
-            entry.name,
-        )
-        return None
+        raise ValueError(f"Provider {entry.name!r} has no Anthropic endpoint.")
     # A family carries exactly one of api_key / api_key_ref / auth_command;
     # api_key_ref is collapsed into api_key at resolution, but auth_command is
     # left for the consumer. Bedrock mode reads the token from the env and
@@ -3259,32 +3013,22 @@ def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcode
         try:
             result = subprocess.run(
                 ["/bin/sh", "-c", family.auth_command],
+                env={k: v for k, v in os.environ.items() if k not in _BEDROCK_EXCLUDED_AUTH},
                 capture_output=True,
                 text=True,
                 timeout=_BEDROCK_AUTH_COMMAND_TIMEOUT_S,
                 check=True,
             )
-        except (OSError, subprocess.SubprocessError) as exc:
-            # CalledProcessError / TimeoutExpired carry captured stderr; surface
-            # it so a misconfigured auth_command is diagnosable. stdout (which
-            # would hold the minted token) is deliberately never logged.
-            stderr = getattr(exc, "stderr", None)
-            _logger.warning(
-                "native-claude: bedrock provider %r auth_command failed (%s)%s "
-                "— falling back to Claude Code's own login.",
-                entry.name,
-                exc,
-                f"\nstderr: {stderr.strip()}" if stderr else "",
-            )
-            return None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            # Neither the command nor its output is safe to expose.
+            raise ValueError(
+                f"Bedrock provider {entry.name!r} credential command failed."
+            ) from None
         token = result.stdout.strip()
-    if not token:
-        _logger.warning(
-            "native-claude: bedrock provider %r has no usable credential "
-            "— falling back to Claude Code's own login.",
-            entry.name,
-        )
-        return None
+    if not token or not token.strip() or any(char in token for char in "\x00\r\n"):
+        raise ValueError(f"Bedrock provider {entry.name!r} has no usable credential.")
+    if family.default_model:
+        validate_model_route(family.default_model)
     if family.default_model is None:
         _logger.warning(
             "native-claude: bedrock provider %r sets no models.default — Claude Code "
@@ -3296,10 +3040,10 @@ def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcode
         _logger,
         "native-claude routing: bedrock provider %r (base_url=%s, model=%s)",
         entry.name,
-        family.base_url,
+        _endpoint_origin(family.base_url),
         family.default_model,
     )
-    return ClaudeNativeUcodeConfig(
+    return ClaudeNativeConfig(
         env={
             _ANTHROPIC_BEDROCK_BASE_URL_ENV: family.base_url,
             _AWS_BEARER_TOKEN_BEDROCK_ENV: token,
@@ -3313,244 +3057,48 @@ def _bedrock_config_for_native_claude(entry: ProviderEntry) -> ClaudeNativeUcode
             ),
         },
         # No apiKeyHelper: Bedrock mode authenticates from the env token above.
+        bedrock_source_names=_claude_credential_sources(entry),
         model=family.default_model,
     )
 
 
-def _native_claude_config_from_entry(
-    entry: ProviderEntry,
-    *,
-    refresh_models: bool = True,
-) -> ClaudeNativeUcodeConfig | None:
-    """Map a resolved provider entry to a native Claude launch config.
-
-    - ``key`` / ``gateway`` / ``local`` → provider gateway config
-      (:func:`_provider_config_for_native_claude`).
-    - ``bedrock`` → Bedrock-style gateway config
-      (:func:`_bedrock_config_for_native_claude`).
-    - ``databricks`` → the existing ucode path keyed on the provider profile.
-    - ``subscription`` → ``None`` (use the ``claude`` CLI's own login, e.g. a
-      Claude Enterprise seat) — intentional, not a fallback to ucode.
-
-    :param entry: The resolved provider entry.
-    :param refresh_models: Forwarded to the ucode path's model discovery; pass
-        ``False`` for a network-free lookup.
-    :returns: The launch config, or ``None`` to use Claude's own login.
-    """
+def _native_claude_config_from_entry(entry: ProviderEntry) -> ClaudeNativeConfig | None:
+    """Only a Claude subscription delegates authentication to the CLI."""
     from triune.onboarding.provider_config import (
         BEDROCK_KIND,
-        DATABRICKS_KIND,
         GATEWAY_KIND,
         KEY_KIND,
         LOCAL_KIND,
+        SUBSCRIPTION_KIND,
     )
 
     if entry.kind in (KEY_KIND, GATEWAY_KIND, LOCAL_KIND):
         return _provider_config_for_native_claude(entry)
     if entry.kind == BEDROCK_KIND:
         return _bedrock_config_for_native_claude(entry)
-    if entry.kind == DATABRICKS_KIND:
-        log_info_once(_logger, "native-claude routing: Databricks ucode profile %r", entry.profile)
-        return _ucode_config_for_profile(entry.profile, refresh_models=refresh_models)
-    log_info_once(
-        _logger, "native-claude routing: Claude CLI login (subscription provider %r)", entry.name
-    )
-    return None
-
-
-# Refresh cadence for the broker-backed apiKeyHelper on the managed connect
-# path. The broker vends a ~1h OAuth access token; re-mint well before expiry so
-# a long session never presents an expired bearer to the gateway.
-_BROKER_APIKEY_HELPER_TTL_MS = 900_000
-
-
-# A managed connect deployment can pin the gateway serving-endpoint model (e.g.
-# ``databricks-claude-sonnet-4-6``) so sessions default to a model the workspace
-# actually serves, rather than the bundled catalog default (which may name a
-# family the workspace has not deployed). Mirrors the opencode gateway env var.
-# Discovering the served model from the gateway is a follow-up cleanup.
-_DATABRICKS_GATEWAY_MODEL_ENV = "TRIUNE_DATABRICKS_GATEWAY_MODEL"
-
-
-# Routing/model env keys the connect-broker path accepts from the *writable* ucode
-# ``state.json``. An explicit allowlist (mirroring the discipline of
-# ``_ucode_config_for_profile``), not a prefix match: it must exclude credential
-# keys — ``ANTHROPIC_API_KEY`` (raw key + the broker apiKeyHelper hard-fails
-# ``build_native_claude_terminal_env``) and ``ANTHROPIC_AUTH_TOKEN`` (would
-# override the helper) — and arbitrary process env.
-_CONNECT_BROKER_UCODE_ENV_ALLOWLIST = frozenset(
-    {
-        _UCODE_CLAUDE_BASE_URL_ENV,
-        _CLAUDE_CODE_USE_GATEWAY_ENV,
-        _CLAUDE_CODE_CUSTOM_HEADERS_ENV,
-        _ANTHROPIC_MODEL_ENV,
-        _ANTHROPIC_DEFAULT_FABLE_MODEL_ENV,
-        _ANTHROPIC_DEFAULT_OPUS_MODEL_ENV,
-        _ANTHROPIC_DEFAULT_SONNET_MODEL_ENV,
-        _ANTHROPIC_DEFAULT_HAIKU_MODEL_ENV,
-        _ANTHROPIC_CUSTOM_MODEL_OPTION_ENV,
-        _ANTHROPIC_CUSTOM_MODEL_OPTION_NAME_ENV,
-    }
-)
-
-
-def _connect_broker_default_model() -> str:
-    """The model a managed connect session pins: the deployment override if set,
-    else the bundled Databricks Claude catalog default."""
-    pinned = os.environ.get(_DATABRICKS_GATEWAY_MODEL_ENV, "").strip()
-    if pinned:
-        return pinned
-    return model_catalog.resolve_catalog_model("databricks", family="claude").model_id
-
-
-def _connect_broker_claude_config() -> ClaudeNativeUcodeConfig | None:
-    """Gateway config for a managed host connected via the credential broker.
-
-    When the owner links Databricks through the connect flow, ``triune host``
-    writes a host-only ``[triune]`` ``~/.databrickscfg`` profile (workspace
-    host, no token), a broker sidecar, and exports ``DATABRICKS_CONFIG_PROFILE``
-    — but configures no ucode / spec / global-auth provider. Without this,
-    :func:`resolve_native_claude_config` finds nothing and native Claude Code
-    falls back to its own login, never reaching the owner's workspace gateway.
-
-    Bridge it: derive the gateway base URL from the profile's workspace host and
-    mint the bearer on demand from the broker
-    (:func:`triune.host.databricks_credential.broker_token_command`, which
-    re-fetches the server-refreshed token each call), so Claude Code auto-connects
-    to Databricks model serving as the owner and refreshes per the helper TTL.
-    Returns ``None`` off the managed connect path (profile is not the host connect
-    profile, or no broker sidecar is present).
-    """
-    from triune.host.databricks_credential import (
-        HOST_DATABRICKS_PROFILE,
-        broker_token_command,
-        https_url_on_workspace_host,
-    )
-    from triune.inner.databricks_executor import _read_databrickscfg_host
-
-    # Gate on the on-disk [triune] profile + broker sidecar, NOT on the
-    # ``DATABRICKS_CONFIG_PROFILE`` env var: that var is deliberately stripped
-    # from the runner/terminal process (a set profile makes MCP WorkspaceClients
-    # prefer its cached OAuth over their own token), so keying off it misses the
-    # very process that builds the Claude terminal. The host-only profile +
-    # sidecar that ``configure_host_databricks`` writes are the reliable
-    # managed-connect signal and survive that strip. The host-only profile holds
-    # no token, so it can't reintroduce the MCP collision the strip prevents.
-    workspace_host = _read_databrickscfg_host(HOST_DATABRICKS_PROFILE)
-    if not workspace_host:
+    if entry.kind == SUBSCRIPTION_KIND and entry.cli == "claude":
         return None
-    api_key_helper = broker_token_command(workspace_host)
-    if not api_key_helper:
-        return None  # no broker sidecar → not a managed connect host
-    workspace_host = workspace_host.rstrip("/")
-
-    # Prefer the gateway config ucode generated at host boot (see
-    # ``triune.onboarding.ucode_setup.configure_ucode_for_sandbox``): ucode owns
-    # the base URL/route, coding-agent headers, and the discovered served model.
-    # We still mint the bearer through our own broker ``apiKeyHelper`` and launch
-    # Claude Code ourselves (bridge intact), so this consumes ucode's config
-    # without ucode launching or authenticating the binary. Fall back to a
-    # hand-built config when ucode wrote nothing usable (configure still running,
-    # skipped, or absent).
-    env = {
-        _UCODE_CLAUDE_BASE_URL_ENV: f"{workspace_host}/ai-gateway/anthropic",
-        _CLAUDE_CODE_USE_GATEWAY_ENV: "1",
-        _CLAUDE_CODE_CUSTOM_HEADERS_ENV: _DATABRICKS_CODING_AGENT_HEADER,
-    }
-    model = _connect_broker_default_model()
-    adopted_ug_route = False
-
-    from triune.onboarding.ucode_state import read_ucode_state
-
-    workspace_state = read_ucode_state(workspace_host)
-    agent_state = workspace_state.agent(_UCODE_CLAUDE_AGENT_NAME) if workspace_state else None
-    if agent_state is not None:
-        ucode_base_url = agent_state.env.get(_UCODE_CLAUDE_BASE_URL_ENV) or agent_state.base_url
-        # Security: state.json is writable, and the broker bearer (apiKeyHelper)
-        # is presented to whatever ANTHROPIC_BASE_URL resolves to. Only adopt
-        # ucode's env/model when its base URL is HTTPS on the connected workspace
-        # host (mirrors the opencode guard); otherwise keep the profile-derived
-        # route rather than forwarding the bearer to an unverified origin.
-        if ucode_base_url and https_url_on_workspace_host(ucode_base_url, workspace_host):
-            # Adopt only the explicit routing/model keys from the writable
-            # state.json — never credential keys or arbitrary process env — then
-            # re-pin the base URL to the guarded value.
-            allowed = {
-                k: v
-                for k, v in agent_state.env.items()
-                if k in _CONNECT_BROKER_UCODE_ENV_ALLOWLIST
-            }
-            env = {**env, **allowed, _UCODE_CLAUDE_BASE_URL_ENV: ucode_base_url}
-            adopted_ug_route = True
-            # The served model is adopted only alongside a trusted (guarded) base
-            # URL; a model with no/off-host URL falls back to the catalog default
-            # rather than trusting a half-validated state entry.
-            if agent_state.model:
-                model = agent_state.model
-        elif ucode_base_url:
-            _logger.warning(
-                "native-claude connect: ignoring ucode state base URL (not HTTPS on the "
-                "connected workspace host) — using the profile-derived gateway route.",
-            )
-
-    env[_CLAUDE_CODE_CUSTOM_HEADERS_ENV] = with_gateway_attribution_lines(
-        env.get(_CLAUDE_CODE_CUSTOM_HEADERS_ENV),
-        CLAUDE_CODE_AGENT,
-        via_ug=adopted_ug_route,
-    )
-    env[_CLAUDE_CODE_API_KEY_HELPER_TTL_ENV] = str(_BROKER_APIKEY_HELPER_TTL_MS)
-    return ClaudeNativeUcodeConfig(env=env, api_key_helper=api_key_helper, model=model)
+    raise ValueError(f"Configured provider {entry.name!r} cannot route Claude Code.")
 
 
 def resolve_native_claude_config(
     *,
     spec: AgentSpec | None,
-    refresh_models: bool = True,
-) -> ClaudeNativeUcodeConfig | None:
-    """Resolve the native Claude Code launch config across all offerings.
-
-    The single entry point both native-claude launch paths use (the CLI
-    ``triune claude`` and the runner's host-spawned auto-create), so the
-    native harness honors ``triune setup`` exactly like the in-process
-    claude-sdk harness. Precedence mirrors
-    :func:`triune.runtime.workflow._resolve_provider_for_build`:
-
-    1. when a *spec* is given, its resolved provider (spec ``executor.auth``
-       → explicit per-family default → global ``auth:`` → ``databricks-*``
-       model → ambient detection), falling back to the spec's own
-       ``executor.profile`` (ucode) when it routed to legacy databricks;
-    2. when spec-less (``triune claude``): an explicit per-family default
-       → global ``auth:`` (→ ucode, or ``None`` when Claude Code managed
-       gateway settings own routing) → ambient detection. A spec that pins no
-       auth/profile also takes the global ``auth:`` step after step 1;
-    3. otherwise ``None`` (Claude's own login).
-
-    Credentials are controlled exclusively by the spec or by
-    ``triune setup`` provider config — there is no CLI/env profile
-    override.
-
-    :param spec: The agent spec, or ``None`` for the bare ``triune
-        claude`` launch.
-    :param refresh_models: Query Databricks for the workspace's current Claude
-        model services while resolving the ucode config. Capability checks that
-        only need the routing shape pass ``False`` to stay network-free.
-    :returns: The launch config, or ``None`` to use Claude's own login.
-    """
-    from triune.host.databricks_credential import api_key_auth_precludes_broker
+) -> ClaudeNativeConfig | None:
+    """Resolve bindings, explicit credentials and CLI login for both native launch paths."""
     from triune.inference_config import (
         binding_for_harness,
         load_runtime_inference_config,
         resolve_bound_model,
         resolve_bound_provider,
     )
-    from triune.onboarding.ambient import claude_managed_gateway_routes
     from triune.onboarding.detected import effective_config_with_detected
     from triune.onboarding.provider_config import (
         default_provider_for_harness,
         load_config,
     )
     from triune.runtime.workflow import _load_global_auth, _resolve_provider_for_build
-    from triune.spec.types import DatabricksAuth
+    from triune.spec.types import ApiKeyAuth
 
     inference_config = load_runtime_inference_config(load_config())
     binding = binding_for_harness(inference_config, "claude-native")
@@ -3559,94 +3107,48 @@ def resolve_native_claude_config(
             inference_config, "claude-native", spec.executor.auth if spec is not None else None
         )
         assert bound is not None
-        resolve_bound_model(
+        selected = resolve_bound_model(
             inference_config, "claude-native", spec.executor.model if spec is not None else None
         )
-        resolved = _native_claude_config_from_entry(bound, refresh_models=refresh_models)
+        if selected:
+            validate_model_route(selected)
+        resolved = _native_claude_config_from_entry(bound)
         if resolved is None:
             raise ValueError(f"Configured provider {bound.name!r} cannot route Claude Code.")
-        if binding.model_allowlist is not None:
-            resolved = replace(resolved, routable_models=binding.model_allowlist)
-        return resolved
+        return replace(
+            resolved,
+            model=selected,
+            routable_models=binding.model_allowlist or resolved.routable_models,
+        )
 
-    # 1. Spec-driven: reuse the harness routing precedence verbatim. A
-    #    non-None entry decides the config (including a deliberate None for a
-    #    subscription); a None entry means the spec routed to databricks /
-    #    global auth → fall back to the spec's own ucode profile.
     if spec is not None:
         entry = _resolve_provider_for_build(
             spec, harness_type="claude-sdk", actual_harness="claude-native"
         )
-        if entry is not None:
-            return _native_claude_config_from_entry(entry, refresh_models=refresh_models)
-        ucode_config = _ucode_config_for_profile(
-            spec.executor.profile, refresh_models=refresh_models
-        )
-        if ucode_config is not None:
-            return ucode_config
-        if spec.executor.auth is None and not (
-            spec.executor.profile or spec.executor.config.get("profile")
-        ):
-            # A spec that pins no route must match the spec-less New Chat
-            # preview (step 2), which also routes a global databricks ``auth:``.
-            global_auth = _load_global_auth()
-            if isinstance(global_auth, DatabricksAuth):
-                if claude_managed_gateway_routes(_managed_settings_paths()):
-                    return None
-                ucode_config = _ucode_config_for_profile(
-                    global_auth.profile, refresh_models=refresh_models
-                )
-                if ucode_config is not None:
-                    return ucode_config
-        # The spec named no provider and no usable ucode profile — fall through to
-        # the managed-connect-host broker fallback (step 4) rather than giving up.
+        auth = spec.executor.auth
     else:
-        # 2. Spec-less (triune claude): explicit default wins first.
-        explicit = load_config()
-        entry = default_provider_for_harness(explicit, "claude-sdk")
-        if entry is not None:
-            return _native_claude_config_from_entry(entry, refresh_models=refresh_models)
-        # A global databricks auth block → ucode.
-        global_auth = _load_global_auth()
-        if isinstance(global_auth, DatabricksAuth):
-            if claude_managed_gateway_routes(_managed_settings_paths()):
-                # Claude Code's managed settings override any env we pass, so a
-                # ucode route would only mislabel where inference goes.
-                return None
-            return _ucode_config_for_profile(global_auth.profile, refresh_models=refresh_models)
-        if global_auth is not None:
-            # A global api_key auth: let Claude's own login handle it (parity
-            # with the subscription path); the in-process harness would inject
-            # it, but the native CLI uses its configured account.
-            return None
-        # 3. Ambient detection (first run without configure).
+        entry = default_provider_for_harness(inference_config, "claude-sdk")
+        auth = None
+    if entry is not None:
+        return _native_claude_config_from_entry(entry)
+    if auth is None:
+        auth = _load_global_auth()
+    if auth is not None:
+        if not isinstance(auth, ApiKeyAuth) or not auth.api_key.strip():
+            raise ValueError("Claude Code requires a usable API key.")
+        base_url = auth.base_url if auth.base_url is not None else "https://api.anthropic.com"
+        if not base_url.strip():
+            raise ValueError("Claude Code requires a nonempty endpoint.")
+        return ClaudeNativeConfig(
+            env={_ANTHROPIC_BASE_URL_ENV: base_url},
+            api_key_helper=ClaudeStaticKey(auth.api_key),
+        )
+    if spec is None:
         entry = default_provider_for_harness(
-            effective_config_with_detected(explicit), "claude-sdk"
+            effective_config_with_detected(inference_config), "claude-sdk"
         )
         if entry is not None:
-            return _native_claude_config_from_entry(entry, refresh_models=refresh_models)
-    # 4. Managed connect host: no provider config, but the host linked Databricks
-    #    via the connect flow (host-only [triune] profile + broker sidecar).
-    #    Route Claude Code through the owner's gateway, minting via the broker —
-    #    unless an explicit API key (spec-level or global) is configured, which
-    #    Claude's own login threads and must not be silently rerouted (the
-    #    spec-less branch returns None above for the same reason; this covers the
-    #    spec branch, where _resolve_provider_for_build also returns None for it).
-    if not api_key_auth_precludes_broker(spec):
-        broker_config = _connect_broker_claude_config()
-        if broker_config is not None:
-            log_info_once(
-                _logger,
-                "native-claude routing: managed connect host — Databricks Unity Gateway via the "
-                "credential broker (host-only [triune] profile + broker sidecar).",
-            )
-            return broker_config
-    log_info_once(
-        _logger,
-        "native-claude routing: Claude CLI login (no provider configured for the Claude "
-        "harness, no Databricks profile). Run `triune setup` to route "
-        "through a provider.",
-    )
+            return _native_claude_config_from_entry(entry)
     return None
 
 
@@ -3739,7 +3241,7 @@ def _run_with_local_server(
     resume_picker: bool,
     claude_args: tuple[str, ...],
     command: str,
-    claude_config: ClaudeNativeUcodeConfig | None = None,
+    claude_config: ClaudeNativeConfig | None = None,
     auto_open_conversation: bool = False,
     startup_profiler: StartupProfiler | None = None,
 ) -> None:
@@ -3751,7 +3253,7 @@ def _run_with_local_server(
     :param resume_picker: When ``True`` and ``session_id is None``, run the picker.
     :param claude_args: Claude CLI args.
     :param command: Executable to run in the terminal resource.
-    :param claude_config: Optional ucode-derived Claude Code config.
+    :param claude_config: Optional provider Claude Code config.
     :param auto_open_conversation: When ``True``, open the
         browser conversation URL after the session is prepared.
     :param startup_profiler: Optional startup profiler for timing
@@ -4077,9 +3579,9 @@ async def _attach_with_transcript_forwarder(
     :param recover: Optional async callback invoked between attach
         attempts. ``None`` disables reconnect (local-server flow).
     :param auth: Optional httpx Auth that mints a fresh bearer token
-        per request, e.g. ``_server_auth(profile)``. Forwarded to the
+        per request, e.g. ``_server_auth(server_url, session_id=None)``. Forwarded to the
         transcript forwarder's HTTP client so Triune posts continue to
-        authenticate after Databricks OAuth token expiry (~1h).
+        authenticate after token expiry.
     :param run_transcript_forwarder: Whether this attach process owns
         Claude transcript forwarding. ``False`` for daemon/runner-owned
         launches, where the runner already started the forwarder for
@@ -4515,7 +4017,7 @@ async def _close_claude_terminal(
 # the server to launch a runner on this host, wait for it to come
 # online, then wait for the runner to auto-create the Claude terminal
 # (``_auto_create_claude_terminal`` in ``runner/app.py``, which also
-# applies the ucode gateway auth from the runner's profile) before
+# applies the selected provider configuration) before
 # attaching. See designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
 
 
@@ -4692,7 +4194,7 @@ async def _prepare_claude_terminal_via_daemon(
     runner and POSTs the terminal itself), this persists the launch args
     on the session and lets the daemon-spawned runner bring the terminal
     up — applying those args, the persisted model, cold resume, and the
-    ucode gateway auth, all runner-side. The session is created *without*
+    configured authentication, all runner-side. The session is created *without*
     a bridge-id label so the bridge dir keys by session id, matching the
     runner's auto-create convention. See
     designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
@@ -4929,20 +4431,20 @@ def _run_with_remote_server(
     the runner launch through it (HOST_BY_DEFAULT): the daemon — not
     this CLI — spawns the runner, which brings the Claude terminal up
     itself (applying the persisted launch args, model, cold resume, and
-    the ucode gateway auth from the provider config). The CLI
+    the configured authentication from the provider config). The CLI
     creates/resolves the session, persists the pass-through args, waits
     for the daemon-spawned runner + its auto-created terminal, and
     attaches (directly to the runner's tmux when it is local, else over
     the WebSocket terminal bridge). See designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
 
     :param base_url: Remote Triune server base URL without a trailing
-        slash, e.g. ``"https://example.databricks.com"``.
+        slash, e.g. ``"https://triune.example.test"``.
     :param spec_path: Generated Claude wrapper agent spec.
     :param session_id: Optional existing session id.
     :param resume_picker: When ``True`` and ``session_id is None``, run the picker.
     :param claude_args: Claude CLI args, persisted on the session as
         ``terminal_launch_args`` for the runner to apply. (The runner
-        launches ``claude`` itself and derives the ucode config from the
+        launches ``claude`` itself and derives the launch config from the
         provider config, so this path takes neither a ``command`` nor a
         ``claude_config``.)
     :param prompt: Optional message to submit once after preparation,
@@ -4955,7 +4457,9 @@ def _run_with_remote_server(
     """
     from triune.chat import _bundle_agent, _remote_headers, _server_auth
     from triune.host.identity import load_or_create_host_identity
+    from triune.util.server_url import ServerUrl
 
+    base_url = ServerUrl(api_base=base_url).api_base
     startup_profiler = startup_profiler or StartupProfiler(name="triune claude", enabled=False)
     # This machine's host id keys the WebSocket attach handshake (and its
     # reconnects) to the replica holding the runner's tunnel. A browser WS can't
@@ -4968,8 +4472,7 @@ def _run_with_remote_server(
     # ``headers`` carries the bearer for the WebSocket attach handshake
     # (refreshed in place by ``_recover``). For HTTP requests we additionally
     # supply an ``httpx.Auth`` that mints a fresh token per request, so the
-    # long-lived transcript-forwarder client survives the ~1h Databricks
-    # OAuth token TTL.
+    # long-lived transcript-forwarder client survives token expiry.
     startup_profiler.mark("remote auth resolving")
     forwarder_auth = _server_auth(server_url=base_url, session_id=None)
     startup_profiler.mark("remote auth resolved")
@@ -5081,7 +4584,7 @@ def _run_with_remote_server(
 
             The daemon owns the runner lifecycle now, so — unlike the
             old CLI-spawned path — recovery does not restart a runner. It
-            only re-resolves the Databricks bearer and mutates the shared
+            only re-resolves the Triune bearer and mutates the shared
             *headers* dict in place so a reconnect after a server bounce
             or token expiry handshakes with a fresh token. If the
             daemon-spawned runner died, the server relaunches it on the
@@ -5156,7 +4659,7 @@ async def _prepare_claude_terminal(
     session_bundle: bytes | None,
     claude_args: tuple[str, ...],
     command: str,
-    claude_config: ClaudeNativeUcodeConfig | None = None,
+    claude_config: ClaudeNativeConfig | None = None,
     startup_profiler: StartupProfiler | None = None,
     startup_progress: RunnerStartupProgress | None = None,
     append_system_prompt: str | None = None,
@@ -5172,7 +4675,7 @@ async def _prepare_claude_terminal(
         Required when *session_id* is ``None``.
     :param claude_args: Claude CLI args.
     :param command: Executable to run in the terminal resource.
-    :param claude_config: Optional ucode-derived Claude Code config.
+    :param claude_config: Optional provider Claude Code config.
     :param startup_profiler: Optional startup profiler for timing
         marks. ``None`` disables output.
     :param startup_progress: Optional user-visible progress renderer,
@@ -6621,7 +6124,7 @@ async def _launch_claude_terminal(
     *,
     command: str,
     bridge_dir: Path,
-    claude_config: ClaudeNativeUcodeConfig | None = None,
+    claude_config: ClaudeNativeConfig | None = None,
     append_system_prompt: str | None = None,
     allowed_tools: tuple[str, ...] = (),
 ) -> str:
@@ -6638,7 +6141,7 @@ async def _launch_claude_terminal(
     :param command: Executable to run in the terminal resource.
     :param bridge_dir: Bridge directory shared with Claude's MCP
         MCP server and the web-chat harness.
-    :param claude_config: Optional ucode-derived Claude Code config.
+    :param claude_config: Optional provider Claude Code config.
     :param append_system_prompt: Optional raw ``AgentSpec.instructions``
         (author-supplied, not framework-composed) for this fresh native
         session.
@@ -6665,6 +6168,9 @@ async def _launch_claude_terminal(
             timeout=30.0,
         )
         if resp.status_code >= 400:
+            if claude_config is not None and claude_config.uses_bedrock_bearer:
+                # Validation errors can echo the request environment, even partially.
+                raise click.ClickException(f"Claude terminal launch failed ({resp.status_code}).")
             raise click.ClickException(
                 f"Claude terminal launch failed ({resp.status_code}): {error_text(resp)}"
             )
@@ -6678,14 +6184,22 @@ async def _launch_claude_terminal(
     except (Exception, asyncio.CancelledError) as launch_error:
         from triune.harnesses.claude_native.diagnostics import ClaudeDebugLogFollower
 
+        sensitive = claude_config is not None and claude_config.launch_error_contains_credential(
+            launch_error
+        )
         if not isinstance(launch_error, asyncio.CancelledError):
-            _logger.exception(
+            _logger.error(
                 "Claude terminal launch failed: session=%s",
                 session_id,
+                exc_info=not sensitive,
                 extra={"session_id": session_id},
             )
         with contextlib.suppress(Exception):
             await asyncio.to_thread(ClaudeDebugLogFollower(bridge_dir).close, session_id)
+        if sensitive:
+            if isinstance(launch_error, asyncio.CancelledError):
+                raise asyncio.CancelledError() from None
+            raise click.ClickException("Claude terminal launch failed.") from None
         raise
 
 
@@ -6802,7 +6316,7 @@ def _claude_terminal_request(
     session_id: str | None = None,
     ap_server_url: str | None = None,
     ap_auth_headers: dict[str, str] | None = None,
-    claude_config: ClaudeNativeUcodeConfig | None = None,
+    claude_config: ClaudeNativeConfig | None = None,
     append_system_prompt: str | None = None,
     allowed_tools: tuple[str, ...] = (),
 ) -> _JsonObject:
@@ -6819,7 +6333,7 @@ def _claude_terminal_request(
         live Triune server.
     :param ap_auth_headers: Auth headers for the
         ``PermissionRequest`` command hook.
-    :param claude_config: Optional ucode-derived Claude Code config.
+    :param claude_config: Optional provider Claude Code config.
     :param append_system_prompt: Optional raw ``AgentSpec.instructions``
         (author-supplied, not framework-composed) to append to Claude
         Code's system prompt.
@@ -6839,13 +6353,12 @@ def _claude_terminal_request(
         ap_server_url=ap_server_url,
         ap_auth_headers=ap_auth_headers,
         api_key_helper=claude_config.api_key_helper if claude_config is not None else None,
+        bedrock=claude_config is not None and claude_config.uses_bedrock_bearer,
         model_overrides=claude_config.model_overrides if claude_config is not None else None,
         append_system_prompt=append_system_prompt,
         allowed_tools=allowed_tools,
     )
-    # Let a registered launcher plugin (e.g. Databricks' isaac) rewrite the
-    # command/args to wrap the same fully-augmented Claude launch. Identity by
-    # default. See triune.claude_launcher.
+    # Apply the configured launcher after augmenting the Claude arguments.
     command, args = resolve_claude_launch(command, args)
     spec: _JsonObject = {
         "command": command,
@@ -6873,7 +6386,7 @@ def _claude_terminal_request(
     if claude_config is not None:
         # The runner's terminal layer inherits the parent process env.
         # Remove provider/session variables that can override the
-        # ucode apiKeyHelper or make Claude think it is nested.
+        # configured apiKeyHelper or make Claude think it is nested.
         unset_env_vars = [
             *native_claude_auth_env_unset(claude_config),
             _CLAUDE_CODE_NESTED_SESSION_ENV,
@@ -6896,12 +6409,12 @@ def _merge_default_model_arg(
     model: str | None,
 ) -> tuple[str, ...]:
     """
-    Add a ucode model default unless the user already selected one.
+    Add a provider model default unless the user already selected one.
 
     :param claude_args: User-provided Claude Code args, e.g.
         ``("--model", "sonnet")``.
-    :param model: Ucode model id, e.g.
-        ``"databricks-claude-opus-4-7"``.
+    :param model: Provider model id, e.g.
+        ``"claude-opus-4-7"``.
     :returns: Args with ``--model <model>`` appended when appropriate.
     """
     if not model:
@@ -7028,57 +6541,33 @@ async def _close_ws_when_terminal_gone(
         return
 
 
+class _TerminalConnect(connect):
+    """Keep the CLI bearer on the server and mount chosen for this terminal."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
 def _websocket_connect(
     attach_url: str,
     *,
     headers: dict[str, str],
 ) -> contextlib.AbstractAsyncContextManager[_WebSocketClient]:
-    """
-    Return a websockets connection context manager.
-
-    The ``websockets`` package renamed the handshake header argument
-    across releases. This compatibility wrapper keeps attach working
-    across both supported versions.
-
-    :param attach_url: Fully-qualified ``ws://`` or ``wss://`` URL.
-    :param headers: Headers to send during the WebSocket handshake.
-    :returns: Async context manager yielded by ``websockets.connect``.
-    """
-    import websockets
-
+    """Open a verified terminal connection without replaying auth on redirects."""
     from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
     from triune.util.tls import client_ssl_context
 
-    # Identify as a first-party client so the server's WebSocket origin
-    # guard (CSWSH protection) allows the handshake — this attach client
-    # is not a browser. Set on a copy so the caller's dict (which also
-    # carries auth headers and may be reused) is not mutated here.
     handshake_headers = {**headers, "Origin": TRIUNE_INTERNAL_WS_ORIGIN}
-    # A remote (https) workspace yields a wss:// attach URL; build a verifying
-    # SSL context from a real CA bundle so verification works on interpreters
-    # whose OpenSSL default cert path is empty. ws:// passes ssl=None (the
-    # library default — no TLS). See triune/tls.py and issue #1730.
     ssl_ctx = client_ssl_context() if attach_url.startswith("wss://") else None
-    try:
-        return cast(
-            contextlib.AbstractAsyncContextManager[_WebSocketClient],
-            websockets.connect(
-                attach_url,
-                additional_headers=handshake_headers,
-                close_timeout=_CLAUDE_ATTACH_WS_CLOSE_TIMEOUT_S,
-                ssl=ssl_ctx,
-            ),
-        )
-    except TypeError:
-        return cast(
-            contextlib.AbstractAsyncContextManager[_WebSocketClient],
-            websockets.connect(
-                attach_url,
-                extra_headers=handshake_headers,
-                close_timeout=_CLAUDE_ATTACH_WS_CLOSE_TIMEOUT_S,
-                ssl=ssl_ctx,
-            ),
-        )
+    return cast(
+        contextlib.AbstractAsyncContextManager[_WebSocketClient],
+        _TerminalConnect(
+            attach_url,
+            additional_headers=handshake_headers,
+            close_timeout=_CLAUDE_ATTACH_WS_CLOSE_TIMEOUT_S,
+            ssl=ssl_ctx,
+        ),
+    )
 
 
 async def _stdin_to_websocket(

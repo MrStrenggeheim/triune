@@ -64,7 +64,6 @@ def test_idle_session_stays_healthy_after_unreadable_replica_handoff(
             name="idle-handoff",
             harness="openai-agents",
             model="idle-handoff-model",
-            profile="",
             prompt="Answer briefly.",
             mock_llm_base_url=f"{mock_llm_server_url}/v1",
         )

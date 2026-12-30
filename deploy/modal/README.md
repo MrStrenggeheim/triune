@@ -36,44 +36,23 @@ Modal provides an HTTPS URL, log streaming and a persistent volume for artifacts
 
 ### Deploy
 
-```bash
-# 1. One secret bundle with the three required values. The app URL is
-#    deterministic: https://<workspace>--triune-server.modal.run
-#    (your workspace name is shown by `modal profile current`).
-modal secret create triune-deploy \
-  DATABASE_URL='postgres://…neon.tech/…' \
-  TRIUNE_ACCOUNTS_COOKIE_SECRET="$(openssl rand -hex 32)" \
-  TRIUNE_ACCOUNTS_BASE_URL='https://<workspace>--triune-server.modal.run'
+Before first deploy, create a **triune-deploy** secret in [Modal](https://modal.com/secrets).
+Without an initial password, anyone reaching setup can claim the first admin.
 
-# 2. Ship it.
-modal deploy deploy/modal/modal_app.py
-```
+| Key | Value |
+|---|---|
+| `DATABASE_URL` | Your Postgres connection string |
+| `TRIUNE_ACCOUNTS_COOKIE_SECRET` | Output of `openssl rand -hex 32` |
+| `TRIUNE_ACCOUNTS_BASE_URL` | `https://<workspace>--triune-server.modal.run` |
+| `TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME` | `admin` |
+| `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` | A strong, unique password stored in your password manager |
 
-`modal deploy` prints the live URL — if it differs from what you guessed
-in step 1 (e.g. a non-default Modal environment adds a suffix), update
-the secret and redeploy.
+Run `modal deploy deploy/modal/modal_app.py` with `TRIUNE_IMAGE` set to your published server image.
+If the printed URL differs, update the base URL in the secret and redeploy.
 
-The first boot runs DB migrations over the network (~1 minute on Neon).
-
-**Create the first admin.** No credentials are auto-generated. First boot
-prints a "No admin yet" line pointing at your `*.modal.run` URL:
-
-```bash
-modal app logs triune
-```
-
-Open that URL and use the web Create-admin form to pick your own username +
-password, then invite teammates from **Members** in the web UI.
-
-> To create the admin directly instead of claiming it through the web form,
-> add `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD=<password>` to the
-> `triune-deploy` secret before the first deploy.
-
-> **Security note for public deployments:** `POST /auth/setup` is
-> unauthenticated while no password-bearing account exists, so an instance
-> exposed before you reach the Create-admin form can be claimed by the first
-> visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
-> promptly after the deploy goes live.
+Sign in as `admin`, then remove only `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` from the bundle and redeploy.
+Keep the same database and cookie secret to preserve accounts and sessions.
+The password remains valid until you change it in Triune.
 
 ### Modal-specific caveats
 
@@ -96,9 +75,8 @@ password, then invite teammates from **Members** in the web UI.
 
 ### Use your own IdP instead (OIDC)
 
-Add the OIDC values to the `triune-deploy` secret (Modal secrets are
-key-value bundles; `modal secret create` with the same name replaces it)
-and redeploy:
+For OIDC from first boot, create the following bundle in place of the accounts bundle and deploy as above.
+If switching an existing service, preserve its database URL and any unrelated settings when [replacing the secret](https://modal.com/docs/cli/latest/secret) with `--force`.
 
 ```bash
 modal secret create triune-deploy \
@@ -188,20 +166,21 @@ flow (see below). For private registries, set
 
 ### CLI-launched sandboxes
 
-Provision a sandbox and ship your local checkout into it:
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider modal
+export TRIUNE_MODAL_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider modal --server https://triune.example.com/team
 ```
 
-This pulls the host image, builds wheels from your local checkout, and
-overlays them on top — so the sandbox runs *your* code, not whatever
-the image was built from. Then register it as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider modal \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox and holds the
@@ -216,7 +195,7 @@ Sandboxes are disposable. When your code changes, create a new one.
 
 > [!NOTE]
 > Modal caps sandbox lifetime at 24 hours (a platform hard limit).
-> Re-run `create` + `connect` to roll the host onto a fresh sandbox.
+> Repeat the CLI steps above for each fresh sandbox.
 
 For provider-side lifecycle (list / status / terminate), use Modal's
 own tooling — the [Modal dashboard](https://modal.com/sandboxes) or the
@@ -224,37 +203,12 @@ own tooling — the [Modal dashboard](https://modal.com/sandboxes) or the
 
 ### Connecting to an authenticated server
 
-`connect` runs `triune host` inside the sandbox, and that host must
-present credentials when it dials back to a server that requires
-authentication. The interactive `triune login` browser flow can't
-run inside a sandbox, so inject the keys for the relevant server
-instead: park them in a [Modal secret](https://modal.com/secrets) and
-name it in `TRIUNE_MODAL_SANDBOX_SECRETS` (comma-separated) before
-running `create`:
-
-```bash
-modal secret create triune-server-auth \
-  DATABRICKS_HOST=https://example.databricks.com \
-  DATABRICKS_TOKEN=<your-pat>
-export TRIUNE_MODAL_SANDBOX_SECRETS=triune-server-auth
-triune sandbox create --provider modal
-```
-
-The in-sandbox host mints a fresh bearer token from those credentials
-on every connect and reconnect. For a server fronted by Databricks
-authentication, inject `DATABRICKS_HOST` plus either
-`DATABRICKS_TOKEN` (a PAT) or `DATABRICKS_CLIENT_ID` /
-`DATABRICKS_CLIENT_SECRET` (an OAuth service principal — re-minting
-keeps a long-lived sandbox connected past any single token's expiry).
-
-A server with no authentication on the host tunnel needs none of this,
-and neither do [server-managed sandboxes](#server-managed-sandboxes) —
-those authenticate with a server-minted per-launch token automatically.
-
-(The same env var also carries LLM / git credentials for CLI-launched
-sandboxes — any secret named in `TRIUNE_MODAL_SANDBOX_SECRETS` lands
-in the sandbox environment, exactly like `sandbox.modal.secrets` does
-for managed launches.)
+A host running inside a sandbox needs its own credentials for an authenticated server.
+Use a server-managed sandbox when interactive login inside the sandbox is unavailable.
+The server issues a per-launch token to the managed host.
+Account login prompts for credentials in the sandbox.
+OIDC requires a working browser in the login environment while the CLI polls the server.
+Keep host credentials separate from model keys and provider control credentials.
 
 ### Server-managed sandboxes
 
@@ -268,6 +222,8 @@ config.yaml`, or `<data_dir>/config.yaml`):
 sandbox:
   provider: modal
   server_url: https://your-host    # public URL sandboxes dial back to
+  modal:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
 `server_url` must be reachable *from Modal's cloud* — a public HTTPS
@@ -406,6 +362,7 @@ sandbox:
   provider: modal
   server_url: https://your-host
   modal:
+    image: registry.example.com/team/triune-host:your-version
     secrets: [triune-llm, triune-git]
 ```
 
@@ -456,7 +413,8 @@ users.
 ### Limits and troubleshooting
 
 - **24-hour lifetime.** Modal hard-caps sandbox lifetime at 24 hours.
-  CLI flow: re-run `create` + `connect`. Managed flow: nothing to do —
+  Repeat the CLI steps above, including login when required.
+  Managed flow: nothing to do —
   when the sandbox dies, the next message to the session provisions a
   fresh one under the same host (the session binding survives; a
   repository workspace is re-cloned). Uncommitted workspace changes

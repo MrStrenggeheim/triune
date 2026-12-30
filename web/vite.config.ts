@@ -1,92 +1,27 @@
 // Modified for Triune.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { validateHeaderName, validateHeaderValue } from "node:http";
+import { type ClientRequest, validateHeaderName, validateHeaderValue } from "node:http";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin, ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
+import { hostRoutingDefine } from "./vite.hostRouting";
 import { shikiManualChunk } from "./vite.shiki";
 import { streamdownManualChunk } from "./vite.streamdown";
 
-// Databricks workspace-hosted triune is mounted behind the api-proxy at this
-// path; a local / self-hosted server mounts at the root. Mirrors the Python
-// WORKSPACE_API_PATH (triune/cli_auth.py) so both sides agree on the shape of
-// a workspace URL.
-const WORKSPACE_API_PATH = "/api/2.0/triune";
-
-function isWorkspaceHost(hostname: string): boolean {
-  return hostname.endsWith(".databricks.com") || hostname.endsWith(".azuredatabricks.net");
-}
-
-// Resolve the proxy target. Point TRIUNE_URL at a bare workspace origin
-// (https://<ws>.databricks.com) and the api-proxy mount is filled in
-// automatically, so the browser's relative /v1/... paths reach the
-// workspace-hosted server without hand-typing the /api/2.0/triune prefix. An
-// explicit non-root path is respected (a custom mount, or a local server).
-function resolveTarget(raw: string): string {
-  const url = new URL(raw);
-  if (isWorkspaceHost(url.hostname) && (url.pathname === "" || url.pathname === "/")) {
-    url.pathname = WORKSPACE_API_PATH;
-  }
-  return url.toString().replace(/\/$/, "");
-}
-
-const TRIUNE_URL = resolveTarget(process.env.TRIUNE_URL ?? "http://localhost:6767");
-
-let cachedToken: string | null | undefined;
-
-function resolveToken(host: string): string | null {
-  if (cachedToken !== undefined) return cachedToken;
-
-  if (process.env.TRIUNE_AUTH_TOKEN) {
-    cachedToken = process.env.TRIUNE_AUTH_TOKEN;
-    return cachedToken;
-  }
-
-  try {
-    const output = execFileSync(
-      "databricks",
-      ["auth", "token", "--host", host, "--output", "json"],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const tokenResponse = JSON.parse(output) as { access_token?: string };
-    cachedToken = tokenResponse.access_token ?? null;
-  } catch {
-    cachedToken = null;
-  }
-
-  return cachedToken;
-}
-
-function configureProxy(target: string, useAuth: boolean): NonNullable<ProxyOptions["configure"]> {
-  const parsed = new URL(target);
-  const host = parsed.origin;
-  // The URL pathname becomes a prefix prepended to every proxied request.
-  // e.g. TRIUNE_URL=https://host.com/api/2.0/triune means the browser's
-  // /v1/sessions is rewritten to /api/2.0/triune/v1/sessions before forwarding.
-  const basePath = parsed.pathname.replace(/\/$/, "");
+function configureProxy(target: URL): NonNullable<ProxyOptions["configure"]> {
+  const basePath = target.pathname.replace(/\/+$/, "");
+  const token = process.env.TRIUNE_AUTH_TOKEN;
 
   return (proxy) => {
-    proxy.on("proxyReq", (proxyReq) => {
-      if (basePath) proxyReq.path = `${basePath}${proxyReq.path}`;
-      if (useAuth) {
-        const token = resolveToken(host);
-        if (token) proxyReq.setHeader("Authorization", `Bearer ${token}`);
-      }
-    });
+    function prepareRequest(request: ClientRequest) {
+      if (basePath) request.path = `${basePath}${request.path}`;
+      if (token) request.setHeader("Authorization", `Bearer ${token}`);
+    }
 
-    proxy.on("proxyReqWs", (proxyReq) => {
-      if (basePath) proxyReq.path = `${basePath}${proxyReq.path}`;
-      if (useAuth) {
-        const token = resolveToken(host);
-        if (token) proxyReq.setHeader("Authorization", `Bearer ${token}`);
-      }
-    });
+    proxy.on("proxyReq", prepareRequest);
+    proxy.on("proxyReqWs", prepareRequest);
 
     proxy.on("proxyRes", (proxyRes, _req, res) => {
       const contentType = proxyRes.headers["content-type"] ?? "";
@@ -99,9 +34,19 @@ function configureProxy(target: string, useAuth: boolean): NonNullable<ProxyOpti
   };
 }
 
-function createProxyConfig(target: string, useAuth: boolean): Record<string, ProxyOptions> {
-  const origin = new URL(target).origin;
-  const configure = configureProxy(target, useAuth);
+function createProxyConfig(): Record<string, ProxyOptions> {
+  const target = new URL(process.env.TRIUNE_URL ?? "http://localhost:6767");
+  if (
+    !["http:", "https:"].includes(target.protocol) ||
+    target.username ||
+    target.password ||
+    target.search ||
+    target.hash
+  ) {
+    throw new Error("TRIUNE_URL must be an HTTP(S) server URL with an optional base path");
+  }
+  const { origin } = target;
+  const configure = configureProxy(target);
   const byOrigin = JSON.parse(process.env.TRIUNE_PROXY_HEADERS || "{}");
   if (!byOrigin || typeof byOrigin !== "object" || Array.isArray(byOrigin)) {
     throw new Error("TRIUNE_PROXY_HEADERS must be a JSON object keyed by server origin");
@@ -156,37 +101,6 @@ function createProxyConfig(target: string, useAuth: boolean): Record<string, Pro
       configure,
     },
   };
-}
-
-const parsed = new URL(TRIUNE_URL);
-const useAuth = !!process.env.TRIUNE_AUTH_TOKEN || isWorkspaceHost(parsed.hostname);
-
-// A Databricks workspace-hosted server sits behind the multi-replica sharding
-// layer, so the dev bundle must emit the host_id slice key on host-scoped
-// traffic — same as the embedded (managed) UI — or requests scatter across
-// replicas and a host's runner tunnel becomes unreachable ("host is offline").
-// Surface it to the browser as a build-time flag (inlined into import.meta.env);
-// the embed path keys off its host fetcher instead (see isDatabricksWorkspace in
-// host.ts). Keyed off the resolved mount so pointing at a bare workspace origin
-// turns it on.
-const isDatabricksWorkspaceEnv = parsed.pathname.replace(/\/$/, "") === WORKSPACE_API_PATH;
-if (isDatabricksWorkspaceEnv) process.env.VITE_DATABRICKS_WORKSPACE = "true";
-
-if (useAuth) {
-  const token = resolveToken(parsed.origin);
-  if (token) {
-    console.log(
-      `[dev-proxy] target=${TRIUNE_URL} (authenticated${isDatabricksWorkspaceEnv ? ", databricks-workspace" : ""})`,
-    );
-  } else {
-    console.error(
-      `\n[dev-proxy] ERROR: No auth token for ${parsed.origin}.\n` +
-        `  Set TRIUNE_AUTH_TOKEN or run:  databricks auth login --host ${parsed.origin}\n`,
-    );
-    process.exit(1);
-  }
-} else {
-  console.log(`[dev-proxy] target=${TRIUNE_URL}`);
 }
 
 // Safari < 16.4 cannot parse regex lookbehind; these dependency regexes would
@@ -248,6 +162,7 @@ export default defineConfig(({ command }) => ({
   // `{base}/assets/...` at serve time (see `_rewrite_web_ui_index` in
   // triune/server/app.py). Dev (`vite serve`) stays at root.
   base: command === "build" ? "./" : "/",
+  define: hostRoutingDefine,
   plugins: [
     safariLookbehindWorkarounds(),
     react(),
@@ -320,7 +235,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   server: {
-    proxy: createProxyConfig(TRIUNE_URL, useAuth),
+    proxy: createProxyConfig(),
   },
   build: {
     license: { fileName: "legal/Web-dependencies.md" },

@@ -30,7 +30,7 @@ Streaming model:
 
 Authentication is Gemini-native: a direct API key (``api_key``) or Vertex AI
 (``vertex`` + ``project`` + ``location``). The SDK has no OpenAI-compatible
-``base_url``, so there is deliberately no gateway / Databricks routing path.
+``base_url``, so there is deliberately no gateway routing path.
 
 SDK touchpoints are isolated in :meth:`_open_agent`, :meth:`_build_sdk_tools`,
 :meth:`_build_post_tool_hook`, and :meth:`_drive_turn`, and duck-typed to
@@ -381,6 +381,10 @@ class AntigravityExecutor(Executor):
     def max_context_tokens(self) -> int | None:
         return None
 
+    def _sdk_error(self, error: object) -> str:
+        message = str(error)
+        return message.replace(self._api_key, "[redacted]") if self._api_key else message
+
     def _session_key(self, messages: list[Message]) -> str:
         """Resolve the per-session key from the turn's trailing message.
 
@@ -504,9 +508,12 @@ class AntigravityExecutor(Executor):
         except ImportError as exc:
             yield ExecutorError(message=describe_exception(exc), retryable=False)
             return
-        except Exception as exc:
-            logger.exception("Antigravity agent construction failed")
-            yield ExecutorError(message=f"Antigravity agent setup failed: {exc}", retryable=False)
+        except Exception as exc:  # noqa: BLE001 — redact SDK errors before propagation
+            reason = self._sdk_error(exc)
+            logger.error("Antigravity agent construction failed: %s", reason)
+            yield ExecutorError(
+                message=f"Antigravity agent setup failed: {reason}", retryable=False
+            )
             return
 
         # A FRESH agent (new session, or a model/system-prompt/tools rebuild —
@@ -655,7 +662,11 @@ class AntigravityExecutor(Executor):
                     message = (
                         getattr(step, "error", "") or f"Antigravity turn failed (status={status})"
                     )
-                    queue.put_nowait(ExecutorError(message=message, retryable=(status == "ERROR")))
+                    queue.put_nowait(
+                        ExecutorError(
+                            message=self._sdk_error(message), retryable=status == "ERROR"
+                        )
+                    )
                     return
         except asyncio.CancelledError:
             # Consumer teardown; conversation.cancel() already requested by
@@ -663,10 +674,11 @@ class AntigravityExecutor(Executor):
             raise
         except self._cancelled_error_type():
             queue.put_nowait(TurnCancelled(reason="user_cancelled", phase="model"))
-        except Exception as exc:
-            logger.exception("Antigravity turn failed")
+        except Exception as exc:  # noqa: BLE001 — redact SDK errors before propagation
+            reason = self._sdk_error(exc)
+            logger.error("Antigravity turn failed: %s", reason)
             queue.put_nowait(
-                ExecutorError(message=f"Antigravity turn failed: {exc}", retryable=True)
+                ExecutorError(message=f"Antigravity turn failed: {reason}", retryable=True)
             )
         finally:
             queue.put_nowait(_STREAM_DONE)
@@ -1005,8 +1017,8 @@ class AntigravityExecutor(Executor):
     ) -> SDKConfig:
         """Build a ``LocalAgentConfig``, passing only supported optional fields.
 
-        Threads Gemini-native auth (``api_key`` or Vertex AI) and drops any
-        field the installed SDK doesn't accept, rather than crashing on drift.
+        Require SDK support for the selected credentials and Vertex destination.
+        Ignore unsupported optional fields unrelated to authentication.
 
         :param antigravity: The imported ``google.antigravity`` module.
         :param model: The resolved model id to pin, or ``None`` to use the SDK
@@ -1027,6 +1039,12 @@ class AntigravityExecutor(Executor):
                 candidate["project"] = self._project
             if self._location:
                 candidate["location"] = self._location
+        if supported is not None:
+            required = candidate.keys() & {"api_key", "vertex", "project", "location"}
+            if not required.issubset(supported):
+                raise ValueError(
+                    "The Antigravity SDK cannot apply the requested authentication settings."
+                )
         filtered = {
             key: value for key, value in candidate.items() if supported is None or key in supported
         }

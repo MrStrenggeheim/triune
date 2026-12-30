@@ -218,34 +218,15 @@ def test_session_start_hook_emits_conversation_url_system_message(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8e3343d741380d"
 )
-def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
+def test_session_start_hook_preserves_server_proxy_mount(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """
-    SessionStart links to the SPA mount for workspace-hosted servers.
-
-    ``ap_server_url`` is the API proxy base (``/api/2.0/triune``);
-    pointing the "Open this session" message there returns JSON, not
-    the web UI. The message must land on the ``/triune`` SPA mount
-    with the ``?o=<org>`` selector — matching the CLI's ``Web UI:``
-    line and the tmux status bar.
-    """
-    from triune.cli_auth import store_databricks_auth
-
+    """The conversation link retains the configured server path."""
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
-    monkeypatch.setattr(
-        "triune.cli_auth._token_file_path",
-        lambda: tmp_path / "auth_tokens.json",
-    )
-    server = "https://example.databricks.com/api/2.0/triune"
-    store_databricks_auth(
-        server,
-        "https://example.databricks.com",
-        org_id="4000000000000040",
-    )
+    server = "https://triune.example.test/team"
     bridge_dir = prepare_bridge_dir(
         "conv_abc",
         bridge_id="bridge_shared",
@@ -263,10 +244,7 @@ def test_session_start_hook_maps_workspace_hosted_server_to_ui_mount(
     captured = capsys.readouterr()
     assert exit_code == 0
     assert json.loads(captured.out) == {
-        "systemMessage": (
-            "Open this session in Triune: "
-            "https://example.databricks.com/triune/c/conv_abc?o=4000000000000040"
-        )
+        "systemMessage": "Open this session in Triune: https://triune.example.test/team/c/conv_abc"
     }
 
 
@@ -1692,7 +1670,7 @@ def test_build_hook_settings_omits_apikeyhelper_when_none(
 ) -> None:
     """A ``None`` api_key_helper writes no ``apiKeyHelper`` (the Bedrock path).
 
-    ``ClaudeNativeUcodeConfig.api_key_helper`` is now Optional and the Bedrock
+    ``ClaudeNativeConfig.api_key_helper`` is now Optional and the Bedrock
     config returns ``None`` (Bedrock authenticates from AWS_BEARER_TOKEN_BEDROCK,
     not an apiKeyHelper). The settings writer must omit the key for ``None`` and
     never write the string ``"None"`` — a regression to an unconditional
@@ -1718,7 +1696,7 @@ def test_build_hook_settings_merges_model_overrides_next_to_apikeyhelper(
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_test", workspace=tmp_path)
-    overrides = {"claude-opus-4-8": "databricks-claude-opus-4-8"}
+    overrides = {"claude-opus-4-8": "proxy-claude-opus-4-8"}
 
     settings = build_hook_settings(
         bridge_dir,
@@ -1813,23 +1791,16 @@ def test_evaluate_policy_reauths_on_expired_token_instead_of_failing_closed(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """
-    An expired hook token self-heals: 302→/oidc re-mints and the tool is allowed.
-
-    End-to-end repro of the production bug — an "old" native session (token
-    past the ~1h Databricks OAuth lifetime) hits the Apps front-door
-    ``302 → /oidc`` on every tool call and used to fail CLOSED ("policy
-    evaluation unavailable"). The hook must now re-mint through the token
-    factory and retry, returning the real ALLOW verdict (no deny output).
-    """
+    """Renew the stale hook bearer once, preserving the host routing key."""
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     attempts: list[dict[str, str]] = []
 
-    class _RedirectThenOkClient:
+    class _UnauthorizedThenOkClient:
         def __init__(self, *, headers: dict[str, str], timeout: object) -> None:
             del timeout
             self._headers = headers
 
-        def __enter__(self) -> _RedirectThenOkClient:
+        def __enter__(self) -> _UnauthorizedThenOkClient:
             return self
 
         def __exit__(self, *args: object) -> None:
@@ -1840,16 +1811,12 @@ def test_evaluate_policy_reauths_on_expired_token_instead_of_failing_closed(
             attempts.append(dict(self._headers))
             req = httpx.Request("POST", url)
             if len(attempts) == 1:
-                return httpx.Response(
-                    302,
-                    headers={"Location": "https://w.example.com/oidc/oauth2/v2.0/authorize"},
-                    request=req,
-                )
+                return httpx.Response(401, request=req)
             return httpx.Response(200, text='{"result":"POLICY_ACTION_ALLOW"}', request=req)
 
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
-    monkeypatch.setattr(native_policy_hook.httpx, "Client", _RedirectThenOkClient)
+    monkeypatch.setattr(native_policy_hook.httpx, "Client", _UnauthorizedThenOkClient)
     # The hook re-mints through the runner's token factory; stub a fresh token.
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory",
@@ -1859,8 +1826,8 @@ def test_evaluate_policy_reauths_on_expired_token_instead_of_failing_closed(
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://triune.example.databricksapps.com",
-        ap_auth_headers={"Authorization": "Bearer stale-token", "X-Databricks-Org-Id": "o1"},
+        ap_server_url="https://triune.server.example.test",
+        ap_auth_headers={"Authorization": "Bearer stale-token", "X-Triune-Slice-Key": "o1"},
     )
     payload = {
         "hook_event_name": "PreToolUse",
@@ -1878,25 +1845,19 @@ def test_evaluate_policy_reauths_on_expired_token_instead_of_failing_closed(
     assert attempts[0]["Authorization"] == "Bearer stale-token"
     assert attempts[1]["Authorization"] == "Bearer fresh-token"
     # Routing header survives the re-mint.
-    assert attempts[1]["X-Databricks-Org-Id"] == "o1"
+    assert attempts[1]["X-Triune-Slice-Key"] == "o1"
     # ALLOW verdict → no hook output → the tool is NOT denied (no fail-closed).
     assert captured.out == ""
     assert "re-minted token and retrying" in captured.err
 
 
-def test_evaluate_policy_reauths_on_403_invalid_token(
+def test_evaluate_policy_does_not_retry_forbidden(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """
-    A 403 "Invalid Token" self-heals: re-mints the bearer and the tool is allowed.
-
-    Databricks Apps returns 403 (not 401) for an expired bearer. End-to-end
-    regression guard for the fix that added 403 to the re-auth signal set.
-    The first attempt carries the stale token (403), the retry carries the
-    fresh token and gets the ALLOW verdict.
-    """
+    """Do not retry a denied request under another credential."""
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     attempts: list[dict[str, str]] = []
 
     class _ForbiddenThenOkClient:
@@ -1915,7 +1876,7 @@ def test_evaluate_policy_reauths_on_403_invalid_token(
             attempts.append(dict(self._headers))
             req = httpx.Request("POST", url)
             if len(attempts) == 1:
-                return httpx.Response(403, text="Invalid Token", request=req)
+                return httpx.Response(403, text="Forbidden", request=req)
             return httpx.Response(200, text='{"result":"POLICY_ACTION_ALLOW"}', request=req)
 
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
@@ -1923,14 +1884,14 @@ def test_evaluate_policy_reauths_on_403_invalid_token(
     monkeypatch.setattr(native_policy_hook.httpx, "Client", _ForbiddenThenOkClient)
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory",
-        lambda server_url=None: lambda: "fresh-token",
+        lambda server_url=None: pytest.fail("A 403 must not mint another credential"),
     )
     bridge_dir = prepare_bridge_dir("conv_abc", bridge_id="bridge_shared", workspace=tmp_path)
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://triune.example.databricksapps.com",
-        ap_auth_headers={"Authorization": "Bearer stale-token", "X-Databricks-Org-Id": "o1"},
+        ap_server_url="https://triune.server.example.test",
+        ap_auth_headers={"Authorization": "Bearer stale-token", "X-Triune-Slice-Key": "o1"},
     )
     monkeypatch.setattr(
         sys,
@@ -1950,12 +1911,12 @@ def test_evaluate_policy_reauths_on_403_invalid_token(
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert len(attempts) == 2
+    assert len(attempts) == 1
     assert attempts[0]["Authorization"] == "Bearer stale-token"
-    assert attempts[1]["Authorization"] == "Bearer fresh-token"
-    assert attempts[1]["X-Databricks-Org-Id"] == "o1"
-    assert captured.out == ""
-    assert "re-minted token and retrying" in captured.err
+    assert attempts[0]["X-Triune-Slice-Key"] == "o1"
+    assert json.loads(captured.out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert "Triune returned 403" in captured.err
+    assert "re-minted token and retrying" not in captured.err
 
 
 def test_evaluate_policy_fails_closed_when_reauth_unavailable(
@@ -1971,11 +1932,11 @@ def test_evaluate_policy_fails_closed_when_reauth_unavailable(
     unevaluated tool through — preserving the fail-closed guarantee from #163.
     """
 
-    class _RedirectClient:
+    class _UnauthorizedClient:
         def __init__(self, *, headers: dict[str, str], timeout: object) -> None:
             del headers, timeout
 
-        def __enter__(self) -> _RedirectClient:
+        def __enter__(self) -> _UnauthorizedClient:
             return self
 
         def __exit__(self, *args: object) -> None:
@@ -1983,15 +1944,11 @@ def test_evaluate_policy_fails_closed_when_reauth_unavailable(
 
         def post(self, url: str, *, json: object = None) -> httpx.Response:
             del json
-            return httpx.Response(
-                302,
-                headers={"Location": "https://w.example.com/oidc/x"},
-                request=httpx.Request("POST", url),
-            )
+            return httpx.Response(401, request=httpx.Request("POST", url))
 
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr("triune.harnesses.claude_native.bridge._BRIDGE_ROOT", tmp_path / "root")
-    monkeypatch.setattr(native_policy_hook.httpx, "Client", _RedirectClient)
+    monkeypatch.setattr(native_policy_hook.httpx, "Client", _UnauthorizedClient)
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory",
         lambda server_url=None: None,
@@ -2000,7 +1957,7 @@ def test_evaluate_policy_fails_closed_when_reauth_unavailable(
     write_active_session_id(bridge_dir, "conv_active")
     build_hook_settings(
         bridge_dir,
-        ap_server_url="https://triune.example.databricksapps.com",
+        ap_server_url="https://triune.server.example.test",
         ap_auth_headers={"Authorization": "Bearer stale-token"},
     )
     payload = {
@@ -2341,7 +2298,7 @@ def test_reattach_gateway_5xx_after_held_poll_never_caps(
 ) -> None:
     """A gateway 5xx that ends a HELD poll is a sever, not a sick server.
 
-    The Databricks front door answers an idle long-poll with 504 after 300s.
+    A proxy can answer an idle long-poll with 504 after 300s.
     Counting those as hard failures fail-asked a parked approval into the
     unwatched TUI after ``cap`` severs (40 minutes). Held past the floor, a
     5xx must reset the counter exactly like a torn connection does.
@@ -2617,7 +2574,7 @@ def test_reattach_reauths_again_after_a_held_poll_sever(monkeypatch: pytest.Monk
     monkeypatch.setattr(claude_native_hook.time, "sleep", lambda _s: None)
     # Per attempt: a bounce, a gateway sever after a held poll, a second bounce,
     # then the verdict.
-    script = [("302", 0.0), ("severed", floor + 290.0), ("302", 0.0), ("ok", 0.0)]
+    script = [("401", 0.0), ("severed", floor + 290.0), ("401", 0.0), ("ok", 0.0)]
     seen_auth: list[str] = []
 
     class _Client:
@@ -2637,12 +2594,8 @@ def test_reattach_reauths_again_after_a_held_poll_sever(monkeypatch: pytest.Monk
             kind, held_s = script[len(seen_auth) - 1]
             clock["t"] += held_s
             req = httpx.Request("POST", url)
-            if kind == "302":
-                return httpx.Response(
-                    302,
-                    headers={"Location": "https://w.example.com/oidc/oauth2/v2.0/authorize"},
-                    request=req,
-                )
+            if kind == "401":
+                return httpx.Response(401, request=req)
             if kind == "severed":
                 raise httpx.RemoteProtocolError("gateway severed the poll", request=req)
             return httpx.Response(200, json={"ok": True}, request=req)
@@ -2735,12 +2688,12 @@ def test_reattach_auth_rejection_without_renewal(
         reauth=_reauth,
     )
 
-    if parked:
+    if parked and status == 401:
         assert resp is not None and resp.status_code == 200
         assert seen_auth == ["Bearer stale"] * 4 + ["Bearer fresh"], seen_auth
     else:
         assert resp is None
-        assert seen_auth == ["Bearer stale"], "a rejection before any held poll must not retry"
+        assert seen_auth == ["Bearer stale"] * (2 if parked else 1)
 
 
 def test_reattach_auth_lapse_retry_stops_at_deadline(
@@ -3040,7 +2993,7 @@ def test_route_turn_blocks_on_a_routed_verdict_without_touching_the_model(
     _advertise_turn_router(bridge_dir)
     # The live model is read from the statusLine snapshot, never a config file.
     (bridge_dir / "context.json").write_text(
-        json.dumps({"model": "databricks-claude-opus-4-8", "context_window_size": 200000}),
+        json.dumps({"model": "proxy-claude-opus-4-8", "context_window_size": 200000}),
         encoding="utf-8",
     )
     sent: dict[str, object] = {}
@@ -3049,7 +3002,7 @@ def test_route_turn_blocks_on_a_routed_verdict_without_touching_the_model(
         sent.update({"url": url, "token": token, "body": body, "timeout": timeout})
         return {
             "action": "route",
-            "model": "databricks-claude-sonnet-5",
+            "model": "proxy-claude-sonnet-5",
             "rationale": "short lookup",
             "terminal": True,
         }
@@ -3078,12 +3031,12 @@ def test_route_turn_blocks_on_a_routed_verdict_without_touching_the_model(
         # Claude's payload carries no turn id, and a blocked prompt starts
         # no turn for the replay to wait out.
         "turn_id": None,
-        "model": "databricks-claude-opus-4-8",
+        "model": "proxy-claude-opus-4-8",
     }
     assert (bridge_dir / MARKER_FILE).exists()
     result = json.loads(captured.out)
     assert result["decision"] == "block"
-    assert "databricks-claude-sonnet-5" in result["reason"]
+    assert "proxy-claude-sonnet-5" in result["reason"]
 
 
 def test_route_turn_marks_a_terminal_allow_so_it_stops_asking(
@@ -3152,7 +3105,7 @@ def test_route_turn_does_not_block_when_the_marker_cannot_be_written(
     monkeypatch.setattr(
         claude_native_hook,
         "_route_turn_post",
-        lambda *a, **k: {"action": "route", "model": "databricks-claude-sonnet-5"},
+        lambda *a, **k: {"action": "route", "model": "proxy-claude-sonnet-5"},
     )
     monkeypatch.setattr(claude_native_hook, "_write_turn_routing_marker", lambda *_args: False)
 

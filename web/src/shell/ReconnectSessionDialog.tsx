@@ -63,9 +63,6 @@ export type ReconnectState = "host_offline" | "local_stranded";
  * the canonical `harness` — a pre-native session (e.g. a legacy `devin-acp`
  * row) can carry no wrapper label yet still be a native harness, and the
  * generic `triune run` form cannot resume it.
- *
- * The Databricks profile stays a placeholder in every form — it's
- * per-deployment and not knowable from the browser.
  */
 export function buildReconnectCommand({
   conversationId,

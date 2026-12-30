@@ -20,6 +20,8 @@ from triune.preference_sync import MAX_VALUE_BYTES, PreferenceMutation, SharedPr
         {"operation_id": "not-a-uuid"},
         {"key": {"kind": "harness_args", "name": "default"}},
         {"key": {"kind": "model", "name": "token"}},
+        {"value": "system.ai.retired"},
+        {"key": {"kind": "model", "name": "opencode_model"}, "value": "databricks/old"},
         {"key": {"kind": "plugin", "name": "ambiguous"}},
         {"value": False},
         {"value": ""},

@@ -295,7 +295,6 @@ def test_real_cursor_tool_reply_reaches_parent_inbox(
         name=f"cursor-parent-{suffix}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Dispatch the cursor sub-agent, then drain its inbox result when woken.",
         mock_llm_base_url=mock_base_url,
         extra_config={

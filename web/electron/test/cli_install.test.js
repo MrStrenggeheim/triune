@@ -26,7 +26,12 @@ function spawnStub(codes, calls) {
 }
 
 describe("installCli", () => {
-  it("installs the standalone CLI without adding a workspace integration", async () => {
+  it("never substitutes a checkout script for a missing packaged resource", () => {
+    assert.equal(resolveInstallScript({ packaged: true, resourcesPath: "" }), null);
+    assert.ok(resolveInstallScript({ packaged: false, resourcesPath: "" }));
+  });
+
+  it("runs the bundled CLI installer non-interactively", async () => {
     const script = resolveInstallScript();
     const calls = [];
     const res = await installCli({
@@ -35,7 +40,7 @@ describe("installCli", () => {
       spawn: spawnStub([0], calls),
     });
     assert.equal(res.ok, true);
-    assert.deepEqual(calls[0].args, [script, "--non-interactive", "--no-databricks"]);
+    assert.deepEqual(calls[0].args, [script, "--non-interactive"]);
   });
 
   it("refuses on non-darwin", async () => {
@@ -81,11 +86,7 @@ describe("installCli", () => {
     });
     assert.equal(res.ok, true);
     assert.equal(calls[0].command, "sh");
-    assert.deepEqual(calls[0].args, [
-      "/res/install_oss.sh",
-      "--non-interactive",
-      "--no-databricks",
-    ]);
+    assert.deepEqual(calls[0].args, ["/res/install_oss.sh", "--non-interactive"]);
   });
 
   // TRIUNE-FULL-AUDIT-85d29aad7e408e

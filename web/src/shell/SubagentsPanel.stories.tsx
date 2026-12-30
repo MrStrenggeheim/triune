@@ -155,7 +155,7 @@ const deepTree = {
       tool: "frontend_engineer",
       session_name: "rail-polish",
       busy: true,
-      routed_model: "databricks-claude-sonnet-5",
+      routed_model: "claude-sonnet-5",
       last_message_preview: "Applying the depth-stepped gutter to nested rows.",
     }),
     child({

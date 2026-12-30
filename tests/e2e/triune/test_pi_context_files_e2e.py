@@ -71,7 +71,6 @@ def test_pi_run_prompt_settings(
     (config_home / "config.yaml").write_text(
         yaml.safe_dump(
             {
-                "auth": {"type": "api_key"},
                 "providers": {
                     "mock-oai": {
                         "kind": "key",

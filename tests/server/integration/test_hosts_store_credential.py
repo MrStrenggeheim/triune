@@ -226,33 +226,20 @@ async def test_store_key_forwards_frame_and_returns_readiness(
     assert received[0].secret_value == "sk-ant-SECRET"
 
 
-async def test_store_credential_tolerates_a_garbled_gateway_inference(
+async def test_store_credential_ignores_unknown_host_fields(
     cred_setup: tuple[
         FastAPI, HostRegistry, list[HostStoreSecretFrame], dict[str, dict[str, Any]]
     ],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    A host that answers with a non-mapping ``gateway_inference`` must not 500.
-
-    Same property the install route pins: the reply is host-supplied, so it goes
-    through the tolerant decode the tunnel path uses and anything that is not a
-    string→bool object reads as "unknown". Recording it straight would have
-    blown up in ``dict(...)``, turning a successful credential write into a 500
-    with the credential already on disk.
-
-    The garbled value is injected at the proxy's return, not through the mock
-    host: the frame decoder normalises it on the way in, so a fixture reply
-    could never reach the route with it still garbled.
-    """
-    app, registry, _received, _replies = cred_setup
+    """Unexpected fields from the host must not reach the public response."""
+    app, _registry, _received, _replies = cred_setup
 
     async def _garbled_reply(**_kwargs: Any) -> dict[str, Any]:
-        """A host reply whose gateway_inference is a list, not a map."""
         return {
             "status": "ok",
             "configured_harnesses": {"claude": True},
-            "gateway_inference": ["claude-native"],
+            "private_extra": ["host-only"],
         }
 
     monkeypatch.setattr(
@@ -267,8 +254,8 @@ async def test_store_credential_tolerates_a_garbled_gateway_inference(
         )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["gateway_inference"] is None
-    assert registry.gateway_inference(_HOST_ID) is None
+    assert resp.json()["configured_harnesses"] == {"claude": True}
+    assert "private_extra" not in resp.json()
 
 
 async def test_store_gateway_forwards_base_url(

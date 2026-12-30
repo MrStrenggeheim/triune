@@ -487,11 +487,7 @@ class HermesExecutor(Executor):
         the whole of ``os.environ``, and the else branch passed ``env=None`` —
         which inherits everything, so the no-policy-hooks path leaked the most.
 
-        ``DATABRICKS_*`` is deliberately NOT allowlisted. ``hermes_native_bridge``
-        copies ``auth.json`` and ``.env`` under the per-session ``HERMES_HOME``,
-        so hermes's real auth is file-based; that family is exactly the one this
-        change exists to stop leaking, and a spec that genuinely needs it should
-        declare it via ``os_env.sandbox.env_passthrough``.
+        The native bridge copies auth.json and .env to the session's HERMES_HOME.
 
         Kept as a named builder so the spawn-env canary can drive the real thing
         rather than a hand-copied prefix list.

@@ -117,7 +117,7 @@ def test_none_and_empty_clear_effort() -> None:
 
 @pytest.mark.parametrize(
     "model",
-    ["glm-5-2", "databricks-glm-5-2", "system.ai.glm-5-2", "GLM-5-2", "system.ai.glm-5.2"],
+    ["glm-5-2", "gateway/glm-5-2", "team/catalog/glm-5-2", "GLM-5-2", "team/catalog/glm-5.2"],
 )
 @pytest.mark.parametrize("effort", ["xhigh", "max", "ultra"])
 def test_glm_clamps_unsupported_effort_to_medium(model: str, effort: str) -> None:
@@ -128,20 +128,20 @@ def test_glm_clamps_unsupported_effort_to_medium(model: str, effort: str) -> Non
 @pytest.mark.parametrize("effort", ["none", "minimal", "low", "medium", "high"])
 def test_glm_keeps_efforts_it_supports(effort: str) -> None:
     """GLM's own supported ladder passes through unchanged."""
-    assert clamp_effort_for_model(effort, "system.ai.glm-5-2") == effort
+    assert clamp_effort_for_model(effort, "team/catalog/glm-5-2") == effort
 
 
 @pytest.mark.parametrize("effort", ["xhigh", "max", "high", "medium", "low", None])
 def test_non_glm_models_are_never_clamped(effort: str | None) -> None:
     """A model with no ceiling keeps whatever effort it was given, incl. xhigh."""
-    for model in ("databricks-gpt-5-6-sol", "gpt-5-6-luna", "databricks-claude-opus-4-8"):
+    for model in ("gateway/gpt-5-6-sol", "gpt-5-6-luna", "gateway/claude-opus-4-8"):
         assert clamp_effort_for_model(effort, model) == effort
 
 
 def test_clamp_is_a_noop_without_a_model() -> None:
     """No model to key on ⇒ the effort is returned untouched."""
     assert clamp_effort_for_model("xhigh", None) == "xhigh"
-    assert clamp_effort_for_model(None, "system.ai.glm-5-2") is None
+    assert clamp_effort_for_model(None, "team/catalog/glm-5-2") is None
 
 
 def test_switch_to_glm_forces_medium_when_no_effort_requested() -> None:
@@ -151,7 +151,7 @@ def test_switch_to_glm_forces_medium_when_no_effort_requested() -> None:
     but no effort, so the thread inherits config.toml's xhigh and 400s. The
     switch helper supplies GLM's fallback so the turn does not fail.
     """
-    assert effort_for_model_switch(None, "system.ai.glm-5-2") == "medium"
+    assert effort_for_model_switch(None, "team/catalog/glm-5-2") == "medium"
 
 
 def test_switch_to_glm_clamps_an_explicit_effort() -> None:
@@ -162,7 +162,7 @@ def test_switch_to_glm_clamps_an_explicit_effort() -> None:
 
 def test_switch_to_uncapped_model_without_effort_stays_none() -> None:
     """A model with no ceiling and no requested effort sends no override."""
-    assert effort_for_model_switch(None, "databricks-gpt-5-6-sol") is None
+    assert effort_for_model_switch(None, "gateway/gpt-5-6-sol") is None
     assert effort_for_model_switch(None, None) is None
 
 
@@ -185,15 +185,15 @@ def test_default_caps_are_the_frozen_tables() -> None:
 
 def test_explicit_caps_replace_the_glm_ceiling() -> None:
     caps = _caps({"gpt-5-6-sol": "low"}, {"gpt-5-6-sol": frozenset({"high", "xhigh"})})
-    assert clamp_effort_for_model("xhigh", "databricks-gpt-5-6-sol", caps=caps) == "low"
+    assert clamp_effort_for_model("xhigh", "gateway/gpt-5-6-sol", caps=caps) == "low"
     # GLM is uncapped under these caps, so its effort passes through.
-    assert clamp_effort_for_model("xhigh", "system.ai.glm-5-2", caps=caps) == "xhigh"
+    assert clamp_effort_for_model("xhigh", "team/catalog/glm-5-2", caps=caps) == "xhigh"
 
 
 def test_explicit_caps_drive_the_model_switch_default() -> None:
     caps = _caps({"gpt-5-6-sol": "low"}, {})
-    assert effort_for_model_switch(None, "databricks-gpt-5-6-sol", caps=caps) == "low"
-    assert effort_for_model_switch(None, "system.ai.glm-5-2", caps=caps) is None
+    assert effort_for_model_switch(None, "gateway/gpt-5-6-sol", caps=caps) == "low"
+    assert effort_for_model_switch(None, "team/catalog/glm-5-2", caps=caps) is None
 
 
 def test_routing_settings_effort_caps_reach_the_clamp() -> None:
@@ -206,11 +206,11 @@ def test_routing_settings_effort_caps_reach_the_clamp() -> None:
         )
     )
     with patch("triune.runtime._globals._caps", new=SimpleNamespace(routing_settings=settings)):
-        assert clamp_effort_for_model("xhigh", "databricks-gpt-5-6-sol") == "medium"
+        assert clamp_effort_for_model("xhigh", "gateway/gpt-5-6-sol") == "medium"
         # The configured table REPLACES the default, so GLM is no longer capped.
-        assert clamp_effort_for_model("xhigh", "system.ai.glm-5-2") == "xhigh"
+        assert clamp_effort_for_model("xhigh", "team/catalog/glm-5-2") == "xhigh"
     # Outside that deployment the frozen default is back.
-    assert clamp_effort_for_model("xhigh", "system.ai.glm-5-2") == "medium"
+    assert clamp_effort_for_model("xhigh", "team/catalog/glm-5-2") == "medium"
 
 
 def test_pi_ladder_is_the_full_canonical_set() -> None:

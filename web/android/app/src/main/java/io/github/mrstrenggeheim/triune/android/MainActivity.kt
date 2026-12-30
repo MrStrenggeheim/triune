@@ -49,24 +49,8 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-
-/**
- * True when [newServerUrl] isn't the server already open. An open workspace is matched by
- * identity (origin and `o`), since its page may have landed on an alias origin.
- */
-internal fun isServerChange(
-    newServerUrl: String,
-    pinnedOrigin: String?,
-    workspace: DatabricksWebContext?,
-): Boolean =
-    if (workspace != null) {
-        !workspace.isSameWorkspace(newServerUrl)
-    } else {
-        originOf(newServerUrl).let { it != null && it != pinnedOrigin }
-    }
 
 /**
  * The single WebView host. Mirrors the iOS `WebShellView` + `TriuneWebView`:
@@ -89,25 +73,10 @@ class MainActivity : AppCompatActivity() {
     private val oidcExecutor = Executors.newCachedThreadPool()
     private var oidcSession: OidcSessionController? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var databricksLoginManager: DatabricksLoginManager? = null
     private val callbackHandoff by lazy {
         OAuthCallbackHandoff(applicationContext)
     }
     private var ignoreNextAuthTabCancellation = false
-    private val databricksAuthExecutor = Executors.newSingleThreadExecutor()
-    private val databricksAuthLauncher =
-        AuthTabIntent.registerActivityResultLauncher(this, ::handleDatabricksAuthResult)
-    private var workspaceCoordinator: DatabricksWorkspaceCoordinator? = null
-    private var workspaceTokens: DatabricksTokenManager? = null
-    private var workspaceSignOuts: DatabricksSignOutManager? = null
-    private var workspaceContext: DatabricksWebContext? = null
-    private var pendingRecoveryContext: DatabricksWebContext? = null
-    private var lastWorkspacePageUri: URI? = null
-    private val workspaceRecoveryPolicy = DatabricksRecoveryPolicy()
-    private var workspaceProfile: DatabricksWebProfile? = null
-    private var workspaceSession: DatabricksWebSession? = null
-    private var workspaceFuture: CompletableFuture<DatabricksWebSession>? = null
-    private var workspaceGeneration = 0
     private lateinit var connectionOverlay: LinearLayout
     private lateinit var connectionMessage: TextView
     private lateinit var connectionAction: Button
@@ -178,39 +147,19 @@ class MainActivity : AppCompatActivity() {
         // below. Display-cutout handling is set in the manifest theme.
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        val serverUrl = ServerStore(this).currentServerUrl()
+        val store = ServerStore(this)
+        val serverUrl = store.currentServerUrl()
         if (serverUrl == null) {
-            // No server configured yet — send the user to the connect screen first.
-            startActivity(Intent(this, ConnectActivity::class.java))
+            val setup = Intent(this, ConnectActivity::class.java)
+            if (store.hasSavedSelection()) {
+                setup.putExtra(
+                    ConnectActivity.EXTRA_ERROR,
+                    getString(R.string.saved_server_invalid),
+                )
+            }
+            startActivity(setup)
             finish()
             return
-        }
-        val resolvedContext = runCatching { DatabricksWebContext.resolve(URI(serverUrl)) }
-        if (resolvedContext.isFailure) {
-            returnToSetup(serverUrl, resolvedContext.exceptionOrNull()?.message)
-            return
-        }
-        workspaceContext = resolvedContext.getOrNull()
-        workspaceProfile =
-            workspaceContext?.let { context ->
-                try {
-                    DatabricksWebProfile.open(context)
-                } catch (error: Throwable) {
-                    returnToSetup(serverUrl, error.message)
-                    return
-                }
-            }
-        workspaceContext?.let { context ->
-            val tokens = DatabricksTokenManager.shared(applicationContext)
-            val signOuts = DatabricksSignOutManager(applicationContext, tokens)
-            // Killed mid sign-out, after its cleanup began but before the selection was cleared.
-            if (signOuts.resumeInterrupted(context, workspaceProfile!!)) {
-                returnToSetup(context.pageUri.toString(), null)
-                return
-            }
-            workspaceTokens = tokens
-            workspaceSignOuts = signOuts
-            workspaceCoordinator = DatabricksWorkspaceCoordinator(applicationContext, tokens)
         }
         pinnedOrigin = originOf(serverUrl)
 
@@ -224,7 +173,7 @@ class MainActivity : AppCompatActivity() {
 
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect
 
-        webView = buildWebView(workspaceProfile)
+        webView = buildWebView()
         // Wrap the WebView in a FrameLayout so the floating server-switcher
         // pill can sit on top of it. The pill uses the app's brand palette
         // (values/values-night colors.xml) so it adapts to light/dark mode.
@@ -261,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                 }
         container.addView(switchButton)
         connectionOverlay = buildConnectionOverlay()
-        if (workspaceContext == null) connectionOverlay.visibility = View.GONE
+        connectionOverlay.visibility = View.GONE
         container.addView(connectionOverlay)
         container.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) updateServerSwitcherWidth(right - left)
@@ -320,36 +269,16 @@ class MainActivity : AppCompatActivity() {
             UserConnectRequests.consume(
                 intent.getStringExtra(EXTRA_CONNECT_REQUEST),
             )
-        val context = workspaceContext
-        val profile = workspaceProfile
         val callback = intent.getBooleanExtra(OAuthCallbackActivity.EXTRA_OAUTH_CALLBACK, false)
-        if (context != null && profile != null) {
-            beginWorkspaceConnection(context, profile, allowInteractive = userInitiated)
-        } else if (BuildConfig.STORE_RELEASE || !(callback && resumesOidcSignIn(serverUrl))) {
-            connectServer(serverUrl, interactive = userInitiated, resumeCallback = callback)
-        }
+        connectServer(serverUrl, interactive = userInitiated, resumeCallback = callback)
     }
 
-    /** Picks up a sign-in the callback receiver finished while no shell was running. */
-    private fun resumesOidcSignIn(serverUrl: String): Boolean =
-        serverAuthentication(originOf(serverUrl)) == ServerAuthentication.OIDC &&
-            oidcController().resumeHandedOffSignIn()
-
-    /**
-     * Loads a server that isn't a Databricks workspace. Servers that offer this app native OIDC
-     * sign-in in their manifest are signed in before the page loads; the rest load as before.
-     */
+    /** Verify the selected server before loading a page or resuming a browser callback. */
     private fun connectServer(
         serverUrl: String,
         interactive: Boolean,
         resumeCallback: Boolean = false,
     ) {
-        if (serverAuthentication(originOf(serverUrl)) != ServerAuthentication.OIDC) {
-            oidcSession?.stop()
-            connectionOverlay.visibility = View.GONE
-            webView.loadUrl(serverUrl)
-            return
-        }
         // A page left running under the cover keeps calling its server and could start a
         // sign-in of its own; the session's page loads fresh once it is ready.
         if (webView.url != null) webView.loadUrl(BLANK_PAGE)
@@ -465,86 +394,11 @@ class MainActivity : AppCompatActivity() {
             OidcSignInLauncher(OidcCredentials.shared(applicationContext), callbackHandoff)
                 .start(oidcAuthLauncher, serverUrl, cookieName)
 
-        override fun signedOut(message: String) = returnToSetup(message)
-    }
-
-    private fun handleDatabricksAuthResult(result: AuthTabIntent.AuthResult) {
-        val context = pendingRecoveryContext ?: workspaceContext ?: return
-        val profile = workspaceProfile ?: return
-        val manager =
-            try {
-                databricksLoginManager ?: DatabricksLoginManager(applicationContext).also {
-                    databricksLoginManager = it
-                }
-            } catch (error: Throwable) {
-                returnToSetup(context.pageUri.toString(), error.message)
-                return
-            }
-        when (result.resultCode) {
-            AuthTabIntent.RESULT_CANCELED -> {
-                if (ignoreNextAuthTabCancellation || callbackHandoff.isInProgress()) {
-                    ignoreNextAuthTabCancellation = false
-                    return
-                }
-                manager.cancel()
-                cancelWorkspaceConnection()
-            }
-
-            AuthTabIntent.RESULT_OK -> {
-                val callback =
-                    result.resultUri?.toString()?.let {
-                        runCatching {
-                            URI(
-                                it,
-                            )
-                        }.getOrNull()
-                    }
-                if (callback == null) {
-                    manager.cancel()
-                    returnToSetup(
-                        context.pageUri.toString(),
-                        getString(R.string.oauth_verification_failed),
-                    )
-                    return
-                }
-                val generation = ++workspaceGeneration
-                connectionOverlay.visibility = View.VISIBLE
-                connectionMessage.text = getString(R.string.oauth_completing)
-                connectionAction.visibility = View.GONE
-                connectionCancel.visibility = View.VISIBLE
-                databricksAuthExecutor.execute {
-                    val error = runCatching { manager.complete(callback) }.exceptionOrNull()
-                    runOnUiThread {
-                        if (generation != workspaceGeneration || isFinishing || isDestroyed) {
-                            return@runOnUiThread
-                        }
-                        if (error == null) {
-                            beginWorkspaceConnection(context, profile, allowInteractive = false)
-                        } else {
-                            returnToSetup(context.pageUri.toString(), error.message)
-                        }
-                    }
-                }
-            }
-
-            AuthTabIntent.RESULT_VERIFICATION_FAILED,
-            AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT,
-            AuthTabIntent.RESULT_UNKNOWN_CODE,
-            -> {
-                manager.cancel()
-                returnToSetup(
-                    context.pageUri.toString(),
-                    getString(R.string.oauth_verification_failed),
-                )
-            }
-
-            else -> {
-                manager.cancel()
-                returnToSetup(
-                    context.pageUri.toString(),
-                    getString(R.string.oauth_verification_failed),
-                )
-            }
+        override fun signedOut(message: String) {
+            val store = ServerStore(this@MainActivity)
+            val url = store.currentServerUrl()
+            store.clearCurrent()
+            this@MainActivity.returnToSetup(url, message)
         }
     }
 
@@ -563,7 +417,7 @@ class MainActivity : AppCompatActivity() {
             addView(ProgressBar(this@MainActivity))
             connectionMessage =
                 TextView(this@MainActivity).apply {
-                    text = getString(R.string.oauth_connecting)
+                    text = getString(R.string.oidc_connecting)
                     gravity = Gravity.CENTER
                     setTextColor(
                         ContextCompat.getColor(this@MainActivity, R.color.brand_foreground),
@@ -579,178 +433,9 @@ class MainActivity : AppCompatActivity() {
             connectionCancel =
                 Button(this@MainActivity).apply {
                     text = getString(R.string.oauth_cancel)
-                    setOnClickListener { cancelConnection() }
+                    setOnClickListener { oidcSession?.cancel() }
                 }
             addView(connectionCancel)
-        }
-    }
-
-    private fun beginWorkspaceConnection(
-        context: DatabricksWebContext,
-        profile: DatabricksWebProfile,
-        allowInteractive: Boolean,
-    ) {
-        val generation = ++workspaceGeneration
-        connectionOverlay.visibility = View.VISIBLE
-        connectionMessage.text = getString(R.string.oauth_connecting)
-        connectionAction.visibility = View.GONE
-        connectionCancel.visibility = View.VISIBLE
-        val future = workspaceCoordinator!!.prepare(context, profile)
-        workspaceFuture = future
-        future.whenComplete { session, rawError ->
-            runOnUiThread {
-                if (generation != workspaceGeneration || isFinishing ||
-                    isDestroyed
-                ) {
-                    return@runOnUiThread
-                }
-                val error = unwrapCompletionError(rawError)
-                if (error == null && session != null) {
-                    workspaceSession = session
-                    pendingRecoveryContext = null
-                    lastWorkspacePageUri = session.pageUri
-                    pinnedOrigin = originOf(session.pageUri.toString())
-                    removeBridge()
-                    installBridge()
-                    connectionOverlay.visibility = View.GONE
-                    webView.loadUrl(session.pageUri.toString())
-                    return@runOnUiThread
-                }
-                if (error is DatabricksSessionException.ReauthenticationRequired) {
-                    if (allowInteractive) {
-                        beginInteractiveWorkspaceSignIn(context, profile)
-                    } else {
-                        connectionMessage.text = getString(R.string.oauth_sign_in_required)
-                        connectionAction.apply {
-                            text = getString(R.string.oauth_sign_in)
-                            visibility = View.VISIBLE
-                            setOnClickListener { beginInteractiveWorkspaceSignIn(context, profile) }
-                        }
-                    }
-                    return@runOnUiThread
-                }
-                returnToSetup(context.pageUri.toString(), error?.message)
-            }
-        }
-    }
-
-    private fun beginInteractiveWorkspaceSignIn(
-        context: DatabricksWebContext,
-        profile: DatabricksWebProfile,
-    ) {
-        val generation = ++workspaceGeneration
-        pendingRecoveryContext = context
-        connectionMessage.text = getString(R.string.oauth_opening_browser)
-        connectionAction.visibility = View.GONE
-        profile.clear().whenComplete { _, rawError ->
-            runOnUiThread {
-                if (generation != workspaceGeneration || isFinishing ||
-                    isDestroyed
-                ) {
-                    return@runOnUiThread
-                }
-                val error = unwrapCompletionError(rawError)
-                if (error != null) {
-                    returnToSetup(context.pageUri.toString(), error.message)
-                    return@runOnUiThread
-                }
-                try {
-                    val manager = DatabricksLoginManager(applicationContext)
-                    databricksLoginManager = manager
-                    if (!manager.start(databricksAuthLauncher, context.pageUri)) {
-                        returnToSetup(
-                            context.pageUri.toString(),
-                            getString(R.string.oauth_browser_unavailable),
-                        )
-                    }
-                } catch (failure: Throwable) {
-                    returnToSetup(context.pageUri.toString(), failure.message)
-                }
-            }
-        }
-    }
-
-    private fun cancelConnection() {
-        val session = oidcSession
-        if (workspaceContext == null &&
-            session != null
-        ) {
-            session.cancel()
-        } else {
-            cancelWorkspaceConnection()
-        }
-    }
-
-    private fun cancelWorkspaceConnection() {
-        workspaceGeneration++
-        workspaceFuture?.cancel(true)
-        databricksLoginManager?.cancel()
-        returnToSetup(workspaceContext?.pageUri?.toString(), null)
-    }
-
-    private fun handleWorkspaceSessionInvalid(status: Int?) {
-        if (status == 403) {
-            returnToSetup(
-                workspaceContext?.pageUri?.toString(),
-                getString(R.string.oauth_permission_denied),
-            )
-            return
-        }
-        val context = workspaceContext ?: return
-        val profile = workspaceProfile ?: return
-        val session = workspaceSession ?: return
-        val page =
-            runCatching { webView.url?.let(::URI)?.let(session::navigationUri) }.getOrNull()
-                ?: lastWorkspacePageUri
-                ?: session.pageUri
-        if (!workspaceRecoveryPolicy.begin()) {
-            returnToSetup(context.pageUri.toString(), getString(R.string.oauth_recovery_exhausted))
-            return
-        }
-        val recovery =
-            try {
-                context.navigatingTo(page)
-            } catch (error: Throwable) {
-                returnToSetup(context.pageUri.toString(), error.message)
-                return
-            }
-        workspaceSession = null
-        webView.stopLoading()
-        removeBridge()
-        beginWorkspaceConnection(recovery, profile, allowInteractive = false)
-    }
-
-    private fun requestWorkspaceSignOut() {
-        val context = workspaceContext ?: return
-        val profile = workspaceProfile ?: return
-        val signOuts = workspaceSignOuts ?: return
-        workspaceGeneration++
-        workspaceFuture?.cancel(true)
-        databricksLoginManager?.cancel()
-        workspaceSession = null
-        webView.stopLoading()
-        removeBridge()
-        connectionOverlay.visibility = View.VISIBLE
-        connectionMessage.text = getString(R.string.oauth_signing_out)
-        connectionAction.visibility = View.GONE
-        connectionCancel.visibility = View.GONE
-        val cleanup = signOuts.begin(context, profile)
-        val notStarted = runCatching { cleanup.getNow(null) }.exceptionOrNull()
-        if (unwrapCompletionError(notStarted) is SignOutNotStartedException) {
-            // Nothing was cleared: reconnect as before and let the user try again.
-            Toast.makeText(this, R.string.oauth_sign_out_not_started, Toast.LENGTH_LONG).show()
-            beginWorkspaceConnection(context, profile, allowInteractive = false)
-            return
-        }
-        ServerStore(this).clearCurrent()
-        cleanup.whenComplete { _, rawError ->
-            runOnUiThread {
-                val error = unwrapCompletionError(rawError)
-                returnToSetup(
-                    context.pageUri.toString(),
-                    error?.let { getString(R.string.oauth_sign_out_incomplete) },
-                )
-            }
         }
     }
 
@@ -758,7 +443,6 @@ class MainActivity : AppCompatActivity() {
         serverUrl: String?,
         error: String?,
     ) {
-        ServerStore(this).clearCurrent()
         startActivity(
             Intent(this, ConnectActivity::class.java).apply {
                 serverUrl?.let { putExtra(ConnectActivity.EXTRA_SERVER_URL, it) }
@@ -766,16 +450,6 @@ class MainActivity : AppCompatActivity() {
             },
         )
         finish()
-    }
-
-    private fun unwrapCompletionError(error: Throwable?): Throwable? {
-        var current = error
-        while (current is java.util.concurrent.CompletionException ||
-            current is java.util.concurrent.ExecutionException
-        ) {
-            current = current.cause
-        }
-        return current
     }
 
     /**
@@ -803,26 +477,19 @@ class MainActivity : AppCompatActivity() {
      */
     private fun onServerPickerRequested() {
         switchButton.removeCallbacks(revealSwitcherFallback)
-        // Workspace recovery and local sign-out stay natively reachable even
-        // when the current SPA also renders its sidebar server picker, as do the
-        // OIDC debug faults in debug builds.
-        val nativeMenu =
-            workspaceSession != null ||
-                (OidcAuthDebugMenu.IS_AVAILABLE && oidcSession?.canSignOut == true)
+        val nativeMenu = OidcAuthDebugMenu.IS_AVAILABLE && oidcSession?.canSignOut == true
         switchButton.visibility = if (nativeMenu) View.VISIBLE else View.GONE
         emitServerPicker()
     }
 
-    /** The store companion keeps all saved and managed addresses in native setup. */
+    /** Saved and managed addresses stay in native setup. */
     private fun emitServerPicker() {
         val origin = pinnedOrigin ?: return
-        val store = if (BuildConfig.STORE_RELEASE) null else ServerStore(this)
-        val recents = store?.run { recentServers().filterNot(managed::includes) }.orEmpty()
         val payload =
             JSONObject()
                 .put("currentOrigin", origin)
-                .put("managedServers", JSONArray(store?.managed?.serverUrls.orEmpty()))
-                .put("recentServers", JSONArray(recents))
+                .put("managedServers", JSONArray())
+                .put("recentServers", JSONArray())
                 .put("canSignOut", canSignOut())
         webView.evaluateJavascript(
             "window.__triuneNativeEmitServerPicker && " +
@@ -831,40 +498,16 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * Switch only to a server the picker itself offered — the same allow-list
-     * gate the desktop and iOS shells apply, so page script can't steer the
-     * shell to an arbitrary origin through the bridge.
-     */
-    private fun onSwitchServerRequested(url: String) {
-        // Even a guessed address must not reveal membership through a successful switch.
-        if (BuildConfig.STORE_RELEASE) return
-        val store = ServerStore(this)
-        if (url !in store.offeredServers()) return
-        switchToServer(url)
-    }
-
     private fun switchToServer(url: String) {
         val store = ServerStore(this)
         store.connect(url)
         val target = store.currentServerUrl() ?: return
         val origin = originOf(target) ?: return
-        if (
-            workspaceContext != null ||
-            serverAuthentication(origin) == ServerAuthentication.DATABRICKS_WORKSPACE
-        ) {
-            setIntent(
-                Intent(this, MainActivity::class.java)
-                    .putExtra(EXTRA_CONNECT_REQUEST, UserConnectRequests.issue()),
-            )
-            recreate()
-        } else {
-            reloadWithNewServer(target, origin, interactive = true)
-        }
+        reloadWithNewServer(target, origin, interactive = true)
     }
 
     /** Whether this connection's sign-in belongs to the shell, so the shell can sign it out. */
-    private fun canSignOut(): Boolean = workspaceSession != null || oidcSession?.canSignOut == true
+    private fun canSignOut(): Boolean = oidcSession?.canSignOut == true
 
     /**
      * The sidebar picker's "Sign out of <server>": the same sign-out as the native menu. The
@@ -877,7 +520,7 @@ class MainActivity : AppCompatActivity() {
             null,
         )
         if (!handled) return
-        if (workspaceSession != null) requestWorkspaceSignOut() else oidcSession?.signOut()
+        oidcSession?.signOut()
     }
 
     /** "Connect to new server…" from the sidebar picker — manual URL entry. */
@@ -894,9 +537,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Build a WebView wired with the shell's settings, clients, and listeners. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun buildWebView(profile: DatabricksWebProfile? = null): WebView =
+    private fun buildWebView(): WebView =
         WebView(this).apply {
-            profile?.bind(this)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -914,10 +556,6 @@ class MainActivity : AppCompatActivity() {
                     onHistoryUpdated = { url -> oidcSession?.onPageVisited(url) },
                     onRendererGone = ::recoverFromRendererDeath,
                     onMainFrameHttpError = { recoverFromMainFrameHttpError() },
-                    workspaceSession = { workspaceSession },
-                    onWorkspaceSessionInvalid = ::handleWorkspaceSessionInvalid,
-                    onWorkspaceSignOut = ::requestWorkspaceSignOut,
-                    bridgeScript = { NativeBridgeScript.source(workspaceSession != null) },
                 )
             webChromeClient =
                 TriuneWebChromeClient(
@@ -1021,7 +659,7 @@ class MainActivity : AppCompatActivity() {
         pageLoaded = false
         historyCleared = false
 
-        webView = buildWebView(workspaceProfile)
+        webView = buildWebView()
         parent?.addView(webView, index)
         attachInsetsListener(webView)
         if (!prepareBridge()) return
@@ -1029,7 +667,7 @@ class MainActivity : AppCompatActivity() {
         // IME resize margin isn't stale if the keyboard was up at death.
         ViewCompat.requestApplyInsets(webView)
 
-        if (BuildConfig.STORE_RELEASE && oidcSession?.supportedServer != serverUrl) {
+        if (oidcSession?.supportedServer != serverUrl) {
             // A manifest check may still be in flight. Its completion owns the first load.
             return
         }
@@ -1098,15 +736,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         oidcSession?.onForeground()
-        val session = workspaceSession ?: return
-        val profile = workspaceProfile ?: return
-        val page = lastWorkspacePageUri ?: session.pageUri
-        profile.hasSessionCookie(page).whenComplete { present, rawError ->
-            runOnUiThread {
-                if (workspaceSession !== session || isFinishing || isDestroyed) return@runOnUiThread
-                if (rawError != null || present != true) handleWorkspaceSessionInvalid(null)
-            }
-        }
     }
 
     override fun onStop() {
@@ -1140,7 +769,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun installBridge(): Boolean {
         val origin = pinnedOrigin ?: return false
-        val allowedOrigins = workspaceSession?.allowedOrigins ?: setOf(origin)
+        val allowedOrigins = setOf(origin)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
         try {
             WebViewCompat.addWebMessageListener(
@@ -1151,9 +780,7 @@ class MainActivity : AppCompatActivity() {
                     notifications = notifications,
                     blobSaver = blobSaver,
                     onServerPickerRequested = ::onServerPickerRequested,
-                    onSwitchServer = ::onSwitchServerRequested,
                     onOpenServerSetup = ::onOpenServerSetupRequested,
-                    onSignOut = if (workspaceSession != null) ::requestWorkspaceSignOut else null,
                     onSignOutOfServer = ::onSignOutOfServerRequested,
                 ),
             )
@@ -1167,7 +794,7 @@ class MainActivity : AppCompatActivity() {
                 bridgeScriptHandler =
                     WebViewCompat.addDocumentStartJavaScript(
                         webView,
-                        NativeBridgeScript.source(workspaceSession != null),
+                        NativeBridgeScript.source,
                         allowedOrigins,
                     )
             } catch (_: IllegalArgumentException) {
@@ -1210,8 +837,8 @@ class MainActivity : AppCompatActivity() {
             session.onSignInRequested()
             return
         }
-        // Accounts and pending discovery must never fall back to legacy OIDC tickets in Release.
-        if (BuildConfig.STORE_RELEASE) return
+        // Only a local development server may use the deprecated ticket flow.
+        if (BuildConfig.STORE_RELEASE || !isDevelopmentServer(origin)) return
         if (loginAttempts >= MAX_LOGIN_ATTEMPTS) {
             authLog("login attempts exhausted ($loginAttempts) — not retrying")
             return
@@ -1320,19 +947,8 @@ class MainActivity : AppCompatActivity() {
         val uri = Uri.parse(url)
         val host = uri.host ?: return url
         val port = uri.port
-        val hostLabel =
-            if (port != -1 &&
-                !(
-                    (uri.scheme?.lowercase() == "https" && port == 443) ||
-                        (uri.scheme?.lowercase() == "http" && port == 80)
-                )
-            ) {
-                "$host:$port"
-            } else {
-                host
-            }
-        val workspaceId = uri.getQueryParameters("o").singleOrNull()
-        return workspaceId?.let { "$hostLabel · $it" } ?: hostLabel
+        val defaultPort = if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+        return if (port == -1 || port == defaultPort) host else "$host:$port"
     }
 
     override fun onDestroy() {
@@ -1345,9 +961,6 @@ class MainActivity : AppCompatActivity() {
         oidcLoginManager.shutdown()
         oidcSession?.stop()
         oidcExecutor.shutdownNow()
-        databricksAuthExecutor.shutdownNow()
-        workspaceFuture?.cancel(true)
-        workspaceCoordinator?.shutdown()
         if (::blobSaver.isInitialized) blobSaver.shutdown()
         if (::webView.isInitialized) {
             removeBridge()
@@ -1364,21 +977,8 @@ class MainActivity : AppCompatActivity() {
             callbackHandoff.clear()
             ignoreNextAuthTabCancellation = true
             val error = intent.getStringExtra(OAuthCallbackActivity.EXTRA_OAUTH_ERROR)
-            val session = oidcSession
-            if (workspaceContext == null && session != null) {
-                session.onCallbackHandedOff(error)
-                return
-            }
-            if (error != null) {
-                returnToSetup(workspaceContext?.pageUri?.toString(), error)
-                return
-            }
-            val context = pendingRecoveryContext ?: workspaceContext
-            val profile = workspaceProfile
-            if (context != null && profile != null) {
-                beginWorkspaceConnection(context, profile, allowInteractive = false)
-                return
-            }
+            oidcSession?.onCallbackHandedOff(error)
+            return
         }
 
         // Detect a server change: ConnectActivity re-enters us via
@@ -1388,18 +988,10 @@ class MainActivity : AppCompatActivity() {
         val store = ServerStore(this)
         val newServerUrl = store.currentServerUrl() ?: return
         val newOrigin = originOf(newServerUrl)
-        if (newOrigin != null && isServerChange(newServerUrl, pinnedOrigin, workspaceContext)) {
-            if (
-                workspaceContext != null ||
-                serverAuthentication(newOrigin) == ServerAuthentication.DATABRICKS_WORKSPACE
-            ) {
-                recreate()
-                return
-            }
-            val userInitiated =
-                UserConnectRequests.consume(
-                    intent.getStringExtra(EXTRA_CONNECT_REQUEST),
-                )
+        val userInitiated =
+            UserConnectRequests.consume(intent.getStringExtra(EXTRA_CONNECT_REQUEST))
+        // A user can also choose another mount on the same origin.
+        if (newOrigin != null && (newOrigin != pinnedOrigin || userInitiated)) {
             reloadWithNewServer(newServerUrl, newOrigin, userInitiated)
         }
 
@@ -1426,6 +1018,7 @@ class MainActivity : AppCompatActivity() {
         // its own login immediately rather than waiting up to 5 minutes.
         oidcLoginManager.cancel()
         removeBridge()
+        pendingNavigatePath = null
         pinnedOrigin = newOrigin
         pageLoaded = false
         historyCleared = false
@@ -1467,8 +1060,8 @@ class MainActivity : AppCompatActivity() {
     private fun showServerSwitcherMenu(anchor: View) {
         val store = ServerStore(this)
         val currentUrl = store.currentServerUrl() ?: return onOpenServerSetupRequested()
-        val currentIdentity = serverIdentity(currentUrl)
-        val otherServers = store.offeredServers().filter { serverIdentity(it) != currentIdentity }
+        val currentOrigin = originOf(currentUrl)
+        val otherServers = store.offeredServers().filter { originOf(it) != currentOrigin }
 
         val popup = PopupMenu(this, anchor, Gravity.TOP)
         MenuCompat.setGroupDividerEnabled(popup.menu, true)
@@ -1482,10 +1075,7 @@ class MainActivity : AppCompatActivity() {
             // Group 2: actions (divider before this group).
             add(2, 3, 0, getString(R.string.menu_reload))
             add(2, 4, 0, getString(R.string.menu_connect_new))
-            if (workspaceSession != null) {
-                add(2, 5, 0, getString(R.string.menu_sign_out_workspace))
-                DatabricksAuthDebugMenu.addItems(this)
-            } else if (oidcSession?.canSignOut == true) {
+            if (oidcSession?.canSignOut == true) {
                 add(2, 6, 0, getString(R.string.menu_sign_out))
                 OidcAuthDebugMenu.addItems(this)
             }
@@ -1502,11 +1092,6 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
 
-                5 -> {
-                    requestWorkspaceSignOut()
-                    true
-                }
-
                 6 -> {
                     oidcSession?.signOut()
                     true
@@ -1519,10 +1104,7 @@ class MainActivity : AppCompatActivity() {
 
                 else -> {
                     val session = oidcSession
-                    if (DatabricksAuthDebugMenu.handles(item.itemId)) {
-                        runAuthenticationDebugFault(item.itemId)
-                        true
-                    } else if (OidcAuthDebugMenu.handles(item.itemId) && session != null) {
+                    if (OidcAuthDebugMenu.handles(item.itemId) && session != null) {
                         OidcAuthDebugMenu.run(item.itemId, session) { message ->
                             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                         }
@@ -1536,46 +1118,12 @@ class MainActivity : AppCompatActivity() {
         popup.show()
     }
 
-    private fun runAuthenticationDebugFault(itemId: Int) {
-        val tokens = workspaceTokens ?: return
-        val context = workspaceContext ?: return
-        val profile = workspaceProfile ?: return
-        val session = workspaceSession ?: return
-        DatabricksAuthDebugMenu
-            .run(itemId, tokens, context, profile, session)
-            .whenComplete { message, rawError ->
-                runOnUiThread {
-                    val error = unwrapCompletionError(rawError)
-                    Toast
-                        .makeText(
-                            this,
-                            error?.message ?: message,
-                            Toast.LENGTH_LONG,
-                        ).show()
-                }
-            }
-    }
-
-    private fun isWorkspacePage(url: String?): Boolean =
-        workspaceSession?.let { session ->
-            runCatching { url?.let(::URI)?.let(session::navigationUri) }.getOrNull() != null
-        } == true
-
-    private fun serverIdentity(url: String): String {
-        if (!DatabricksOAuthConfiguration.configured) return originOf(url) ?: url
-        return runCatching {
-            val configuration =
-                workspaceContext?.configuration ?: DatabricksOAuthConfiguration.fromBuildConfig()
-            DatabricksCredentialScope.from(URI(url), configuration).account
-        }.getOrElse { originOf(url) ?: url }
-    }
-
     /** Run bridge-dependent work once a pinned-origin page has finished loading. */
     private fun onPageReady(url: String?) {
         // Only a real pinned-origin load carries the injected facade — an error
         // page (chrome-error://) or a foreign redirect must NOT drain
         // pendingNavigatePath or push insets into a page that can't consume them.
-        if (!isWorkspacePage(url) && originOf(url) != pinnedOrigin) return
+        if (originOf(url) != pinnedOrigin) return
         // First authenticated app page: drop everything before it from the
         // back/forward list — the pre-auth root, any IdP pages, and the post-login
         // reload all bounce to login or show a blank if Back reaches them. After
@@ -1585,12 +1133,6 @@ class MainActivity : AppCompatActivity() {
             webView.clearHistory()
         }
         pageLoaded = true
-        workspaceSession?.let { session ->
-            runCatching { url?.let(::URI)?.let(session::navigationUri) }.getOrNull()?.let {
-                lastWorkspacePageUri = it
-                workspaceRecoveryPolicy.markReady()
-            }
-        }
         loginAttempts = 0 // reached a pinned-origin page — we're past the login redirect
         oidcSession?.onPageVisited(url)
         // Does NOT reset the crash budget: a load-then-crash loop fires onPageReady
@@ -1604,7 +1146,7 @@ class MainActivity : AppCompatActivity() {
         // e.g. mid re-login — where the bridge facade doesn't exist, so emitting
         // would silently drop the path. Keep it pending; the next pinned-origin
         // onPageReady flushes it.
-        if (!isWorkspacePage(webView.url) && originOf(webView.url) != pinnedOrigin) return
+        if (originOf(webView.url) != pinnedOrigin) return
         emitNotificationActivation(pendingNavigatePath)
         pendingNavigatePath = null
     }

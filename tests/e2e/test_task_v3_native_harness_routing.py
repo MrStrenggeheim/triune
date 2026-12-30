@@ -3,7 +3,7 @@
 
 The stand-in requires canonical harness names for task_v3 and echoes task_v1
 tags unchanged. These tests cover HTTP serialization and local selection
-resolution; they do not start a harness or call the live Databricks gateway.
+resolution; they do not start a harness or call the live model service.
 """
 
 from __future__ import annotations
@@ -22,10 +22,7 @@ from triune.server.smart_routing import ExternalRoutingClient
 # Anything else is rejected.
 _TASK_V3_HARNESSES = frozenset({"codex", "claude"})
 
-# The 400 the real gateway returns, verbatim.
-_TASK_V3_REJECT_MESSAGE = (
-    "task_v3 customer policy 'all_common' has no eligible model+harness option"
-)
+_TASK_V3_REJECT_MESSAGE = "No eligible model and harness pair"
 
 _PROMPT = "rename a variable in one file"
 
@@ -89,7 +86,7 @@ def task_v3_router() -> Iterator[tuple[str, list[dict[str, Any]]]]:
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler_class(recorded))
     httpd.daemon_threads = True
     host, port = httpd.server_address
-    base_url = f"http://{host}:{port}/ai-gateway/routing/v1"
+    base_url = f"http://{host}:{port}/routing/v1"
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
@@ -102,7 +99,7 @@ def task_v3_router() -> Iterator[tuple[str, list[dict[str, Any]]]]:
 
 @pytest.mark.parametrize("router_name", ["task_v3", "task_v1"])
 @pytest.mark.parametrize(
-    ("harness", "model", "wire_harness"),
+    ("catalog_harness", "model", "wire_harness"),
     [
         ("codex-native", "glm-5-3", "codex"),
         ("codex", "kimi-k3", "codex"),
@@ -117,21 +114,27 @@ def task_v3_router() -> Iterator[tuple[str, list[dict[str, Any]]]]:
 async def test_routes_back_to_the_offered_harness(
     task_v3_router: tuple[str, list[dict[str, Any]]],
     router_name: str,
-    harness: str,
+    catalog_harness: str,
     model: str,
     wire_harness: str,
 ) -> None:
     """Canonical wire tags resolve back to native, SDK, and aliased harness ids."""
     base_url, recorded = task_v3_router
-    client = ExternalRoutingClient(base_url=base_url, router_name=router_name)
-    catalog_model = f"system.ai.{model}"
+    client = ExternalRoutingClient(
+        base_url=base_url, router_name=router_name, model_prefixes=["catalog/"]
+    )
+    catalog_model = f"catalog/{model}"
 
-    result = await client.route(_PROMPT, {harness: [catalog_model]})
+    result = await client.route(_PROMPT, {catalog_harness: [catalog_model]})
 
     assert result is not None, client.last_error
     sent_harnesses = {o["harness"] for o in recorded[-1]["route_options"]}
     assert sent_harnesses == {wire_harness}
-    assert (result.harness, result.model, result.raw_model) == (harness, catalog_model, model)
+    assert (result.harness, result.model, result.raw_model) == (
+        catalog_harness,
+        catalog_model,
+        model,
+    )
 
 
 @pytest.mark.parametrize("router_name", ["task_v3", "task_v1"])
@@ -143,11 +146,13 @@ async def test_mixed_native_catalog_resolves_both_families(
 ) -> None:
     """Both canonical tags may occur in one request without leaking into the result."""
     base_url, recorded = task_v3_router
-    client = ExternalRoutingClient(base_url=base_url, router_name=router_name)
+    client = ExternalRoutingClient(
+        base_url=base_url, router_name=router_name, model_prefixes=["catalog/"]
+    )
     models = {"claude-native": "claude-sonnet-5", "codex-native": "kimi-k3"}
     # The stand-in picks the first option; exercise a selection from each family.
     harnesses = [first_harness, *(h for h in models if h != first_harness)]
-    catalog = {h: [f"system.ai.{models[h]}"] for h in harnesses}
+    catalog = {h: [f"catalog/{models[h]}"] for h in harnesses}
 
     result = await client.route(_PROMPT, catalog)
 
@@ -169,7 +174,9 @@ async def test_pi_mixed_catalog_keeps_pi_after_canonicalization(
 ) -> None:
     """Pi's wire tag follows each model's family while its local harness stays pi."""
     base_url, recorded = task_v3_router
-    client = ExternalRoutingClient(base_url=base_url, router_name=router_name)
+    client = ExternalRoutingClient(
+        base_url=base_url, router_name=router_name, model_prefixes=["catalog/"]
+    )
     expected_tags = {
         "claude-sonnet-5": "claude",
         "gpt-5-4": "codex",
@@ -177,7 +184,7 @@ async def test_pi_mixed_catalog_keeps_pi_after_canonicalization(
         "kimi-k3": "codex",
     }
     models = [first_model, *(m for m in expected_tags if m != first_model)]
-    catalog = {"pi": [f"system.ai.{m}" for m in models]}
+    catalog = {"pi": [f"catalog/{m}" for m in models]}
 
     result = await client.route(_PROMPT, catalog)
 
@@ -185,5 +192,5 @@ async def test_pi_mixed_catalog_keeps_pi_after_canonicalization(
     wire_options = {o["model"]: o["harness"] for o in recorded[-1]["route_options"]}
     assert {model: wire_options[model] for model in expected_tags} == expected_tags
     assert result.harness == "pi"
-    assert result.model == f"system.ai.{first_model}"
+    assert result.model == f"catalog/{first_model}"
     assert result.raw_model == first_model

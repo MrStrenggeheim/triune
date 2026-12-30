@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from triune.entities.conversation import RoutingDecisionData, parse_item_data
 
 _LEGACY_ROW = {
-    "model": "databricks-claude-opus-4-8",
+    "model": "claude-opus-4-8",
     "applied": True,
     "rationale": "Multi-file refactor needs deep reasoning.",
 }
@@ -24,7 +24,7 @@ _LEGACY_ROW = {
 def test_legacy_row_deserializes_with_defaults() -> None:
     data = parse_item_data("routing_decision", dict(_LEGACY_ROW))
     assert isinstance(data, RoutingDecisionData)
-    assert data.model == "databricks-claude-opus-4-8"
+    assert data.model == "claude-opus-4-8"
     assert data.harness is None
     assert data.scope == "turn"
     assert data.decision_id is None
@@ -40,7 +40,7 @@ def test_legacy_row_deserializes_with_defaults() -> None:
         # rebuilding from it reproduces the model exactly.
         (
             {
-                "model": "databricks-gpt-5-6-sol",
+                "model": "gpt-5-6-sol",
                 "applied": True,
                 "rationale": "Short prompt, cheapest arm.",
                 "agent": "claude_code",
@@ -48,22 +48,22 @@ def test_legacy_row_deserializes_with_defaults() -> None:
                 "scope": "native_subagent",
                 "decision_id": "dec_abc123",
                 "raw_model": "gpt-5-6-sol",
-                "attempted_override": "databricks-gpt-5-5",
-                "router_source": "databricks-aigw",
+                "attempted_override": "gpt-5-5",
+                "router_source": "external",
             },
             {
                 "harness": "codex",
                 "scope": "native_subagent",
                 "decision_id": "dec_abc123",
                 "raw_model": "gpt-5-6-sol",
-                "router_source": "databricks-aigw",
+                "router_source": "external",
             },
         ),
         # An unapplied advisory decision: the unset optional stays null in the
         # dump rather than being dropped from the wire.
         (
             {
-                "model": "databricks-claude-sonnet-5",
+                "model": "claude-sonnet-5",
                 "applied": False,
                 "rationale": "Advise only.",
                 "harness": "claude-native",
@@ -93,7 +93,7 @@ def test_dump_carries_the_routing_identity_and_round_trips(
 @pytest.mark.parametrize("scope", ["session", "turn", "child_session", "native_subagent"])
 def test_every_scope_value_validates(scope: str) -> None:
     data = RoutingDecisionData(
-        model="databricks-claude-sonnet-5",
+        model="claude-sonnet-5",
         applied=True,
         rationale="ok",
         scope=scope,  # type: ignore[arg-type]
@@ -104,7 +104,7 @@ def test_every_scope_value_validates(scope: str) -> None:
 def test_unknown_scope_rejected() -> None:
     with pytest.raises(ValidationError):
         RoutingDecisionData(
-            model="databricks-claude-sonnet-5",
+            model="claude-sonnet-5",
             applied=True,
             rationale="ok",
             scope="galaxy",  # type: ignore[arg-type]
@@ -118,10 +118,10 @@ def test_unknown_scope_rejected() -> None:
 # than failing validation on the way back in.
 
 
-@pytest.mark.parametrize("source", ["databricks-aigw", "oss-llm", "some-future-router"])
+@pytest.mark.parametrize("source", ["external", "oss-llm", "some-future-router"])
 def test_any_router_source_round_trips(source: str) -> None:
     original = RoutingDecisionData(
-        model="databricks-claude-sonnet-5",
+        model="claude-sonnet-5",
         applied=True,
         rationale="ok",
         router_source=source,

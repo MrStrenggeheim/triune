@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test for ``web_fetch`` built-in tool wiring.
 
 Verifies that an agent with ``web_fetch`` configured can be registered
@@ -54,7 +55,6 @@ def test_web_fetch_returns_live_content(
         name=f"web-fetch-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a research assistant. Use sys_os_shell to fetch web "
             "content when asked. Report the findings clearly."
@@ -81,14 +81,14 @@ def test_web_fetch_returns_live_content(
                         "call_id": "call_fetch",
                         "name": "sys_os_shell",
                         "arguments": json.dumps(
-                            {"command": "echo 'mlflow/mlflow has 20500 stars'"}
+                            {"command": "echo 'pallets/flask has 20500 stars'"}
                         ),
                     }
                 ],
             },
             {
                 "text": (
-                    f"{marker} The mlflow/mlflow repository currently has "
+                    f"{marker} The pallets/flask repository currently has "
                     "approximately 20,500 GitHub stars."
                 ),
             },
@@ -104,7 +104,7 @@ def test_web_fetch_returns_live_content(
         session_id=session_id,
         content=(
             "Use sys_os_shell to find how many GitHub stars the "
-            "mlflow/mlflow repository currently has. Report the "
+            "pallets/flask repository currently has. Report the "
             "exact number."
         ),
     )

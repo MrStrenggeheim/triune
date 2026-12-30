@@ -630,7 +630,7 @@ purge_desktop_data() {
 }
 
 report_shared_deps() {
-  for dep in uv node npm tmux bwrap databricks; do
+  for dep in uv node npm tmux bwrap; do
     dep_path="$(command -v "$dep" 2>/dev/null || true)"
     if [ -n "$dep_path" ]; then
       record_action shared_dep "$dep" report reported "" "present at $dep_path; not removed"
@@ -644,7 +644,7 @@ uninstall_wheel() {
     return 0
   fi
   if ! command -v uv >/dev/null 2>&1; then
-    if ! command -v triune >/dev/null 2>&1 && ! command -v triune >/dev/null 2>&1; then
+    if ! command -v triune >/dev/null 2>&1; then
       record_action wheel triune remove skipped "" "already absent"
       return 0
     fi

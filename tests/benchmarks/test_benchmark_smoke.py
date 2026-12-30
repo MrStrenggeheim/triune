@@ -2,8 +2,8 @@
 """Fast smoke test for the HTTP-journey benchmark harness.
 
 Runs the real harness (boots an ``triune server``, no runner / no LLM /
-no Databricks) with tiny counts and asserts the report shape and threshold
-logic. Runs on the normal CI lane — no creds, no ``databricks`` marker.
+no live providers) with tiny counts and asserts the report shape and threshold
+logic. Runs on the normal CI lane — no external credentials.
 
 The measurement and schema layers also get direct unit checks so their logic
 is covered without paying the server-boot cost.
@@ -1199,7 +1199,6 @@ def test_bench_child_environ_drops_caller_session_vars() -> None:
         "TRIUNE_PROCESS_LOG_FILE": "/home/u/.triune/logs/runner/runner-caller.log",
         "TRIUNE_TERMINAL_LAUNCH_ID": "launch_caller",
         "TRIUNE_REMOTE_AUTH_TOKEN": "caller-bearer",
-        "TRIUNE_DATABRICKS_EXTRA_HEADERS": '{"X-Routing": "caller"}',
         "TRIUNE_HARNESS_AUTH_TOKEN": "caller-harness-token",
         "TRIUNE_SESSION_ID": "conv_caller",
         "TRIUNE_POLICY_URL": "http://caller:6767",

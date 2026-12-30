@@ -51,23 +51,6 @@ struct AppRootView: View {
             settings.connectionSucceeded()
             settings.rememberRecentServer(serverURL)
           },
-          signedOut: { context, cleanup in
-            settings.stopAutoOpening(context)
-            guard case .web(let currentURL, _) = mode,
-              (try? DatabricksCredentialScope(
-                workspaceURL: currentURL, configuration: context.configuration)) == context.scope
-            else { return }
-            mode = .setup(prefill: serverURL.absoluteString, error: nil)
-            Task { @MainActor in
-              do { try await cleanup.value } catch {
-                if case .setup(let prefill, _) = mode, prefill == serverURL.absoluteString {
-                  mode = .setup(
-                    prefill: prefill,
-                    error: DatabricksSessionError.signOutIncomplete.localizedDescription)
-                }
-              }
-            }
-          },
           serverURL: serverURL,
           serverSignedOut: { signedOutURL, message in
             settings.stopAutoOpening(oidcServer: signedOutURL)
@@ -75,7 +58,7 @@ struct AppRootView: View {
             mode = .setup(prefill: serverURL.absoluteString, error: message)
           }
         )
-        .id(DatabricksWebContext.contextIdentity(for: serverURL))
+        .id(serverURL)
       }
     }
     .environmentObject(theme)
@@ -91,24 +74,6 @@ struct AppRootView: View {
         let saved = settings.serverURL,
         let url = try? ServerURL.connectionURL(saved)
       {
-        if let context = try? DatabricksWebContext.resolve(url),
-          DatabricksSignOutManager.shared.isPending(context.storeIdentifier)
-        {
-          settings.stopAutoOpening(context)
-          mode = .setup(prefill: saved, error: nil)
-          do {
-            let cleanup = try DatabricksSignOutManager.shared.begin(
-              context: context, store: DatabricksWebStore(identifier: context.storeIdentifier))
-            try await cleanup.value
-          } catch {
-            if case .setup(let prefill, _) = mode, prefill == saved {
-              mode = .setup(
-                prefill: saved, error: DatabricksSessionError.signOutIncomplete.localizedDescription
-              )
-            }
-          }
-          return
-        }
         // A server that refused the last sign-in stays on the Connect screen, prefilled.
         guard settings.autoOpenServerURL == saved else { return }
         mode = .web(serverURL: url, path: nil)
@@ -158,10 +123,7 @@ struct AppRootView: View {
 
   private enum Mode: Equatable {
     case setup(prefill: String?, error: String?)
-    // serverURL: the window's server identity (origin or origin + workspace
-    // mount), with NO conversation path — used for recents and origin
-    // matching. path: an optional deep-link conversation path loaded on top of
-    // it (nil for a normal connect / server switch).
+    // Keep the clean server address separate from a deep link's conversation path.
     case web(serverURL: URL, path: String?)
   }
 
@@ -201,9 +163,7 @@ extension AppRootView {
   ///   - KNOWN server (previously connected, no live window on it) → switch to
   ///     it, loading the conversation directly; no consent (the user already
   ///     chose this server).
-  ///   - UNKNOWN server → consent, since pinning a new origin is a privilege
-  ///     grant; the workspace-mount probe runs only AFTER consent, so a link to
-  ///     an attacker-chosen host makes no pre-consent network request.
+  ///   - UNKNOWN server → ask for consent before requesting its manifest.
   private func handleDeepLink(_ url: URL) {
     guard let deepLink = DeepLink.parse(url) else { return }
     let targetOrigin = deepLink.origin
@@ -216,10 +176,14 @@ extension AppRootView {
       return
     }
 
-    if let saved = settings.knownServerURL(forOrigin: targetOrigin),
-      let known = try? ServerURL.connectionURL(saved.absoluteString)
-    {
-      openServer(serverURL: known, path: deepLink.path)
+    if let saved = settings.knownServerURL(forOrigin: targetOrigin) {
+      // Never replace an unsupported saved address with a bare origin.
+      do {
+        openServer(
+          serverURL: try ServerURL.connectionURL(saved.absoluteString), path: deepLink.path)
+      } catch {
+        mode = .setup(prefill: saved.absoluteString, error: error.localizedDescription)
+      }
       return
     }
 
@@ -235,22 +199,14 @@ extension AppRootView {
     mode = .web(serverURL: serverURL, path: path)
   }
 
-  /// Validate the address after consent. Only Debug probes for a workspace mount.
+  /// Validate the address after consent.
   private func confirmUnknownDeepLink() {
     guard let deepLink = consentDeepLink else { return }
     consentDeepLink = nil
-    Task {
-      let originURL: URL
-      do {
-        originURL = try ServerURL.connectionURL(deepLink.origin)
-      } catch {
-        mode = .setup(prefill: deepLink.origin, error: error.localizedDescription)
-        return
-      }
-      let expanded = await WorkspaceURLExpander.expandIfNeeded(originURL)
-      await MainActor.run {
-        openServer(serverURL: expanded, path: deepLink.path)
-      }
+    do {
+      openServer(serverURL: try ServerURL.connectionURL(deepLink.origin), path: deepLink.path)
+    } catch {
+      mode = .setup(prefill: deepLink.origin, error: error.localizedDescription)
     }
   }
 

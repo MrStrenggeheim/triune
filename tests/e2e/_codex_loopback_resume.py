@@ -147,7 +147,7 @@ def clean_codex_env(home: Path) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "DATABRICKS", "OPENAI"))
+        if not key.startswith(("TRIUNE", "RUNNER_", "CODEX", "ANTHROPIC", "OPENAI"))
     }
     env.update(
         {

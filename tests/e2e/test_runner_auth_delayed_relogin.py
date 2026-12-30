@@ -1,46 +1,8 @@
 # Modified for Triune.
-"""E2E regression tests: runner authentication must recover after a delayed re-login.
+"""Runner renewal over loopback HTTP and WebSocket connections.
 
-Reported journey: a previously connected runner's
-credentials expire, the server starts rejecting its bearer (HTTP 401/403 or a
-Databricks Apps OAuth login redirect), and the user's re-login takes several
-minutes. The runner must survive that window and recover on its own once
-credentials return — instead it bricks until process restart. Synchronous
-credential providers also execute on the asyncio event loop during HTTP
-authentication.
-
-Four facets, each driven through the runner's real outbound auth code over
-real sockets (no transports are stubbed), with synthetic credential providers
-and a local server standing in for the Databricks Apps front door — the same
-controlled setup the report used:
-
-1. ``_InitialAuthTokenFactory``: after the bootstrap bearer is invalidated
-   while credential discovery returns ``None`` (login still in progress), a
-   later successful login must be rediscovered (a short, bounded rediscovery
-   backoff is fine; requiring a process restart is not). The wrapper
-   permanently caches the missing fallback factory and returns ``None``
-   forever.
-2. ``serve_tunnel``: an ESTABLISHED tunnel whose reconnect bounces to the
-   OAuth login page while renewal is unavailable must keep retrying and
-   reconnect once login completes. The immediate-refresh path raises a fatal
-   ``RuntimeError`` instead, killing the tunnel task.
-3. ``_RunnerDatabricksAuth`` on ``httpx.AsyncClient``: the synchronous
-   credential provider must not execute on the running event loop (it can
-   shell out to the Databricks CLI or block on HTTP for seconds).
-4. After the bootstrap fallback resolves to the managed-mint provider, a
-   server rejection of the minted credential must reach that provider
-   (invalidate + re-mint). ``_InitialAuthTokenFactory.invalidate()`` returns
-   ``False`` without forwarding, so every retry re-sends the same rejected
-   token and callbacks 401 forever.
-5. ``serve_tunnel``: a runner launched while its credential source waits on
-   an interactive sign-in (``sign_in_pending``) must wait for it instead of
-   exiting after three unauthenticated upgrades, then connect with the token
-   the sign-in produced.
-
-Every assertion states the EXPECTED (fixed) behaviour, so each test fails on
-the live bug and passes once the fix lands. No real credentials are touched:
-the ``_isolated_credentials`` fixture scrubs Databricks/runner auth state into
-a temp directory.
+Cover delayed stored credentials, redirect refusal, off-loop credential reads,
+revocation of a minted token and a pending interactive sign-in.
 """
 
 from __future__ import annotations
@@ -54,6 +16,7 @@ import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -61,33 +24,28 @@ from websockets.asyncio.server import serve
 
 import triune.runner._entry as runner_entry
 from tests._helpers.live_server import find_free_port
+from triune.cli_auth import load_token, store_token
 from triune.runner._entry import (
     _InitialAuthTokenFactory,
-    _RunnerDatabricksAuth,
+    _RunnerAuth,
 )
 from triune.runner.identity import (
     RUNNER_DELEGATED_AUTH_ENV_VAR,
     RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR,
+    RUNNER_TUNNEL_TOKEN_HEADER,
 )
 from triune.runner.transports.ws_tunnel.serve import serve_tunnel
 
 _BOOTSTRAP_BEARER = "expired-host-bootstrap-bearer"
 _FRESH_OIDC_TOKEN = "fresh-oidc-token-after-relogin"
-_OAUTH_LOGIN_URL = (
-    "https://workspace.example.invalid/oidc/oauth2/v2.0/authorize"
-    "?redirect_uri=https%3A%2F%2Fworkspace.example.invalid%2F.auth%2Fcallback"
-)
+_OAUTH_LOGIN_URL = "/auth/login"
 
 
 @pytest.fixture()
 def isolated_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Isolate every credential-discovery source into a temp directory.
 
-    Scrubs ambient Databricks and runner-auth environment variables, points
-    the Triune token store (``auth_tokens.json``) at a temp state dir, and
-    points the Databricks SDK at an empty config file — so credential
-    discovery genuinely returns ``None`` until a test writes a stored token
-    (simulating the user completing ``triune login`` minutes later).
+    The test writes a fresh token after the original credential expires.
 
     :param tmp_path: pytest-provided temp directory.
     :param monkeypatch: pytest monkeypatch fixture.
@@ -97,19 +55,10 @@ def isolated_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ite
     state_dir = tmp_path / "triune-state"
     state_dir.mkdir()
     monkeypatch.setenv("TRIUNE_DATA_DIR", str(state_dir))
-    import os as _os
-
-    for name in list(_os.environ):
-        if name.startswith("DATABRICKS_"):
-            monkeypatch.delenv(name, raising=False)
-    empty_cfg = tmp_path / "empty-databrickscfg"
-    empty_cfg.write_text("")
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(empty_cfg))
     for name in (
         "RUNNER_SERVER_URL",
         "TRIUNE_RUNNER_INITIAL_AUTH_TOKEN",
         "TRIUNE_RUNNER_DELEGATED_AUTH",
-        "TRIUNE_RUNNEL_TUNNEL_BINDING_TOKEN",
         "TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN",
         "TRIUNE_RUNNER_SLICE_KEY",
     ):
@@ -162,8 +111,8 @@ def test_delayed_relogin_is_rediscovered_after_bootstrap_invalidation(
     factory = _InitialAuthTokenFactory(_BOOTSTRAP_BEARER, server_url)
     assert factory() == _BOOTSTRAP_BEARER
 
-    # The server rejected the bootstrap bearer (as _RunnerDatabricksAuth /
-    # serve_tunnel do on 401 or an OAuth login redirect).
+    # The server rejected the bootstrap bearer (as _RunnerAuth /
+    # serve_tunnel do on 401).
     assert factory.invalidate() is True
 
     # Login has not completed yet: no credential is correct at this instant.
@@ -172,11 +121,7 @@ def test_delayed_relogin_is_rediscovered_after_bootstrap_invalidation(
     # Minutes later the user's re-login completes and leaves a stored token.
     _write_stored_oidc_token(isolated_credentials, server_url, _FRESH_OIDC_TOKEN)
 
-    # Rediscovery may sit behind a short bounded backoff (discovery can
-    # shell out to the Databricks CLI, so hammering it on every callback
-    # would be wrong) — but it must happen without a process restart. Poll
-    # briefly; on the live bug the missing fallback is cached forever and
-    # this still returns ``None`` at the deadline.
+    # Allow bounded rediscovery backoff after login.
     deadline = time.monotonic() + 15
     token = factory()
     while token != _FRESH_OIDC_TOKEN and time.monotonic() < deadline:
@@ -237,9 +182,8 @@ async def test_established_tunnel_survives_login_redirect_and_reconnects() -> No
     """An established tunnel must retry through a delayed re-login window.
 
     Journey: the runner's tunnel connects and serves (proving credentials);
-    the server recycles the connection; the bearer has expired, so every
-    reconnect upgrade bounces to the Databricks Apps OAuth login page while
-    renewal is unavailable (the user's re-login takes minutes); the login
+    the server recycles the connection, rejects the expired bearer with 401
+    and redirects subsequent attempts while login is in progress. The login
     then completes. The tunnel loop must keep retrying with backoff and
     reconnect on its own — pre-fix the immediate-refresh path raises a fatal
     ``RuntimeError`` on the first redirect, killing the tunnel task, so the
@@ -266,6 +210,8 @@ async def test_established_tunnel_survives_login_redirect_and_reconnects() -> No
         if upgrade_attempts == 1:
             return None
         auth = request.headers.get("Authorization", "")  # type: ignore[attr-defined]
+        if auth == f"Bearer {_BOOTSTRAP_BEARER}":
+            return connection.respond(http.HTTPStatus.UNAUTHORIZED, "")  # type: ignore[attr-defined]
         if login_complete_server_side and auth == f"Bearer {_FRESH_OIDC_TOKEN}":
             return None
         response = connection.respond(http.HTTPStatus.FOUND, "")  # type: ignore[attr-defined]
@@ -481,7 +427,7 @@ async def test_launched_runner_waits_for_a_pending_sign_in_then_connects() -> No
 
 
 class _Ok200Handler(BaseHTTPRequestHandler):
-    """Answer 200 OK to every GET, standing in for a Triune endpoint."""
+    """Answer runner probes and renew a synthetic login on a mounted server."""
 
     def log_message(self, format: str, *args: object) -> None:
         """Suppress default request logging.
@@ -492,12 +438,21 @@ class _Ok200Handler(BaseHTTPRequestHandler):
         """
         del format, args
 
-    def do_GET(self) -> None:
-        """Respond 200 to any GET.
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        if self.path != "/team/oauth/token" or parse_qs(body) != {
+            "grant_type": ["refresh_token"],
+            "refresh_token": ["refresh-grant"],
+        }:
+            self.send_error(400)
+            return
+        self._reply({"access_token": _FRESH_OIDC_TOKEN, "expires_in": 3600})
 
-        :returns: None.
-        """
-        body = b"{}"
+    def do_GET(self) -> None:
+        self._reply({"authorization": self.headers.get("Authorization")})
+
+    def _reply(self, payload: dict[str, object]) -> None:
+        body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -521,10 +476,27 @@ def ok_server() -> Iterator[str]:
         server.server_close()
 
 
+def test_runner_renews_a_stored_login_only_on_its_mount(
+    ok_server: str, isolated_credentials: Path
+) -> None:
+    base = f"{ok_server}/team"
+    store_token(base, "expired", "user@example.test", time.time() - 1, "refresh-grant")
+    factory = runner_entry._make_auth_token_factory(base)
+    assert factory is not None
+    with httpx.Client(auth=_RunnerAuth(factory, server_url=base), trust_env=False) as client:
+        response = client.get(f"{base}/v1/agents")
+        response.raise_for_status()
+        assert response.json()["authorization"] == f"Bearer {_FRESH_OIDC_TOKEN}"
+        with pytest.raises(httpx.RequestError, match="outside the configured Triune server"):
+            client.get(f"{ok_server}/team-other/v1/agents")
+    assert load_token(base) == _FRESH_OIDC_TOKEN
+    assert load_token(ok_server) is None
+
+
 def test_sync_credential_provider_runs_off_the_event_loop(ok_server: str) -> None:
     """The credential provider must run in a worker thread, not on the loop.
 
-    ``_RunnerDatabricksAuth``'s provider can shell out to the Databricks CLI
+    ``_RunnerAuth``'s provider can read stored credentials
     (~0.5 s) or block on an HTTP mint. Executed on the running event loop it
     stalls every other coroutine (heartbeats, stream relays) and breaks
     providers that require a worker thread. The provider here records where
@@ -553,7 +525,7 @@ def test_sync_credential_provider_runs_off_the_event_loop(ok_server: str) -> Non
 
         :returns: None.
         """
-        auth = _RunnerDatabricksAuth(provider, server_url=ok_server)
+        auth = _RunnerAuth(provider, server_url=ok_server)
         async with httpx.AsyncClient(auth=auth) as client:
             response = await client.get(f"{ok_server}/v1/sessions/s/agent/contents")
             assert response.status_code == 200
@@ -601,6 +573,11 @@ class _MintAndResourceHandler(BaseHTTPRequestHandler):
 
         :returns: None.
         """
+        if self.headers.get("Authorization") is not None or (
+            self.headers.get(RUNNER_TUNNEL_TOKEN_HEADER) != "delayed-relogin-e2e-binding-token"
+        ):
+            self.send_error(401)
+            return
         cls = type(self)
         with cls.lock:
             cls.mint_count += 1
@@ -671,11 +648,12 @@ def test_rejection_after_bootstrap_fallback_reaches_the_resolved_provider(
     :returns: None.
     """
     del isolated_credentials
+    monkeypatch.setenv("RUNNER_SERVER_URL", mint_server)
     monkeypatch.setenv(RUNNER_DELEGATED_AUTH_ENV_VAR, "1")
     monkeypatch.setenv(RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR, "delayed-relogin-e2e-binding-token")
 
     factory = _InitialAuthTokenFactory(_BOOTSTRAP_BEARER, mint_server)
-    auth = _RunnerDatabricksAuth(factory, server_url=mint_server)
+    auth = _RunnerAuth(factory, server_url=mint_server)
     resource_url = f"{mint_server}/v1/sessions/s/agent/contents"
 
     with httpx.Client(auth=auth) as client:

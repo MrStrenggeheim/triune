@@ -69,7 +69,6 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         "auto_open_conversation: false\ntui:\n  theme: dark\n",
     )
 
-    real_databrickscfg = Path.home() / ".databrickscfg"
     env = {
         **os.environ,
         "OPENAI_API_KEY": "mock-key",
@@ -77,7 +76,6 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         "HOME": str(tmp_home),
         "TRIUNE_CONFIG_HOME": str(config_home),
         "TRIUNE_DATA_DIR": str(config_home),
-        "DATABRICKS_CONFIG_FILE": str(real_databrickscfg),
         "TRIUNE_SKIP_ONBOARD": "1",
         "TRIUNE_NO_UPDATE_CHECK": "1",
         "PYTHONPATH": merged_pp,
@@ -91,7 +89,6 @@ def _build_repl_env(mock_llm_server_url: str, tmp_home: Path) -> dict[str, str]:
         "CLAUDE_CODE",
         "CLAUDECODE",
         "CODEX",
-        "DATABRICKS_TOKEN",
         "TRIUNE_DATABASE_URI",
     ):
         env.pop(k, None)

@@ -146,8 +146,8 @@ function renderButtonWithSession(
 
 const AGENT_WITH_BOTH: Agent = {
   id: "agent_1",
-  name: "databricks_coding_agent",
-  description: "Codes against Databricks.",
+  name: "sample_coding_agent",
+  description: "Edits repository files.",
   mcp_servers_editable: true,
   mcp_servers: [
     { name: "slack", transport: "http", description: "Slack MCP", url: "https://example/slack" },
@@ -193,8 +193,8 @@ describe("AgentInfoButton", () => {
 
     // Name header plus every server and policy name proves the full
     // agent object flowed into the popover (not just structure).
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
-    expect(screen.getByText("Codes against Databricks.")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Edits repository files.")).toBeInTheDocument();
     expect(screen.getByText("slack")).toBeInTheDocument();
     expect(screen.getByText("jira")).toBeInTheDocument();
     // Session policies render via SessionPoliciesSection when sessionId is passed.
@@ -245,7 +245,7 @@ describe("AgentInfoButton hover behavior", () => {
 
     // The panel is now open — the agent name proves the content mounted.
     expect(screen.getByTestId("agent-info-panel")).toBeInTheDocument();
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-81db2a8bf0928d
@@ -460,7 +460,7 @@ describe("AgentInfoButton session cost row", () => {
     renderButtonWithSession(AGENT_WITH_BOTH, "conv_cost");
     fireEvent.click(screen.getByTestId("agent-info-trigger"));
     // The rest of the popover still renders (agent name proves it opened).
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-info-session-cost")).toBeNull();
   });
 });
@@ -507,7 +507,7 @@ describe("AgentInfoButton version footer", () => {
     renderButtonWithSession(AGENT_WITH_BOTH, "conv_ver");
     fireEvent.click(screen.getByTestId("agent-info-trigger"));
     // Popover still opens (agent name proves it) — just no version footer.
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-info-versions")).toBeNull();
   });
 
@@ -592,7 +592,7 @@ describe("AgentInfoButton session owner row", () => {
     renderButtonWithSession(AGENT_WITH_BOTH, "conv_owner");
     fireEvent.click(screen.getByTestId("agent-info-trigger"));
     // The rest of the popover still renders (agent name proves it opened).
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-info-session-owner")).toBeNull();
   });
 
@@ -601,7 +601,7 @@ describe("AgentInfoButton session owner row", () => {
     // owner null → no row at all, rather than an empty placeholder.
     renderButtonWithSession(AGENT_WITH_BOTH, "conv_owner");
     fireEvent.click(screen.getByTestId("agent-info-trigger"));
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-info-session-owner")).toBeNull();
   });
 });
@@ -625,7 +625,7 @@ describe("AgentInfoButton per-model usage breakdown", () => {
           cacheCreationInputTokens: null,
           totalCostUsd: 0.42,
         },
-        "databricks-gpt-5-5": {
+        "gpt-5-5": {
           inputTokens: 800,
           outputTokens: 200,
           totalTokens: 1000,
@@ -645,8 +645,8 @@ describe("AgentInfoButton per-model usage breakdown", () => {
     );
     // The dominant model (most total tokens) leads, and its compact values
     // and cost render; the unpriced model shows tokens but no Cost row.
-    const gpt = screen.getByTestId("agent-info-model-databricks-gpt-5-5");
-    expect(gpt).toHaveTextContent("databricks-gpt-5-5");
+    const gpt = screen.getByTestId("agent-info-model-gpt-5-5");
+    expect(gpt).toHaveTextContent("gpt-5-5");
     expect(gpt).toHaveTextContent("1K");
     expect(gpt).not.toHaveTextContent("Cost");
   });
@@ -679,7 +679,7 @@ describe("AgentInfoButton per-model usage breakdown", () => {
     renderButtonWithSession(AGENT_WITH_BOTH, "conv_models");
     fireEvent.click(screen.getByTestId("agent-info-trigger"));
     // The popover still opens (agent name proves it), but no breakdown.
-    expect(screen.getByText("Databricks_coding_agent")).toBeInTheDocument();
+    expect(screen.getByText("Sample_coding_agent")).toBeInTheDocument();
     expect(screen.queryByTestId("agent-info-usage-by-model")).toBeNull();
   });
 

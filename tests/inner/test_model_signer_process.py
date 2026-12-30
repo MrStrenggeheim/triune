@@ -7,7 +7,6 @@ import asyncio
 import http.client
 import json
 import os
-import signal
 import socket
 import ssl
 import stat
@@ -17,12 +16,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from triune.inner._proc import process_alive
 from triune.inner.egress.proxy import EgressProxy
 from triune.inner.egress.relay import start_relay
 from triune.inner.model_egress import FrozenModelRoute
 from triune.inner.model_signer import (
-    ProviderAuthRequired,
     SignerLaunchConfig,
     SignerStartError,
     SubprocessModelSigner,
@@ -34,29 +31,14 @@ from triune.inner.model_signer_service import _SignerRelay
 def _config(binding_id: str) -> SignerLaunchConfig:
     return SignerLaunchConfig(
         binding_id=binding_id,
-        endpoint="https://workspace.cloud.databricks.com/serving-endpoints/openai",
+        endpoint="https://api.example.test/v1",
         routes=(
             FrozenModelRoute(
                 method="POST",
-                host="workspace.cloud.databricks.com",
-                path="/serving-endpoints/openai/responses",
+                host="api.example.test",
+                path="/v1/responses",
             ),
         ),
-    )
-
-
-def _ucode_config() -> SignerLaunchConfig:
-    return SignerLaunchConfig(
-        binding_id="databricks-ucode-v1",
-        endpoint="https://workspace.cloud.databricks.com/serving-endpoints/openai",
-        routes=(
-            FrozenModelRoute(
-                method="POST",
-                host="workspace.cloud.databricks.com",
-                path="/serving-endpoints/openai/responses",
-            ),
-        ),
-        auth_profile="agent-profile",
     )
 
 
@@ -285,7 +267,7 @@ def test_readiness_rejects_noncanonical_ipc_values(override: dict[str, object]) 
     payload.update(override)
 
     with pytest.raises(SignerStartError, match="invalid readiness"):
-        _parse_readiness(json.dumps(payload).encode(), _config("ok"))
+        _parse_readiness(json.dumps(payload).encode())
 
 
 async def test_signer_pins_validated_dns_result_and_rejects_authority_reroute(
@@ -297,11 +279,8 @@ async def test_signer_pins_validated_dns_result_and_rejects_authority_reroute(
     resolve = AsyncMock(return_value="203.0.113.8")
     monkeypatch.setattr(EgressProxy, "_assert_destination_allowed", resolve)
 
-    assert (
-        await relay._assert_destination_allowed("workspace.cloud.databricks.com", 443)
-        == "203.0.113.8"
-    )
-    resolve.assert_awaited_once_with("workspace.cloud.databricks.com", 443)
+    assert await relay._assert_destination_allowed("api.example.test", 443) == "203.0.113.8"
+    resolve.assert_awaited_once_with("api.example.test", 443)
 
     resolve.reset_mock()
     with pytest.raises(PermissionError, match="outside the signer route"):
@@ -321,103 +300,11 @@ def test_upstream_401_only_invalidates_for_a_future_request() -> None:
     credential.token_for_request.assert_not_awaited()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="v1 signer uses config fd")
-async def test_ucode_auth_failure_has_stable_safe_recovery_error(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    ucode = tmp_path / "ucode"
-    ucode.write_text(
-        "#!/bin/sh\n"
-        "printf 'SECRET_HELPER_STDERR' >&2\n"
-        "printf 'SECRET_TOKEN\\nextra-output\\n'\n"
-        "exit 19\n",
-        encoding="utf-8",
-    )
-    ucode.chmod(ucode.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
-    signer = SubprocessModelSigner(_ucode_config())
-
-    with pytest.raises(ProviderAuthRequired) as raised:
-        await signer.start()
-
-    assert raised.value.code == "PROVIDER_AUTH_REQUIRED"
-    message = str(raised.value)
-    assert "SECRET_HELPER_STDERR" not in message
-    assert "SECRET_TOKEN" not in message
-    assert "ucode configure" in message
-    assert (
-        "databricks auth login --host https://workspace.cloud.databricks.com "
-        "--profile agent-profile"
-    ) in message
-    assert await signer.wait() != 0
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="signer relay uses a Unix socket")
-async def test_ucode_auth_preflight_returns_only_non_secret_readiness(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    ucode = tmp_path / "ucode"
-    ucode.write_text("#!/bin/sh\nprintf 'SECRET_BEARER_VALUE\\n'\n", encoding="utf-8")
-    ucode.chmod(ucode.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
-    signer = SubprocessModelSigner(_ucode_config())
-
-    readiness = await signer.start()
-
-    assert "SECRET_BEARER_VALUE" not in repr(readiness)
-    assert readiness.socket_path.exists()
-    await signer.close()
-    assert await signer.wait() == 0
-
-
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX abrupt process death")
-async def test_sigkill_signer_during_ucode_preflight_reaps_helper_tree(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    child_pid_path = tmp_path / "helper-child.pid"
-    ucode = tmp_path / "ucode"
-    ucode.write_text(
-        "#!/bin/sh\n"
-        f"(trap '' TERM; while true; do sleep 1; done) >/dev/null 2>&1 &\n"
-        # Publish atomically: the poll below must never read a created-but-empty file.
-        f"printf '%s' \"$!\" > {child_pid_path}.pending\n"
-        f"mv {child_pid_path}.pending {child_pid_path}\n"
-        "trap '' TERM\n"
-        "while true; do sleep 1; done\n",
-        encoding="utf-8",
-    )
-    ucode.chmod(ucode.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
-    signer = SubprocessModelSigner(_ucode_config())
-
-    start = asyncio.create_task(signer.start())
-    while signer._proc is None or not child_pid_path.exists():
-        await asyncio.sleep(0.01)
-    signer_pid = signer._proc.pid
-    child_pid = int(child_pid_path.read_text(encoding="utf-8"))
-    os.kill(signer_pid, getattr(signal, "SIGKILL", signal.SIGTERM))
-    with pytest.raises(SignerStartError):
-        await start
-
-    for _ in range(300):
-        if not process_alive(child_pid):
-            break
-        await asyncio.sleep(0.02)
-    assert not process_alive(child_pid)
-
-
 @pytest.mark.skipif(sys.platform == "win32", reason="signer relay uses a Unix socket")
 async def test_real_signer_relays_only_placeholder_authorized_responses(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    marker = tmp_path / "ucode-ran"
-    ucode = tmp_path / "ucode"
-    ucode.write_text(f"#!/bin/sh\n: > {marker}\nexit 99\n", encoding="utf-8")
-    ucode.chmod(ucode.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}/usr/bin:/bin")
     config = SignerLaunchConfig(
         binding_id="test-fake-provider-v1",
@@ -550,7 +437,6 @@ async def test_real_signer_relays_only_placeholder_authorized_responses(
 
     await signer.close()
     assert await signer.wait() == 0
-    assert not marker.exists()
     assert not readiness.socket_path.exists()
     assert not readiness.ca_bundle_path.exists()
     assert not private_dir.exists()

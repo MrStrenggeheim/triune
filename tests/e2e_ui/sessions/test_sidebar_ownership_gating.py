@@ -18,9 +18,7 @@ The behavior under test:
 Runs against a dedicated multi-user server: the shared ``live_server`` is
 single-user (``TRIUNE_LOCAL_SINGLE_USER=1``), which hides the Shared filter
 AND the Share item entirely, so the ownership split can't be observed there.
-The multi-user server clears that marker and declares an admin identity, exactly
-like a Databricks Apps / SSO-proxy install — the deployment shape this gating
-matters for.
+The multi-user server clears that marker and declares an admin identity, as behind an SSO proxy.
 
 The admin owns the session; a second header identity (the viewer) is granted
 access via the REST API. Both identities' sidebar list loads via the initial

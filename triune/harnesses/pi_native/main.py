@@ -49,6 +49,7 @@ from triune.native.native_terminal import (
 )
 from triune.native.native_terminal import url_component
 from triune.util.json_types import JsonObject as _JsonObject
+from triune.util.server_url import ServerUrl
 
 _logger = logging.getLogger(__name__)
 
@@ -276,7 +277,7 @@ def run_pi_native(
     with TemporaryDirectory(prefix="triune-pi-native-") as tmpdir:
         spec_path = _materialize_pi_agent_spec(Path(tmpdir))
         _run_with_remote_server(
-            server.rstrip("/"),
+            ServerUrl(api_base=server).api_base,
             spec_path,
             session_id=session_id,
             resume_picker=resume_picker,

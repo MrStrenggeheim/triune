@@ -45,6 +45,7 @@ from triune.harness_plugins import missing_install_packages
 from triune.inner import _proc
 from triune.inner._subprocess_lifecycle import await_cleanup_task, close_subprocess_transport
 from triune.inner.agent_env import strip_desktop_session_env
+from triune.models.model_catalog_store import fingerprint_of
 from triune.native.owner_claim import owner_is_gone, read_owner_claim, write_owner_claim
 from triune.runner.identity import strip_runner_auth_secrets
 from triune.runtime.harnesses import _HARNESS_MODULES
@@ -465,6 +466,7 @@ class _SubprocessEntry:
         :data:`_LIVE_MODEL_CONFIG_HARNESSES` and explicitly curated ACP agents
         apply it in-process.
     :param acp_config: ACP startup options, excluding the live model selection.
+    :param provider_fingerprint: Identity of the child's credential and routing settings.
     """
 
     def __init__(
@@ -476,6 +478,7 @@ class _SubprocessEntry:
         model: str | None = None,
         acp_config: dict[str, str] | None = None,
         explicit_full_access: bool = False,
+        provider_fingerprint: str | None = None,
     ) -> None:
         self.process = process
         self.client = client
@@ -484,6 +487,7 @@ class _SubprocessEntry:
         self.model = model
         self.acp_config = acp_config or {}
         self.explicit_full_access = explicit_full_access
+        self.provider_fingerprint = provider_fingerprint
         self.last_used_at: float = 0.0
 
 
@@ -515,17 +519,64 @@ def _acp_startup_config(env: dict[str, str] | None) -> dict[str, str]:
     }
 
 
+# A model or protocol preference alone can accompany an environment-only
+# provider. Credentials and destinations instead select a complete binding.
+_BINDING_SUFFIXES = (
+    "_API_KEY",
+    "_API_KEY_HELPER",
+    "_GATEWAY",
+    "_AUTH_COMMAND",
+    "_BASE_URL",
+    "_BASE_URLS",
+    "_MODEL_PROVIDER",
+    "_GITHUB_TOKEN",
+    "_GITHUB_HOST",
+    "_VERTEX",
+)
+_ROUTING_SUFFIXES = (
+    *_BINDING_SUFFIXES,
+    "_GATEWAY_HOST",
+    "_GATEWAY_AUTH_REFRESH_INTERVAL_MS",
+    "_SIGNER_PROVIDER",
+    "_SIGNER_ENDPOINT",
+    "_MODEL_EGRESS",
+    "_PROFILE",
+    "_WIRE_API",
+    "_USE_RESPONSES",
+    "_ANTIGRAVITY_PROJECT",
+    "_ANTIGRAVITY_LOCATION",
+)
+
+
+def _provider_fingerprint(harness: str, effective_env: dict[str, str]) -> str | None:
+    """Compare the active harness's startup route without retaining keys or commands."""
+    prefix = _model_env_key(harness).removesuffix("MODEL")
+    fields = {
+        key: value
+        for key, value in effective_env.items()
+        if key.startswith(prefix) and key.endswith(_ROUTING_SUFFIXES)
+    }
+    if harness == "openai-agents":
+        # With no explicit endpoint the SDK uses the inherited base URL,
+        # and only an unbound client also inherits the ambient key.
+        if "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL" not in fields:
+            if "OPENAI_BASE_URL" in effective_env:
+                fields["OPENAI_BASE_URL"] = effective_env["OPENAI_BASE_URL"]
+            if "HARNESS_OPENAI_AGENTS_API_KEY" not in fields and "OPENAI_API_KEY" in effective_env:
+                fields["OPENAI_API_KEY"] = effective_env["OPENAI_API_KEY"]
+        if "OPENAI_CUSTOM_HEADERS" in effective_env:
+            fields["OPENAI_CUSTOM_HEADERS"] = effective_env["OPENAI_CUSTOM_HEADERS"]
+    return fingerprint_of(sorted(fields.items())) if fields else None
+
+
 def _build_harness_spawn_env(env: dict[str, str] | None) -> dict[str, str]:
     """
     Build the environment for a spawned harness subprocess.
 
-    Inherits the runner's ``os.environ`` (PATH / HOME / PYTHONPATH /
-    provider creds) without ambient desktop-session variables, then layers
-    explicit per-spawn grants on top and strips runner-auth secrets: the harness runs the agent's
-    (potentially untrusted) payload and must never see the tunnel binding
-    token. Always returns an explicit dict — ``env=None`` to
-    ``create_subprocess_exec`` would inherit the full env and re-leak the
-    secret on the no-overrides path.
+    Explicit provider bindings replace inherited internal credentials and routes together.
+    Environment-only providers remain available when the launch supplies no binding.
+    Desktop-session variables require an explicit grant and runner-auth secrets
+    are always withheld, including on the no-overrides path.
 
     :param env: Per-spawn overrides merged over ``os.environ`` (caller
         keys win), e.g. ``{"HARNESS_CLAUDE_SDK_MODEL": "claude-opus-4-6"}``.
@@ -534,6 +585,12 @@ def _build_harness_spawn_env(env: dict[str, str] | None) -> dict[str, str]:
     """
     merged = strip_desktop_session_env(os.environ)
     if env:
+        # Never pair a new key with a previous harness's endpoint, helper,
+        # provider pin or protocol. Keep ordinary SDK and helper inputs intact.
+        if any(key.startswith("HARNESS_") and key.endswith(_BINDING_SUFFIXES) for key in env):
+            for key in tuple(merged):
+                if key.startswith("HARNESS_") and key.endswith(_ROUTING_SUFFIXES):
+                    del merged[key]
         merged.update(env)
     return strip_runner_auth_secrets(merged)
 
@@ -722,7 +779,7 @@ class HarnessProcessManager:
         Unix socket to appear, and constructs an
         :class:`httpx.AsyncClient` over it. Subsequent calls
         return the cached client. Model changes restart harnesses without live
-        switching support; changes to ACP startup options also require a restart.
+        switching support. Provider and ACP startup changes also require a restart.
 
         Crash detection: if the previously-spawned subprocess has
         exited (``returncode is not None``), or its Unix socket has
@@ -741,8 +798,7 @@ class HarnessProcessManager:
             e.g. ``"claude-sdk"``.
         :param env: Per-spawn environment variable overrides
             merged on top of ``os.environ`` for the subprocess,
-            e.g. ``{"HARNESS_CLAUDE_SDK_GATEWAY": "true",
-            "HARNESS_CLAUDE_SDK_DATABRICKS_PROFILE": "<your-profile>"}``.
+            e.g. ``{"HARNESS_CLAUDE_SDK_MODEL": "claude-sonnet-4-6"}``.
             Caller-supplied keys win on conflicts. ``None`` inherits
             ``os.environ`` minus the runner-auth secrets stripped by
             ``_build_harness_spawn_env``. Used by AP's
@@ -877,12 +933,19 @@ class HarnessProcessManager:
                 respawn_reason = "harness_respawn_agent_switch"
             if (
                 entry is not None
-                and harness == "acp"
-                and env is not None
-                and entry.acp_config != _acp_startup_config(env)
+                and harness != "any"
+                and (
+                    entry.provider_fingerprint
+                    != _provider_fingerprint(harness, _build_harness_spawn_env(env))
+                    or (
+                        harness == "acp"
+                        and env is not None
+                        and entry.acp_config != _acp_startup_config(env)
+                    )
+                )
             ):
                 _logger.info(
-                    "ACP startup config changed for conversation %s; respawning",
+                    "Harness startup config changed for conversation %s; respawning",
                     conversation_id,
                 )
                 replaced_response_id = self._in_flight_response_ids.get(conversation_id)
@@ -1403,6 +1466,7 @@ class HarnessProcessManager:
                 # process env var, not re-read per turn.
                 model=(env or {}).get(_model_env_key(harness)),
                 acp_config=_acp_startup_config(env) if harness == "acp" else None,
+                provider_fingerprint=_provider_fingerprint(harness, effective_env),
                 explicit_full_access=mode_env is not None
                 and effective_env.get(mode_env) == "bypassPermissions",
             )

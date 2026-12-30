@@ -26,7 +26,7 @@ from triune.inference_config import inference_config_scope
     ("model", "effort", "thinking"),
     [
         ("claude-opus-5-5", "none", "adaptive"),
-        ("system.ai.claude-opus-5-5[1m]", "none", "adaptive"),
+        ("claude-opus-5-5[1m]", "none", "adaptive"),
         ("claude-sonnet-4-6", "high", "adaptive"),
         ("claude-haiku-4-5", "none", "disabled"),
         ("claude-haiku-4-5", "high", "enabled"),

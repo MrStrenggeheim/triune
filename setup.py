@@ -5,9 +5,8 @@ CLI's update-check (``triune/update_check.py``) can tell the user
 when their installed build is stale without having to consult
 ``git`` or hit a remote endpoint at startup.
 
-All other build configuration lives in ``pyproject.toml``; this
-file exists solely to register the cmdclass override that runs the
-generator before ``build_py`` copies sources into the wheel.
+Wheel builds use private staging directories so removed modules and
+old web assets cannot carry over from a previous build.
 
 The generated file is gitignored — it is recreated on every build
 and only meaningful at install time, where it travels inside the
@@ -18,14 +17,36 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 from setuptools import setup
+from setuptools.command.bdist_wheel import bdist_wheel
 from setuptools.command.build_py import build_py
 
 _MINIMUM_NODE_VERSION = (22, 13, 0)
 _MINIMUM_NODE_VERSION_TEXT = ".".join(str(part) for part in _MINIMUM_NODE_VERSION)
+
+
+class _IsolatedWheel(bdist_wheel):
+    """Build and assemble each wheel in fresh directories owned by this invocation."""
+
+    def run(self) -> None:
+        if self.skip_build:
+            raise SystemExit("Triune wheels require a fresh build. Remove --skip-build.")
+
+        # Setuptools copies all of build_lib into bdist_dir and archives the entire
+        # result. Neither location is safe to reuse or clean on a shared checkout.
+        with tempfile.TemporaryDirectory(prefix="triune-", delete=not self.keep_temp) as root:
+            # An old SOURCES.txt can reintroduce files removed from package-data.
+            self.reinitialize_command("egg_info").egg_base = root
+            build = self.reinitialize_command("build", reinit_subcommands=True)
+            build.build_base = root
+            build.build_lib = str(Path(root) / "lib")
+            self.reinitialize_command("build_py").build_lib = build.build_lib
+            self.bdist_dir = str(Path(root) / "wheel")
+            super().run()
 
 
 class _GenerateBuildInfo(build_py):
@@ -43,26 +64,9 @@ class _GenerateBuildInfo(build_py):
         self._build_web_ui()
         self._write_build_info()
         super().run()
-        self._bundle_web_ui()
-        self._bundle_examples()
-        self._bundle_scripts()
-
-    def _bundle_web_ui(self) -> None:
-        """Replace staged frontend resources so obsolete hashed assets cannot ship."""
-        import shutil
-
-        root = Path(__file__).resolve().parent
-        source = root / "triune" / "server" / "static" / "web-ui"
-        destination = Path(self.build_lib) / "triune" / "server" / "static" / "web-ui"
-        if destination.resolve() == source.resolve():
-            return
-        if destination.is_symlink() or destination.is_file():
-            destination.unlink()
-        elif destination.is_dir():
-            shutil.rmtree(destination)
-        if source.is_dir():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(source, destination)
+        if not self.editable_mode:
+            self._bundle_examples()
+            self._bundle_scripts()
 
     def _bundle_scripts(self) -> None:
         """Copy top-level maintenance scripts into package resources."""
@@ -106,12 +110,8 @@ class _GenerateBuildInfo(build_py):
             if not src.is_dir():
                 continue
             dst = dest_root / name
-            if dst.is_symlink() or dst.is_file():
-                dst.unlink()
-            elif dst.is_dir():
-                shutil.rmtree(dst)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(src, dst)
+            if dst.resolve() != src.resolve():
+                shutil.copytree(src, dst, dirs_exist_ok=True)
 
     def _build_web_ui(self) -> None:
         """Build the web SPA into ``triune/server/static/web-ui/``.
@@ -128,7 +128,7 @@ class _GenerateBuildInfo(build_py):
         and ``pnpm-lock.yaml`` at the repo root, ``packageManager:
         pnpm@11.15.1`` in the root ``package.json``), so the install and
         build run against the **workspace root** with ``--filter web``,
-        matching ``deploy/databricks/build.sh`` and the CI workflows.
+        matching the CI workflows.
         Running ``pnpm install`` from inside ``web/`` would miss the
         committed lockfile and resolve against ``package.json`` alone —
         the legacy npm path that hit peer-dependency conflicts.
@@ -393,4 +393,4 @@ def _git_sha() -> str:
     return result.stdout.strip()
 
 
-setup(cmdclass={"build_py": _GenerateBuildInfo})
+setup(cmdclass={"build_py": _GenerateBuildInfo, "bdist_wheel": _IsolatedWheel})

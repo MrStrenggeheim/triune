@@ -4,45 +4,26 @@
 Before using a registry-based template, verify that its Triune image and tag are available to your deployment account.
 If needed, build the image from this checkout, publish it to your registry and update the template.
 
-Triune ships several ways to deploy the server, organized by
-target platform. Pick the one that matches your environment.
+The server coordinates sessions across your devices.
+Registered [hosts](#execution-model) run agents.
 
-Deploying buys you a stable URL: sessions become reachable from any device,
-including your phone (the web UI is built for mobile), and teammates can
-join. The server is the coordination point; your code and model keys stay on
-the machines that register as hosts (see [Execution model](#execution-model)).
+## Deploy from a checkout
 
-## Deploy in one click
+| Platform | Setup | Guide |
+| --- | --- | --- |
+| Render | [Create a Blueprint](https://render.com/deploy?repo=https://github.com/MrStrenggeheim/triune) | [Render](render/README.md) |
+| Railway | Connect your checkout and database | [Railway](railway/README.md) |
 
-No local tooling needed. Pick a platform, click the button, and your
-Triune server is live with HTTPS in a few minutes.
+Both setups default to built-in accounts.
+**Keep the service private until you create the first administrator.**
+Anyone reaching the setup form first can claim the installation.
+If the platform publishes immediately, set a strong `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` as a platform secret before first boot.
+Triune never generates an administrator password or prints one in the logs.
+Invite teammates from **Members** after signing in.
 
-| Platform | Button | Docs |
-|---|---|---|
-| **Render** | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MrStrenggeheim/triune) | [`render/README.md`](render/README.md) |
-| **Railway** | *(button pending; see below)* | [`railway/README.md`](railway/README.md) |
-
-<!-- TODO(oss-release): publish the Railway template at railway.com/new/template
-     once the repo is public, then replace the Railway row above with:
-     [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/<template-id>)
-     Steps: railway.com/new/template → point at public repo → add Postgres plugin
-     → publish → copy the deploy URL → update this file and deploy/railway/README.md. -->
-
-Both provision a managed Postgres database automatically and default to the
-built-in `accounts` auth provider, so a fresh deploy is multi-user with no
-external IdP. First boot auto-creates an admin (password in the service
-logs); invite teammates from the web UI. Prefer your own IdP? Switch to OIDC
-after deploy by setting the `TRIUNE_OIDC_*` vars (auth stays enabled; the
-issuer is what flips the mode); see the platform README for both
-walkthroughs.
-
-**Three more platforms** are supported with a little more setup (not a single
-button): **Fly.io** (`fly deploy`, or its web-UI Launch), **Hugging Face
-Spaces** (a demo-grade Docker Space), and **Modal** (`modal deploy`, an
-always-on web server with a durable artifact Volume). See the menu below.
-Fly and HF Spaces can run on the **SQLite lite tier** with no database to
-provision (see [Database: Postgres or SQLite](#database-postgres-or-sqlite));
-Modal needs a bring-your-own Postgres.
+See the [database options](#database-postgres-or-sqlite) before selecting a platform.
+Fly.io and Hugging Face Spaces support SQLite.
+Modal requires a separate PostgreSQL database.
 
 ---
 
@@ -88,7 +69,7 @@ deploy/
 ├── blaxel/            ← Blaxel sandbox-provider guide + managed-host config;
 │   └── README.md         NOT a server deploy target.
 │
-├── islo/              ← Islo sandbox-provider guide (gateway credential
+├── islo/              ← Islo sandbox-provider guide (model credential
 │   └── README.md         injection); NOT a server deploy target.
 │
 ├── e2b/               ← E2B sandbox-provider guide (boots from a pre-built
@@ -102,12 +83,6 @@ deploy/
 │
 ├── microsandbox/      ← microsandbox sandbox-provider guide (local libkrun
 │   └── README.md         microVMs, embedded SDK, no daemon); NOT a server target.
-│
-├── databricks/        ← Databricks Apps (Lakebase + UC Volumes)
-│   ├── databricks.yml     bundle declarative config
-│   ├── deploy.py          build + `bundle deploy`/`run` orchestrator
-│   ├── src/app.py         app entrypoint (Lakebase + UC Volumes)
-│   └── README.md
 │
 └── docker/            ← common Docker image + compose stack
     ├── Dockerfile         multi-stage slim image (node web build → python builder → runtime)
@@ -129,18 +104,12 @@ deploy/
 | Deploy to Modal (durable artifact Volume) | Modal | [`modal/README.md`](modal/README.md): `modal deploy`, BYO Neon Postgres |
 | Deploy serverless (scale-to-zero, no VM/Postgres to manage) | Cloudflare Containers + D1 + R2 | [`cloudflare/README.md`](cloudflare/README.md): `wrangler deploy` |
 | Stand up a quick demo (no DB to provision) | HF Spaces | [`hf-spaces/README.md`](hf-spaces/README.md): Docker Space, SQLite |
-| Share a server running on your **laptop**: demo it to teammates, or let remote runners & cloud sandboxes connect back to it (nothing to deploy) | Cloudflare quick tunnel | `cloudflared tunnel --url http://localhost:6767` |
-| Access your server privately from **your phone, tablet, or other personal devices** without exposing it to the internet | Tailscale | [`tailscale/README.md`](tailscale/README.md): `tailscale serve https / http://localhost:8000` |
+| Share a laptop server publicly | Cloudflare quick tunnel | [Require login](#auth) and complete private setup before exposing the port. |
+| Access your own devices privately | Tailscale | [Private access and accounts](tailscale/README.md) |
 | Cloud Run / Kubernetes / other | Docker image | [`docker/README.md`](docker/README.md), then point your platform at the image |
-| Deploy on a Databricks workspace (Lakebase + UC Volumes), self-managed | Databricks Apps | [`databricks/README.md`](databricks/README.md): uses Asset Bundles |
 
-Use the [Databricks Apps bundle](databricks/README.md) to deploy and manage Triune in your workspace.
-
-All non-Databricks deploy paths share the same image (`docker/Dockerfile`): a
-slim Python container running the FastAPI / WebSocket coordinator, with Postgres
-or SQLite as the datastore. The Databricks Apps path uses a separate entrypoint
-(`databricks/src/app.py`) that swaps Postgres for Lakebase (managed PostgreSQL)
-and the artifact store for UC Volumes.
+The shared [Docker image](docker/Dockerfile) runs the FastAPI and WebSocket coordinator.
+Choose PostgreSQL or SQLite for state and local files or S3-compatible storage for artifacts.
 
 ## Database: Postgres or SQLite
 
@@ -208,9 +177,7 @@ deploys already have:
   gives you this for free — Caddy negotiates HTTP/2 (and HTTP/3) over
   TLS via ALPN with no extra config. See
   [`docker/README.md`](docker/README.md#multi-user-mode-oidc).
-- **The one-click platforms** (Render, Railway, Fly, Cloudflare) and
-  managed **Databricks** terminate TLS with HTTP/2 at their edge, so
-  they're already covered.
+- Render, Railway, Fly and Cloudflare terminate TLS with HTTP/2 at their edge.
 
 The gap is only when you expose the raw `:8000` HTTP/1.1 port directly
 to browsers (e.g. `docker compose up` with no proxy, reached over
@@ -246,11 +213,7 @@ Once the server is up, sign in from your machine. The token is reused by
 triune login https://your-host
 ```
 
-`login` detects the server's auth mode automatically. Built-in accounts,
-OIDC, header-auth proxies, and Databricks-hosted servers (a Databricks App
-or a workspace API path) all work with the same command; for Databricks it
-runs `databricks auth login` against the right workspace for you (requires
-the `databricks` extra).
+`login` detects built-in accounts, OIDC and trusted header authentication.
 
 ### OIDC login client upgrades
 
@@ -318,16 +281,40 @@ triune run path/to/agent.yaml --server https://your-host
 
 Don't want a laptop to be the host? Run the host in a cloud sandbox instead.
 
-**From the CLI (Modal, Daytona, Blaxel, Islo, or E2B).** Install the provider extra when needed (`pip install 'triune[modal]'`, `'triune[daytona]'`, `'triune[blaxel]'`, or `'triune[e2b]'`; Islo uses the built-in HTTP client). Authenticate with `modal token new`, `DAYTONA_API_KEY`, Blaxel's `BL_WORKSPACE` and `BL_API_KEY`, `ISLO_API_KEY`, or `E2B_API_KEY`. Then run:
+**From the CLI.** From the repository root, install the provider extra and configure its credentials on the machine running the CLI.
+`create` needs `uv` on your PATH to build wheels.
+Use the full Triune URL reachable from the sandbox, including any base path.
+
+| Extra | Provider credentials | Host image or template |
+| --- | --- | --- |
+| `modal` | `modal token new` | `TRIUNE_MODAL_HOST_IMAGE` |
+| `daytona` | `DAYTONA_API_KEY` | `TRIUNE_DAYTONA_HOST_IMAGE` |
+| `blaxel` | `BL_WORKSPACE` and `BL_API_KEY` | `TRIUNE_BLAXEL_HOST_IMAGE` |
+| `islo` | `ISLO_API_KEY` | `TRIUNE_ISLO_HOST_IMAGE` |
+| `e2b` | `E2B_API_KEY` | `TRIUNE_E2B_TEMPLATE` (defaults to `triune-host`) |
+
+For example, replace the image and URL below with your own.
 
 ```bash
-triune sandbox create --provider modal     # or --provider daytona / blaxel / islo / e2b
-triune sandbox connect --provider modal --sandbox-id <id> --server https://your-host
+pip install ./sdks/python-client ./sdks/ui '.[modal]'
+modal token new
+export TRIUNE_MODAL_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider modal --server https://triune.example.com/team
+```
+
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, open a shell **inside the sandbox** as the host user and run `triune login https://triune.example.com/team`.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
+Keep `connect` running while you use the host.
+
+```bash
+triune sandbox connect --provider modal --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 > [!NOTE]
-> Modal caps sandbox lifetime at 24 hours. Re-run `create` + `connect` to
-> roll the host onto a fresh sandbox. Daytona and Islo have no Triune-imposed
+> Modal caps sandbox lifetime at 24 hours.
+> Repeat the steps above for each fresh sandbox.
+> Daytona and Islo have no Triune-imposed
 > lifetime cap; Daytona free-tier orgs restrict egress to an allowlist; see
 > [`daytona/README.md`](daytona/README.md) for the relay workaround. E2B
 > shares Modal's 24-hour cap **and** boots from a pre-built E2B *template*
@@ -346,6 +333,8 @@ config (`triune server -c config.yaml`, or `<data_dir>/config.yaml`):
 sandbox:
   provider: modal
   server_url: https://your-host        # public URL sandboxes dial back to
+  modal:
+    image: registry.example.com/team/triune-host:your-version
   reaper:                              # optional, disabled by default
     enabled: true
     terminate_after_offline_days: 30   # default: 30 days
@@ -377,8 +366,8 @@ Run the following commands at the repository root with your own registry path.
 
 ```bash
 docker build -f deploy/docker/Dockerfile --target host \
-  -t docker.io/<you>/triune-host:latest .
-docker push docker.io/<you>/triune-host:latest
+  -t registry.example.com/team/triune-host:your-version .
+docker push registry.example.com/team/triune-host:your-version
 ```
 
 ```yaml
@@ -386,10 +375,10 @@ sandbox:
   provider: modal
   server_url: https://your-host
   modal:
-    image: docker.io/<you>/triune-host:latest
+    image: registry.example.com/team/triune-host:your-version
 ```
 
-For private registries, set `TRIUNE_MODAL_REGISTRY_SECRET` on the server to the name of a Modal secret holding `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. For CLI-launched sandboxes, `TRIUNE_MODAL_HOST_IMAGE`, `TRIUNE_DAYTONA_HOST_IMAGE`, `TRIUNE_BLAXEL_HOST_IMAGE`, or `TRIUNE_ISLO_HOST_IMAGE` overrides the image.
+For private registries, set `TRIUNE_MODAL_REGISTRY_SECRET` on the server to the name of a Modal secret holding `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`.
 
 **LLM credentials for managed sessions.** A fresh sandbox has no API keys.
 Park your provider credentials in a [Modal secret](https://modal.com/secrets)
@@ -414,6 +403,7 @@ sandbox:
   provider: modal
   server_url: https://your-host
   modal:
+    image: registry.example.com/team/triune-host:your-version
     secrets: [triune-llm]
 ```
 
@@ -424,6 +414,7 @@ sandbox:
   provider: islo
   server_url: https://your-host
   islo:
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, GIT_TOKEN]
 ```
 
@@ -446,22 +437,25 @@ See the [`modal`](modal/README.md), [`daytona`](daytona/README.md), [`blaxel`](b
 
 ## Auth
 
-Auth is driven by a single switch, `TRIUNE_AUTH_ENABLED`. The framework
-default (a bare local `triune server`) leaves it off: single-user
-`header` mode, no login. The containerized deploys here (Docker / HF / Render /
-Railway / Modal / Fly) set `TRIUNE_AUTH_ENABLED=1` by default in their
-entrypoints,
-since a network-exposed instance should be authenticated. With the switch on,
-the mode is chosen by your config: supply the `TRIUNE_OIDC_*` vars and you
-get `oidc`, otherwise you get the built-in `accounts` flow.
-`TRIUNE_AUTH_PROVIDER` is an explicit escape hatch that pins the mode and
-overrides this auto-selection.
+A bare loopback `triune server` shares one local identity.
+Use it only when one trusted user controls access to the port.
+Docker enables login by default.
+With `TRIUNE_AUTH_ENABLED=1`, setting `TRIUNE_OIDC_ISSUER` selects OIDC and omitting it selects accounts.
+An explicit `TRIUNE_AUTH_PROVIDER` pins the provider.
 
-| Mode | When to use | What's needed |
-|---|---|---|
-| `accounts` (deploy default) | Standalone deploy, no external IdP: built-in username/password with first-user-is-admin bootstrap and UI-based invites. Opt in with `TRIUNE_AUTH_ENABLED=1` (and no OIDC vars). | Set `TRIUNE_ACCOUNTS_COOKIE_SECRET` (or let `bootstrap.sh` mint it) and `TRIUNE_ACCOUNTS_BASE_URL` (public URL). On first boot, set the admin password via the web Create-admin form, the terminal prompt, or `--admin-password` / `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`. |
-| `oidc` | Standalone deploy with your own IdP: server handles the full login flow | Set `TRIUNE_AUTH_ENABLED=1` and the `TRIUNE_OIDC_*` env vars; the presence of `TRIUNE_OIDC_ISSUER` selects OIDC (or pin `TRIUNE_AUTH_PROVIDER=oidc`). Requires HTTPS (the session cookie uses the `__Host-` prefix). |
-| `header` | Behind an existing SSO proxy (oauth2-proxy, AWS ALB OIDC, Cloudflare Access, Tailscale Funnel, …) that injects an identity header | The default when `TRIUNE_AUTH_ENABLED` is off; or pin `TRIUNE_AUTH_PROVIDER=header`. Reads `X-Forwarded-Email` by default; set `TRIUNE_AUTH_HEADER` for proxies that use another name (e.g. `Cf-Access-Authenticated-User-Email`), and `TRIUNE_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:` for Google IAP. Proxy MUST strip any inbound copy of the header from clients. Missing headers are always rejected. |
+| Provider | Setup |
+|---|---|
+| `accounts` | [Create the first administrator privately](docker/README.md#quickstart-with-local-accounts) or pre-seed the password before first boot. |
+| `oidc` | Configure [single sign-on](#single-sign-on-oidc), including the callback, cookie secret and admission rules. |
+| `header` | Pin `TRIUNE_AUTH_PROVIDER=header` behind a [trusted identity proxy](#header-mode-x-forwarded-email). |
+
+Never use `TRIUNE_AUTH_ENABLED=0` to configure a proxy.
+Without a pinned provider, Docker then shares the local identity with every caller.
+
+For remote accounts, set `TRIUNE_ACCOUNTS_BASE_URL` to the full browser-facing HTTPS URL before serving traffic.
+Use Docker or foreground `triune server` behind the proxy.
+The managed local server started by `triune start --server ""` or `triune server --background` replaces that URL with HTTP loopback.
+Register a host through the external address with `triune login <url>` followed by `triune host --server <url>`.
 
 > [!NOTE]
 > **Managed sandboxes need `header`/`oidc` or single-user auth.** Each session's
@@ -522,33 +516,27 @@ preview environments, a tunnel provider's generated hostnames, …):
 TRIUNE_WS_ALLOWED_ORIGINS=https://*.example.com
 ```
 
-This matches `https://foo.example.com` and `https://a.b.example.com` (any
-subdomain depth), but not the bare `https://example.com` itself. See
-[`tailscale/README.md`](tailscale/README.md) for a worked example
-using Tailscale's per-device hostnames.
+This matches `https://foo.example.com` and `https://a.b.example.com` at any subdomain depth, excluding the bare `https://example.com`.
+Prefer a single trusted origin when possible.
+For Docker, [forward the setting through Compose](docker/README.md#optional-compose-settings) as in the [Tailscale example](tailscale/README.md#accounts-behind-tailscale-serve).
 
 ### Single sign-on (OIDC)
 
-The built-in `accounts` flow needs no setup beyond the deploy itself. To let
-your team sign in with the accounts they already have (Google, GitHub, Okta,
-Microsoft), point the server at your identity provider. In `docker/.env` (or
-your platform's env settings):
+For a fresh deployment, register `https://agents.example.com/auth/callback` with your identity provider, substituting your domain.
+Set these values in `deploy/docker/.env` or the server environment.
+Keep the cookie secret generated by `./bootstrap.sh` or generate one once with `openssl rand -hex 32`.
 
 ```dotenv
-# Auth is already on (TRIUNE_AUTH_ENABLED=1) by default in the deploys here.
-# Adding an OIDC issuer flips the mode to single sign-on. No extra flag.
-TRIUNE_OIDC_ISSUER=https://accounts.google.com     # or https://github.com / your Okta / Entra URL
-TRIUNE_DOMAIN=agents.yourcompany.com               # your server's domain
+TRIUNE_AUTH_PROVIDER=oidc
+TRIUNE_OIDC_ISSUER=https://accounts.google.com
+TRIUNE_DOMAIN=agents.example.com
 TRIUNE_OIDC_CLIENT_ID=…
 TRIUNE_OIDC_CLIENT_SECRET=…
+# Keep the existing TRIUNE_OIDC_COOKIE_SECRET or set it to the generated value.
 ```
 
-```bash
-docker compose up -d        # restart to apply
-```
-
-Your team signs in with their existing accounts, and there are no passwords
-for you to manage. Nothing else about the app changes.
+Set admission rules before starting the server.
+For an existing accounts database, complete the identity migration below before enabling OIDC.
 
 Generic OIDC also supports public PKCE clients without a client secret,
 PS256-signed identity tokens, and operator-configured authorization/token/JWKS
@@ -556,16 +544,13 @@ endpoints. See [public clients and explicit endpoints](docker/README.md#public-p
 for configuration and security considerations. Existing client-secret login
 remains the default.
 
-> [!TIP]
-> The only outside step is creating an app with your provider (e.g. Google
-> Cloud Console, or GitHub → Settings → Developer settings) to get the client
-> ID and secret. Set its **callback URL** to `https://<your-domain>/auth/callback`.
-
-**Decide who's allowed in**, in your server config (`/data/config.yaml`):
+In the Docker server's [mounted configuration](docker/README.md#optional-compose-settings) at `/data/config.yaml`, specify permitted domains and administrators.
+An empty combined domain list admits all authenticated domains.
+Administrators and invited users bypass the domain check.
 
 ```yaml
-allowed_domains: [yourcompany.com]    # only your company's emails can sign in
-admins: [admin@example.invalid]         # who can manage members
+allowed_domains: [example.com]
+admins: [admin@example.com]
 ```
 
 > [!TIP]
@@ -573,12 +558,19 @@ admins: [admin@example.invalid]         # who can manage members
 > `TRIUNE_OIDC_ALLOW_INVITES=1` and send them a one-time invite link,
 > instead of opening up the whole allowlist.
 
-**Already have a team on built-in accounts?** One command brings everyone
-across when you switch, so they keep their sessions and admin rights:
+**Switching from accounts to OIDC**
+
+Stop writes and back up the database.
+Run a dry run with the database URL, then check every username against the verified email its owner will use.
+Supply repeated `--map old=new@example.com` arguments for exceptions.
+Repeat the reviewed command with `--commit` only after verifying the mappings.
 
 ```bash
-triune debug migrate-accounts-to-oidc <database-url> --domain yourcompany.com
+triune debug migrate-accounts-to-oidc <database-url> --domain example.com
 ```
+
+Update the administrator list to use email addresses, enable OIDC and restart with the same deployment configuration.
+Verify access and ownership before reopening the service.
 
 For the provider-specific walkthroughs (GitHub OAuth, Google Workspace,
 generic OIDC), see
@@ -593,7 +585,7 @@ generic OIDC), see
 `header` mode (`TRIUNE_AUTH_PROVIDER=header`) takes the caller's identity
 from a trusted request header — `X-Forwarded-Email` by default. It exists for
 deployments that sit behind an SSO proxy (oauth2-proxy, Cloudflare Access, an
-ALB/OIDC listener, Databricks Apps) that authenticates the user and injects
+ALB/OIDC listener) that authenticates the user and injects
 that header on every request.
 
 Proxies that authenticate with a different header name set
@@ -618,13 +610,12 @@ TRIUNE_AUTH_HEADER=X-Goog-Authenticated-User-Email
 TRIUNE_AUTH_HEADER_STRIP_PREFIX=accounts.google.com:
 ```
 
-In header mode **the server trusts whatever that header says**. If no proxy
-sets it, requests are rejected (`401`) rather than silently sharing one
-identity. But a *misconfigured* proxy is still dangerous: if the proxy
-doesn't **strip** any client-supplied copy of the identity header before
-forwarding, anyone can impersonate anyone by sending the header themselves.
-Getting this wrong exposes every user's sessions, conversation history, tool
-output, and files to every other caller.
+Unset any inherited `TRIUNE_LOCAL_SINGLE_USER` or set it to `0`.
+Allow only the authenticating proxy to reach the application port.
+Strip every client copy of the identity header and inject one verified value on HTTP and WebSocket requests.
+Before admitting users, verify both transports deny protected access without an identity.
+The CLI and host must also authenticate to the proxy.
+A browser-only sign-in cannot supply their identity.
 
 **For almost everyone, use built-in `accounts` (the default in these
 deploys) or `oidc`**; both authenticate users at the server with no proxy to

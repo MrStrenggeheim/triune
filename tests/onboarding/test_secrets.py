@@ -7,7 +7,10 @@ import json
 import os
 import stat
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
+from typing import TextIO
 
 import keyring.errors
 import pytest
@@ -34,8 +37,7 @@ def test_secrets_file_created_0600_even_under_permissive_umask() -> None:
     group/world-readable, even under a permissive umask.
 
     Guards the window where a plain ``open()``+``chmod``-after would leave the
-    file world-readable until the chmod landed; the store now creates it 0600
-    atomically via ``os.open(O_CREAT, 0o600)``.
+    file world-readable until the chmod landed.
     """
     old = os.umask(0o000)  # most permissive: exposes any create-then-chmod gap
     try:
@@ -51,6 +53,105 @@ def test_delete_secret_removes_it() -> None:
     secrets.store_secret("openrouter", "sk-or-value")
     secrets.delete_secret("openrouter")
     assert secrets.load_secret("openrouter") is None
+
+
+@pytest.mark.parametrize("operation", ["store", "delete"])
+@pytest.mark.parametrize("failure", ["dump", "fsync", "chmod", "replace"])
+def test_failed_update_preserves_previous_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str, failure: str
+) -> None:
+    path = tmp_path / "secrets.json"
+    secrets.store_secret("provider", "previous")
+    secrets.store_secret("sibling", "untouched")
+    before = path.read_bytes()
+
+    def fail(*args: object) -> None:
+        raise OSError("injected write failure")
+
+    def partial_dump(data: object, handle: TextIO, *, indent: int) -> None:
+        assert stat.S_IMODE(os.fstat(handle.fileno()).st_mode) == 0o600
+        handle.write('{"provider": "incomplete')
+        fail()
+
+    with monkeypatch.context() as fault:
+        if failure == "dump":
+            fault.setattr(json, "dump", partial_dump)
+        elif failure == "chmod":
+            fault.setattr(Path, "chmod", fail)
+        else:
+            fault.setattr(os, failure, fail)
+        with pytest.raises(OSError, match="injected write failure"):
+            if operation == "store":
+                secrets.store_secret("provider", "replacement")
+            else:
+                secrets.delete_secret("provider")
+    assert path.read_bytes() == before
+    assert secrets.load_secret("provider") == "previous"
+    assert secrets.load_secret("sibling") == "untouched"
+    assert not list(tmp_path.glob(".secrets.json.*"))
+
+
+def test_replacement_is_private_and_preserves_configured_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "custom.json"
+    target.write_text('{"provider":"previous"}')
+    target.chmod(0o644)
+    link = tmp_path / "secrets.json"
+    link.symlink_to(target)
+    replace = os.replace
+    observed = []
+
+    def inspect(source: Path, destination: Path) -> None:
+        assert source.parent == destination.parent == target.parent
+        assert destination == target
+        assert stat.S_IMODE(source.stat().st_mode) == 0o600
+        assert secrets.load_secret("provider") == "previous"
+        assert json.loads(source.read_text()) == {"provider": "replacement"}
+        observed.append(source)
+        replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", inspect)
+    secrets.store_secret("provider", "replacement")
+    assert len(observed) == 1
+    assert link.is_symlink() and secrets.load_secret("provider") == "replacement"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    "original",
+    [b'{"a":', b"[]", b"null", b'{"a":null}', b'{"a":"first","a":"second"}', b"\xff"],
+)
+def test_invalid_store_is_never_rewritten(tmp_path: Path, original: bytes) -> None:
+    path = tmp_path / "secrets.json"
+    path.write_bytes(original)
+    with pytest.raises(ValueError):
+        secrets.store_secret("new", "replacement")
+    with pytest.raises(ValueError):
+        secrets.delete_secret("a")
+    assert path.read_bytes() == original
+
+
+def test_competing_stores_and_deletes_preserve_unrelated_keys(tmp_path: Path) -> None:
+    secrets.store_secret("keep", "untouched")
+    for index in range(3):
+        secrets.store_secret(f"remove-{index}", "old")
+    start = Barrier(8)
+
+    def update(index: int) -> None:
+        start.wait(timeout=5)
+        if index < 3:
+            secrets.delete_secret(f"remove-{index}")
+        else:
+            secrets.store_secret(f"new-{index}", f"value-{index}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(update, range(8)))
+
+    assert json.loads((tmp_path / "secrets.json").read_text()) == {
+        "keep": "untouched",
+        **{f"new-{i}": f"value-{i}" for i in range(3, 8)},
+    }
 
 
 @pytest.mark.parametrize(

@@ -69,11 +69,7 @@ TRIUNE_EXECUTOR_TYPE = "triune"
 
 # Harness identifiers accepted by ``executor.config.harness`` when
 # ``executor.type == "triune"``. Matches the set of internal-loop
-# harnesses ``TriuneExecutor`` wraps. ``databricks`` is
-# intentionally excluded — triune has a native databricks
-# adapter, so a triune+databricks
-# pairing is a spec misconfiguration. See
-# designs/TRIUNE_INTEGRATION.md §1.
+# harnesses ``TriuneExecutor`` wraps.
 #
 # ``open-responses`` is the OpenAI Responses-API harness that
 # ``triune.inner.open_responses_sdk.OpenResponsesExecutor``
@@ -167,12 +163,8 @@ def validate_triune_executor(
     """
     Validate fields for ``executor.type: triune``.
 
-    The triune executor wraps a triune harness subprocess.
-    ``executor.config.harness`` is optional — when absent, the
-    triune factory selects a default. When set, it must be one
-    of :data:`TRIUNE_HARNESSES`. ``executor.config.profile`` is
-    always optional and names a Databricks credential profile when
-    the harness routes through Databricks.
+    The harness must be explicit or inferred by the translator.
+    It must be one of :data:`TRIUNE_HARNESSES`.
 
     The triune harness manages its own context window, so
     ``compaction`` is invalid.
@@ -396,8 +388,6 @@ def load_triune_yaml(
     # (label policies in particular compile to synthetic
     # FunctionPolicy callables, losing ``condition``,
     # ``match_tools``, ``action``, ``reason``, ``set_labels``).
-    # Non-mapping roots are tolerated as an empty dict — the
-    # triune loader would already have rejected them above.
     # Use _TriuneYamlLoader (not yaml.safe_load) so this raw
     # read resolves booleans the same way load_agent_def's YAML
     # parsing did — both loaders keep on/off as plain strings

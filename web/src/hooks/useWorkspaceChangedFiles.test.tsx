@@ -1039,7 +1039,7 @@ describe("isRunnerUnavailable503", () => {
 
   // TRIUNE-FULL-AUDIT-3552358ee65302
   it.skip("is false for a non-JSON 503 (gateway / front-door restart)", async () => {
-    // The Databricks Apps front door returns 503 with an HTML body while
+    // The reverse proxy front door returns 503 with an HTML body while
     // the app restarts — must NOT be read as the runner being offline.
     const res = {
       ok: false,
@@ -1971,7 +1971,7 @@ describe("browse-location listings normalize to paths relative to the location",
 
 describe("browse-location wire form (survives a slash-merging proxy)", () => {
   // The absolute/relative distinction must NOT ride on a leading "%2F" in the
-  // path: that decodes to a "//" which reverse proxies (the Databricks Apps
+  // path: that decodes to a "//" which reverse proxies (the reverse proxy
   // front door) merge to a single "/", turning an absolute path into a
   // workspace-relative one. Paths go out with literal slashes and no leading
   // "%2F"; the base is named out of band via `?base=host`.

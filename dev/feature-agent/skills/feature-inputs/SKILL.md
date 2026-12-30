@@ -56,11 +56,9 @@ Optional fields:
    `MrStrenggeheim/triune`, the worktree is on a fresh branch off current
    `main` (in `review_pr` mode, the PR's current head branch instead), and
    `git`, `gh` (`gh auth status`), and the test runner work.
-3. Read the ticket with the Linear GraphQL API, using
-   `${LINEAR_API_KEY:-$DATABRICKS_LINEAR_API_KEY}` (local runs set the first,
-   `--server` runs the second): title, description, comments, labels, parent,
-   children, and attachments. Read the parent too when there is one; a child
-   ticket's scope is the child itself.
+3. Read the ticket through the configured Linear client.
+   Use the ticket title, description, comments, labels, parent, children and attachments.
+   Read the parent for context and keep the work scoped to the requested ticket.
 4. **Check for existing delivery.** Search open and recently merged PRs
    (`gh pr list --search`, the ticket key, and the ticket's GitHub attachments)
    and `main` for the feature. If it is already delivered, stop with

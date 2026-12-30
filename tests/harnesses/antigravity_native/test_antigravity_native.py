@@ -37,7 +37,7 @@ def _mock_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.As
     :returns: An ``httpx.AsyncClient`` bound to a base URL and the handler.
     """
     return httpx.AsyncClient(
-        base_url="http://127.0.0.1:0",
+        base_url="http://127.0.0.1:8787",
         transport=httpx.MockTransport(handler),
     )
 
@@ -179,30 +179,19 @@ def _antigravity_session_payload() -> dict[str, object]:
     }
 
 
-def _patch_prepare_client(monkeypatch: pytest.MonkeyPatch, client: httpx.AsyncClient) -> None:
-    """
-    Make ``_prepare_antigravity_terminal_via_daemon`` use ``client``.
+def _patch_prepare_client(
+    monkeypatch: pytest.MonkeyPatch, handler: Callable[[httpx.Request], httpx.Response]
+) -> None:
+    """Keep the real daemon client and its mount checks, replacing only the transport."""
+    from functools import partial
 
-    The prepare fn opens its own ``async with httpx.AsyncClient(...)``; this
-    swaps the constructor for a proxy that yields the test's mock-transport
-    client so the GETs are served by the test handler.
+    from triune import cli_auth
 
-    :param monkeypatch: pytest monkeypatch fixture.
-    :param client: Mock-transport client to serve the prepare fn's requests.
-    :returns: None.
-    """
-
-    class _ProxyClient:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        async def __aenter__(self) -> httpx.AsyncClient:
-            return client
-
-        async def __aexit__(self, *exc: object) -> None:
-            return None
-
-    monkeypatch.setattr(_mod.httpx, "AsyncClient", _ProxyClient)
+    monkeypatch.setattr(
+        cli_auth,
+        "open_server_client",
+        partial(cli_auth.open_server_client, transport=httpx.MockTransport(handler)),
+    )
 
 
 async def test_daemon_resume_reattaches_to_running_terminal(
@@ -228,6 +217,8 @@ async def test_daemon_resume_reattaches_to_running_terminal(
 
     def _handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        assert request.url.path.startswith("/team/v1/")
+        assert request.headers["Authorization"] == "Bearer t"
         if request.method == "GET" and path.endswith(f"/resources/terminals/{terminal_id}"):
             return httpx.Response(
                 200,
@@ -253,20 +244,19 @@ async def test_daemon_resume_reattaches_to_running_terminal(
     monkeypatch.setattr(_mod, "_launch_and_record", _boom_launch)
     monkeypatch.setattr(_mod, "wait_for_host_online", _boom_host_online)
 
-    async with _mock_client(_handler) as client:
-        _patch_prepare_client(monkeypatch, client)
-        prepared = await _mod._prepare_antigravity_terminal_via_daemon(
-            base_url="http://127.0.0.1:0",
-            headers={"Authorization": "Bearer t"},
-            session_id="conv_abc123",
-            session_bundle=None,
-            antigravity_args=(),
-            command="agy",
-            model=None,
-            host_id="host_1",
-            workspace="/tmp/ws",
-            startup_progress=None,
-        )
+    _patch_prepare_client(monkeypatch, _handler)
+    prepared = await _mod._prepare_antigravity_terminal_via_daemon(
+        base_url="https://triune.example/team",
+        headers={"Authorization": "Bearer t"},
+        session_id="conv_abc123",
+        session_bundle=None,
+        antigravity_args=(),
+        command="agy",
+        model=None,
+        host_id="host_1",
+        workspace="/tmp/ws",
+        startup_progress=None,
+    )
 
     assert prepared.reattached is True
     assert prepared.terminal_id == terminal_id
@@ -321,20 +311,19 @@ async def test_daemon_resume_cold_falls_through_to_launch(
     monkeypatch.setattr(_mod, "_RUNNER_TERMINAL_AUTOCREATE_TIMEOUT_S", 0.05)
     monkeypatch.setattr(_mod, "_RUNNER_TERMINAL_POLL_INTERVAL_S", 0.01)
 
-    async with _mock_client(_handler) as client:
-        _patch_prepare_client(monkeypatch, client)
-        prepared = await _mod._prepare_antigravity_terminal_via_daemon(
-            base_url="http://127.0.0.1:0",
-            headers={},
-            session_id="conv_abc123",
-            session_bundle=None,
-            antigravity_args=(),
-            command="agy",
-            model=None,
-            host_id="host_1",
-            workspace="/tmp/ws",
-            startup_progress=None,
-        )
+    _patch_prepare_client(monkeypatch, _handler)
+    prepared = await _mod._prepare_antigravity_terminal_via_daemon(
+        base_url="https://triune.example/team",
+        headers={},
+        session_id="conv_abc123",
+        session_bundle=None,
+        antigravity_args=(),
+        command="agy",
+        model=None,
+        host_id="host_1",
+        workspace="/tmp/ws",
+        startup_progress=None,
+    )
 
     assert prepared.reattached is False
     assert "launch_kwargs" in calls
@@ -404,20 +393,19 @@ async def test_daemon_fresh_launch_reattaches_to_runner_autocreated_terminal(
     monkeypatch.setattr(_mod, "launch_or_reuse_daemon_runner", _noop)
     monkeypatch.setattr(_mod, "_bind_session_runner", _noop)
 
-    async with _mock_client(_handler) as client:
-        _patch_prepare_client(monkeypatch, client)
-        prepared = await _mod._prepare_antigravity_terminal_via_daemon(
-            base_url="http://127.0.0.1:0",
-            headers={},
-            session_id=None,
-            session_bundle=b"bundle",
-            antigravity_args=(),
-            command="agy",
-            model=None,
-            host_id="host_1",
-            workspace="/tmp/ws",
-            startup_progress=None,
-        )
+    _patch_prepare_client(monkeypatch, _handler)
+    prepared = await _mod._prepare_antigravity_terminal_via_daemon(
+        base_url="https://triune.example/team",
+        headers={},
+        session_id=None,
+        session_bundle=b"bundle",
+        antigravity_args=(),
+        command="agy",
+        model=None,
+        host_id="host_1",
+        workspace="/tmp/ws",
+        startup_progress=None,
+    )
 
     assert prepared.reattached is True, "fresh launch must reattach to the runner-owned terminal"
     assert prepared.terminal_id == terminal_id
@@ -482,19 +470,18 @@ async def test_local_fresh_launch_reattaches_to_runner_autocreated_terminal(
     monkeypatch.setattr(_mod, "_launch_and_record", _boom_launch)
     monkeypatch.setattr(_mod, "_bind_session_runner", _noop)
 
-    async with _mock_client(_handler) as client:
-        _patch_prepare_client(monkeypatch, client)
-        prepared = await _mod._prepare_antigravity_terminal(
-            base_url="http://127.0.0.1:0",
-            headers={},
-            session_id=None,
-            runner_id="runner_local_1",
-            session_bundle=b"bundle",
-            antigravity_args=(),
-            command="agy",
-            model=None,
-            startup_progress=None,
-        )
+    _patch_prepare_client(monkeypatch, _handler)
+    prepared = await _mod._prepare_antigravity_terminal(
+        base_url="http://127.0.0.1:8787",
+        headers={},
+        session_id=None,
+        runner_id="runner_local_1",
+        session_bundle=b"bundle",
+        antigravity_args=(),
+        command="agy",
+        model=None,
+        startup_progress=None,
+    )
 
     assert prepared.reattached is True, (
         "local fresh launch must reattach to the runner-owned terminal"
@@ -880,12 +867,14 @@ async def _run_attach_and_capture_reader(
     """
     reader_starts = 0
     cold_start_starts = 0
+    reader_auth = httpx.BasicAuth("test", "synthetic")
 
     def _counting_reader(**_kwargs: object) -> object:
         # Count the CALL synchronously (deterministic) — not the task body, which
         # may be cancelled by the finally before it runs. Returns a coroutine so
         # ``asyncio.create_task(run_reader_with_bridge(...))`` still works.
         nonlocal reader_starts
+        assert _kwargs["auth"] is reader_auth
         reader_starts += 1
 
         async def _runner() -> None:
@@ -919,6 +908,7 @@ async def _run_attach_and_capture_reader(
         headers={},
         prepared=_prepared(reattached),
         recover=None,
+        reader_auth=reader_auth,
     )
     return reader_starts, cold_start_starts
 

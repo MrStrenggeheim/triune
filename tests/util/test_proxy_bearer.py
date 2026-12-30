@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -108,8 +110,6 @@ def test_runner_factory_reads_the_file_and_drops_the_seeded_token(
     assert factory() == "front-door-token"
     bearer_file.write_text("refreshed-token")
     assert factory() == "refreshed-token"
-    import os
-
     assert RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR not in os.environ
 
 
@@ -131,10 +131,12 @@ def test_cli_remote_headers_use_proxy_bearer_but_explicit_token_wins(
 def test_bearer_is_only_sent_to_the_server_it_was_issued_for(
     bearer_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from triune import cli_auth
     from triune.chat import _REMOTE_AUTH_TOKEN_ENV, _remote_headers
     from triune.runner import _entry
     from triune.runner.identity import RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR
 
+    monkeypatch.setattr(cli_auth, "data_dir", lambda: bearer_file.parent)
     assert read_proxy_bearer("https://TRIUNE.example.com/") == "front-door-token"
     assert read_proxy_bearer("https://elsewhere.example.com") is None
     monkeypatch.delenv(_REMOTE_AUTH_TOKEN_ENV, raising=False)
@@ -142,10 +144,17 @@ def test_bearer_is_only_sent_to_the_server_it_was_issued_for(
     assert headers.get("Authorization") != "Bearer front-door-token"
     monkeypatch.setattr(_entry, "_runner_auth_factory", None)
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
-    # Another server falls through to the runner's other credentials.
+    # Only a login for the other server can authorize that destination.
+    other = "https://elsewhere.example.com"
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "seeded")
-    factory = _entry._make_auth_token_factory("https://elsewhere.example.com")
-    assert factory is not None and factory() == "seeded"
+    assert _entry._make_auth_token_factory(other) is None
+    cli_auth.store_token(other, "other-account", "user", time.time() + 3600)
+    factory = _entry._make_auth_token_factory(other)
+    assert factory is not None and factory() == "other-account"
+    assert os.environ[RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR] == "seeded"
+    original = _entry._make_auth_token_factory()
+    assert original is not None and original() == "front-door-token"
+    assert RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR not in os.environ
     # Without the launcher's server URL, the bearer is never sent to a named server.
     monkeypatch.delenv(PROXY_BEARER_SERVER_URL_ENV_VAR)
     assert read_proxy_bearer("https://triune.example.com") is None

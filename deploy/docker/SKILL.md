@@ -6,8 +6,7 @@ description: Run the Triune server as a Docker compose stack (server + Postgres)
 
 # Run Triune as a Docker compose stack
 
-The `Dockerfile` here is the single image used by every non-Databricks
-deploy path. It bundles the FastAPI server + a pre-built web SPA
+The shared `Dockerfile` bundles the FastAPI server + a pre-built web SPA
 into a slim Python runtime. The compose file pairs it with Postgres
 and exposes the server on port 8000.
 
@@ -43,7 +42,7 @@ Server is on http://localhost:8000.
 |---|---|
 | `Dockerfile` and `Dockerfile.ubi` | Both install Triune and its two local SDKs. The default server target adds the pnpm-built SPA, legal notices, psycopg and entrypoint. Use `--target host` for sandboxes. |
 | `Dockerfile.prebuilt` | Requires `--build-arg TRIUNE_IMAGE=<full-server-reference>`. |
-| `Dockerfile.dockerignore` | BuildKit-aware exclude. Trims `deploy/databricks/`, `deploy/aws/`, tests, dev tooling — keeps the build context small. |
+| `Dockerfile.dockerignore` | Excludes tests and development tooling from the build context. |
 | `entrypoint.py` | Server process entrypoint. Reads `DATABASE_URL`, runs Alembic migrations, builds the SQLAlchemy stores, calls `create_app()`, runs uvicorn. Single source of truth for what env vars the container respects. |
 | `docker-compose.yaml` | Two services: `postgres` (16-alpine, persistent volume) and `triune` (built from the Dockerfile, depends on postgres healthcheck). Build context is `../..` (repo root). |
 | `.env.example` | Documents every env var the compose file passes through: `POSTGRES_PASSWORD`, `TRIUNE_PORT`, all the `TRIUNE_AUTH_*` and `TRIUNE_OIDC_*` vars. |

@@ -50,9 +50,12 @@ from collections.abc import Iterator
 from typing import Any
 
 import httpx
+import pytest
 
 from tests.e2e.conftest import configure_mock_llm, send_user_message_to_session
 from tests.integration.conftest import JourneySession
+
+pytestmark = pytest.mark.mock_only
 
 _COMPUTE_TOOL: dict[str, Any] = {
     "type": "function",

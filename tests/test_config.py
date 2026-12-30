@@ -9,6 +9,7 @@ import pytest
 
 import triune.config as _config_module
 from triune.config import (
+    ConfigError,
     _merge_effective_config,
     github_account_preference,
     global_config_path,
@@ -18,6 +19,44 @@ from triune.config import (
     save_global_config,
     set_github_account_preference,
 )
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"",
+        b"null",
+        b"false",
+        b"[]",
+        b"auth: [private-fixture",
+        b"auth: private-fixture\nauth: {}",
+        b"providers: {team: {kind: private-fixture, kind: key}}",
+        b"providers: [private-fixture]",
+        b"private-fixture: \xff",
+        b"private-fixture: 2026-02-31",
+    ],
+)
+def test_invalid_config_blocks_read_and_rewrite(tmp_path: Path, contents: bytes) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_bytes(contents)
+    for read in (load_global_config, load_local_config):
+        with pytest.raises(ConfigError) as error:
+            read(path)
+        assert "private-fixture" not in str(error.value)
+    with pytest.raises(ConfigError):
+        save_global_config({"model": "new"}, path=path)
+    assert path.read_bytes() == contents
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_broken_config_link_blocks_rewrite(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    target = tmp_path / "missing.yaml"
+    path.symlink_to(target)
+    with pytest.raises(ConfigError):
+        save_global_config({"model": "new"}, path=path)
+    assert path.is_symlink()
+    assert not target.exists()
 
 
 @pytest.mark.parametrize("loader", ["shared", "cli"])

@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Modified for Triune: Exercise the published sessions SDK example.
 """E2E coverage for fresh registered-agent sessions on a remote-URL target.
 
@@ -80,7 +81,6 @@ def _write_agent_yaml(
                 "executor": {
                     "harness": "openai-agents",
                     "model": model,
-                    "profile": "",
                     "auth": {
                         "type": "api_key",
                         "api_key": "mock-key",
@@ -122,6 +122,7 @@ class _RegisteredAgentServer:
 
 @pytest.fixture
 def registered_agent_server(
+    monkeypatch: pytest.MonkeyPatch,
     mock_llm_server_url: str | None,
     tmp_path: Path,
 ) -> Iterator[_RegisteredAgentServer]:
@@ -142,8 +143,8 @@ def registered_agent_server(
     model = f"mock-{suffix}"
     marker = f"REMOTE_FRESH_OK_{suffix}"
 
-    os.environ["OPENAI_API_KEY"] = "mock-key"
-    os.environ["OPENAI_BASE_URL"] = f"{mock_llm_server_url}/v1"
+    monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", f"{mock_llm_server_url}/v1")
 
     yaml_path = _write_agent_yaml(
         tmp_path,

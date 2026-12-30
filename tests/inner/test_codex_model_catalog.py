@@ -1,11 +1,5 @@
 # Modified for Triune; inherited notices remain applicable.
-"""The session-private codex model catalog that makes GLM spawnable.
-
-Codex validates ``spawn_agent``'s ``model`` against its own model catalog
-before any request leaves the CLI, and ``model_catalog_json`` REPLACES that
-catalog rather than merging into it — so the file triune writes has to be
-codex's own catalog plus the gateway-only arms.
-"""
+"""Codex catalog discovery and private model catalog validation."""
 
 from __future__ import annotations
 
@@ -20,14 +14,9 @@ import pytest
 
 from triune.inner import codex_executor
 from triune.inner.codex_executor import (
-    extended_model_catalog,
     set_codex_model_catalog_path,
-    write_codex_model_catalog,
     write_required_brokered_model_catalog,
 )
-from triune.models.codex_model_vocabulary import EXTENDED_CATALOG_MODELS
-
-_GLM_SLUG = EXTENDED_CATALOG_MODELS["glm-5-2"]
 
 
 def _catalog(**overrides: Any) -> dict[str, Any]:  # type: ignore[explicit-any]
@@ -50,95 +39,6 @@ def _catalog(**overrides: Any) -> dict[str, Any]:  # type: ignore[explicit-any]
         **overrides,
     }
     return {"models": [{"slug": "gpt-5.6-sol", "visibility": "list"}, luna]}
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f59eaa364a8b89"
-)
-def test_the_added_entry_carries_the_clone_sources_fields() -> None:
-    extended = extended_model_catalog(_catalog())
-
-    assert extended is not None
-    glm = next(m for m in extended["models"] if m["slug"] == _GLM_SLUG)
-    # Cloned, so codex has every field it needs without triune pinning a
-    # vendor prompt or a context window of its own.
-    assert glm["base_instructions"] == "You are Codex..."
-    assert glm["context_window"] == 272000
-    # Spawnable: the enum is the entries whose visibility lists them.
-    assert glm["visibility"] == "list"
-    # Upsell metadata described the cloned arm, not this one.
-    assert glm["availability_nux"] is None
-    assert glm["upgrade"] is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-fb29dbdddc5b90"
-)
-def test_the_added_entry_declares_only_the_efforts_glm_accepts() -> None:
-    # Codex refuses a pairing outside the ladder ("Reasoning effort `xhigh` is
-    # not supported for model `system.ai.glm-5-2`"), and applies the default
-    # when a spawn names no effort — so both belong to the entry.
-    extended = extended_model_catalog(_catalog())
-
-    assert extended is not None
-    glm = next(m for m in extended["models"] if m["slug"] == _GLM_SLUG)
-    assert [lv["effort"] for lv in glm["supported_reasoning_levels"]] == [
-        "low",
-        "medium",
-        "high",
-    ]
-    assert glm["default_reasoning_level"] == "medium"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-142b794827303b"
-)
-def test_the_bundled_arms_survive() -> None:
-    # ``model_catalog_json`` replaces the bundled catalog, so dropping an arm
-    # here would make it unspawnable.
-    extended = extended_model_catalog(_catalog())
-
-    assert extended is not None
-    assert [m["slug"] for m in extended["models"]] == [
-        "gpt-5.6-sol",
-        "gpt-5.6-luna",
-        _GLM_SLUG,
-    ]
-
-
-@pytest.mark.parametrize(
-    "catalog",
-    [
-        # Nothing to clone from: leave codex on its own catalog rather than
-        # writing one that would narrow the spawn enum.
-        {"models": [{"slug": "gpt-5.6-sol"}]},
-        {"models": []},
-        {},
-        {"models": "not a list"},
-    ],
-)
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-42b07c1c24f82b"
-)
-def test_an_unusable_catalog_is_left_alone(
-    catalog: dict[str, Any],  # type: ignore[explicit-any]
-) -> None:
-    assert extended_model_catalog(catalog) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a5beca9676ca98"
-)
-def test_an_arm_codex_already_carries_is_not_duplicated() -> None:
-    assert extended_model_catalog(_catalog(slug=_GLM_SLUG)) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f5ac5880833526"
-)
-def test_write_is_skipped_without_a_codex_binary(tmp_path: Path) -> None:
-    assert write_codex_model_catalog(tmp_path, codex_path=None, source_home=tmp_path) is None
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.skipif(
@@ -237,10 +137,7 @@ def test_a_transient_probe_failure_is_retried_after_the_ttl(
     """
     One 10 s timeout must not disable the catalog for the whole process.
 
-    The failure used to be cached permanently, so a single slow probe — a loaded
-    host, a cold binary — meant every LATER session on that host silently lost
-    the gateway-only arms from its ``spawn_agent`` catalog, with nothing in the
-    logs after the first warning to say why.
+    A later session should recover the CLI's current model list.
     """
     results: list[dict[str, Any] | None] = [None, _catalog()]
     calls: list[str] = []
@@ -360,8 +257,6 @@ def test_a_malformed_probe_result_keeps_the_bundled_catalog(
     )
 
     assert codex_executor.read_codex_model_catalog("/bin/codex", tmp_path) is None
-    written = write_codex_model_catalog(tmp_path, codex_path="/bin/codex", source_home=tmp_path)
-    assert written is None
     assert not (tmp_path / "model_catalog.json").exists()
 
 
@@ -420,9 +315,7 @@ def test_concurrent_populates_share_one_probe(
 )
 def test_the_config_key_lands_above_the_first_table(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
-    config.write_text(
-        'model = "databricks-gpt-5-6-luna"\n\n[model_providers.Databricks]\nname = "x"\n'
-    )
+    config.write_text('model = "gpt-5.4"\n\n[model_providers.custom]\nname = "x"\n')
     catalog = tmp_path / "model_catalog.json"
     catalog.write_text("{}")
 
@@ -473,7 +366,7 @@ def test_required_brokered_catalog_is_bundled_private_and_credential_free(
     assert isinstance(env, dict)
     assert env["HOME"] == str(tmp_path)
     assert env["CODEX_HOME"] == str(tmp_path)
-    assert "DATABRICKS_TOKEN" not in env
+    assert "ANTHROPIC_API_KEY" not in env
     assert "OPENAI_API_KEY" not in env
     assert "HTTP_PROXY" not in env
     assert "HTTPS_PROXY" not in env

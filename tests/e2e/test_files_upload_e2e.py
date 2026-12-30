@@ -140,7 +140,6 @@ def test_markdown_upload_reaches_llm(
         name=f"files-md-e2e-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a document analysis assistant. When the user "
             "sends a file, read its content carefully and answer "
@@ -204,7 +203,6 @@ def test_pdf_upload_reaches_llm(
         name=f"files-pdf-e2e-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a document analysis assistant. When the user "
             "sends a file, read its content carefully and answer "

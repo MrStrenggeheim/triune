@@ -511,16 +511,47 @@ async def test_background_title_maps_claude_native_to_claude_cli(
 
 
 @pytest.mark.asyncio
+async def test_failed_title_provider_lookup_never_switches_to_native_login(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from triune.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
+
+    session_spec = AgentSpec(
+        spec_version=1,
+        name="synthetic",
+        executor=ExecutorSpec(auth=ProviderAuth(name="selected")),
+    )
+
+    def unavailable(*, spec: object) -> None:
+        assert spec is session_spec
+        raise RuntimeError("Credential unavailable")
+
+    monkeypatch.setattr(
+        "triune.harnesses.claude_native.main.resolve_native_claude_config", unavailable
+    )
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", lambda *a, **k: pytest.fail("launched"))
+    context = BackgroundTitleContext(
+        prompt="Synthetic title",
+        harness="claude-native",
+        spawn_env={},
+        process_manager=None,
+        session_spec=session_spec,
+    )
+    with pytest.raises(RuntimeError, match="Credential unavailable"):
+        await claude_native_titles.generate_background_title(context)
+
+
+@pytest.mark.asyncio
 async def test_claude_native_title_uses_tool_free_print_mode(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ambient-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "ambient-token")
     captured: dict[str, Any] = {}
-    claude_config = ClaudeNativeUcodeConfig(
+    claude_config = ClaudeNativeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"},
         api_key_helper="printf token",
         model_overrides={
@@ -533,7 +564,7 @@ async def test_claude_native_title_uses_tool_free_print_mode(
     lookup_release = threading.Event()
     loop_progressed: list[bool] = []
 
-    def resolve_config(*, spec: object = None) -> ClaudeNativeUcodeConfig:
+    def resolve_config(*, spec: object = None) -> ClaudeNativeConfig:
         assert spec is None
         loop.call_soon_threadsafe(lookup_started.set)
         loop_progressed.append(lookup_release.wait(timeout=1.0))
@@ -546,7 +577,11 @@ async def test_claude_native_title_uses_tool_free_print_mode(
             return b"Debug authentication timeout\n", b"ignored warning"
 
     async def create_subprocess_exec(command: str, *args: str, **kwargs: Any) -> FakeProcess:
-        captured.update(command=command, args=args, kwargs=kwargs)
+        path = Path(args[args.index("--settings") + 1])
+        assert path.stat().st_mode & 0o077 == 0
+        captured.update(
+            command=command, args=args, kwargs=kwargs, settings=json.loads(path.read_text())
+        )
         return FakeProcess()
 
     monkeypatch.setattr(
@@ -587,7 +622,9 @@ async def test_claude_native_title_uses_tool_free_print_mode(
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--output-format") + 1] == "text"
     assert args[args.index("--model") + 1] == "claude-sonnet-4-6"
-    settings = json.loads(args[args.index("--settings") + 1])
+    assert "printf token" not in " ".join(args)
+    assert not Path(args[args.index("--settings") + 1]).exists()
+    settings = captured["settings"]
     assert settings == {
         "apiKeyHelper": "printf token",
         "modelOverrides": {
@@ -828,13 +865,13 @@ async def test_background_title_uses_native_codex_without_spawning_headless_harn
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a90286757ecc65"
 )
-async def test_codex_native_title_keeps_loop_responsive_during_profile_resolution(
+async def test_codex_native_title_keeps_loop_responsive_during_provider_resolution(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     cancel_during_lookup: bool,
     lookup_stage: str,
 ) -> None:
-    """Title preparation must not block unrelated runner tasks on profile lookup."""
+    """Title preparation must not block unrelated runner tasks on provider lookup."""
     loop = asyncio.get_running_loop()
     lookup_started = asyncio.Event()
     lookup_release = threading.Event()
@@ -851,27 +888,19 @@ async def test_codex_native_title_keeps_loop_responsive_during_profile_resolutio
         assert spec is None
         if lookup_stage == "launch":
             wait_for_lookup()
-        return NativeCodexLaunch([], model, "test-profile")
+            raise OSError("provider lookup failed")
+        return NativeCodexLaunch([], model)
 
-    def resolve_host(profile: str | None) -> None:
-        assert profile == "test-profile"
-        if lookup_stage == "server":
-            wait_for_lookup()
+    def build_server(**kwargs: Any) -> None:
+        wait_for_lookup()
+        raise OSError("provider lookup failed")
 
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
         resolve_launch,
     )
     monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._find_codex_cli", lambda: "codex"
-    )
-    monkeypatch.setattr("triune.harnesses.codex_native.app_server._clean_codex_env", dict)
-    monkeypatch.setattr(
-        "triune.harnesses.codex_native.app_server._databricks_gateway_host", resolve_host
-    )
-    monkeypatch.setattr(
-        "triune.inner.codex_executor._codex_home_config_source_from_env",
-        lambda: tmp_path,
+        "triune.harnesses.codex_native.app_server.build_codex_native_server", build_server
     )
     make_temp_dir = codex_native_titles.tempfile.TemporaryDirectory
     monkeypatch.setattr(
@@ -901,14 +930,14 @@ async def test_codex_native_title_keeps_loop_responsive_during_profile_resolutio
                 await task
         else:
             lookup_release.set()
-            with pytest.raises(OSError, match="profile 'test-profile'"):
+            with pytest.raises(OSError, match="provider lookup failed"):
                 await task
     finally:
         lookup_release.set()
         await asyncio.gather(task, return_exceptions=True)
         assert await asyncio.to_thread(lookup_finished.wait, 2.0)
 
-    assert loop_progressed == [True], "title profile resolution blocked the runner's event loop"
+    assert loop_progressed == [True], "title provider resolution blocked the runner's event loop"
     assert not list(tmp_path.glob("triune-codex-title-*"))
 
 
@@ -971,7 +1000,7 @@ async def test_codex_native_title_uses_ephemeral_tool_free_exec(
     )
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
-        lambda *, model, spec=None: NativeCodexLaunch(provider_overrides, model, None),
+        lambda *, model, spec=None: NativeCodexLaunch(provider_overrides, model),
     )
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server._find_codex_cli",
@@ -1041,7 +1070,7 @@ async def test_codex_native_title_prefers_title_model_over_session_sources(
 
     def fake_launch(*, model: str | None, spec: Any = None) -> NativeCodexLaunch:
         launch_models.append(model)
-        return NativeCodexLaunch([], model, None)
+        return NativeCodexLaunch([], model)
 
     async def create_subprocess_exec(command: str, *args: str, **kwargs: Any) -> FakeProcess:
         exec_args.extend(args)
@@ -1109,7 +1138,7 @@ async def test_codex_native_title_kills_process_when_cancelled(
 
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server.resolve_native_codex_launch",
-        lambda *, model, spec=None: NativeCodexLaunch([], model, None),
+        lambda *, model, spec=None: NativeCodexLaunch([], model),
     )
     monkeypatch.setattr(
         "triune.harnesses.codex_native.app_server._find_codex_cli",

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared pi gateway configuration for the mock-LLM e2e modules."""
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ def write_pi_gateway_config(config_home: Path, *, mock_url: str, model: str) -> 
     (config_home / "config.yaml").write_text(
         yaml.safe_dump(
             {
-                "auth": {"type": "api_key"},
                 "providers": {
                     "mock-oai": {
                         "kind": "key",

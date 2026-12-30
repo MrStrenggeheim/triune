@@ -9,15 +9,8 @@
 #   - examples/agent_with_os_env.yaml
 #   - examples/secure_research_agent.yaml
 #
-# Usage:
-#   triune examples/swe_org.yaml --profile <your-profile>
-#   triune examples/swe_org.yaml --profile <your-profile>
-#   triune examples/swe_org.yaml --profile <your-profile> -p "Audit this repo"
-#
-# `--profile` resolves a Databricks workspace from `~/.databrickscfg`
-# and exposes `databricks-*` model names through the workspace's serving
-# gateway. Drop `--profile` if you've set OPENAI_API_KEY / Anthropic
-# credentials directly and want to run against those providers.
+# Configure the model providers used by the supervisor and workers.
+#   triune run tests/resources/examples/swe_org.yaml -p "Audit this repo"
 #
 # Goals:
 # - Root agent acts like an engineering director / tech lead.
@@ -90,7 +83,7 @@ prompt: |
 
 # Root model: good general coordinator / synthesizer.
 executor:
-  model: databricks-gpt-5-5
+  model: gpt-5.5
 
 # Enable async child work and inbox-style results.
 async: true
@@ -161,7 +154,8 @@ tools:
     os_env: inherit
     executor:
       # Stronger reasoning for backend / architecture work.
-      model: databricks-claude-sonnet-4-6
+      harness: claude-sdk
+      model: claude-sonnet-4-6
     tools:
       # Inherit selected parent tools into this child.
       search_web: inherit
@@ -201,7 +195,7 @@ tools:
     os_env: inherit
     executor:
       # Faster/cheaper model for more iterative UI-oriented work.
-      model: databricks-gpt-5-4-mini
+      model: gpt-5.4-mini
     tools:
       search_web: inherit
       summarize_text: inherit
@@ -237,7 +231,7 @@ tools:
     max_sessions: 3
     os_env: inherit
     executor:
-      model: databricks-gpt-5-4-mini
+      model: gpt-5.4-mini
     tools:
       search_web: inherit
       summarize_text: inherit
@@ -273,7 +267,8 @@ tools:
     max_sessions: 4
     os_env: inherit
     executor:
-      model: databricks-claude-sonnet-4-6
+      harness: claude-sdk
+      model: claude-sonnet-4-6
     tools:
       summarize_text: inherit
       calculate: inherit
@@ -309,7 +304,8 @@ tools:
     os_env: inherit
     executor:
       # Deliberately different from the root and frontend agent.
-      model: databricks-claude-sonnet-4-6
+      harness: claude-sdk
+      model: claude-sonnet-4-6
     tools:
       search_web: inherit
       summarize_text: inherit

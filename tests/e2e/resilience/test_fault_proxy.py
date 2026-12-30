@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Behavior of the resilience lab's fault-injecting proxy against raw sockets."""
 
 from __future__ import annotations
@@ -405,7 +406,7 @@ def test_intercepts_https_tunnels_and_serves_only_model_paths(
     tls = TlsInterceptor(tmp_path / "tls")
     proxy = _proxy(loop_thread, upstream, classify=fixed_link("model"), intercept=tls)
 
-    model_call = b"POST /ai-gateway/anthropic/v1/messages?beta=true HTTP/1.1\r\nHost: g\r\n\r\n"
+    model_call = b"POST /models/anthropic/v1/messages?beta=true HTTP/1.1\r\nHost: g\r\n\r\n"
     with contextlib.closing(_tunnel(proxy, tls.ca_path)) as tunnel:
         tunnel.sendall(model_call)
         assert _recv(tunnel) == b"echo:" + model_call

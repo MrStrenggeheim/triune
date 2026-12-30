@@ -14,23 +14,12 @@ import subprocess
 from pathlib import Path
 
 from tests.e2e._run_with_group_timeout import run_with_group_timeout
+from tests.e2e.conftest import get_mock_requests
 from tests.e2e.triune.conftest import configure_mock_llm
 
-# ``databricks-`` prefix is load-bearing on two counts:
-# 1. ``databricks-`` exempts ``llm.connection`` from
-#    ``triune.spec.validator._validate_executor_llm``; any other prefix
-#    rejects the YAML before any FM API call happens.
-# 2. ``databricks-gpt-`` routes through ``triune.llms.routing.infer_
-#    harness_from_model`` to ``openai-agents``; a bare ``databricks-`` prefix
-#    leaves ``executor.harness=""`` and the runtime wedges (no validator
-#    catches the empty harness when ``llm.model`` is set).
-#
-# The valid model is set to ``mock-model`` (routed to the "default" key
-# of the mock LLM queue, so any configured response is returned).
-# For the bogus-model case we use a ``databricks-gpt-`` prefix so routing
-# reaches the mock server, then configure an error response for that key.
+# The invalid GPT ID exercises the same provider with a keyed mock 404.
 _VALID_MODEL = "mock-model"
-_BOGUS_MODEL = "databricks-gpt-this-model-does-not-exist-triune-env-test-9f3a"
+_BOGUS_MODEL = "gpt-this-model-does-not-exist-triune-env-test-9f3a"
 
 _PROMPT = "say hi in 5 words"
 # Wall-clock budget for the subprocess. ``triune run`` spawns the
@@ -166,15 +155,7 @@ def test_triune_model_env_var_bogus_value_fails_with_named_error(
     tmp_path: Path,
 ) -> None:
     """
-    Decisive test: a bogus ``TRIUNE_MODEL`` fails with the bogus name in stderr.
-
-    A failure that names the sentinel can only happen if the env-var value
-    traveled the full pipeline to the FM API. If the env var were silently
-    dropped, the default model would succeed (or fail with its own name).
-
-    The mock server is configured with an error response keyed to the bogus
-    model name so the subprocess fails decisively without hitting a real
-    gateway.
+    Verify the exact model ID at the mock and the redacted HTTP error at the CLI.
 
     :param triune_python: Interpreter with triune installed.
     :param triune_repo_root: Repo root (subprocess cwd).
@@ -182,23 +163,13 @@ def test_triune_model_env_var_bogus_value_fails_with_named_error(
     :param mock_llm_server_url: Mock server URL for configuring queues.
     :param tmp_path: Per-test tmp dir for the minimal YAML.
     """
-    # Configure an error response keyed to the bogus model name.
-    # The mock server resolves the queue by matching the request's
-    # ``model`` field — if the bogus model env var travels through
-    # the pipeline correctly, the server returns a 404 error that
-    # names the model; if the env var is silently dropped, the
-    # default queue fires a success response and the test fails
-    # on the ``returncode != 0`` assertion below.
+    provider_error = f"model not found: {_BOGUS_MODEL}"
     configure_mock_llm(
         mock_llm_server_url,
-        [
-            {
-                "error": f"model not found: {_BOGUS_MODEL}",
-                "status_code": 404,
-            }
-        ],
+        [{"error": provider_error, "status_code": 404}],
         key=_BOGUS_MODEL,
     )
+    before = len(get_mock_requests(mock_llm_server_url, key=_BOGUS_MODEL))
     result = _run_triune_with_model_env(
         model_env_value=_BOGUS_MODEL,
         triune_python=triune_python,
@@ -214,14 +185,6 @@ def test_triune_model_env_var_bogus_value_fails_with_named_error(
         f"stdout: {result.stdout!r}\nstderr: {result.stderr!r}"
     )
 
-    # The bogus model name must appear in combined output — the mock
-    # server echoes it in the error message, which travels through the
-    # SDK's exception path to stderr. This proves the env-var value
-    # reached the FM API call rather than being silently discarded.
-    combined = result.stdout + result.stderr
-    assert _BOGUS_MODEL in combined, (
-        f"Bogus model {_BOGUS_MODEL!r} not in subprocess output — either the "
-        f"env var was dropped and the default model took over, or the mock "
-        f"server's error response was not surfaced in the exception.\n"
-        f"stdout: {result.stdout!r}\nstderr: {result.stderr!r}"
-    )
+    assert len(get_mock_requests(mock_llm_server_url, key=_BOGUS_MODEL)) > before
+    assert "HTTP 404" in result.stderr
+    assert provider_error not in result.stdout + result.stderr

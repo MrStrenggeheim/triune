@@ -8,7 +8,7 @@ End-to-end through real subprocesses spawned via the same
 executor — no real LLM SDK required. The adapter's per-event
 translation contract is what's under test; per-harness
 configuration (Claude SDK CLI discovery, Codex subprocess setup,
-Databricks credential resolution) is the per-wrap concern tested
+provider credential resolution) is the per-wrap concern tested
 elsewhere.
 """
 
@@ -549,17 +549,10 @@ async def test_provider_auth_required_survives_adapter_and_sse_envelope(
     error = events[-1].data["response"]["error"]
     assert error == {
         "code": "PROVIDER_AUTH_REQUIRED",
-        "message": (
-            "Provider authentication required for host "
-            "https://workspace.cloud.databricks.com and profile agent-profile. "
-            "Run `ucode configure` or `databricks auth login --host "
-            "https://workspace.cloud.databricks.com --profile agent-profile`, then Retry."
-        ),
-        "title": "Databricks authentication required",
-        "cause": (
-            "Databricks authentication for the selected workspace/profile is missing or expired."
-        ),
-        "remediation": "ucode configure",
+        "message": "The selected provider credential is missing or expired.",
+        "title": "Provider authentication required",
+        "cause": "The selected provider credential is missing or expired.",
+        "remediation": "Check your provider credentials and retry.",
     }
     assert "stderr" not in str(error).lower()
     assert "token" not in str(error).lower()
@@ -608,18 +601,18 @@ def test_build_error_detail_keeps_inner_executor_error_fields() -> None:
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
     error = InnerExecutorError(
         "Codex is waiting for a sign-in in this session's terminal.",
-        code="databricks_sign_in_pending",
-        title="Codex can't start until you sign in to Databricks",
+        code="sign_in_pending",
+        title="Sign in to continue using Codex",
         remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD.",
         undelivered=True,
     )
     detail = adapter._build_error_detail(error)
 
-    assert detail.code == "databricks_sign_in_pending"
+    assert detail.code == "sign_in_pending"
     # The relay settles the queued message only on a failure before delivery.
     assert detail.undelivered is True
     assert detail.message == "Codex is waiting for a sign-in in this session's terminal."
-    assert detail.title == "Codex can't start until you sign in to Databricks"
+    assert detail.title == "Sign in to continue using Codex"
     assert detail.remediation is not None
     assert "HQ7M-2KPD" in detail.remediation
 
@@ -647,8 +640,8 @@ async def test_coded_executor_error_is_raised_with_its_code() -> None:
         [
             ExecutorError(
                 message="Codex is waiting for a sign-in in this session's terminal.",
-                code="databricks_sign_in_pending",
-                title="Codex can't start until you sign in to Databricks",
+                code="sign_in_pending",
+                title="Sign in to continue using Codex",
                 remediation="Open https://signin.example.com/device and enter code HQ7M-2KPD.",
                 undelivered=True,
             )
@@ -664,15 +657,15 @@ async def test_coded_executor_error_is_raised_with_its_code() -> None:
         await adapter.run_turn(request, ctx)
 
     assert str(raised.value) == "Codex is waiting for a sign-in in this session's terminal."
-    assert raised.value.code == "databricks_sign_in_pending"
-    assert raised.value.title == "Codex can't start until you sign in to Databricks"
+    assert raised.value.code == "sign_in_pending"
+    assert raised.value.title == "Sign in to continue using Codex"
     assert raised.value.remediation is not None
     assert "HQ7M-2KPD" in raised.value.remediation
     assert raised.value.undelivered is True
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code", [None, "databricks_sign_in_pending"])
+@pytest.mark.parametrize("code", [None, "sign_in_pending"])
 @pytest.mark.parametrize("undelivered", [False, True])
 async def test_executor_delivery_evidence_survives_without_an_error_code(
     code: str | None, undelivered: bool
@@ -804,9 +797,9 @@ def test_old_cli_refusal_text_does_not_override_other_classifications() -> None:
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
 
     named = adapter._build_error_detail(
-        InnerExecutorError(_OLD_CLI_REFUSAL, code="databricks_sign_in_pending")
+        InnerExecutorError(_OLD_CLI_REFUSAL, code="sign_in_pending")
     )
-    assert named.code == "databricks_sign_in_pending"
+    assert named.code == "sign_in_pending"
     assert named.cause is None
 
     typed = adapter._build_error_detail(httpx.ConnectError(_OLD_CLI_REFUSAL))
@@ -871,9 +864,9 @@ def test_model_unavailable_hint_does_not_override_other_classifications() -> Non
     adapter = ExecutorAdapter(executor_factory=lambda: _StubExecutor())
 
     named = adapter._build_error_detail(
-        InnerExecutorError(_MODEL_NOT_FOUND, code="databricks_sign_in_pending")
+        InnerExecutorError(_MODEL_NOT_FOUND, code="sign_in_pending")
     )
-    assert named.code == "databricks_sign_in_pending"
+    assert named.code == "sign_in_pending"
     assert named.remediation is None
 
     typed = adapter._build_error_detail(httpx.ConnectError(_MODEL_NOT_FOUND))
@@ -2015,11 +2008,7 @@ async def test_stable_tool_executor_pops_queue_for_bare_tool_name() -> None:
     the REPL rendered ``⏵ tool_name`` twice — the very bug this
     whole change is fixing.
 
-    This test pins the dispatch-side contract empirically
-    discovered by adding debug prints and running a
-    real claude-sdk turn against the test-profile workspace: the
-    callback receives the bare name, so the pop must NOT gate
-    on the prefix.
+    The Claude SDK callback receives the bare tool name.
     """
     from triune.runtime.harnesses._executor_adapter import (
         ExecutorAdapter,

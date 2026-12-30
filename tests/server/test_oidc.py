@@ -212,8 +212,7 @@ def _mock_request(
 def test_header_source_returns_email_from_header() -> None:
     """Header source extracts user ID from X-Forwarded-Email.
 
-    This is the primary code path for Databricks Apps deployments
-    where the proxy injects the header.
+    The trusted proxy injects the identity header.
     """
     provider = UnifiedAuthProvider(source="header")
     request = _mock_request(headers={"X-Forwarded-Email": "alice@example.com"})
@@ -514,10 +513,22 @@ def test_oidc_source_reads_valid_cookie() -> None:
         user_id="alice@example.com",
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(cookies={config.session_cookie_name: token})
     assert provider.get_user_id(request) == "alice@example.com"
+
+
+@pytest.mark.parametrize("source", ["retired", "accounts", "github"])
+def test_oidc_rejects_sessions_from_another_login(source: str) -> None:
+    config = _make_oidc_config()
+    provider = UnifiedAuthProvider(source="oidc", oidc_config=config, local_single_user=True)
+    token = mint_session_cookie("alice@example.com", _TEST_SECRET, 8, provider=source)
+    headers = {"X-Forwarded-Email": "alice@example.com"}
+    cookie = _mock_request(headers=headers, cookies={config.session_cookie_name: token})
+    bearer = _mock_request(headers={**headers, "Authorization": f"Bearer {token}"})
+    assert provider.get_user_id(cookie) is None
+    assert provider.get_user_id(bearer) is None
 
 
 def test_oidc_source_returns_none_for_missing_cookie() -> None:
@@ -553,7 +564,7 @@ def test_oidc_source_returns_none_for_tampered_cookie() -> None:
         user_id="alice@example.com",
         cookie_secret=wrong_secret,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(cookies={config.session_cookie_name: token})
     assert provider.get_user_id(request) is None
@@ -573,7 +584,7 @@ def test_oidc_source_returns_none_for_expired_cookie() -> None:
         "sub": "alice@example.com",
         "iat": int(time.time()) - 3600,
         "exp": int(time.time()) - 1,
-        "provider": "google",
+        "provider": "oidc",
     }
     token = jwt.encode(payload, _TEST_SECRET, algorithm="HS256")
     request = _mock_request(cookies={config.session_cookie_name: token})
@@ -595,7 +606,7 @@ def test_oidc_source_rejects_reserved_sub_claims(reserved: str) -> None:
         user_id=reserved,
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(cookies={config.session_cookie_name: token})
     assert provider.get_user_id(request) is None
@@ -612,7 +623,7 @@ def test_oidc_source_rejects_non_string_sub_claim() -> None:
             "sub": 123,
             "iat": int(time.time()),
             "exp": int(time.time()) + 3600,
-            "provider": "google",
+            "provider": "oidc",
         },
         _TEST_SECRET,
         algorithm="HS256",
@@ -634,7 +645,7 @@ def test_oidc_source_rejects_non_string_grant_id_claim() -> None:
             "grant_id": 123,
             "iat": int(time.time()),
             "exp": int(time.time()) + 3600,
-            "provider": "google",
+            "provider": "oidc",
         },
         _TEST_SECRET,
         algorithm="HS256",
@@ -658,7 +669,7 @@ def test_oidc_source_caches_validated_cookie() -> None:
         user_id="alice@example.com",
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(cookies={config.session_cookie_name: token})
 
@@ -686,7 +697,7 @@ def test_oidc_source_accepts_bearer_token() -> None:
         user_id="alice@example.com",
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     # No cookie, but Bearer header present.
     request = _mock_request(
@@ -708,13 +719,13 @@ def test_oidc_source_cookie_takes_precedence_over_bearer() -> None:
         user_id="cookie-user@example.com",
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     bearer_token = mint_session_cookie(
         user_id="bearer-user@example.com",
         cookie_secret=_TEST_SECRET,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(
         cookies={config.session_cookie_name: cookie_token},
@@ -737,7 +748,7 @@ def test_oidc_source_rejects_invalid_bearer_token() -> None:
         user_id="alice@example.com",
         cookie_secret=wrong_secret,
         ttl_hours=8,
-        provider="google",
+        provider="oidc",
     )
     request = _mock_request(
         headers={"Authorization": f"Bearer {token}"},
@@ -764,7 +775,7 @@ def test_factory_returns_header_provider_explicit_zero_config(
 ) -> None:
     """Explicit TRIUNE_AUTH_PROVIDER=header returns a header provider.
 
-    This is the zero-config path for Databricks Apps and any deploy
+    This is the default for deployments
     behind a proxy that injects ``X-Forwarded-Email``. Header is the
     env-unset default, but proxy-fronted deploys set the value
     explicitly so an ambient ``TRIUNE_AUTH_ENABLED=1`` can't
@@ -785,6 +796,19 @@ def test_factory_returns_header_provider_explicit(
     provider = create_auth_provider()
     assert isinstance(provider, UnifiedAuthProvider)
     assert provider._source == "header"
+
+
+def test_unknown_source_cannot_fall_back_to_trusted_header_or_local_user() -> None:
+    with pytest.raises(ValueError, match="Unknown authentication source"):
+        UnifiedAuthProvider(source="retired", local_single_user=True)
+
+
+def test_oidc_rejects_unknown_provider_type() -> None:
+    from dataclasses import replace
+
+    config = replace(_make_oidc_config(), provider_type="retired")
+    with pytest.raises(ValueError, match="Unknown OIDC provider type"):
+        UnifiedAuthProvider(source="oidc", oidc_config=config)
 
 
 def test_factory_rejects_unknown_source(

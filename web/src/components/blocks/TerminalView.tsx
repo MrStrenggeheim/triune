@@ -18,9 +18,9 @@ import {
   queueTerminalClipboardWrite,
 } from "@/lib/terminalClipboardWriter";
 import {
+  getTriuneHostConfig,
   getTriuneServerIdentity,
   getThemeRoots,
-  isDatabricksWorkspace,
   isHostRoutingEnabled,
   resolveWebSocketUrl,
 } from "@/lib/host";
@@ -62,7 +62,7 @@ import {
  * The cumulative budget must outlast a server outage so a terminal
  * watched through one recovers on its own instead of dead-ending while
  * the backend is still coming back. The fast ramp covers the common
- * case — a Databricks Apps redeploy reroutes the ingress in ~20-25s —
+ * case — a server redeploy reroutes the ingress in ~20-25s —
  * and the schedule then holds at 30s for several minutes so a slow
  * redeploy, a stuck rollout, or a longer infra blip still self-heals
  * rather than stranding the user on a manual refresh. ~5 min total.
@@ -91,7 +91,8 @@ export const RECONNECT_STABLE_MS = 30_000;
 
 function isReconnectableTerminalClose(code: number): boolean {
   return (
-    isUnexpectedTerminalClose(code) || (code === WS_CLOSE_WRONG_REPLICA && !isDatabricksWorkspace())
+    isUnexpectedTerminalClose(code) ||
+    (code === WS_CLOSE_WRONG_REPLICA && !(isHostRoutingEnabled() && getTriuneHostConfig().fetcher))
   );
 }
 
@@ -588,9 +589,9 @@ export function TerminalView({
         // and direct connections need no routing key.
         const computedHostId = (() => {
           if (!isHostRoutingEnabled()) return undefined;
-          if (isDatabricksWorkspace() && keylessRef.current) return undefined;
+          if (keylessRef.current) return undefined;
           const h = getSessionHost(sessionId);
-          return h && (!isDatabricksWorkspace() || !isHostKeyless(h)) ? h : undefined;
+          return h && !isHostKeyless(h) ? h : undefined;
         })();
         // A malformed sign-in target must never fall back to a shell attach.
         if (signInHostId !== undefined && (!signInHostId || !signInHarness)) {
@@ -758,7 +759,11 @@ export function TerminalView({
     // immediately without backoff (the correct route is one handshake away).
     // One-shot: if we're ALREADY keyless and still get 4400, the host is
     // genuinely unreachable from here — stop, don't loop.
-    if (state.code === WS_CLOSE_WRONG_REPLICA && isDatabricksWorkspace()) {
+    if (
+      state.code === WS_CLOSE_WRONG_REPLICA &&
+      isHostRoutingEnabled() &&
+      getTriuneHostConfig().fetcher
+    ) {
       if (keylessRef.current) {
         setReconnectPending(false);
         return;

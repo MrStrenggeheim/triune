@@ -7,13 +7,10 @@ daemon -> create a session bound to that agent and host -> send a
 user message -> poll until an assistant response appears containing a
 marker token.
 
-Run with Databricks credentials (opt-in via env var)::
+Run with native Codex authentication::
 
     TRIUNE_E2E_CODEX_NATIVE=1 \
     .venv/bin/python -m pytest tests/e2e/test_host_codex_native_e2e.py \
-        --profile oss \
-        --llm-api-key "$(databricks auth token -p oss \
-            | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')" \
         -v
 """
 
@@ -1485,9 +1482,8 @@ def test_codex_native_web_model_effort_override_survives_turn(
     *honored*, not rejected.
 
     The target model defaults to the session's own running model (always a
-    valid id, profile-independent) so the override path is exercised on any
-    profile; set ``TRIUNE_E2E_CODEX_SWITCH_MODEL`` to a different valid
-    codex model to drive a genuine cross-model switch.
+    valid id) so the override path works across accounts.
+    Set ``TRIUNE_E2E_CODEX_SWITCH_MODEL`` to a different valid Codex model to switch models.
 
     :param live_server: Test server URL.
     :param http_client: HTTP client pointed at the test server.
@@ -1524,7 +1520,7 @@ def test_codex_native_web_model_effort_override_survives_turn(
         )
 
         # Resolve a valid target model: an explicit env override, else the
-        # session's current running model (guaranteed valid on any profile).
+        # session's current running model (guaranteed valid in this session).
         session = http_client.get(f"/v1/sessions/{session_id}")
         session.raise_for_status()
         session_data = session.json()

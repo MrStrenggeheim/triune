@@ -120,9 +120,9 @@ def test_response_failed_keeps_title_cause_and_remediation() -> None:
             "source": "harness",
             "response": {
                 "error": {
-                    "code": "databricks_sign_in_pending",
+                    "code": "sign_in_required",
                     "message": "Codex is waiting for a sign-in in this session's terminal.",
-                    "title": "Codex can't start until you sign in to Databricks",
+                    "title": "Sign in to start Codex",
                     "remediation": (
                         "Open https://signin.example.com/device and enter code HQ7M-2KPD."
                     ),
@@ -134,7 +134,7 @@ def test_response_failed_keeps_title_cause_and_remediation() -> None:
     )
     assert item is not None
     assert isinstance(item.data, ErrorData)
-    assert item.data.title == "Codex can't start until you sign in to Databricks"
+    assert item.data.title == "Sign in to start Codex"
     assert item.data.remediation is not None
     assert "HQ7M-2KPD" in item.data.remediation
     assert item.data.cause is None

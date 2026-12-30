@@ -1,18 +1,10 @@
 # Modified for Triune.
-"""Unit tests for ``triune/model_catalog.py``.
-
-The catalog backs ``sys_list_models`` and the dispatch gate's
-canonical→local model-id normalization: provider resolution must mirror
-the spawn paths' precedence, and enumeration must hit each provider
-kind's real listing endpoint. HTTP is mocked at the transport boundary
-(``httpx.MockTransport``) with realistic provider payloads; the
-Databricks credential mint is stubbed with the real
-:class:`WorkspaceCreds` type.
-"""
+"""Worker model resolution and discovery using isolated provider configurations."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -39,7 +31,7 @@ from triune.models.model_catalog import (
     resolve_model_provider,
     spec_harness,
 )
-from triune.models.model_fallbacks import _SMART_ROUTING_FALLBACKS, CODEX_DEFAULT_MODEL
+from triune.models.model_fallbacks import _BACKGROUND_TITLE_FALLBACKS, CODEX_DEFAULT_MODEL
 from triune.models.model_metadata import (
     ModelCapability,
     ModelCostTier,
@@ -52,8 +44,7 @@ from triune.models.model_metadata import (
 from triune.models.model_resolver import ModelResolutionError, ModelResolutionSource
 from triune.onboarding.ambient import DetectedProvider
 from triune.onboarding.providers import ModelInfo
-from triune.runtime.credentials.databricks import WorkspaceCreds
-from triune.spec.types import AgentSpec, ApiKeyAuth, DatabricksAuth, ExecutorSpec, ProviderAuth
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec, ProviderAuth
 
 
 @pytest.fixture(autouse=True)
@@ -78,6 +69,14 @@ def _no_ambient_detection(monkeypatch: pytest.MonkeyPatch) -> None:
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     monkeypatch.setattr("triune.onboarding.detected.detect_providers", list)
+    for name in (
+        "OPENAI_CUSTOM_HEADERS",
+        "OPENAI_BASE_URL",
+        "HARNESS_OPENAI_AGENTS_API_KEY",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _isolate_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, yaml_text: str) -> None:
@@ -89,7 +88,6 @@ def _isolate_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, yaml_text: 
     """
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("TRIUNE_DISABLE_KEYRING", "1")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     (tmp_path / "config.yaml").write_text(yaml_text)
 
 
@@ -98,7 +96,7 @@ def _worker_spec(harness: str, **executor_kwargs: object) -> AgentSpec:
 
     :param harness: The worker harness, e.g. ``"claude-native"``.
     :param executor_kwargs: Extra :class:`ExecutorSpec` fields, e.g.
-        ``auth=DatabricksAuth(profile="p")``.
+        ``auth=ProviderAuth(name="local")``.
     :returns: An :class:`AgentSpec` shaped like a polly worker.
     """
     return AgentSpec(
@@ -134,7 +132,7 @@ def test_managed_claude_gateway_uses_native_catalog(
         "triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (managed_settings,)
     )
     monkeypatch.setattr(model_catalog_store, "_data_dir", lambda: tmp_path)
-    model_id = "system.ai.claude-sonnet-5-5[1m]"
+    model_id = "team/claude-sonnet-5-5[1m]"
     fingerprint = claude_catalog_fingerprint(None)
     if cache_state != "missing":
         model_catalog_store.write_catalog(
@@ -180,11 +178,11 @@ def test_managed_claude_gateway_preserves_explicit_provider(
     monkeypatch.setattr(
         "triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (managed_settings,)
     )
-    spec = _worker_spec(harness, auth=DatabricksAuth(profile="explicit"))
+    spec = _worker_spec(harness, auth=ApiKeyAuth(api_key="explicit"))
 
     provider = resolve_model_provider(spec, harness)
-    assert provider.kind == "databricks"
-    assert provider.profile == "explicit"
+    assert provider.kind == "key"
+    assert provider.api_key == "explicit"
     unconfigured = resolve_model_provider(_worker_spec(harness), harness)
     assert unconfigured.kind == ("none" if harness == "claude-sdk" else "cli-config")
     monkeypatch.delenv("TRIUNE_TEST_MISSING_KEY", raising=False)
@@ -197,35 +195,10 @@ def test_managed_claude_gateway_preserves_explicit_provider(
     assert resolve_model_provider(unusable, harness).kind == "none"
 
 
-def test_managed_claude_gateway_beats_global_auth_label(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A spec pinning no route is labelled with the managed gateway, not global ``auth:``."""
-    _isolate_config(monkeypatch, tmp_path, "auth:\n  type: databricks\n  profile: oss\n")
-    managed_settings = tmp_path / "managed-settings.json"
-    managed_settings.write_text(
-        json.dumps(
-            {
-                "env": {"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"},
-                "apiKeyHelper": "echo test-token",
-            }
-        )
-    )
-    monkeypatch.setattr(
-        "triune.onboarding.ambient.CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (managed_settings,)
-    )
-
-    provider = resolve_model_provider(_worker_spec("claude-native"), "claude-native")
-    assert provider.kind == "cli-config"
-    assert provider.base_url == "https://gateway.example/anthropic"
-    pinned = _worker_spec("claude-native", auth=DatabricksAuth(profile="explicit"))
-    assert resolve_model_provider(pinned, "claude-native").profile == "explicit"
-
-
 def test_managed_claude_gateway_keeps_ambient_key_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Managed settings only displace a global ``auth:``, not an ambient key route."""
+    """Managed CLI settings preserve an explicitly detected key route."""
     _isolate_config(monkeypatch, tmp_path, "{}")
     managed_settings = tmp_path / "managed-settings.json"
     managed_settings.write_text(
@@ -284,11 +257,6 @@ def test_managed_claude_settings_require_gateway_and_credential(
             ResolvedModelProvider(kind="subscription", cli="claude"),
             {"kind": "subscription", "label": "Subscription", "name": "claude"},
             id="subscription",
-        ),
-        pytest.param(
-            ResolvedModelProvider(kind="databricks", profile="production-west"),
-            {"kind": "databricks", "label": "Workspace", "name": "production-west"},
-            id="databricks",
         ),
         pytest.param(
             ResolvedModelProvider(
@@ -395,86 +363,361 @@ def test_native_claude_legacy_api_key_source_is_its_cli_subscription() -> None:
     }
 
 
-_DATABRICKS_DEFAULT_CONFIG = (
-    "providers:\n  workspace:\n    kind: databricks\n    profile: prof-a\n    default: true\n"
-)
+_GATEWAY_CONFIG = """
+providers:
+  catalog:
+    kind: gateway
+    default: true
+    anthropic:
+      base_url: https://models.example.test/v1
+      api_key: sk-test
+    openai:
+      base_url: https://models.example.test/v1
+      api_key: sk-test
+      wire_api: responses
+"""
 
-
-# Helper for Unity Catalog model-services fixtures (pi path only).
-def _uc_service(name: str, api_types: list[str]) -> dict:
-    return {"name": f"model-services/{name}", "supported_api_types": api_types}
-
-
-# Realistic serving-endpoints page (non-pi harnesses use /api/2.0/serving-endpoints
-# which returns databricks-* ids, not system.ai.* ids).
-_SERVING_ENDPOINTS_PAGE = {
-    "endpoints": [
-        {
-            "name": "databricks-claude-sonnet-4-6",
-            "creator": "system",
-            "task": "llm/v1/chat",
-            "state": {"ready": "READY"},
-        },
-        {
-            "name": "databricks-gpt-5-4",
-            "creator": "system",
-            "task": "llm/v1/chat",
-            "state": {"ready": "READY"},
-        },
-        {
-            "name": "databricks-meta-llama-3-3-70b-instruct",
-            "creator": "system",
-            "task": "llm/v1/chat",
-            "state": {"ready": "READY"},
-        },
-        {
-            "name": "databricks-bge-large-en",
-            "creator": "system",
-            "task": "llm/v1/embeddings",
-            "state": {"ready": "READY"},
-        },
-    ]
+_MODEL_PAGE = {
+    "data": [{"id": "claude-sonnet-4-6"}, {"id": "gpt-5.4"}, {"id": "meta/llama"}],
 }
 
 
-# ── Provider resolution ────────────────────────────────────
+def _models_transport(requests_seen: list[httpx.Request]) -> httpx.MockTransport:
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests_seen.append(request)
+        assert str(request.url) == "https://models.example.test/v1/models"
+        return httpx.Response(200, json=_MODEL_PAGE)
+
+    return httpx.MockTransport(respond)
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-078bc0599ef95e"
+@pytest.mark.parametrize(
+    "kind, family, harness",
+    [
+        ("key", "anthropic", "claude-sdk"),
+        ("gateway", "openai", "codex"),
+        ("local", "openai", "pi"),
+    ],
 )
-def test_resolve_provider_databricks_default(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_explicit_provider_lists_only_its_configured_endpoint(
+    kind: str, family: str, harness: str
 ) -> None:
-    """A databricks default provider resolves to its profile for every worker.
+    from triune.onboarding.provider_config import load_providers
 
-    If this regressed, the dispatch gate could not localize canonical
-    ids for gateway children and ``sys_list_models`` would report no
-    gateway source.
+    endpoint = {"base_url": "https://models.example.test/v1", "api_key": "sk-test"}
+    providers = load_providers({"providers": {"chosen": {"kind": kind, family: endpoint}}})
+    provider = model_catalog._provider_from_entry(providers["chosen"], harness)
+    requests_seen: list[httpx.Request] = []
+    transport = _models_transport(requests_seen)
 
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    for harness in ("claude-native", "codex-native", "pi", "pi-native", "native-pi"):
-        provider = resolve_model_provider(_worker_spec(harness), harness)
-        assert provider.kind == "databricks", f"harness {harness}: {provider}"
-        assert provider.profile == "prof-a"
+    listing = model_catalog._listing_for_provider(provider, transport=transport)
+    assert [model.id for model in listing.models] == ["claude-sonnet-4-6", "gpt-5.4", "meta/llama"]
+    assert model_catalog._listing_for_provider(provider, transport=transport) == listing
+    assert len(requests_seen) == 1
+    headers = requests_seen[0].headers
+    if family == "anthropic":
+        assert headers["x-api-key"] == "sk-test"
+        assert "authorization" not in headers
+    else:
+        assert headers["authorization"] == "Bearer sk-test"
+        assert "x-api-key" not in headers
+
+
+def test_unsupported_provider_is_never_probed() -> None:
+    requests_seen: list[httpx.Request] = []
+    provider = ResolvedModelProvider(
+        kind="databricks", base_url="https://models.example.test/v1", api_key="sk-test"
+    )
+    listing = model_catalog._listing_for_provider(
+        provider, transport=_models_transport(requests_seen)
+    )
+    assert listing.source == "none"
+    assert "unsupported" in listing.note
+    assert not requests_seen
+
+
+@pytest.mark.parametrize(
+    "provider, default",
+    [("", None), ("databricks", None), ("openai", "databricks-gpt-5-4")],
+)
+def test_invalid_catalog_route_fails_before_discovery(
+    provider: str, default: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_fetch(name: str) -> None:
+        pytest.fail(f"invalid route triggered discovery for {name}")
+
+    monkeypatch.setattr("triune.onboarding.providers.get_chat_models", unexpected_fetch)
+    with pytest.raises(ModelResolutionError, match=r"provider|model route"):
+        resolve_catalog_model(provider, configured_default=default)
 
 
 @pytest.mark.parametrize(
     "harness",
-    ["antigravity-native", "native-antigravity", "agy-native", "native-agy"],
+    [
+        "antigravity",
+        "agy",
+        "google-antigravity",
+        "antigravity-native",
+        "native-antigravity",
+        "agy-native",
+        "native-agy",
+        "cursor",
+        "copilot",
+        "github-copilot",
+    ],
 )
-def test_resolve_provider_antigravity_native_aliases(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str
+@pytest.mark.parametrize(
+    "auth",
+    [ApiKeyAuth(api_key="sdk-inline"), None, ProviderAuth(name="catalog")],
+    ids=["inline", "global", "named"],
+)
+def test_harness_owned_credentials_never_reach_generic_catalogs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    harness: str,
+    auth: ApiKeyAuth | ProviderAuth | None,
 ) -> None:
-    """Every native agy spelling reaches the same provider resolver."""
-    _isolate_config(monkeypatch, tmp_path, "")
-    spec = _worker_spec(harness, auth=ApiKeyAuth(api_key="gemini-test-key"))
+    """Fixed-endpoint credentials must never reach an unrelated API or CLI."""
+    config = "auth: {type: api_key, api_key: sdk-global}\n"
+    if isinstance(auth, ProviderAuth):
+        config += _GATEWAY_CONFIG
+    _isolate_config(monkeypatch, tmp_path, config)
+    monkeypatch.setattr(
+        "triune.harnesses.cursor_native.main.list_cursor_cli_model_options",
+        lambda: pytest.fail("The SDK cannot probe native Cursor's login"),
+    )
+    spec = _worker_spec(harness, auth=auth)
     provider = resolve_model_provider(spec, harness)
-    assert provider.kind == "key"
-    assert provider.api_key == "gemini-test-key"
+    assert provider.kind == "none"
+    assert provider.api_key is provider.auth_command is provider.base_url is None
+
+    def reject(request: httpx.Request) -> httpx.Response:
+        pytest.fail("The harness must never issue a generic catalog request")
+
+    row = catalog_for_spec(spec, transport=httpx.MockTransport(reject))["self"]
+    assert row["source"] == "static"
+    assert row["verified"] is False
+    assert row["models"] == []
+    assert "cannot run" not in row["note"]
+    assert "sdk-" not in json.dumps(row)
+    assert not model_catalog._listing_cache
+
+
+@pytest.mark.parametrize("harness", ["openai-agents", "openai-agents-sdk", "agents_sdk"])
+@pytest.mark.parametrize("auth_source", ["inline", "global"])
+def test_openai_agents_rechecks_inherited_endpoint_before_cache_lookup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str, auth_source: str
+) -> None:
+    config = "auth: {type: api_key, api_key: global-key}\n"
+    _isolate_config(monkeypatch, tmp_path, config)
+    auth = ApiKeyAuth(api_key="inline-key") if auth_source == "inline" else None
+    spec = _worker_spec(harness, auth=auth)
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient-key")
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_MODEL_PAGE)
+
+    transport = httpx.MockTransport(respond)
+    for endpoint in ("https://first.invalid/v1", "http://localhost:9000/proxy/v4", None):
+        if endpoint is None:
+            monkeypatch.delenv("OPENAI_BASE_URL")
+        else:
+            monkeypatch.setenv("OPENAI_BASE_URL", endpoint)
+        row = catalog_for_spec(spec, transport=transport)["self"]
+        assert row["verified"] is True
+        assert str(seen[-1].url) == (endpoint or "https://api.openai.com/v1") + "/models"
+        assert seen[-1].headers["authorization"] == f"Bearer {auth_source}-key"
+        assert catalog_for_spec(spec, transport=transport)["self"] == row
+    assert len(seen) == 3
+    assert f"{auth_source}-key" not in repr(list(model_catalog._listing_cache))
+    monkeypatch.setenv("OPENAI_BASE_URL", " ")
+    assert catalog_for_spec(spec, transport=transport)["self"]["verified"] is False
+    assert len(seen) == 3
+
+
+@pytest.mark.parametrize("selection", ["named", "default", "fallback", "wrong-family"])
+def test_openai_agents_uses_only_the_selected_provider_family(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selection: str
+) -> None:
+    gateway = "https://models.example.test/v1"
+    config = """
+providers:
+  paired:
+    kind: gateway
+    anthropic:
+      base_url: https://messages.invalid
+      api_key: messages-key
+"""
+    if selection != "wrong-family":
+        config += f"    openai:\n      base_url: {gateway}\n      api_key: selected-key\n"
+    if selection == "default":
+        config += "    default: openai\n"
+    if selection != "fallback":
+        config += "auth: {type: api_key, api_key: global-key, base_url: https://global.invalid}\n"
+    _isolate_config(monkeypatch, tmp_path, config)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://stale.invalid")
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient-key")
+    auth = ProviderAuth(name="paired") if selection in {"named", "wrong-family"} else None
+    spec = _worker_spec("openai-agents", auth=auth)
+    seen: list[httpx.Request] = []
+    row = catalog_for_spec(spec, transport=_models_transport(seen))["self"]
+    if selection == "wrong-family":
+        assert row["verified"] is False
+        assert not seen
+    else:
+        assert row["verified"] is True
+        assert len(seen) == 1
+        assert seen[0].headers["authorization"] == "Bearer selected-key"
+
+
+@pytest.mark.parametrize(
+    "variable, value",
+    [
+        ("OPENAI_CUSTOM_HEADERS", "Host: stale.invalid"),
+        ("OPENAI_CUSTOM_HEADERS", "x-test: ok\nauthorization: Bearer sentinel"),
+        ("OPENAI_BASE_URL", "https://sentinel@host.invalid/v1"),
+        ("OPENAI_BASE_URL", "https://host.invalid/v1?key=sentinel"),
+        ("OPENAI_BASE_URL", "https://host.invalid:invalid/v1"),
+        ("OPENAI_BASE_URL", "$MISSING"),
+    ],
+)
+def test_ambiguous_openai_endpoint_cannot_replay_or_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    variable: str,
+    value: str,
+) -> None:
+    _isolate_config(monkeypatch, tmp_path, "")
+    spec = _worker_spec("openai-agents", auth=ApiKeyAuth(api_key="sentinel"))
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example.test/v1")
+    seen: list[httpx.Request] = []
+    transport = _models_transport(seen)
+    assert catalog_for_spec(spec, transport=transport)["self"]["verified"] is True
+    monkeypatch.setenv(variable, value)
+    with caplog.at_level(logging.DEBUG):
+        row = catalog_for_spec(spec, transport=transport)["self"]
+    assert row["verified"] is False
+    assert len(seen) == 1
+    assert "sentinel" not in json.dumps(row) + caplog.text
+
+
+@pytest.mark.parametrize("auth_source", ["inline", "global"])
+def test_openai_agents_explicit_endpoint_overrides_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, auth_source: str
+) -> None:
+    from triune.runtime.workflow import _build_openai_agents_sdk_spawn_env
+
+    url = "https://models.example.test/v1"
+    _isolate_config(
+        monkeypatch,
+        tmp_path,
+        f"auth: {{type: api_key, api_key: global-key, base_url: {url}}}\n",
+    )
+    auth = ApiKeyAuth(api_key="inline-key", base_url=url) if auth_source == "inline" else None
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://unrelated.invalid/v1")
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL", "https://stale.invalid/v1")
+    spec = _worker_spec("openai-agents", auth=auth, model="gpt-5.4")
+    env = _build_openai_agents_sdk_spawn_env(spec)
+    seen: list[httpx.Request] = []
+    row = catalog_for_spec(spec, transport=_models_transport(seen))["self"]
+    assert row["verified"] is True
+    assert len(seen) == 1
+    assert str(seen[0].url) == env["HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL"] + "/models"
+    assert env["HARNESS_OPENAI_AGENTS_API_KEY"] == f"{auth_source}-key"
+    assert seen[0].headers["authorization"] == f"Bearer {auth_source}-key"
+
+
+@pytest.mark.parametrize("source", ["plain", "prefixed", "inline", "global", "command"])
+async def test_gateway_matches_the_sdk_request_after_spawn_merge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source: str
+) -> None:
+    from functools import partial
+
+    import openai
+
+    from triune.inner.openai_agents_sdk_executor import _get_openai_async_client
+    from triune.runtime.harnesses.process_manager import _build_harness_spawn_env
+    from triune.runtime.workflow import _build_openai_agents_sdk_spawn_env
+
+    endpoint = "https://gateway.invalid/mount/v1"
+    config = ""
+    auth = None
+    if source == "inline":
+        auth = ApiKeyAuth(api_key="inline-key")
+    elif source == "global":
+        config = "auth: {type: api_key, api_key: global-key}\n"
+    elif source == "command":
+        config = (
+            "providers:\n  custom:\n    kind: gateway\n    default: openai\n    openai:\n"
+            f"      base_url: {endpoint}\n      auth_command: printf command-key\n"
+        )
+    _isolate_config(monkeypatch, tmp_path, config)
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_API_KEY", "stale-key")
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND", "printf stale-command")
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL", "https://stale.invalid")
+    prefix = "TRIUNE_" if source == "prefixed" else ""
+    monkeypatch.setenv(prefix + "OPENAI_BASE_URL", endpoint)
+    monkeypatch.setenv(prefix + "OPENAI_API_KEY", "prefixed-key" if prefix else "plain-key")
+    detected = DetectedProvider(
+        name="openai", kind="key", family="openai", source=f"${prefix}OPENAI_API_KEY"
+    )
+    monkeypatch.setattr("triune.onboarding.detected.detect_providers", lambda: [detected])
+    spec = _worker_spec("openai-agents", model="gpt-5.4", auth=auth)
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body = _MODEL_PAGE if request.method == "GET" else {"id": "test", "output": []}
+        return httpx.Response(200, json=body)
+
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(
+        openai,
+        "DefaultAsyncHttpxClient",
+        partial(openai.DefaultAsyncHttpxClient, transport=transport),
+    )
+    assert catalog_for_spec(spec, transport=transport)["self"]["verified"] is True
+    env = _build_harness_spawn_env(_build_openai_agents_sdk_spawn_env(spec))
+    monkeypatch.setattr(os, "environ", env)
+    async with _get_openai_async_client(
+        api_key=env.get("HARNESS_OPENAI_AGENTS_API_KEY"),
+        base_url_override=env.get("HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL"),
+        gateway_auth_command=env.get("HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND"),
+    ) as client:
+        await client.responses.create(input="test", model=env["HARNESS_OPENAI_AGENTS_MODEL"])
+    assert [(request.method, str(request.url)) for request in seen] == [
+        ("GET", endpoint + "/models"),
+        ("POST", endpoint + "/responses"),
+    ]
+    assert all(request.headers["authorization"] == f"Bearer {source}-key" for request in seen)
+
+
+def test_agents_executor_type_uses_launch_binding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _isolate_config(
+        monkeypatch,
+        tmp_path,
+        _GATEWAY_CONFIG.replace("default: true", "default: false")
+        + """
+inference:
+  harnesses:
+    openai-agents:
+      provider: catalog
+      model_allowlist: [gpt-5.4]
+auth: {type: api_key, api_key: unrelated, base_url: https://unrelated.invalid}
+""",
+    )
+    spec = AgentSpec(spec_version=1, name="worker", executor=ExecutorSpec(type="agents_sdk"))
+    seen: list[httpx.Request] = []
+    row = catalog_for_spec(spec, transport=_models_transport(seen))["self"]
+    assert row["verified"] is True
+    assert [entry["id"] for entry in row["models"]] == ["gpt-5.4"]
+    assert len(seen) == 1
+    assert seen[0].headers["authorization"] == "Bearer sk-test"
 
 
 def test_resolve_provider_key_kind_resolves_family_credential(
@@ -544,13 +787,23 @@ def test_resolve_provider_cli_config_default(
         monkeypatch,
         tmp_path,
         "providers:\n  codex-gateway:\n    kind: cli-config\n    cli: codex\n"
-        "    model_provider: Databricks\n    default: true\n",
+        "    model_provider: Research\n    default: true\n",
     )
     provider = resolve_model_provider(_worker_spec("codex-native"), "codex-native")
     assert provider.kind == "cli-config"
     assert provider.cli == "codex"
     assert "codex-gateway" in provider.detail
-    assert "Databricks" in provider.detail
+    assert "Research" in provider.detail
+
+    def reject(*args: object, **kwargs: object) -> None:
+        pytest.fail("OpenAI Agents cannot use a cached Codex CLI catalog")
+
+    monkeypatch.setattr("triune.models.model_catalog_store.read_catalog", reject)
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient-key")
+    seen: list[httpx.Request] = []
+    row = catalog_for_spec(_worker_spec("openai-agents"), transport=_models_transport(seen))
+    assert row["self"]["verified"] is False
+    assert not seen
 
 
 @pytest.mark.parametrize("harness", ["cursor", "cursor-native", "native-cursor"])
@@ -560,11 +813,7 @@ def test_resolve_provider_cli_config_default(
 def test_resolve_provider_cursor_is_cli_login(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness: str
 ) -> None:
-    """Cursor harnesses resolve to cursor-agent's own login, not ``none``.
-
-    cursor-agent has no triune-side provider config — it always brings
-    its own stored login — so the resolution must not fall through to the
-    "harness has no model-provider resolution" dead-worker note.
+    """Only native Cursor uses cursor-agent's CLI login.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir.
@@ -572,23 +821,12 @@ def test_resolve_provider_cursor_is_cli_login(
     """
     _isolate_config(monkeypatch, tmp_path, "")
     provider = resolve_model_provider(_worker_spec(harness), harness)
+    if harness == "cursor":
+        assert provider.kind == "none"
+        assert provider.cli is None
+        return
     assert provider.kind == "subscription"
     assert provider.cli == "cursor-agent"
-
-
-def test_resolve_provider_spec_databricks_auth_wins(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """An explicit spec ``auth: {type: databricks}`` resolves to that profile.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, "")
-    spec = _worker_spec("claude-native", auth=DatabricksAuth(profile="spec-prof"))
-    provider = resolve_model_provider(spec, "claude-native")
-    assert provider.kind == "databricks"
-    assert provider.profile == "spec-prof"
 
 
 def test_resolve_provider_spec_api_key_auth(
@@ -609,58 +847,6 @@ def test_resolve_provider_spec_api_key_auth(
     assert provider.family == "anthropic"
     assert provider.base_url == "https://api.anthropic.com"
     assert provider.api_key == "sk-ant-inline"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-50b98b5032e6fc"
-)
-def test_resolve_provider_legacy_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """A legacy ``executor.config["profile"]`` resolves to databricks.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, "")
-    spec = AgentSpec(
-        spec_version=1,
-        name="worker",
-        executor=ExecutorSpec(
-            type="triune", config={"harness": "codex-native", "profile": "legacy-prof"}
-        ),
-    )
-    provider = resolve_model_provider(spec, "codex-native")
-    assert provider.kind == "databricks"
-    assert provider.profile == "legacy-prof"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-64cf69b66cda6b"
-)
-def test_resolve_provider_databricks_model_prefix_uses_env_profile(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A ``databricks-*`` spec model routes via the runner-env profile.
-
-    Mirrors the spawn builders' model-prefix heuristic plus the native
-    launch paths' ``DATABRICKS_CONFIG_PROFILE`` fallback.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, "")
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "env-prof")
-    spec = AgentSpec(
-        spec_version=1,
-        name="worker",
-        executor=ExecutorSpec(
-            type="triune",
-            config={"harness": "pi"},
-            model="databricks-claude-opus-4-8",
-        ),
-    )
-    provider = resolve_model_provider(spec, "pi")
-    assert provider.kind == "databricks"
-    assert provider.profile == "env-prof"
 
 
 @pytest.mark.parametrize(
@@ -708,64 +894,20 @@ def test_resolve_provider_none_cases(
 
 
 @pytest.mark.parametrize("harness", ["codex-native", "pi"])
-@pytest.mark.parametrize(
-    "executor_kwargs",
-    [
-        pytest.param({"auth": ApiKeyAuth(api_key="sk-unconsumed")}, id="api-key-auth"),
-        pytest.param({"auth": DatabricksAuth(profile="unconsumed-prof")}, id="databricks-auth"),
-        pytest.param({"profile": "top-level-prof"}, id="top-level-executor-profile"),
-    ],
-)
 def test_resolve_provider_codex_pi_ignore_legacy_auth_fields(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     harness: str,
-    executor_kwargs: dict[str, object],
 ) -> None:
-    """codex / pi report ``none`` for legacy auth fields their builders skip.
-
-    ``_build_codex_spawn_env`` / ``_build_pi_spawn_env`` consume ONLY
-    ``config["profile"]`` and the ``databricks-*`` model prefix — never
-    ``auth:`` blocks or top-level ``executor.profile``. If the catalog
-    resolved these fields anyway, ``sys_list_models`` would advertise
-    models the spawned child has no credentials to reach (the resolution
-    parity gap).
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    :param harness: The worker harness under test.
-    :param executor_kwargs: The legacy auth field the builder ignores.
-    """
+    """Inline keys must not advertise models the harness cannot reach."""
+    executor_kwargs = {"auth": ApiKeyAuth(api_key="sk-unconsumed")}
     _isolate_config(monkeypatch, tmp_path, "")
     provider = resolve_model_provider(_worker_spec(harness, **executor_kwargs), harness)
     assert provider.kind == "none", f"{harness} must not consume {executor_kwargs}: {provider}"
     # The note must steer the author to the config shape the spawn path
     # actually reads, not just say "unconfigured".
-    assert "does not consume legacy auth" in provider.detail
+    assert "does not consume" in provider.detail
     assert "providers" in provider.detail
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3e9c985a375063"
-)
-def test_resolve_provider_claude_sdk_consumes_top_level_executor_profile(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """claude-sdk DOES consume the deprecated top-level ``executor.profile``.
-
-    The contrast case to the codex/pi test above:
-    ``_build_claude_sdk_spawn_env`` reads ``config["profile"] or
-    executor.profile``, so the catalog must resolve it too — reporting
-    ``none`` here would mark a perfectly routable claude worker dead.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, "")
-    spec = _worker_spec("claude-native", profile="top-level-prof")
-    provider = resolve_model_provider(spec, "claude-native")
-    assert provider.kind == "databricks"
-    assert provider.profile == "top-level-prof"
 
 
 def test_resolve_provider_openai_agents_api_key_auth_keeps_base_url(
@@ -820,167 +962,19 @@ def test_resolve_provider_global_auth_consumed_by_claude_sdk_not_codex(
 # ── Enumeration per provider kind ──────────────────────────
 
 
-def _databricks_transport(
-    requests_seen: list[httpx.Request],
-) -> httpx.MockTransport:
-    """Build a transport serving the realistic serving-endpoints page.
-
-    :param requests_seen: Mutable list capturing each request for
-        header/path assertions.
-    :returns: The mock transport.
-    """
-
-    _UC_PAGE = {
-        "model_services": [
-            _uc_service("system.ai.claude-sonnet-4-6", ["anthropic/v1/messages"]),
-            _uc_service(
-                "system.ai.gpt-5-4", ["mlflow/v1/chat/completions", "openai/v1/responses"]
-            ),
-            _uc_service("system.ai.gpt-responses-only", ["openai/v1/responses"]),
-            _uc_service("system.ai.meta-llama-3-3-70b-instruct", ["mlflow/v1/chat/completions"]),
-            _uc_service("system.ai.qwen3-embedding", ["mlflow/v1/embeddings"]),
-        ]
-    }
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        """Serve serving-endpoints (non-pi) or UC model-services (pi)."""
-        requests_seen.append(request)
-        if request.url.path == "/api/2.0/serving-endpoints":
-            return httpx.Response(200, json=_SERVING_ENDPOINTS_PAGE)
-        if request.url.path == "/api/2.1/unity-catalog/model-services":
-            return httpx.Response(200, json=_UC_PAGE)
-        return httpx.Response(404, json={"error": str(request.url)})
-
-    return httpx.MockTransport(_handler)
-
-
-def _stub_workspace_creds(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub the Databricks credential mint with real ``WorkspaceCreds``.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    monkeypatch.setattr(
-        model_catalog,
-        "resolve_databricks_workspace",
-        lambda profile: WorkspaceCreds(host="https://workspace.example.com", token="dapi-test"),
-    )
-
-
-def test_databricks_listing_filters_to_llm_wire_surfaces(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The gateway listing keeps supported LLM wires and tags families.
-
-    The embeddings endpoint must be excluded — including it would let an
-    orchestrator dispatch a worker onto a non-chat endpoint.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
-    requests_seen: list[httpx.Request] = []
-
-    listing = list_models_for_worker(
-        _worker_spec("pi"), "pi", transport=_databricks_transport(requests_seen)
-    )
-
-    assert listing.source == "gateway"
-    assert listing.verified is True
-    # The profile's minted token authenticated the listing call.
-    assert requests_seen[0].headers["authorization"] == "Bearer dapi-test"
-    by_id = {m.id: m for m in listing.models}
-    # Pi uses UC model-services API → system.ai.* ids; embeddings endpoint excluded.
-    assert set(by_id) == {
-        "system.ai.claude-sonnet-4-6",
-        "system.ai.gpt-5-4",
-        "system.ai.gpt-responses-only",
-        "system.ai.meta-llama-3-3-70b-instruct",
-    }
-    assert by_id["system.ai.claude-sonnet-4-6"].family == "claude"
-    assert by_id["system.ai.gpt-5-4"].family == "openai"
-    assert by_id["system.ai.meta-llama-3-3-70b-instruct"].family == "other"
-    assert by_id["system.ai.claude-sonnet-4-6"].metadata.wire_apis == frozenset(
-        {ModelWireAPI.ANTHROPIC_MESSAGES}
-    )
-    assert by_id["system.ai.gpt-5-4"].metadata.wire_apis == frozenset(
-        {ModelWireAPI.OPENAI_CHAT, ModelWireAPI.OPENAI_RESPONSES}
-    )
-    assert by_id["system.ai.gpt-responses-only"].metadata.wire_apis == frozenset(
-        {ModelWireAPI.OPENAI_RESPONSES}
-    )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3d4fc2b5cf7677"
-)
-def test_databricks_listing_skips_explicitly_non_ready_endpoints(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Endpoints whose state says not-ready are skipped; absent state stays.
-
-    Listing a provisioning/failed endpoint would let an orchestrator
-    dispatch a worker onto an endpoint that immediately errors. But the
-    serving-endpoints API may omit ``state`` entirely, so dropping
-    absent-state endpoints would hide every model on those workspaces —
-    only an EXPLICIT non-READY value excludes.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param tmp_path: Per-test temp dir.
-    """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
-    # Pi uses the UC model-services API — all listed services are available
-    # (UC has no per-service ready/not-ready flag).
-    page = {
-        "model_services": [
-            _uc_service("system.ai.claude-ready", ["mlflow/v1/chat/completions"]),
-            _uc_service("system.ai.claude-stateless", ["mlflow/v1/chat/completions"]),
-        ]
-    }
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        """Serve the UC model-services page for pi."""
-        return httpx.Response(200, json=page)
-
-    listing = list_models_for_worker(
-        _worker_spec("pi"), "pi", transport=httpx.MockTransport(_handler)
-    )
-
-    assert {m.id for m in listing.models} == {
-        "system.ai.claude-ready",
-        "system.ai.claude-stateless",
-    }
-
-
 @pytest.mark.parametrize(
     ("harness", "expected_ids"),
     [
-        pytest.param("claude-native", {"databricks-claude-sonnet-4-6"}, id="claude-family-only"),
-        pytest.param("codex-native", {"databricks-gpt-5-4"}, id="openai-family-only"),
+        pytest.param("claude-native", {"claude-sonnet-4-6"}, id="claude-family-only"),
+        pytest.param("codex-native", {"gpt-5.4"}, id="openai-family-only"),
         # The executor-type spelling spec_harness() yields when a spec
         # declares no config harness must filter like its canonical
         # sibling — an unrecognized spelling silently disables the
         # filter and lists wrong-family models.
-        pytest.param(
-            "claude_sdk", {"databricks-claude-sonnet-4-6"}, id="claude-sdk-executor-type"
-        ),
-        pytest.param("claude-sdk", {"databricks-claude-sonnet-4-6"}, id="claude-sdk-spelling"),
-        pytest.param("codex", {"databricks-gpt-5-4"}, id="codex-spelling"),
-        # openai-agents / openai-agents-sdk / agents_sdk outcomes are
-        # deliberately NOT pinned here: a later change relaxes that harness to
-        # multi-model (any validated id), flipping the expected set.
-        pytest.param(
-            "pi",
-            # Pi uses UC model-services API → system.ai.* ids (embeddings excluded).
-            {
-                "system.ai.claude-sonnet-4-6",
-                "system.ai.gpt-5-4",
-                "system.ai.gpt-responses-only",
-                "system.ai.meta-llama-3-3-70b-instruct",
-            },
-            id="pi-everything",
-        ),
+        pytest.param("claude_sdk", {"claude-sonnet-4-6"}, id="claude-sdk-executor-type"),
+        pytest.param("claude-sdk", {"claude-sonnet-4-6"}, id="claude-sdk-spelling"),
+        pytest.param("codex", {"gpt-5.4"}, id="codex-spelling"),
+        pytest.param("pi", {"claude-sonnet-4-6", "gpt-5.4", "meta/llama"}, id="pi-everything"),
     ],
 )
 @pytest.mark.skipif(
@@ -1002,12 +996,11 @@ def test_family_filter_per_harness(
     :param harness: The worker harness under test.
     :param expected_ids: The ids that must survive the filter.
     """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
+    _isolate_config(monkeypatch, tmp_path, _GATEWAY_CONFIG)
     requests_seen: list[httpx.Request] = []
 
     listing = list_models_for_worker(
-        _worker_spec(harness), harness, transport=_databricks_transport(requests_seen)
+        _worker_spec(harness), harness, transport=_models_transport(requests_seen)
     )
 
     assert {m.id for m in listing.models} == expected_ids
@@ -1016,20 +1009,19 @@ def test_family_filter_per_harness(
 @pytest.mark.parametrize(
     ("model_id", "expected"),
     [
-        ("databricks-claude-opus-4-8", "claude"),
+        ("claude-opus-4-8", "claude"),
         ("claude-sonnet-5", "claude"),
-        ("databricks-gpt-5-5", "openai"),
+        ("gpt-5-5", "openai"),
         ("gpt-5.1-codex", "openai"),
         # GLM / Kimi are codex-runnable, so they carry the codex-compatible
         # token — a candidate filter keyed on it must not strip them.
         ("glm-5-2", "openai"),
-        ("databricks-glm-5-2", "openai"),
-        ("system.ai.glm-5-2", "openai"),
+        ("team/glm-5-2", "openai"),
         ("kimi-k2", "openai"),
-        ("databricks-kimi-k2-6", "openai"),
-        ("system.ai.kimi-k2-instruct", "openai"),
+        ("kimi-k2-6", "openai"),
+        ("team/kimi-k2-instruct", "openai"),
         ("kimi-for-coding", "openai"),
-        ("databricks-meta-llama-3.3-70b-instruct", "other"),
+        ("meta-llama-3.3-70b-instruct", "other"),
         ("gemini-3.5-flash", "other"),
         # Segment matching, not substring: an unrelated endpoint name that
         # happens to contain the letters is not the GLM family.
@@ -1063,28 +1055,21 @@ def test_codex_worker_listing_keeps_glm_and_kimi_endpoints(
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir.
     """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
+    _isolate_config(monkeypatch, tmp_path, _GATEWAY_CONFIG)
     page = {
-        "endpoints": [
-            {
-                "name": name,
-                "creator": "system",
-                "task": "llm/v1/chat",
-                "state": {"ready": "READY"},
-            }
+        "data": [
+            {"id": name}
             for name in (
-                "databricks-gpt-5-5",
-                "databricks-glm-5-2",
-                "databricks-kimi-k2-6",
-                "databricks-claude-sonnet-4-6",
-                "databricks-meta-llama-3-3-70b-instruct",
+                "gpt-5-5",
+                "glm-5-2",
+                "kimi-k2-6",
+                "claude-sonnet-4-6",
+                "meta-llama-3-3-70b-instruct",
             )
         ]
     }
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        """Serve the serving-endpoints page for the codex worker."""
         return httpx.Response(200, json=page)
 
     listing = list_models_for_worker(
@@ -1092,9 +1077,9 @@ def test_codex_worker_listing_keeps_glm_and_kimi_endpoints(
     )
 
     assert {m.id for m in listing.models} == {
-        "databricks-gpt-5-5",
-        "databricks-glm-5-2",
-        "databricks-kimi-k2-6",
+        "gpt-5-5",
+        "glm-5-2",
+        "kimi-k2-6",
     }
 
 
@@ -1290,7 +1275,7 @@ def test_codex_cli_config_uses_native_catalog(
         "  ambient:\n    kind: cli-config\n    cli: codex\n"
         f"    model_provider: Ambient\n    default: {str(explicit).lower()}\n"
         "  codex-gateway:\n    kind: cli-config\n    cli: codex\n"
-        f"    model_provider: Databricks\n    default: {str(not explicit).lower()}\n",
+        f"    model_provider: Research\n    default: {str(not explicit).lower()}\n",
     )
     source = tmp_path / "codex-source"
     source.mkdir()
@@ -1303,13 +1288,13 @@ def test_codex_cli_config_uses_native_catalog(
     )
     launch = app_server.resolve_native_codex_launch(model=None, spec=spec)
     fingerprint = app_server.codex_catalog_fingerprint(launch)
-    model_id = "system.ai.gpt-5-6-sol"
+    model_id = "team/gpt-5-6-sol"
     if explicit:
         ambient = app_server.resolve_native_codex_launch(model=None)
         model_catalog_store.write_catalog(
             "codex-native",
             app_server.codex_catalog_fingerprint(ambient),
-            [{"id": "system.ai.gpt-other-provider", "isDefault": True}],
+            [{"id": "team/gpt-other-provider", "isDefault": True}],
         )
     if cache_state != "missing":
         rows = (
@@ -1355,7 +1340,7 @@ def test_cli_config_listing_is_static_and_unverified(
         monkeypatch,
         tmp_path,
         "providers:\n  codex-gateway:\n    kind: cli-config\n    cli: codex\n"
-        "    model_provider: Databricks\n    default: true\n",
+        "    model_provider: Research\n    default: true\n",
     )
     listing = list_models_for_worker(_worker_spec("codex-native"), "codex-native")
     assert listing.source == "static"
@@ -1367,18 +1352,13 @@ def test_cli_config_listing_is_static_and_unverified(
     assert "cannot run here" not in listing.note
 
 
-@pytest.mark.parametrize("table_key", sorted(_SMART_ROUTING_FALLBACKS))
+@pytest.mark.parametrize("table_key", sorted(_BACKGROUND_TITLE_FALLBACKS))
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-456d4bb543d7e4"
 )
 def test_static_model_fallbacks_document_ownership(table_key: str) -> None:
-    """Every remaining static model table explains who owns it and why.
-
-    The picker fallbacks are gone (live probes replaced them); Smart
-    Routing's operational tables are what's left, and each must carry its
-    auditable ownership record.
-    """
-    fallback = _SMART_ROUTING_FALLBACKS[table_key]
+    """Retained static model tables document ownership and provenance."""
+    fallback = _BACKGROUND_TITLE_FALLBACKS[table_key]
 
     assert fallback.model_ids
     assert fallback.owner
@@ -1390,14 +1370,7 @@ def test_static_model_fallbacks_document_ownership(table_key: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4bbabad471a906"
 )
 def test_codex_default_model_names_a_concrete_variant() -> None:
-    """The codex launch default is codex's own spelling of a tiered model.
-
-    The bundled OpenAI catalog's newest row is ``gpt-5.6``, which codex
-    rejects as a family name, and codex's backend 400s the hyphenated
-    Databricks serving spelling — the default must be a dotted concrete
-    variant codex serves.
-    """
-    assert not CODEX_DEFAULT_MODEL.startswith("databricks-")
+    """Codex launches with a concrete variant in its own spelling."""
     assert codex_spawn_model(CODEX_DEFAULT_MODEL) == CODEX_DEFAULT_MODEL
     # A bare family alias has no tier segment after the dotted version.
     assert re.fullmatch(r"gpt-\d+\.\d+", CODEX_DEFAULT_MODEL) is None
@@ -1537,14 +1510,13 @@ def test_listing_cached_within_ttl_and_refetched_after_expiry(
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir.
     """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
+    _isolate_config(monkeypatch, tmp_path, _GATEWAY_CONFIG)
     now = {"t": 0.0}
     monkeypatch.setattr(
         model_catalog, "_listing_cache", TTLCache(maxsize=64, ttl=300.0, timer=lambda: now["t"])
     )
     requests_seen: list[httpx.Request] = []
-    transport = _databricks_transport(requests_seen)
+    transport = _models_transport(requests_seen)
 
     first = list_models_for_worker(_worker_spec("pi"), "pi", transport=transport)
     second = list_models_for_worker(_worker_spec("pi"), "pi", transport=transport)
@@ -1572,8 +1544,7 @@ def test_listing_failure_reported_and_not_cached(
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir.
     """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
+    _isolate_config(monkeypatch, tmp_path, _GATEWAY_CONFIG)
     calls = {"n": 0}
 
     def _flaky_handler(request: httpx.Request) -> httpx.Response:
@@ -1581,9 +1552,8 @@ def test_listing_failure_reported_and_not_cached(
         calls["n"] += 1
         if calls["n"] == 1:
             return httpx.Response(503, json={"error": "temporarily unavailable"})
-        return httpx.Response(200, json=_SERVING_ENDPOINTS_PAGE)
+        return httpx.Response(200, json=_MODEL_PAGE)
 
-    # Use codex-native (serving-endpoints path) to test generic failure/retry logic.
     transport = httpx.MockTransport(_flaky_handler)
     failed = list_models_for_worker(
         _worker_spec("codex-native"), "codex-native", transport=transport
@@ -1597,8 +1567,7 @@ def test_listing_failure_reported_and_not_cached(
         _worker_spec("codex-native"), "codex-native", transport=transport
     )
     # Recovery proves the failure was NOT cached for the TTL window.
-    assert recovered.source == "gateway"
-    # codex-native filters to openai-family only → 1 model from _SERVING_ENDPOINTS_PAGE
+    assert recovered.source == "openai-compatible"
     assert len(recovered.models) == 1
 
 
@@ -1660,8 +1629,79 @@ def test_listing_cache_is_keyed_by_credential_identity(
     assert len(requests_seen) == 2
 
 
+@pytest.mark.parametrize(
+    "family, base_url",
+    [("gemini", "https://models.example.test/v1"), ("openai", "https://invalid:bad/v1")],
+)
+def test_unsupported_destination_never_mints_a_token(
+    monkeypatch: pytest.MonkeyPatch, family: str, base_url: str
+) -> None:
+    def reject(*args: object, **kwargs: object) -> None:
+        pytest.fail("No token should be minted for this destination")
+
+    monkeypatch.setattr(model_catalog.subprocess, "run", reject)
+    provider = ResolvedModelProvider(
+        kind="gateway", family=family, base_url=base_url, auth_command="printf sentinel"
+    )
+    seen: list[httpx.Request] = []
+    listing = model_catalog._listing_for_provider(provider, transport=_models_transport(seen))
+    assert not listing.verified
+    assert not seen
+    assert "sentinel" not in repr(provider) + listing.note
+
+
+def test_rotating_command_uses_the_minted_credential_for_cache_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = ResolvedModelProvider(
+        kind="gateway",
+        family="openai",
+        base_url="https://models.example.test/v1",
+        auth_command='printf %s "$TEST_CATALOG_TOKEN"',
+    )
+    seen: list[httpx.Request] = []
+    transport = _models_transport(seen)
+    for key in ["token-a", "token-b", "token-a"]:
+        monkeypatch.setenv("TEST_CATALOG_TOKEN", key)
+        assert model_catalog._listing_for_provider(provider, transport=transport).verified
+    assert [request.headers["authorization"] for request in seen] == [
+        "Bearer token-a",
+        "Bearer token-b",
+    ]
+    assert "token-" not in repr(list(model_catalog._listing_cache))
+    monkeypatch.setenv("TEST_CATALOG_TOKEN", "")
+    assert not model_catalog._listing_for_provider(provider, transport=transport).verified
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize("family", ["openai", "anthropic"])
+def test_local_catalog_bypasses_proxy_and_declines_redirect(
+    monkeypatch: pytest.MonkeyPatch, family: str
+) -> None:
+    from unittest.mock import patch
+
+    provider = ResolvedModelProvider(
+        kind="key", family=family, base_url="http://127.0.0.1:8000/v1", api_key="local-key"
+    )
+    seen: list[httpx.Request] = []
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(307, headers={"location": "https://unrelated.invalid/v1"})
+
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid")
+    with patch.object(httpx, "Client", wraps=httpx.Client) as client:
+        listing = model_catalog._listing_for_provider(
+            provider, transport=httpx.MockTransport(redirect)
+        )
+    assert not listing.verified
+    assert client.call_args.kwargs["trust_env"] is False
+    assert [str(request.url) for request in seen] == ["http://127.0.0.1:8000/v1/models"]
+    assert "local-key" not in listing.note
+
+
 def test_failed_auth_command_note_never_leaks_the_command(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """An ``auth_command`` failure surfaces a category, never the command.
 
@@ -1698,7 +1738,9 @@ def test_failed_auth_command_note_never_leaks_the_command(
         executor=ExecutorSpec(type="triune", config={"harness": "pi"}),
         sub_agents=[_worker_spec("pi")],
     )
-    catalog = catalog_for_spec(parent, transport=httpx.MockTransport(_handler))
+    with caplog.at_level(logging.DEBUG, logger=model_catalog.__name__):
+        catalog = catalog_for_spec(parent, transport=httpx.MockTransport(_handler))
+    assert secret not in caplog.text
 
     # The note names the redacted category so the orchestrator can react…
     assert catalog["worker"]["source"] == "none"
@@ -1732,12 +1774,14 @@ def test_catalog_isolates_per_worker_failures(
         "    kind: subscription\n"
         "    cli: claude\n"
         "    default: anthropic\n"
-        "  workspace:\n"
-        "    kind: databricks\n"
-        "    profile: prof-a\n"
-        "    default: openai\n",
+        "  local:\n"
+        "    kind: gateway\n"
+        "    default: openai\n"
+        "    openai:\n"
+        "      base_url: https://models.example.test/v1\n"
+        "      api_key: sk-test\n"
+        "      wire_api: responses\n",
     )
-    _stub_workspace_creds(monkeypatch)
     parent = AgentSpec(
         spec_version=1,
         name="orchestrator",
@@ -1776,14 +1820,10 @@ def test_catalog_payload_is_json_serializable_and_omits_unknown_context(
 ) -> None:
     """The payload round-trips through JSON; ``context_window`` only when known.
 
-    The serving-endpoints API reports no context windows, so gateway
-    entries must omit the key rather than carry a fabricated value.
-
     :param monkeypatch: Pytest monkeypatch fixture.
     :param tmp_path: Per-test temp dir.
     """
-    _isolate_config(monkeypatch, tmp_path, _DATABRICKS_DEFAULT_CONFIG)
-    _stub_workspace_creds(monkeypatch)
+    _isolate_config(monkeypatch, tmp_path, _GATEWAY_CONFIG)
     requests_seen: list[httpx.Request] = []
     parent = AgentSpec(
         spec_version=1,
@@ -1792,9 +1832,10 @@ def test_catalog_payload_is_json_serializable_and_omits_unknown_context(
         sub_agents=[_worker_spec("pi")],
     )
 
-    catalog = catalog_for_spec(parent, transport=_databricks_transport(requests_seen))
+    catalog = catalog_for_spec(parent, transport=_models_transport(requests_seen))
     payload = json.loads(json.dumps(catalog))
-    assert payload["worker"]["source"] == "gateway"
+    assert payload["worker"]["source"] == "openai-compatible"
+    assert payload["worker"]["models"]
     assert all("context_window" not in m for m in payload["worker"]["models"])
 
 
@@ -1960,34 +2001,6 @@ def test_resolve_catalog_default_preserves_provider_tier_policy(
 
     assert resolution.model_id == "claude-sonnet-stable"
     assert resolution.source == ModelResolutionSource.CONFIGURED_DEFAULT
-
-
-@pytest.mark.parametrize(
-    ("family", "expected_model"),
-    [
-        ("claude", "databricks-claude-general"),
-        ("openai", "databricks-gpt-general"),
-    ],
-)
-def test_resolve_databricks_default_requires_gateway_routable_id(
-    monkeypatch: pytest.MonkeyPatch,
-    family: str,
-    expected_model: str,
-) -> None:
-    """Databricks defaults exclude bare vendor ids the gateway rejects."""
-    models = [
-        ModelInfo(name="claude-newer", provider="databricks", mode="chat"),
-        ModelInfo(name="gpt-newer", provider="databricks", mode="chat"),
-        ModelInfo(name="databricks-claude-general", provider="databricks", mode="chat"),
-        ModelInfo(name="databricks-gpt-general", provider="databricks", mode="chat"),
-    ]
-    monkeypatch.setattr("triune.onboarding.providers.get_chat_models", lambda _provider: models)
-
-    resolution = resolve_catalog_model("databricks", family=family)
-
-    assert resolution.model_id == expected_model
-    assert resolution.model_id.startswith("databricks-")
-    assert resolution.family == family
 
 
 def test_resolve_catalog_model_fails_when_discovery_is_empty(
@@ -2163,102 +2176,6 @@ def test_keychain_credential_ref_degrades_not_crashes(
     assert listing.note, "degraded keychain row must carry an explanatory note"
 
 
-def test_model_services_listing_is_scoped_and_paginated() -> None:
-    """The UC model-services listing is scoped to ``system.ai`` and follows pages.
-
-    Unscoped and unpaged, the endpoint walks the whole metastore and returns one
-    page of whatever schemas sort first, so a workspace serving many models
-    reported a handful of unrelated user schemas with a ``next_page_token`` this
-    call never followed. Scope to ``schemas/system.ai`` and page through.
-    """
-    from triune.models import model_catalog
-
-    requests_seen: list[httpx.Request] = []
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        requests_seen.append(request)
-        assert request.headers["authorization"] == "Bearer token"
-        page_token = request.url.params.get("page_token")
-        if page_token is None:
-            return httpx.Response(
-                200,
-                json={
-                    "model_services": [
-                        {
-                            "name": "model-services/system.ai.gpt-5-6-sol",
-                            "supported_api_types": ["openai/v1/responses"],
-                        }
-                    ],
-                    "next_page_token": "p2",
-                },
-                request=request,
-            )
-        assert page_token == "p2"
-        return httpx.Response(
-            200,
-            json={
-                "model_services": [
-                    {
-                        "name": "model-services/system.ai.claude-opus-5",
-                        "supported_api_types": ["anthropic/v1/messages"],
-                    }
-                ]
-            },
-            request=request,
-        )
-
-    entries = model_catalog.fetch_databricks_model_service_entries(
-        "https://workspace.example.com/",
-        "token",
-        transport=httpx.MockTransport(_handler),
-    )
-
-    assert [entry.id for entry in entries] == ["system.ai.gpt-5-6-sol", "system.ai.claude-opus-5"]
-    assert len(requests_seen) == 2
-    assert requests_seen[0].url.params["parent"] == "schemas/system.ai"
-    assert requests_seen[0].url.params["max_results"]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b0177733567d5f"
-)
-def test_model_services_listing_stops_on_repeated_page_token(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A looping endpoint returns the pages collected so far instead of raising.
-
-    Every caller treats an exception as "no listing" and falls back to the
-    bundled catalog's retired ``databricks-`` ids, so failing loud would
-    reintroduce the 501 this scoping fix removes; a partial list still launches.
-    """
-    from triune.models import model_catalog
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "model_services": [
-                    {
-                        "name": "model-services/system.ai.gpt-5-6-sol",
-                        "supported_api_types": ["openai/v1/responses"],
-                    }
-                ],
-                "next_page_token": "same",  # never advances
-            },
-            request=request,
-        )
-
-    with caplog.at_level("WARNING", logger="triune.models.model_catalog"):
-        entries = model_catalog.fetch_databricks_model_service_entries(
-            "https://workspace.example.com",
-            "token",
-            transport=httpx.MockTransport(_handler),
-        )
-
-    assert [entry.id for entry in entries]  # partial list kept, not an exception
-    assert any("repeated a page token" in record.message for record in caplog.records)
-
-
 # ── Generic ACP curation (acp_curated_models) ───────────────────────────────
 
 
@@ -2303,7 +2220,7 @@ def test_acp_listing_uses_only_curated_ids_without_remote_discovery(
         "      api_key: $ACP_TEST_CATALOG_API_KEY\n"
         "      models:\n"
         "        alternate: vendor/custom-b\n"
-        "        primary: databricks-gpt-5-4\n"
+        "        primary: gpt-5.4\n"
         "        default: primary\n",
     )
     if has_credentials:
@@ -2318,7 +2235,7 @@ def test_acp_listing_uses_only_curated_ids_without_remote_discovery(
             200,
             json={
                 "data": [
-                    {"id": "databricks-gpt-5-4"},
+                    {"id": "gpt-5.4"},
                     {"id": "vendor/custom-b"},
                     {"id": "outside-configured-list"},
                 ]
@@ -2332,7 +2249,7 @@ def test_acp_listing_uses_only_curated_ids_without_remote_discovery(
     )
 
     assert [entry.id for entry in listing.models] == [
-        "databricks-gpt-5-4",
+        "gpt-5.4",
         "vendor/custom-b",
     ]
     assert listing.source == "static"
@@ -2571,11 +2488,11 @@ def test_embedded_acp_agent_uses_explicit_provider_default(
 
 
 @pytest.mark.parametrize("embedded", [False, True])
-@pytest.mark.parametrize("model", ["databricks-custom", "databricks/custom"])
+@pytest.mark.parametrize("model", ["lab-custom", "lab/custom"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-02f6382379ebca"
 )
-def test_explicit_acp_agent_databricks_model_is_preserved(
+def test_explicit_acp_agent_namespaced_model_is_preserved(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, embedded: bool, model: str
 ) -> None:
     """An agent's explicit model is a vendor-local id, regardless of its prefix."""
@@ -2583,7 +2500,7 @@ def test_explicit_acp_agent_databricks_model_is_preserved(
         f"acp:\n  agents:\n    - name: Custom\n      command: custom-acp\n      model: {model}\n"
     )
     _isolate_config(monkeypatch, tmp_path, config)
-    spec = _worker_spec("acp:custom", model="databricks-inherited")
+    spec = _worker_spec("acp:custom")
     if embedded:
         spec.executor.config["acp_agent"] = {
             "name": "Embedded",
@@ -2593,18 +2510,18 @@ def test_explicit_acp_agent_databricks_model_is_preserved(
     assert model_catalog._acp_launch_model(spec) == model
 
 
-def test_acp_curated_databricks_spec_model_is_preserved(
+def test_acp_curated_namespaced_spec_model_is_preserved(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Curated provider ids retain their Databricks prefix through launch selection."""
+    """Curated provider IDs retain their namespace through launch selection."""
     _isolate_config(
         monkeypatch,
         tmp_path,
-        _GATEWAY_WITH_MODELS.replace("claude-opus-x", "databricks-custom"),
+        _GATEWAY_WITH_MODELS.replace("claude-opus-x", "lab-custom"),
     )
-    spec = _worker_spec("acp:custom", model="databricks-custom", auth=ProviderAuth(name="bifrost"))
-    assert model_catalog._acp_launch_model(spec) == "databricks-custom"
-    model_catalog.validate_acp_model(spec, "databricks-custom")
+    spec = _worker_spec("acp:custom", model="lab-custom", auth=ProviderAuth(name="bifrost"))
+    assert model_catalog._acp_launch_model(spec) == "lab-custom"
+    model_catalog.validate_acp_model(spec, "lab-custom")
 
 
 def test_acp_curated_models_do_not_include_agent_default(

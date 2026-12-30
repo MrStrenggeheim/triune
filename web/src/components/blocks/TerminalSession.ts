@@ -222,7 +222,7 @@ export type ConnectionState =
  * - 1001: "going away" — a server or proxy restarting.
  * - 1012 / 1013: service restart / try again later.
  * - 1011 / 1014: server internal error / bad gateway — the fronting
- *   proxy (e.g. Databricks Apps) emits these while the backend is
+ *   proxy emits these while the backend is
  *   mid-restart. The app's OWN internal error is the explicit 4500, so
  *   a raw 1011/1014 is infrastructure, not a deliberate terminal end.
  *

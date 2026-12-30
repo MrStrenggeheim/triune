@@ -7,8 +7,7 @@ import httpx
 import pytest
 from triune_client import TriuneClient
 
-from triune.chat import _DatabricksTokenAuth
-from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER
+from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, server_request_headers
 from triune.session_host import get_session_host, route_session_request, set_session_host
 
 
@@ -23,44 +22,27 @@ def test_set_session_host_clears_on_empty() -> None:
     assert get_session_host("conv_1") is None
 
 
-def _slice_key(auth: _DatabricksTokenAuth, url: str) -> str | None:
-    """Run *auth*'s flow on a GET to *url* and return the slice-key header."""
-    flow = auth.auth_flow(httpx.Request("GET", url))
-    request = next(flow)
-    flow.close()
-    return request.headers.get(TRIUNE_SLICE_KEY_HEADER)
-
-
-def test_auth_keys_by_session_host_on_workspace_mount() -> None:
-    """The auth pins its session's requests to that session's host replica.
-
-    The client is built for one session; it names the session (not a parsed
-    URL), and the auth resolves the host from the session→host map. On the
-    workspace mount the routing header rides; an unmapped session sends none.
-    """
-    mount = "https://acme.databricks.com/api/2.0/triune"
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_session_routes_use_opt_in_replica_affinity(monkeypatch, enabled: bool) -> None:
+    if enabled:
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     set_session_host("conv_1", "host_abc")
-
-    keyed = _DatabricksTokenAuth(server_url=mount, session_id="conv_1")
-    assert _slice_key(keyed, f"{mount}/v1/sessions/conv_1/events") == "host_abc"
-    assert _slice_key(keyed, f"{mount}/v1/sessions/conv_1/stream") == "host_abc"
-    for route in ("agents", "hosts", "runners", "sessions", "sessions-other", "me"):
-        assert _slice_key(keyed, f"{mount}/v1/{route}") is None
-
-    # Unmapped session → no key (workspace fallback).
-    unmapped = _DatabricksTokenAuth(server_url=mount, session_id="conv_unknown")
-    assert _slice_key(unmapped, f"{mount}/v1/sessions/conv_unknown/events") is None
-
-    # Hostless (local / no session) client → no key.
-    hostless = _DatabricksTokenAuth(server_url=mount, session_id=None)
-    assert _slice_key(hostless, f"{mount}/v1/sessions/conv_1/events") is None
-
-
-def test_auth_no_key_off_workspace() -> None:
-    """An unsharded server has no sharding layer, so no key is sent."""
-    set_session_host("conv_1", "host_abc")
-    auth = _DatabricksTokenAuth(server_url="http://127.0.0.1:6767", session_id="conv_1")
-    assert _slice_key(auth, "http://127.0.0.1:6767/v1/sessions/conv_1/events") is None
+    for route in (
+        "sessions/conv_1/events",
+        "sessions/conv_1/stream",
+        "sessions/unknown/events",
+        "agents",
+        "hosts",
+        "runners",
+        "sessions",
+        "sessions-other",
+        "me",
+    ):
+        request = httpx.Request("GET", f"https://example.test/team/v1/{route}")
+        await route_session_request(request)
+        expected = "host_abc" if enabled and route.startswith("sessions/conv_1/") else None
+        assert request.headers.get(TRIUNE_SLICE_KEY_HEADER) == expected
 
 
 @pytest.mark.parametrize("target_host", ["host_new", None], ids=["override", "fallback"])
@@ -71,17 +53,24 @@ async def test_request_routing_follows_the_target_session(
     """The SDK hook overrides stale auth routing without changing shared headers."""
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "host_fallback")
-    monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda _url: "1234")
-    mount = "http://127.0.0.1/api/2.0/triune"
-    set_session_host("conv_old", "host_old")
+    mount = "http://127.0.0.1/team"
     set_session_host("conv_new", target_host)
-    auth = _DatabricksTokenAuth(server_url=mount, session_id="conv_old")
+
+    class ClientAuth(httpx.Auth):
+        def auth_flow(self, request: httpx.Request):
+            request.headers.update(
+                server_request_headers(
+                    bearer_token="test-token",
+                    host_id="old" if "/sessions/" in request.url.path else None,
+                )
+            )
+            yield request
+
+    auth = ClientAuth()
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer test-token"
-        assert request.headers["X-Databricks-Org-Id"] == "1234"
-        route = request.url.path.removeprefix("/api/2.0/triune/v1/")
+        route = request.url.path.removeprefix("/team/v1/")
         if route in {"agents", "hosts", "runners"}:
             assert request.headers[TRIUNE_SLICE_KEY_HEADER] == "host_fallback"
             return httpx.Response(200, json={"data": [], "hosts": []})
@@ -123,7 +112,7 @@ async def test_request_routing_only_interprets_session_routes(
     set_session_host("conv/encoded", "host_encoded")
     request = httpx.Request(
         "POST",
-        f"http://127.0.0.1/api/2.0/triune{path}",
+        f"http://127.0.0.1/team{path}",
         content=body,
         headers={TRIUNE_SLICE_KEY_HEADER: "host_existing", "content-type": content_type},
     )

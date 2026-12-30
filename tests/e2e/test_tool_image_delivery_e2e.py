@@ -167,7 +167,6 @@ def test_external_mcp_image_tool_result_reaches_model_as_image_block(
         name=f"img-mcp-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt=(
             "You have one tool: fetch_chart. It returns a chart image plus "
             "a trailing textual correction. When asked for the chart "
@@ -365,7 +364,6 @@ def test_browser_screenshot_result_reaches_model_as_image_block(
         name=f"browser-shot-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt=(
             "You can drive the embedded browser. When asked what the page "
             "shows, call browser_screenshot and describe the image."

@@ -51,15 +51,6 @@ final class SettingsStore: ObservableObject {
     recentServers = defaults.stringArray(forKey: Keys.recentServers) ?? []
   }
 
-  func stopAutoOpening(_ context: DatabricksWebContext) {
-    guard let saved = serverURL, let url = URL(string: saved),
-      let scope = try? DatabricksCredentialScope(
-        workspaceURL: url, configuration: context.configuration),
-      scope == context.scope
-    else { return }
-    serverURL = nil
-  }
-
   /// After signing out of an OIDC server, don't reconnect to it on relaunch. Its grant is per
   /// origin, so any saved URL on that origin stops; recents stay for an explicit reconnect.
   func stopAutoOpening(oidcServer url: URL) {
@@ -95,11 +86,7 @@ final class SettingsStore: ObservableObject {
     recentServers = Array(deduped.prefix(maxRecentServers))
   }
 
-  /// The full server URL (origin, or origin + workspace mount) of a server the
-  /// user previously connected to whose origin matches `origin`; nil when none.
-  /// Reusing the recorded URL means a deep link to a KNOWN workspace server opens
-  /// WITHOUT the network probe — the mount is already in the saved URL. Mirrors
-  /// the desktop shell's `findKnownServerUrl` (web/electron/src/main.js).
+  /// Reuse a known server's saved mount when a conversation link supplies only the origin.
   func knownServerURL(forOrigin origin: String) -> URL? {
     let candidates = (serverURL.map { [$0] } ?? []) + recentServers
     for value in candidates {

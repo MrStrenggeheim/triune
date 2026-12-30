@@ -494,14 +494,14 @@ describe("itemsToBlocks — flat shape", () => {
         type: "error",
         status: "completed",
         source: "harness",
-        code: "databricks_sign_in_pending",
+        code: "sign_in_pending",
         message: "Codex is waiting for a sign-in in this session's terminal.",
-        title: "Codex can't start until you sign in to Databricks",
+        title: "Codex can't start until you sign in to the provider",
         remediation: "Open https://signin.example.com/device and enter code HQ7M-2KPD.",
       },
     ];
     const [error] = itemsToBlocks(items) as ErrorBlock[];
-    expect(error?.title).toBe("Codex can't start until you sign in to Databricks");
+    expect(error?.title).toBe("Codex can't start until you sign in to the provider");
     expect(error?.remediation).toContain("https://signin.example.com/device");
   });
 

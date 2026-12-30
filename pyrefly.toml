@@ -29,8 +29,6 @@ ignore-missing-imports = [
     "cursor_sdk.*",
     "cwsandbox",
     "cwsandbox.*",
-    "databricks",
-    "databricks.*",
     "daytona",
     "daytona.*",
     "e2b",

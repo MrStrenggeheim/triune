@@ -92,7 +92,7 @@ jobs:
       - name: Install dependencies
         # Same runtime install as the other benchmark workflows so numbers stay
         # comparable across them.
-        run: uv sync --extra databricks
+        run: uv sync --locked
 
       - name: Run host-session benchmark
         # Throwaway empty SQLite DB (run.py default): these journeys measure

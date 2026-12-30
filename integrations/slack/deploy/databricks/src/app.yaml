@@ -1,5 +1,0 @@
-# Modified for Triune.
-command: ["uv", "run", "python", "app.py"]
-env:
-  - name: TRIUNE_SLACK_SERVER_AUTH
-    value: databricks

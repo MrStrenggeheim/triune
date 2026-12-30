@@ -83,11 +83,11 @@ describe("buildReconnectCommand", () => {
   it("emits `triune host` for host_offline (no --resume, no YAML)", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_host1",
-      serverUrl: "https://example.databricksapps.com",
+      serverUrl: "https://example.example.org",
       state: "host_offline",
     });
     expect(cmd).toContain("triune host");
-    expect(cmd).toContain("--server 'https://example.databricksapps.com'");
+    expect(cmd).toContain("--server 'https://example.example.org'");
     // The --profile flag was removed from the CLI; emitting it here would
     // hand users a command that errors with "No such option".
     expect(cmd).not.toContain("--profile");
@@ -102,7 +102,7 @@ describe("buildReconnectCommand", () => {
     // down the host relaunches whatever runtime it needs, so host wins.
     const cmd = buildReconnectCommand({
       conversationId: "conv_host_claude",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: "claude-code-native-ui",
       state: "host_offline",
     });
@@ -113,12 +113,12 @@ describe("buildReconnectCommand", () => {
   it("emits the generic run form for a local_stranded session", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_abc123",
-      serverUrl: "https://example.databricksapps.com",
+      serverUrl: "https://example.example.org",
       state: "local_stranded",
     });
     expect(cmd).toContain("triune run path/to/agent.yaml");
     expect(cmd).toContain("--resume conv_abc123");
-    expect(cmd).toContain("--server 'https://example.databricksapps.com'");
+    expect(cmd).toContain("--server 'https://example.example.org'");
     expect(cmd).not.toContain("--profile");
   });
 
@@ -136,7 +136,7 @@ describe("buildReconnectCommand", () => {
     // resume one at all, which is what this used to suggest.
     const cmd = buildReconnectCommand({
       conversationId: "conv_devin1",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: "devin-native-ui",
       state: "local_stranded",
     });
@@ -149,7 +149,7 @@ describe("buildReconnectCommand", () => {
   it("emits `triune claude --resume` for a claude-native local_stranded session", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_claude1",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: "claude-code-native-ui",
       state: "local_stranded",
     });
@@ -163,7 +163,7 @@ describe("buildReconnectCommand", () => {
   it("falls back to the run form for an unknown wrapper (local_stranded)", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_other",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: "some-future-wrapper",
       state: "local_stranded",
     });
@@ -178,7 +178,7 @@ describe("buildReconnectCommand", () => {
     // which cannot resume a native session.
     const cmd = buildReconnectCommand({
       conversationId: "conv_legacy_devin",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: null,
       harness: "devin-native",
       state: "local_stranded",
@@ -191,7 +191,7 @@ describe("buildReconnectCommand", () => {
   it("prefers the wrapper label over the harness when both are present", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_both",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: "claude-code-native-ui",
       harness: "devin-native",
       state: "local_stranded",
@@ -203,7 +203,7 @@ describe("buildReconnectCommand", () => {
   it("falls back to the run form when neither wrapper nor harness is native", () => {
     const cmd = buildReconnectCommand({
       conversationId: "conv_generic",
-      serverUrl: "https://x.databricksapps.com",
+      serverUrl: "https://x.example.org",
       wrapper: null,
       harness: "openai-agents",
       state: "local_stranded",
@@ -255,7 +255,7 @@ describe("<ReconnectSessionDialog />", () => {
         open
         onOpenChange={onOpenChange}
         conversationId="conv_abc123"
-        serverUrl="https://example.databricksapps.com"
+        serverUrl="https://example.example.org"
         state="host_offline"
         isOwner
         {...props}
@@ -480,7 +480,7 @@ describe("<ReconnectSessionDialog />", () => {
         open={false}
         onOpenChange={() => {}}
         conversationId="conv_abc123"
-        serverUrl="https://example.databricksapps.com"
+        serverUrl="https://example.example.org"
         state="host_offline"
         isOwner
       />,

@@ -298,12 +298,8 @@ import {
 import { ComposerMicButton } from "@/components/ComposerMicButton";
 import { ComposerAttachments } from "@/components/ComposerAttachments";
 import { isCostRoutingSession, isSubagentRoutingSession } from "@/components/CostRoutingControl";
-import {
-  SMART_ROUTING_ARMS,
-  hostBacksHarnessWithGateway,
-  smartRoutingSourceFor,
-} from "@/lib/smartRoutingAvailability";
-import { useHostModelOptions, useHosts } from "@/hooks/useHosts";
+import { SMART_ROUTING_ARMS, smartRoutingSourceFor } from "@/lib/smartRoutingAvailability";
+import { useHostModelOptions } from "@/hooks/useHosts";
 import { useSandboxLaunchModelOptions } from "@/hooks/useSandboxModelOptions";
 import { nativeModelLabel } from "@/components/HarnessConfigControls";
 import {
@@ -392,9 +388,7 @@ function smartRoutingEnabled(serverInfo: ServerInfoValue): boolean {
  * pick via ``/model`` when ``cost_control_mode_override`` is on, the same
  * apparatus the create-time gear arms — but only when a router can answer
  * for their family (the server rejects a routing-on create otherwise): the
- * external AI-Gateway router needs the family's inference gateway-backed on
- * the session's host, and the built-in judge covers the rest. An absent
- * host row reads as backed, mirroring {@link hostBacksHarnessWithGateway}.
+ * server can use an external router or the built-in judge.
  */
 export function isCostRoutingEligible(
   serverInfo: ServerInfoValue,
@@ -402,7 +396,6 @@ export function isCostRoutingEligible(
   // evaluated from its seed without fabricating a whole Session. A real Session
   // is structurally assignable.
   session: Pick<Session, "agentName" | "parentSessionId" | "harness" | "labels"> | null | undefined,
-  host?: { gateway_inference?: Record<string, boolean> | null } | null,
 ): boolean {
   if (serverInfo === "loading" || !serverInfo.smart_routing_enabled) return false;
   if (!isCostRoutingSession(session)) return false;
@@ -415,7 +408,6 @@ export function isCostRoutingEligible(
     smartRoutingSourceFor({
       externalConfigured: serverInfo.smart_routing_sources.external,
       ossConfigured: serverInfo.smart_routing_sources.oss,
-      gatewayBacked: hostBacksHarnessWithGateway(host, native.harness),
     }) !== null
   );
 }
@@ -651,7 +643,6 @@ const ChatPageContent = memo(function ChatPageContent({
   const boundAgentName = useChatStore((s) => s.boundAgentName);
   const composerSessionHarness = useChatStore((s) => s.sessionHarness);
   const composerSessionModelSeeded = useChatStore((s) => s.sessionModelSeeded);
-  const composerSeededHostId = useChatStore((s) => s.sessionHostId);
   // Fallback for session-scoped agents (created by `triune run --server`):
   // the sessions-derived list only carries id+name, so fetch the full
   // agent object for the active session. Drives the picker's
@@ -795,16 +786,8 @@ const ChatPageContent = memo(function ChatPageContent({
   // eligible session's Smart Routing option lives in the gear modal — Claude
   // Code / Codex fold it into the Model dropdown (the server routes native
   // panes per turn via /model injection); other routable agents get a
-  // standalone Switch row. The session's host row feeds the per-family
-  // gateway check the external router requires.
+  // standalone Switch row.
   const serverInfo = useServerInfo();
-  const { data: hostRows } = useHosts();
-  // During the temp window there is no server session, so fall back to the
-  // seeded chosen host so routing's per-family gateway guard runs against the
-  // real host (not the "unknown host reads as backed" default).
-  const effectiveHostId =
-    activeSession?.hostId ?? (isTempConvId(activeConversationId) ? composerSeededHostId : null);
-  const sessionHost = hostRows?.find((row) => row.host_id === effectiveHostId) ?? null;
   // A just-created (temp) conversation has no server session row yet, so
   // derive routing eligibility from the optimistic seed (bound agent + create
   // harness) through the SAME guards — never assume a temp id is eligible.
@@ -815,7 +798,6 @@ const ChatPageContent = memo(function ChatPageContent({
   const costRoutingEligible = isCostRoutingEligible(
     serverInfo,
     activeSession ?? optimisticRoutingSession,
-    sessionHost,
   );
   // Sub-agent routing is a separate knob with a different gate: a native CLI
   // can't per-turn route itself, but the sub-agents it spawns are routed per
@@ -929,7 +911,7 @@ const ChatPageContent = memo(function ChatPageContent({
   // Also prefer the snapshot's `permissionLevel` over the sidebar row's when
   // it's resolved: the hook derives `host_offline`'s `isOwner` from this
   // level, and a deployment whose session list is owner-only (the caller's
-  // effective level omitted, e.g. the Databricks-managed server) leaves the
+  // effective level omitted) leaves the
   // row's `permission_level` null — which would read permissively as "owner"
   // and offer a non-owner the host-reconnect path. The single-session
   // snapshot always carries the authoritative level.
@@ -2611,7 +2593,7 @@ function ComposerImpl(
   // draft-restore effect.
   const [settledConversationId, setSettledConversationId] = useState<string | null>(null);
   const draftConversationIdRef = useRef<string | null>(null);
-  const queueSubmitPendingRef = useRef(new Set<string | null>());
+  const queueSubmitPendingRef = useRef(new Map<string | null, { steerAll?: () => void }>());
   const [savingDraftRevision, setSavingDraftRevision] = useState<string>();
   const pendingQueueRecalls = useRef(new Set<string>());
   const submittedDraftRef = useRef<{
@@ -3517,8 +3499,6 @@ function ComposerImpl(
           toast.error("Compact is disabled while a chat is in progress", { richColors: true });
           return true;
         }
-        dirtyRef.current = true;
-        setValue("");
         setCommandError(null);
         if (
           sessionHarness === "claude-native" ||
@@ -3528,10 +3508,13 @@ function ComposerImpl(
         ) {
           // Use the message queue; the store dispatches SDK, Codex and Pi as controls.
           const command = arg ? `/compact ${arg}` : "/compact";
+          if (queueSubmitPendingRef.current.has(draftConversationIdRef.current)) return true;
           appendEntry(command);
-          onSend(command);
+          sendComposerDraft(command, { compact: true });
           return true;
         }
+        dirtyRef.current = true;
+        setValue("");
         void useChatStore
           .getState()
           .compact()
@@ -3557,9 +3540,7 @@ function ComposerImpl(
         return true;
       }
       case "/model": {
-        // The command guard checks only the "/model" token, so both bare
-        // gateway ids ("databricks-gpt-5-4") and provider-prefixed ids
-        // ("anthropic/claude-opus-4-8") reach here as the argument.
+        // Accept both bare and provider-qualified model IDs.
         if (!showModel) return false;
         const target = arg.trim();
         if (!target) {
@@ -3751,9 +3732,9 @@ function ComposerImpl(
           row.description = service.description || row.description;
           row.connection = service.connected ? "connected" : "sign-in-required";
           if (!service.connected) {
-            // A token or workspace URL has to be typed, which the panel has no room for.
+            // A token has to be typed, which the panel has no room for.
             row.signIn =
-              service.auth === "bearer" || service.auth === "databricks"
+              service.auth === "bearer"
                 ? { kind: "settings", href: "/settings/mcp" }
                 : { kind: "inline" };
           }
@@ -4170,18 +4151,23 @@ function ComposerImpl(
     }
 
     setCommandError(null);
-    // Prepend each "@"-tagged path as an attachment marker on its own line —
-    // the same format the native executors emit for attachments and that
-    // title-seeding strips (_ATTACHMENT_MARKER_RE). Wording is harness-aware
-    // (codex says "Attached file:"). Folders carry a trailing "/" so the
-    // agent knows to open the directory. The native vendor reads the on-disk
-    // workspace file/folder from this marker; no upload happens.
-    const mentionPreamble = buildMentionPreamble(mentionedItems, sessionHarness);
     // Sending while a prior response is streaming is fine — the
     // server queues the message and delivers it to the running task
     // (or starts a fresh one once the current drains). Escape still
     // interrupts.
     if (trimmed) appendEntry(fullText, storedReplyDraft);
+    sendComposerDraft(trimmed, { resetNativeInputSession });
+  };
+
+  function sendComposerDraft(
+    trimmed: string,
+    {
+      resetNativeInputSession = false,
+      compact,
+    }: { resetNativeInputSession?: boolean; compact?: boolean },
+  ) {
+    // Native harnesses read @-tagged paths from workspace markers without uploading them.
+    const mentionPreamble = buildMentionPreamble(mentionedItems, sessionHarness);
     const sendFiles = files.length > 0 ? files : undefined;
     const submittedOwner = draftConversationIdRef.current;
     const submittedText = valueRef.current;
@@ -4231,7 +4217,9 @@ function ComposerImpl(
       setMention(null);
     };
     let acceptance: void | Promise<boolean>;
-    if (draft.quotes.length > 0) {
+    if (compact) {
+      acceptance = revision ? onSend(trimmed, undefined, undefined, revision) : onSend(trimmed);
+    } else if (draft.quotes.length > 0) {
       // Preserve authored whitespace and quote provenance, including mention markers.
       const outgoing = {
         ...draft,
@@ -4261,10 +4249,13 @@ function ComposerImpl(
     }
     if (acceptance) {
       // Keep exactly this submission until its owner confirms the handoff.
-      queueSubmitPendingRef.current.add(submittedOwner);
+      const pending: { steerAll?: () => void } = {};
+      queueSubmitPendingRef.current.set(submittedOwner, pending);
       void acceptance
         .then((accepted) => {
-          if (accepted) clearSubmittedDraft();
+          if (!accepted) return;
+          clearSubmittedDraft();
+          pending.steerAll?.();
         })
         .catch(() => {
           toast.error("Message could not be accepted. Your draft is still here.");
@@ -4278,7 +4269,7 @@ function ComposerImpl(
       clearSubmittedDraft();
       if (revision) setSavingDraftRevision(undefined);
     }
-  };
+  }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -4389,7 +4380,13 @@ function ComposerImpl(
     if (conversationId !== null && !hasPendingElicitation && shouldSteerAllFromKeyboard) {
       e.preventDefault();
       if (!mentionListingPending) submit();
-      if (canSteer !== false || !isWorking) steerAllQueuedMessages(conversationId);
+      if (canSteer !== false || !isWorking) {
+        // A browser-owned tail joins the shelf only after its draft transaction commits.
+        const pending = queueSubmitPendingRef.current.get(conversationId);
+        if (pending && !serverOwnsMessageQueue())
+          pending.steerAll = () => steerAllQueuedMessages(conversationId);
+        else steerAllQueuedMessages(conversationId);
+      }
       return;
     }
     // "@"-mention menu navigation (shared useMentionBrowser) — mutually
@@ -6529,7 +6526,7 @@ function useResolvedComposerModel(
 
   // Native model pickers populate from the snapshot's runner-backed
   // ``model_options`` field. Claude's rows are the aliases pinned to the
-  // launch-time Databricks catalog; Codex carries richer effort metadata.
+  // launch-time catalog; Codex carries richer effort metadata.
   const usesServerModelOptions =
     modelPickerKind === "claude" ||
     modelPickerKind === "codex" ||

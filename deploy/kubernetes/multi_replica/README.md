@@ -51,8 +51,9 @@ Triune GitHub repository.
 - Start the host with `TRIUNE_HOST_SLICE_KEY_ENABLED=1`. It passes this setting
   to its runners. The Python client includes the host ID in HTTP requests and
   tunnel connections.
-- Build the browser with `VITE_TRIUNE_HOST_ROUTING=true`. This tells the browser
-  to include the host ID in requests so NGINX can route them to the right server.
+- Build the browser or embed with `TRIUNE_HOST_SLICE_KEY_ENABLED=1` to send the same host ID to NGINX.
+  The container example passes the flag as a Docker build argument.
+  Leave the flag unset for a single server.
 - The browser keeps the host ID on terminal reconnects. Dropping the ID could
   send the next connection to a different replica.
 

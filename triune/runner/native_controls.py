@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 if TYPE_CHECKING:
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
     from triune.harnesses.codex_native.app_server import CodexNativeAppServer
     from triune.harnesses.codex_native.bridge import CodexNativeBridgeState
 
@@ -32,7 +32,6 @@ from fastapi.responses import JSONResponse, Response
 from triune.debug_logging import debug_event
 from triune.errors import TriuneError
 from triune.harness_aliases import native_terminal_name
-from triune.inner.databricks_executor import DatabricksAuthError
 from triune.runner.app_support import (
     _client_safe_error_detail,
     _SpecEntry,
@@ -398,7 +397,7 @@ def build_native_controls(
     _publish_turn_status: _PublishTurnStatusFn,
     _resolve_session_agent_spec: Callable[[str], Coroutine[Any, Any, AgentSpec | None]],
     _resolve_session_claude_launch_config: Callable[
-        [str], Coroutine[Any, Any, ClaudeNativeUcodeConfig | None]
+        [str], Coroutine[Any, Any, ClaudeNativeConfig | None]
     ],
     _run_turn_bg: Callable[[_JsonObject, str], Coroutine[Any, Any, None]],
     _sdk_compact_inprogress: set[str],
@@ -786,7 +785,7 @@ def build_native_controls(
                             conv_id,
                             mirrored.status_code,
                         )
-                except (httpx.HTTPError, ConnectionError, DatabricksAuthError):
+                except (httpx.HTTPError, ConnectionError):
                     _logger.warning(
                         "Could not mirror applied Codex effort for session=%s",
                         conv_id,

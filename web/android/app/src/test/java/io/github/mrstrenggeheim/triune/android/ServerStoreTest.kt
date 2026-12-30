@@ -93,28 +93,19 @@ class ServerStoreTest {
     }
 
     @Test
-    fun `workspace entries require a registration before saving`() {
+    fun `saved HTTPS roots and nested routes keep their original destination`() {
         val store = storeWithPresets()
-
-        if (!DatabricksOAuthConfiguration.configured) {
-            assertThrows(IllegalArgumentException::class.java) {
-                store.connect("https://ws.cloud.databricks.com")
-            }
-            assertFalse(store.hasServer())
-            assertTrue(store.recentServers().isEmpty())
-            return
+        val root = "https://studio.example.test"
+        val nested = "$root/mount/chat?id=17#message"
+        store.connect(root)
+        assertEquals(root, store.currentServerUrl())
+        store.connect(nested)
+        assertEquals(nested, store.currentServerUrl())
+        assertEquals(listOf(nested, root), store.recentServers())
+        assertThrows(IllegalArgumentException::class.java) {
+            store.connect("http://studio.example.test")
         }
-        store.connect("https://dbc-a5d4177a-49dc.cloud.databricks.com")
-
-        assertEquals(
-            "https://dbc-a5d4177a-49dc.cloud.databricks.com/triune",
-            store.currentServerUrl(),
-        )
-        // The offered entry stays what the user typed.
-        assertEquals(
-            listOf("https://dbc-a5d4177a-49dc.cloud.databricks.com"),
-            store.recentServers(),
-        )
+        assertEquals(nested, store.currentServerUrl())
     }
 
     @Test

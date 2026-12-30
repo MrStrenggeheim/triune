@@ -3943,8 +3943,7 @@ async def test_filesystem_base_host_forwards_an_absolute_path(
     forwards it to the runner ``%2F``-encoded.
 
     This is the wire form that survives a reverse proxy which merges the ``//``
-    the old leading-``%2F`` marker decoded to (the Databricks Apps front door
-    does exactly that). The path arrives here with literal slashes and no
+    the old leading-``%2F`` marker decoded to. The path arrives here with literal slashes and no
     leading marker; ``base=host`` is what restores its absoluteness, so a
     directory above the workspace lists instead of showing an empty tree.
     """
@@ -5021,7 +5020,7 @@ async def test_relay_persists_routing_decision_before_assistant_output() -> None
                     "type": "response.output_item.done",
                     "item": {
                         "type": "routing_decision",
-                        "model": "databricks-claude-opus-4-8",
+                        "model": "claude-opus-4-8",
                         "tier": "expensive",
                         "applied": True,
                         "rationale": "multi-file refactor needs deep reasoning",
@@ -5038,7 +5037,7 @@ async def test_relay_persists_routing_decision_before_assistant_output() -> None
                         "content": [{"type": "output_text", "text": "Done refactoring."}],
                         # Field name the relay's parse_item_data expects for an
                         # assistant message (serialized as ``model`` on the wire).
-                        "agent": "databricks-claude-opus-4-8",
+                        "agent": "claude-opus-4-8",
                     },
                 }
             ),
@@ -5058,7 +5057,7 @@ async def test_relay_persists_routing_decision_before_assistant_output() -> None
     routing = store.appended_items[0]
     # Every render field round-tripped through RoutingDecisionData on
     # persist — a parse failure would have dropped the item entirely.
-    assert routing.data.model == "databricks-claude-opus-4-8"
+    assert routing.data.model == "claude-opus-4-8"
     assert routing.data.applied is True
     assert routing.data.rationale == "multi-file refactor needs deep reasoning"
 
@@ -5097,7 +5096,7 @@ async def test_relay_routing_decision_live_event_carries_persisted_id() -> None:
                         "type": "response.output_item.done",
                         "item": {
                             "type": "routing_decision",
-                            "model": "databricks-claude-haiku-4-5",
+                            "model": "claude-haiku-4-5",
                             "tier": "cheap",
                             "applied": False,
                             "rationale": "trivial question",
@@ -5132,7 +5131,7 @@ async def test_relay_routing_decision_live_event_carries_persisted_id() -> None:
     assert routing_live[0]["item"]["id"] == persisted_id
     # Verdict fields survive the live re-publish too.
     assert routing_live[0]["item"]["applied"] is False
-    assert routing_live[0]["item"]["model"] == "databricks-claude-haiku-4-5"
+    assert routing_live[0]["item"]["model"] == "claude-haiku-4-5"
 
 
 @pytest.mark.asyncio
@@ -8332,7 +8331,7 @@ async def test_relay_settles_queued_native_message_on_failed_turn(
                         "id": "resp_fail",
                         "model": "codex",
                         "error": {
-                            "code": "databricks_sign_in_pending",
+                            "code": "sign_in_required",
                             "message": "Codex is waiting for a sign-in in the terminal.",
                             # The harness says the message never reached it.
                             "undelivered": True,
@@ -8346,7 +8345,7 @@ async def test_relay_settles_queued_native_message_on_failed_turn(
                     "status": "failed",
                     "response_id": "resp_fail",
                     "error": {
-                        "code": "databricks_sign_in_pending",
+                        "code": "sign_in_required",
                         "message": "Codex is waiting for a sign-in in the terminal.",
                     },
                 }
@@ -8396,7 +8395,7 @@ async def test_relay_settles_queued_native_message_on_failed_turn(
         # Both items share the failed turn's id so they group in one bubble.
         assert message.response_id == "resp_fail"
         assert error.response_id == "resp_fail"
-        assert error.data.code == "databricks_sign_in_pending"
+        assert error.data.code == "sign_in_required"
         # Only the failed turn's own message settled; the next one stays queued.
         assert [e["pending_id"] for e in pending_inputs.snapshot_for(sid)] == [queued_next]
         consumed = [e for e in published if e.get("type") == "session.input.consumed"]
@@ -8418,7 +8417,7 @@ async def test_relay_settles_queued_native_message_on_failed_turn(
         assert attrs["response_id"] == message.response_id == "resp_fail"
         assert attrs["match_method"] == "input_stable_id"
         assert attrs["cause_class"] == "rejected_before_handoff"
-        assert attrs["reason_code"] == "databricks_sign_in_pending"
+        assert attrs["reason_code"] == "sign_in_required"
         assert attrs["lifecycle_response_id"] == "resp_fail"
     finally:
         pending_inputs.reset_for_tests()

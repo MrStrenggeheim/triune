@@ -65,11 +65,6 @@ oauth_config:
       - channels:history
       - groups:history
       - mpim:history
-      # Databricks web-auth mode ONLY (TRIUNE_SLACK_SERVER_AUTH=databricks),
-      # where the user's email is signed into the enrollment link and matched
-      # against the OAuth-authenticated one. Omit for accounts/oidc servers.
-      # - users:read
-      # - users:read.email
 
 settings:
   event_subscriptions:

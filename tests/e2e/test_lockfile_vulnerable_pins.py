@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Regression guard for vulnerable dependency pins in the repo lockfiles.
 
 A ``trivy repo . --skip-version-check`` scan reported vulnerable dependency
@@ -110,8 +111,7 @@ def test_uv_lock_cryptography_at_fixed_version() -> None:
 
 def test_uv_lock_mlflow_outside_ssrf_range() -> None:
     # CVE-2026-71211 (AI Gateway SSRF) flags mlflow <= 3.15.2; 3.16.0 is the
-    # first release outside the advisory range. mlflow is transitive (via
-    # databricks-mcp in the databricks extra), so absence also passes.
+    # first release outside the advisory range. Absence also passes.
     _assert_no_vulnerable_pin(
         "uv.lock", "mlflow", _uv_versions("mlflow"), "3.16.0", "CVE-2026-71211"
     )

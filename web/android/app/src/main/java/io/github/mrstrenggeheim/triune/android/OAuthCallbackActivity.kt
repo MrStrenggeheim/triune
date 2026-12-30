@@ -9,29 +9,21 @@ import androidx.activity.ComponentActivity
 import java.net.URI
 import java.util.concurrent.CancellationException
 
-/**
- * Callback receiver for browsers that fall back from Auth Tab to Custom Tabs: the Databricks
- * return page and the native OIDC redirect.
- */
-open class OAuthCallbackActivity : ComponentActivity() {
+/** OIDC redirect receiver for browsers that fall back from Auth Tab to Custom Tabs. */
+class OAuthCallbackActivity : ComponentActivity() {
     private val callbackHandoff by lazy { OAuthCallbackHandoff(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val callback = intent?.data?.toString()?.let { runCatching { URI(it) }.getOrNull() }
-        val oidc = this !is WorkspaceCallbackActivity
-        if (callback == null ||
-            (oidc && !OidcRedirect.matches(callback)) ||
-            (!oidc && !DatabricksOAuthConfiguration.configured) ||
-            (!oidc && !DatabricksOAuthConfiguration.fromBuildConfig().matchesCallback(callback))
-        ) {
+        if (callback == null || !OidcRedirect.matches(callback)) {
             finish()
             return
         }
         callbackHandoff.markInProgress()
         setContentView(
             TextView(this).apply {
-                text = getString(if (oidc) R.string.oidc_completing else R.string.oauth_completing)
+                text = getString(R.string.oidc_completing)
                 gravity = Gravity.CENTER
             },
         )
@@ -49,15 +41,10 @@ open class OAuthCallbackActivity : ComponentActivity() {
     }
 
     private fun complete(callback: URI) {
-        if (OidcRedirect.matches(callback)) {
-            // The shell installs the session; only the minted token is held for it, in memory.
-            // A sign-in the app cancelled or replaced meanwhile has nothing to report.
-            try {
-                OidcCredentials.shared(applicationContext).completeHandedOffSignIn(callback)
-            } catch (_: CancellationException) {
-            }
-        } else {
-            DatabricksLoginManager(applicationContext).complete(callback)
+        try {
+            OidcCredentials.shared(applicationContext).completeHandedOffSignIn(callback)
+        } catch (_: CancellationException) {
+            // The app cancelled or replaced this sign-in while the browser was open.
         }
     }
 
@@ -77,6 +64,3 @@ open class OAuthCallbackActivity : ComponentActivity() {
         const val EXTRA_OAUTH_ERROR = "${BuildConfig.APPLICATION_ID}.OAUTH_ERROR"
     }
 }
-
-/** Disabled in the manifest unless the operator supplied a workspace registration. */
-class WorkspaceCallbackActivity : OAuthCallbackActivity()

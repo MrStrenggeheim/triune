@@ -1,24 +1,7 @@
 // Modified for Triune.
-// Recovering embedded-auth connections when their outer auth session expires.
-//
-// A workspace-hosted Triune sits behind the Databricks SSO gate. Some
-// deployments answer an expired session with a 3xx redirect to a login page
-// (``/login``, ``/login/sso``, or ``/login.html``); this watches for that raw
-// redirect and reloads the window so the gate can re-challenge.
-//
-// Databricks browser-auth connections are excluded by the caller. Their cookie
-// lifecycle and request guard live in databricks-auth.js, never embedded SSO.
-//
-// Kept Electron-free at its core (isLoginRedirect) so the matching logic is
-// unit-testable (test/session-expiry.test.js) without booting the app.
+// An embedded sign-in proxy can redirect expired API requests to a login page.
 
 /**
- * Whether a webRequest redirect is the auth gate bouncing an expired session
- * to its login page. Keyed on the redirect *target* pathname ending in
- * ``login.html`` — the one unambiguous signal from a real expired session
- * (see the module header). A same-origin API-to-API redirect, or any redirect
- * not landing on the login page, is left alone.
- *
  * @param {{ statusCode?: number, redirectURL?: string }} details A webRequest
  *   ``onBeforeRedirect`` detail object (or the fields it carries).
  * @returns {boolean}
@@ -32,10 +15,6 @@ function isLoginRedirect(details) {
   } catch {
     return false;
   }
-  // A managed workspace bounces an expired session to its login gate — observed
-  // as `/login/sso` (and `/login`); some deployments use `/login.html`. Match
-  // all of these. Scoped to the login path prefix so ordinary API redirects
-  // (e.g. /ajax-api/…) are left alone.
   const p = pathname.toLowerCase();
   return (
     p === "/login" || p.startsWith("/login/") || p.endsWith("/login.html") || p === "login.html"

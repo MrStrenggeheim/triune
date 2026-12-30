@@ -4,7 +4,42 @@ import { loadConfigFromFile } from "vite";
 import { expect, it, vi } from "vitest";
 
 const origin = "http://localhost:6767";
-const headers = { "X-Workspace-Id": "123" };
+const headers = { "X-Proxy-Route": "team" };
+
+it.each([undefined, "synthetic-token"])(
+  "uses only the configured base path and explicit authentication (%s)",
+  async (token) => {
+    try {
+      vi.stubEnv("TRIUNE_URL", "https://example.org/team/project/");
+      vi.stubEnv("TRIUNE_AUTH_TOKEN", token);
+      vi.stubEnv("TRIUNE_PROXY_HEADERS", undefined);
+      const config = await loadConfigFromFile(
+        { command: "serve", mode: "development" },
+        path.resolve(__dirname, "../../vite.config.ts"),
+      );
+      const options = config?.config.server?.proxy?.["/v1"];
+      if (!options || typeof options === "string" || !options.configure)
+        throw new Error("Missing proxy");
+      expect(options.target).toBe("https://example.org");
+      const on = vi.fn();
+      options.configure({ on } as unknown as Parameters<typeof options.configure>[0], options);
+      for (const event of ["proxyReq", "proxyReqWs"]) {
+        const request = { path: "/v1/sessions?limit=1", setHeader: vi.fn() };
+        const handler = on.mock.calls.find(([name]) => name === event)?.[1];
+        handler(request);
+        expect(request.path).toBe("/team/project/v1/sessions?limit=1");
+        if (token)
+          expect(request.setHeader).toHaveBeenCalledExactlyOnceWith(
+            "Authorization",
+            "Bearer synthetic-token",
+          );
+        else expect(request.setHeader).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 // TRIUNE-FULL-AUDIT-dd399d2dacf650
 it.skip.each([

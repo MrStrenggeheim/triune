@@ -12,6 +12,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, TypeVar
 
+from triune.errors import ErrorCode, TriuneError
 from triune.llms._responses_to_chat import (
     chat_response_to_response,
     chat_stream_to_response_events,
@@ -180,6 +181,14 @@ class _ResponsesNamespace:
         :returns: Response or async streaming event iterator.
         """
         routed = parse_model_string(model)
+        connection = connection_params or {}
+        if "base_url" in connection and not connection["base_url"].strip():
+            raise TriuneError("A non-empty base_url is required", code=ErrorCode.INVALID_INPUT)
+        if "/" not in model and not (connection.get("base_url") or connection.get("api_key")):
+            raise TriuneError(
+                "Choose a provider/model or configure a connection for the bare model ID.",
+                code=ErrorCode.INVALID_INPUT,
+            )
         adapter = get_adapter(routed.provider)
 
         # OpenAI supports the Responses API natively — use it
@@ -217,7 +226,7 @@ class _ResponsesNamespace:
         # ``response_format={"type": "json_schema", "json_schema": ...}``.
         # Without this, the ``text`` kwarg is sent as-is in the Chat
         # Completions body and rejected with 400 by providers that don't
-        # recognise it (e.g. Databricks).
+        # recognise it.
         text_param = extra.pop("text", None)
         if isinstance(text_param, dict):
             fmt = text_param.get("format")

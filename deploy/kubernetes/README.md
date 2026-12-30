@@ -11,8 +11,9 @@ the prebuilt image and set up a persistent volume and health checks. They also
 include an Ingress so you can serve the app over HTTPS at a public web address,
 but that part is optional — it only matters when people need to reach the server
 over the internet, and it pulls in two extra add-ons (ingress-nginx and
-cert-manager). For local or dev use, ignore it and connect with `kubectl
-port-forward` (see [Verify the deployment](#verify-the-deployment)).
+cert-manager).
+For a private deployment, omit `ingress.yaml` from your base Kustomization before applying and [use port forwarding](#verify-the-deployment).
+Restrict cluster access during private setup too.
 
 ## What gets provisioned
 
@@ -22,8 +23,8 @@ port-forward` (see [Verify the deployment](#verify-the-deployment)).
 - **Ingress** *(optional)* — serves the app over HTTPS at a public web address,
   using cert-manager for the certificate. Skip it if the server isn't going on
   the internet.
-- **PVC** — 10 Gi volume at `/data/artifacts` for the artifact store, minted
-  cookie secret, and admin credentials.
+- **PVC** — 10 Gi volume at `/data/artifacts` for artifacts.
+  PostgreSQL stores accounts and password hashes.
 - **ConfigMap + Secret** — environment config and database credentials.
 
 ## Prerequisites
@@ -97,6 +98,55 @@ Apply your chosen issuer with `kubectl apply -f <file>`. Without it, cert-manage
 logs `IssuerNotFound` and no certificate is issued (the server still runs — only
 TLS is affected).
 
+## Secure the first admin before applying any target
+
+The base includes Ingress and OpenShift uses a Route.
+Anyone who reaches an uninitialized accounts server can claim it, even if you intend to use port forwarding.
+For a fresh database, complete these steps before applying the base or any overlay.
+Skip the temporary Secret for an initialized database or when using another authentication provider from first boot.
+
+1. Create the namespace and a temporary Secret in Bash.
+   Enter a strong, unique password from your password manager.
+
+   ```bash
+   kubectl apply -f deploy/kubernetes/base/namespace.yaml
+   read -rs -p 'Initial admin password: ' password
+   printf '\n'
+   if [[ -n ${password//[[:space:]]/} ]]; then
+     printf '%s' "$password" | kubectl create secret generic triune-bootstrap -n triune \
+       --from-literal=TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME=admin \
+       --from-file=TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD=/dev/stdin
+   fi
+   unset password
+   ```
+
+2. Confirm creation succeeded before continuing.
+   In your deployment copy of `base/deployment.yaml`, append this required entry to the server container's existing `envFrom` list.
+   Keep both existing references.
+
+   ```yaml
+   - secretRef:
+       name: triune-bootstrap
+   ```
+
+3. Configure the database and cookie secret as described for your target below.
+   Generate the cookie secret once with `openssl rand -hex 32` and paste its output into the Secret's `stringData`.
+   YAML does not execute shell commands.
+   Keep real secrets out of version control.
+   For public HTTPS, set `TRIUNE_ACCOUNTS_BASE_URL` in `base/configmap.yaml` under `data` to your public HTTPS URL before applying.
+4. Apply your chosen target and sign in as `admin`.
+   Remove only the temporary `triune-bootstrap` reference and reapply the same target.
+   Wait for the replacement pod before deleting the temporary Secret.
+
+   ```bash
+   kubectl rollout status deployment/triune -n triune &&
+     kubectl delete secret triune-bootstrap -n triune
+   ```
+
+5. Verify the same login works after rollout.
+   Keep `triune-secrets`, the cookie secret and the database intact.
+   Removing the initial password from the environment does not change the stored password.
+
 ## Release features
 
 Override feature defaults with comma-separated names in `TRIUNE_FEATURES`:
@@ -126,13 +176,13 @@ Use this path when you have a managed Postgres (RDS, Cloud SQL, Neon, etc.).
    ```bash
    # deploy/kubernetes/base/secret.yaml
    DATABASE_URL: "postgresql+psycopg://user:pass@your-db-host:5432/triune"
-   TRIUNE_ACCOUNTS_COOKIE_SECRET: "$(openssl rand -hex 32)"
+   TRIUNE_ACCOUNTS_COOKIE_SECRET: "<generated-64-hex-characters>"
    ```
 
 2. **Set your domain** *(skip if you're not using the Ingress)* — replace
    `triune.example.com` in `base/ingress.yaml` with your domain, and make sure
    the `letsencrypt-prod` ClusterIssuer exists (see
-   [Create a cert-manager issuer](#create-a-cert-manager-issuer)).
+   [Create a cert-manager issuer](#create-a-cert-manager-issuer-optional)).
 
 3. **Apply:**
 
@@ -140,11 +190,7 @@ Use this path when you have a managed Postgres (RDS, Cloud SQL, Neon, etc.).
    kubectl kustomize deploy/kubernetes/base/ | kubectl apply -f -
    ```
 
-4. **Create the first admin.** Open the app (via your Ingress host, or
-   port-forward for a quick check — see
-   [Verify the deployment](#verify-the-deployment)). With the default `accounts`
-   provider the first visitor claims the instance: the Setup screen prompts for
-   a username + password, and whoever finishes it first becomes the admin.
+4. Sign in and [remove the temporary Secret](#secure-the-first-admin-before-applying-any-target).
 
 ## Deploy with in-cluster Postgres
 
@@ -157,13 +203,13 @@ with its own 10 Gi PVC. Good for dev/testing clusters.
    ```bash
    POSTGRES_PASSWORD: "<strong-password>"
    DATABASE_URL: "postgresql+psycopg://triune:<strong-password>@postgres:5432/triune"
-   TRIUNE_ACCOUNTS_COOKIE_SECRET: "$(openssl rand -hex 32)"
+   TRIUNE_ACCOUNTS_COOKIE_SECRET: "<generated-64-hex-characters>"
    ```
 
 2. **Set your domain** *(skip if you're not using the Ingress)* — edit the
    hostname in `base/ingress.yaml`, and make sure the `letsencrypt-prod`
    ClusterIssuer exists (see
-   [Create a cert-manager issuer](#create-a-cert-manager-issuer)).
+   [Create a cert-manager issuer](#create-a-cert-manager-issuer-optional)).
 
 3. **Apply:**
 
@@ -194,7 +240,7 @@ CRD when the gateway uses a Kubernetes compute driver.
 
    ```bash
    DATABASE_URL: "postgresql+psycopg://triune:<password>@your-db-host:5432/triune"
-   TRIUNE_ACCOUNTS_COOKIE_SECRET: "$(openssl rand -hex 32)"
+   TRIUNE_ACCOUNTS_COOKIE_SECRET: "<generated-64-hex-characters>"
    ANTHROPIC_API_KEY: "sk-ant-..."
    ```
 
@@ -301,10 +347,11 @@ The `overlays/argocd/` overlay adds ArgoCD safety annotations (`Prune=false` on
 stateful resources, `ignoreDifferences` for operator-managed Secrets) onto
 `sandbox-runners`. ArgoCD renders Kustomize natively — no plugin needed.
 
-**Prerequisites:** fork the repo and replace the placeholder values in
-`base/secret.yaml` in your fork (ArgoCD reads from Git, not your disk). The
-default `accounts` auth provider refuses the managed runner dial-back — use
-header/OIDC auth or single-user (see
+**Prerequisites:** configure your fork to supply `triune-secrets` through a secret manager before the first sync.
+Exclude the placeholder Secret from the rendered resources when managing it externally.
+Keep plaintext credentials out of Git.
+The default `accounts` auth provider refuses the managed runner dial-back — use
+trusted header or OIDC auth for public deployments (see
 [sandbox-runners README § Server auth](overlays/sandbox-runners/README.md#server-auth-managed-hosts)).
 
 ```bash
@@ -379,8 +426,8 @@ kubectl create secret generic triune-oidc -n triune \
   --from-literal=TRIUNE_OIDC_COOKIE_SECRET=$(openssl rand -hex 32)
 ```
 
-Then add `envFrom: [{secretRef: {name: triune-oidc}}]` to the Deployment
-container spec (or merge the values into `triune-secrets`).
+Append `- secretRef: {name: triune-oidc}` to the server's existing `envFrom` list before applying the Deployment.
+Keep the earlier ConfigMap and database Secret references.
 
 ## Resource sizing
 

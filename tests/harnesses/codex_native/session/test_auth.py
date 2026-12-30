@@ -31,7 +31,7 @@ def _point_codex_auth_check_at(
     """Redirect Codex availability checks away from the real machine state.
 
     ``launch`` pins what :func:`resolve_native_codex_launch` returns; the default
-    is the defer-to-Codex-login shape (``profile=None``, ``model_provider`` not
+    is the defer-to-Codex-login shape (``model_provider`` not
     set → resolves to ``"openai"``), which is exactly the case where
     ``auth.json`` is the credential that decides availability. Provider-routed
     tests pass an explicit launch.
@@ -40,9 +40,7 @@ def _point_codex_auth_check_at(
     means only ``auth.json`` can carry a credential.
     """
     if launch is None:
-        launch = codex_native_app_server.NativeCodexLaunch(
-            config_overrides=[], model=None, profile=None
-        )
+        launch = codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None)
     # Isolate the shared codex config.toml the config-default launch reads, so a
     # defer-to-login test doesn't pick up the real machine's provider default.
     monkeypatch.setenv("CODEX_HOME", str(auth_path.parent))
@@ -161,31 +159,13 @@ def test_codex_auth_unavailable_reason_malformed_auth_needs_auth(
     assert codex_native._codex_auth_unavailable_reason() == "needs-auth"
 
 
-def test_codex_auth_unavailable_reason_databricks_profile_available(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A Databricks-profile launch is available even with an EMPTY auth.json.
-
-    The reported bug: the launch mints its bearer via ``databricks auth token``
-    and never reads ``auth.json``, so gating on it is a false negative. auth.json
-    is deliberately absent here — availability must come from the launch.
-    """
-    auth_path = tmp_path / "codex-home" / "auth.json"  # never created
-    launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=[], model=None, profile="my-profile"
-    )
-    _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
-
-    assert codex_native._codex_auth_unavailable_reason() is None
-
-
 def test_codex_auth_unavailable_reason_provider_override_available(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A launch pinning a non-openai model_provider is available sans auth.json."""
     auth_path = tmp_path / "codex-home" / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="triune_databricks"'], model=None, profile=None
+        config_overrides=['model_provider="triune_provider"'], model=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
 
@@ -197,9 +177,9 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
 ) -> None:
     """An empty-override launch routed by the config.toml provider default is ready.
 
-    triune pins no provider (empty overrides, profile None, meta "openai") but
+    Triune pins no provider (empty overrides, meta "openai") but
     defers to Codex's own config.toml top-level ``model_provider`` default — a
-    Databricks AIGW provider. auth.json is deliberately absent; availability must
+    custom proxy provider. auth.json is deliberately absent; availability must
     come from the resolvable launch base URL.
     """
     codex_home = tmp_path / "codex-home"
@@ -210,8 +190,8 @@ def test_codex_auth_unavailable_reason_config_default_provider_available(
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
     (codex_home / "config.toml").write_text(
-        'model_provider = "Databricks"\n[model_providers.Databricks]\n'
-        'base_url = "https://example.cloud.databricks.com/ai-gateway/codex/v1"\n',
+        'model_provider = "Proxy"\n[model_providers.Proxy]\n'
+        'base_url = "https://proxy.example.test/v1"\n',
         encoding="utf-8",
     )
 
@@ -223,14 +203,14 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
 ) -> None:
     """An explicit ``model_provider="openai"`` launch still gates on auth.json.
 
-    Even with a Databricks provider default in config.toml, an explicit openai
+    Even with a Proxy provider default in config.toml, an explicit openai
     pin is Codex's built-in login — a logged-out openai user must report
     needs-auth, never read the config default.
     """
     codex_home = tmp_path / "codex-home"
     auth_path = codex_home / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="openai"'], model=None, profile=None
+        config_overrides=['model_provider="openai"'], model=None
     )
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True, launch=launch)
     from triune.onboarding import detected
@@ -238,8 +218,8 @@ def test_codex_auth_unavailable_reason_explicit_openai_needs_auth(
     monkeypatch.setattr(detected, "codex_config_provider_dismissed", lambda _config: False)
     codex_home.mkdir(parents=True, exist_ok=True)
     (codex_home / "config.toml").write_text(
-        'model_provider = "Databricks"\n[model_providers.Databricks]\n'
-        'base_url = "https://example.cloud.databricks.com/ai-gateway/codex/v1"\n',
+        'model_provider = "Proxy"\n[model_providers.Proxy]\n'
+        'base_url = "https://proxy.example.test/v1"\n',
         encoding="utf-8",
     )
 
@@ -416,7 +396,7 @@ def test_codex_auth_unavailable_reason_dismissed_config_provider_needs_auth(
     """
     auth_path = tmp_path / "codex-home" / "auth.json"  # never created
     launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=['model_provider="openai"'], model=None, profile=None
+        config_overrides=['model_provider="openai"'], model=None
     )
     _point_codex_auth_check_at(
         monkeypatch,
@@ -472,16 +452,16 @@ def test_codex_auth_unavailable_reason_local_auth_failure_needs_auth(
 def test_codex_auth_unavailable_reason_resolver_failure_falls_back_to_auth_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A resolver blow-up fails safe onto the auth.json check (never raises)."""
+    """A failed provider resolution cannot use an unrelated login as readiness."""
     auth_path = tmp_path / "codex-home" / "auth.json"
     _point_codex_auth_check_at(monkeypatch, auth_path, binary_present=True)
+    _write_codex_auth(auth_path, {"OPENAI_API_KEY": "unused-local-key"})
 
     def _boom(model: object = None) -> object:
         raise RuntimeError("corrupt config")
 
     monkeypatch.setattr(codex_native, "resolve_native_codex_launch", _boom)
 
-    # No auth.json → falls through to needs-auth rather than propagating.
     assert codex_native._codex_auth_unavailable_reason() == "needs-auth"
 
 

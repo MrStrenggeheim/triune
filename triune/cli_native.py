@@ -145,7 +145,7 @@ def register_native_commands(cli: click.Group) -> None:
         is_flag=True,
         default=False,
         help=(
-            "Use your existing Claude Code configuration instead of Databricks auth. "
+            "Use your existing Claude Code configuration. "
             "When set, any configured provider is ignored and Claude "
             "authenticates via its own ``~/.claude/`` settings."
         ),
@@ -206,8 +206,7 @@ def register_native_commands(cli: click.Group) -> None:
         # :param server: Remote Triune server URL, or None for local.
         # :param resume: None, picker sentinel, or a conversation id.
         # :param session_id: Legacy ``--session`` id; mutually exclusive with ``--resume``.
-        # :param use_claude_config: When True, skip ucode/Databricks auth and use
-        #     existing Claude config.
+        # :param use_claude_config: Use Claude Code settings directly.
         # :param profile_startup: When True, print startup timing marks.
         # :param prompt: Optional initial TUI prompt.
         # :param smart_routing: When True, arm Smart Routing for the session so
@@ -297,7 +296,7 @@ def register_native_commands(cli: click.Group) -> None:
         # the native claude/codex terminal (_auto_create_*_terminal resolves
         # them), and every CLI launch here reaches that daemon path. Persist the
         # RAW pass-through so the runner merge is not stacked on top of a
-        # CLI-merged prefix — that doubled the wrapper (e.g. `isaac -- -- …`).
+        # CLI-merged prefix — that doubled the wrapper (e.g. `wrapper -- -- …`).
         extra_args = claude_args
         if smart_routing:
             # Arming creates the session (that is where Smart Routing is turned
@@ -428,6 +427,7 @@ def register_native_commands(cli: click.Group) -> None:
             server = cfg.get("server")
         if model is None:
             model = cfg.get("model")
+        _cli._validate_model_id(model)
         auto_open_conversation = _resolve_auto_open_conversation_from_config(cfg)
 
         # Ensure the host daemon (local when ``--server`` is omitted/empty,
@@ -537,6 +537,7 @@ def register_native_commands(cli: click.Group) -> None:
             # Prefer the OpenCode-specific default (set in `triune setup` → OpenCode →
             # "Set default model"); fall back to the shared `model` key for back-compat.
             model = cfg.get("opencode_model") or cfg.get("model")
+        _cli._validate_model_id(model)
         auto_open_conversation = _resolve_auto_open_conversation_from_config(cfg)
 
         # Validate option combinations before any side effects (see the codex
@@ -742,6 +743,7 @@ def register_native_commands(cli: click.Group) -> None:
         from triune.harnesses.cursor_native.main import run_cursor_native
 
         cfg = _load_effective_config()
+        _cli._validate_model_id(model)
         # Thread ``--command`` / ``harness.cursor-native.command`` config into the
         # runner via the canonical ``TRIUNE_CURSOR_PATH`` env var (set before
         # ``_ensure_backend`` so a locally-spawned daemon inherits it; a remote
@@ -891,6 +893,7 @@ def register_native_commands(cli: click.Group) -> None:
             server = cfg.get("server")
         if model is None:
             model = cfg.get("model")
+        _cli._validate_model_id(model)
         auto_open_conversation = _resolve_auto_open_conversation_from_config(cfg)
 
         server = _ensure_backend(server)
@@ -1017,6 +1020,7 @@ def register_native_commands(cli: click.Group) -> None:
             server = cfg.get("server")
         if model is None:
             model = cfg.get("model")
+        _cli._validate_model_id(model)
         auto_open_conversation = _resolve_auto_open_conversation_from_config(cfg)
         launch_args = _build_kiro_launch_args(
             effort=effort,
@@ -1287,6 +1291,7 @@ def register_native_commands(cli: click.Group) -> None:
             server = cfg.get("server")
         if model is None:
             model = cfg.get("model")
+        _cli._validate_model_id(model)
         auto_open_conversation = _resolve_auto_open_conversation_from_config(cfg)
 
         server = _ensure_backend(server)

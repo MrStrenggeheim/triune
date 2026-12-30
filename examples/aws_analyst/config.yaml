@@ -5,8 +5,7 @@
 #   - Amazon Redshift  (awslabs.redshift-mcp-server)
 #   - Amazon S3 Tables (awslabs.s3-tables-mcp-server)
 # Both run read-only by default. The agent uses them to answer analytical
-# questions over data governed in AWS — a natural companion to Databricks Genie
-# in a Databricks-on-AWS "better together" setup.
+# questions over data governed in AWS.
 #
 # Prerequisites:
 #   - `uvx` on PATH (the awslabs servers are published to PyPI as awslabs.*).

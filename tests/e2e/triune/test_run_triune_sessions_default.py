@@ -2,7 +2,7 @@
 """End-to-end: ``triune run`` renders through sessions (mock LLM).
 
 Migrated to mock LLM: uses the mock server for the LLM response
-so the test is deterministic and needs no Databricks credentials.
+so the test is deterministic and needs no live credentials.
 
 Driven under a pseudo-terminal via :mod:`pexpect` because the
 REPL's TUI requires a TTY to render.

@@ -16,8 +16,7 @@ project (which triggers a web-UI build that fails in a worktree)::
     uv run --no-sync dev/benchmarks/triune/run.py --requests 500 --concurrency 25 --runs 3
     uv run --no-sync dev/benchmarks/triune/run.py --output bench.json --max-p50-ms 25
 
-The JSON is the contract consumed by the workspace Databricks ETL notebook —
-see ``README.md``.
+See ``README.md`` for the benchmark JSON contract.
 """
 
 from __future__ import annotations

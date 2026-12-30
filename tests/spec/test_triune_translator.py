@@ -77,19 +77,18 @@ def basic_spec() -> AgentSpec:
     Minimal ``AgentSpec`` targeting the triune executor.
 
     :returns: A spec with name, instructions, one ``llm.model``, and
-        ``executor.type == "triune"`` carrying harness+profile.
+        ``executor.type == "triune"`` carrying the harness.
     """
     return AgentSpec(
         spec_version=1,
         name="hello-agent",
         instructions="You are a helpful assistant.",
-        llm=LLMConfig(model="databricks-claude-sonnet-4-6"),
+        llm=LLMConfig(model="anthropic/claude-sonnet-4-6"),
         executor=ExecutorSpec(
             type="triune",
-            model="databricks-claude-sonnet-4-6",
+            model="anthropic/claude-sonnet-4-6",
             config={
                 "harness": "claude-sdk",
-                "profile": "test-profile",
             },
         ),
     )
@@ -122,8 +121,7 @@ def test_basic_spec_maps_llm_and_executor_config(
     basic_spec: AgentSpec,
 ) -> None:
     """
-    ``llm.model``, ``executor.config.harness``, and
-    ``executor.config.profile`` populate ``AgentDef.executor``.
+    The model and harness populate ``AgentDef.executor``.
 
     **What breaks if this fails**: the triune
     ``create_executor`` factory selects the wrong harness (or
@@ -132,30 +130,18 @@ def test_basic_spec_maps_llm_and_executor_config(
     """
     agent_def = agent_spec_to_agent_def(basic_spec)
     assert agent_def.executor is not None
-    assert agent_def.executor.model == "databricks-claude-sonnet-4-6"
+    assert agent_def.executor.model == "anthropic/claude-sonnet-4-6"
     assert agent_def.executor.harness == "claude-sdk"
-    assert agent_def.executor.profile == "test-profile"
+    assert agent_def.executor.auth is None
 
 
-def test_missing_profile_maps_to_none(
-    basic_spec: AgentSpec,
-) -> None:
-    """
-    ``executor.config`` may omit ``profile``; the translator
-    surfaces ``None`` so the triune
-    :class:`~triune.datamodel.ExecutorSpec.profile` field
-    reflects absence faithfully rather than coercing to a
-    sentinel string.
+def test_named_provider_survives_translation(basic_spec: AgentSpec) -> None:
+    from triune.spec.types import ProviderAuth
 
-    **What breaks if this fails**: a translator regression
-    that re-introduces ``""`` as a stand-in for "absent" — the
-    kind of empty-string-sentinel antipattern upstream's
-    empty-string-graduation branch just finished removing.
-    """
-    basic_spec.executor.config.pop("profile")
+    basic_spec.executor.auth = ProviderAuth(name="local")
     agent_def = agent_spec_to_agent_def(basic_spec)
     assert agent_def.executor is not None
-    assert agent_def.executor.profile is None
+    assert agent_def.executor.auth == basic_spec.executor.auth
 
 
 def test_spec_with_local_tool_resolves_dotted_path(
@@ -362,12 +348,10 @@ def test_missing_llm_rejected(basic_spec: AgentSpec) -> None:
 @pytest.mark.parametrize(
     ("model", "expected_harness"),
     [
-        # Claude models must get claude-sdk; before the fix they fell
-        # back to DatabricksExecutor and the agent hung.
-        ("databricks-claude-sonnet-4", "claude-sdk"),
-        ("databricks-claude-sonnet-4-6", "claude-sdk"),
+        ("anthropic/claude-sonnet-4", "claude-sdk"),
+        ("anthropic/claude-sonnet-4-6", "claude-sdk"),
         # GPT models should get openai-agents.
-        ("databricks-gpt-5-4", "openai-agents"),
+        ("openai/gpt-5.4", "openai-agents"),
     ],
 )
 @pytest.mark.skipif(
@@ -380,8 +364,7 @@ def test_native_triune_spec_infers_harness_from_model(
     """
     Native Triune v1 specs use ``executor.type="triune"`` with no harness in
     ``executor.config``.  :func:`agent_spec_to_agent_def` must infer
-    the harness from the model prefix so Claude models don't fall back
-    to ``DatabricksExecutor``.
+    the harness from the model prefix.
 
     A failure means the harness inference call was removed or the model
     prefix table was updated without propagating to the translator.
@@ -395,8 +378,6 @@ def test_native_triune_spec_infers_harness_from_model(
     )
     agent_def = agent_spec_to_agent_def(spec)
     assert agent_def.executor is not None
-    # Wrong harness → wrong executor class at runtime; Claude with
-    # DatabricksExecutor sends to Responses API which rejects it.
     assert agent_def.executor.harness == expected_harness, (
         f"Model {model!r}: expected harness {expected_harness!r}, "
         f"got {agent_def.executor.harness!r}."
@@ -421,16 +402,16 @@ def test_sub_agent_infers_harness_and_forwards_os_env() -> None:
         spec_version=1,
         name="backend_engineer",
         instructions="You write code.",
-        llm=LLMConfig(model="databricks-claude-sonnet-4"),
-        executor=ExecutorSpec(type="triune", model="databricks-claude-sonnet-4", config={}),
+        llm=LLMConfig(model="anthropic/claude-sonnet-4"),
+        executor=ExecutorSpec(type="triune", model="anthropic/claude-sonnet-4", config={}),
         os_env=sub_os_env,
     )
     parent_spec = AgentSpec(
         spec_version=1,
         name="root",
         instructions="You delegate.",
-        llm=LLMConfig(model="databricks-gpt-5-4"),
-        executor=ExecutorSpec(type="triune", model="databricks-gpt-5-4", config={}),
+        llm=LLMConfig(model="openai/gpt-5.4"),
+        executor=ExecutorSpec(type="triune", model="openai/gpt-5.4", config={}),
         tools=ToolsConfig(agents=["backend_engineer"]),
         sub_agents=[sub_spec],
     )
@@ -441,8 +422,6 @@ def test_sub_agent_infers_harness_and_forwards_os_env() -> None:
     assert isinstance(sub_tool, AgentTool), (
         "backend_engineer should be an AgentTool in the parent's tool registry."
     )
-    # Wrong harness → sub-agent hits Responses API passthrough which
-    # rejects databricks-claude-* with HTTP 400.
     assert sub_tool.executor is not None
     assert sub_tool.executor.harness == "claude-sdk", (
         f"Expected harness 'claude-sdk', got {sub_tool.executor.harness!r}. "
@@ -652,7 +631,7 @@ def test_acp_slug_survives_reverse_translation(harness: str, expected: str) -> N
     agent_def = AgentDef(
         name="hello-agent",
         prompt="You are a helpful assistant.",
-        executor=TriuneExecutorSpec(model="databricks-claude-sonnet-4-6", harness=harness),
+        executor=TriuneExecutorSpec(model="anthropic/claude-sonnet-4-6", harness=harness),
     )
     spec = agent_def_to_agent_spec(agent_def)
     assert spec.executor.config["harness"] == expected

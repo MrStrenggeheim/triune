@@ -15,16 +15,10 @@ threading ``HARNESS_ANTIGRAVITY_*`` -> the ``antigravity`` harness wrap ->
 
 Unlike the other per-harness e2e tests (claude-sdk / codex / openai-agents / pi),
 the antigravity harness is **Gemini-native**: the SDK has no OpenAI-compatible
-``base_url`` and there is deliberately no Databricks-gateway path, so this test
-does NOT use ``patched_databrickscfg`` / ``triune_credentials_env``'s gateway
-URL — it authenticates purely from the configured / ambient Gemini key. This
-mirrors :mod:`tests.e2e.triune.test_per_harness_cursor` (the other
-backend-native SDK harness): because a Gemini key is not provisioned on CI, the
-test **skips** (rather than fails) when no key is present, so the e2e shards stay
-green; it runs for real wherever a key is configured.
+    base URL. This opt-in integration requires its own Gemini API key.
 
 **Why this test cannot use the mock LLM server:** The ``google-antigravity``
-SDK has no OpenAI-compatible ``base_url`` and no Databricks-gateway path.
+SDK has no OpenAI-compatible ``base_url``.
 Setting ``OPENAI_BASE_URL`` to the mock server has no effect on this harness —
 the SDK always connects directly to Google's Gemini backend using the Gemini
 API key. There is no intercept point equivalent to ``OPENAI_BASE_URL`` in the
@@ -33,7 +27,9 @@ Gemini SDK, so the mock-LLM approach used by other harness tests (e.g.
 ``pytest.skip`` in :func:`_antigravity_skip_reason` gates each test cleanly
 when the SDK or key is absent.
 
-**Prerequisites (skipped cleanly when absent):**
+**Live prerequisites**
+
+- Set ``TRIUNE_E2E_ANTIGRAVITY=1`` before running these Gemini SDK cases.
 - ``google.antigravity`` importable in the Triune venv (the ``antigravity``
   extra — ``pip install 'triune[antigravity]'``).
 - A Gemini / Antigravity API key configured (a stored ``antigravity:`` config
@@ -75,6 +71,7 @@ normalization (#297) — those land with their own PRs and are tested there.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import uuid
 from pathlib import Path
@@ -134,7 +131,7 @@ def _antigravity_skip_reason(triune_python: Path) -> str | None:
     """Return a skip reason when the antigravity prerequisites are absent.
 
     Mirrors the cursor harness gate: the antigravity harness talks only to
-    Google's Gemini backend (no Databricks-gateway path), and CI does not
+    Google's Gemini backend, and CI does not
     provision a Gemini key, so an absent prerequisite is a clean **skip** rather
     than a failure — keeping the e2e shards green while the test runs for real
     wherever a key is configured.
@@ -147,6 +144,8 @@ def _antigravity_skip_reason(triune_python: Path) -> str | None:
     :returns: A human-readable skip reason, or ``None`` when both the
         ``google.antigravity`` SDK and a usable Gemini key are present.
     """
+    if os.environ.get("TRIUNE_E2E_ANTIGRAVITY") != "1":
+        return "Set TRIUNE_E2E_ANTIGRAVITY=1 for live Gemini SDK tests."
     probe = subprocess.run(
         [
             str(triune_python),
@@ -185,9 +184,7 @@ def _antigravity_skip_reason(triune_python: Path) -> str | None:
             "antigravity prerequisite missing: no Gemini API key configured. The "
             "Antigravity SDK requires a key (no login flow); configure an "
             "'antigravity:' block via 'triune setup' or export GEMINI_API_KEY / "
-            "ANTIGRAVITY_API_KEY. Skipped (not failed) because CI does not "
-            "provision a Gemini key — this Gemini-native harness has no "
-            "Databricks-gateway fallback."
+            "ANTIGRAVITY_API_KEY."
         )
     return None
 
@@ -207,7 +204,7 @@ def antigravity_spec(tmp_path: Path) -> Path:
 def _antigravity_env(base_env: dict[str, str], home: Path) -> dict[str, str]:
     """Build the subprocess env for an antigravity run.
 
-    Starts from the shared ``triune_credentials_env`` (so PATH, the onboarding
+    Starts from the shared ``mock_credentials_env`` (so PATH, the onboarding
     suppression knobs, and the worktree ``PYTHONPATH`` propagate) but isolates
     ``$HOME`` and the Triune state/config roots into the test's temp dir, so
     the persistent conversation store this test reads (``$HOME/.triune/chat.db``)
@@ -217,14 +214,17 @@ def _antigravity_env(base_env: dict[str, str], home: Path) -> dict[str, str]:
     from the base env are irrelevant to this harness (the SDK has no
     ``base_url``); the Gemini key is resolved by ``_build_antigravity_spawn_env``
     from the configured ``antigravity:`` block / ambient env, which survives the
-    ``HOME`` swap because the ambient ``GEMINI_API_KEY`` (when set) is carried in
-    ``base_env`` and the keychain is process-global.
+    ``HOME`` swap through explicit live-mode credential forwarding.
 
     :param base_env: The ``triune_credentials_env`` fixture dict.
     :param home: Per-test fake ``$HOME``.
     :returns: A fresh env dict for ``subprocess.run(env=...)``.
     """
     env = dict(base_env)
+    if os.environ.get("TRIUNE_E2E_ANTIGRAVITY") == "1":
+        for name in ("GEMINI_API_KEY", "ANTIGRAVITY_API_KEY"):
+            if name in os.environ:
+                env[name] = os.environ[name]
     env["HOME"] = str(home)
     env["TRIUNE_CONFIG_HOME"] = str(home / ".triune")
     env["TRIUNE_DATA_DIR"] = str(home / ".triune")
@@ -373,7 +373,7 @@ def test_per_harness_antigravity_smoke(
     :param triune_repo_root: Cwd for the subprocess.
     : param mock_credentials_env: Base env (PATH / onboarding-suppression /
         worktree PYTHONPATH); the Gemini key resolves independently of the
-        Databricks gateway keys it also carries.
+        mock endpoint.
     :param antigravity_spec: Materialized antigravity agent YAML.
     :param tmp_path: Per-test temp dir (also the fake ``$HOME``).
     """

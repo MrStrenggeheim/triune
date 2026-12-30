@@ -152,7 +152,7 @@ def test_claude_routes_the_first_typed_message_exactly_once(
     )
     expected = decide(first, "cc")
     assert decision["rationale"] == expected.rationale
-    assert decision["router_source"] == "databricks-aigw"
+    assert decision["router_source"] == "external"
     raw_pick = decision.get("raw_model") or decision["model"]
     assert same_arm(raw_pick, expected.model), (
         f"the hook routed to {raw_pick!r}, expected the {expected.model!r} arm"

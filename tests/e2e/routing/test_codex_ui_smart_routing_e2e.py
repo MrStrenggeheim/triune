@@ -96,7 +96,7 @@ def test_codex_session_create_routes_the_model_and_delegates_the_spawn(
     decision = wait_for_decision(routing_client, session_id, scope="session", timeout=60.0)
     expected = decide(create_message, "codex")
     assert decision["rationale"] == expected.rationale
-    assert decision["router_source"] == "databricks-aigw"
+    assert decision["router_source"] == "external"
     assert decision["applied"] is True
     assert decision["harness"] == "codex-native"
     raw_pick = decision.get("raw_model") or decision["model"]
@@ -140,7 +140,7 @@ def test_codex_session_create_routes_the_model_and_delegates_the_spawn(
         f"the delegate-class spawn was routed to {spawn_raw!r}, expected glm-5-2"
     )
     assert spawn_decision["rationale"] == decide(task, "codex").rationale
-    assert spawn_decision["router_source"] == "databricks-aigw"
+    assert spawn_decision["router_source"] == "external"
 
     # ── The rollout is what the process actually ran ─────────────────────────
     # Every turn the process ran must be on a model this session was actually

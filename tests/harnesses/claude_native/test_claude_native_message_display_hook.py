@@ -221,7 +221,6 @@ def test_message_display_hook_many_appends_stay_line_clean(
 _HEAVY_IMPORTS = (
     "fastapi",
     "httpx",
-    "triune.inner.databricks_executor",
     "triune.inner.datamodel",
     "triune.models.model_catalog",
     "triune.spec.parser",
@@ -298,7 +297,6 @@ def test_package_lazy_exports_resolve_on_access() -> None:
             "from triune import AgentDef, Executor, load_agent_def",
             "assert triune.TurnComplete is not None",
             "assert 'triune.inner.executor' in sys.modules",
-            "_ = triune.DatabricksExecutor  # optional: a class or None, never a raise",
             "assert triune.inner is not None",
             "assert 'TurnComplete' in dir(triune)",
         )

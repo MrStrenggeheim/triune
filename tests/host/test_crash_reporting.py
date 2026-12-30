@@ -440,7 +440,7 @@ def stuck_startup(*_args, **_kwargs):
 
 git_credential_github.configure_host_git = stuck_startup
 connect.run_host_process(
-    server_url="https://app.example.databricks.com", config_path=Path(sys.argv[2])
+    server_url="https://server.example.test/team", config_path=Path(sys.argv[2])
 )
 """
 
@@ -581,7 +581,7 @@ if when == "after-restore":
     crash_reporting.install_host_signal_handlers = install_then_signal_after_restore
 
 connect.run_host_process(
-    server_url="https://app.example.databricks.com", config_path=Path(config_path)
+    server_url="https://server.example.test/team", config_path=Path(config_path)
 )
 """
 

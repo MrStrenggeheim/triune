@@ -15,25 +15,17 @@ from triune.host import HOST_FATAL_EXIT_CODE
 _STANDBY_POLL_S = 60.0
 
 
-def _wait_while_workspace_is_served(server: str) -> None:
-    """Wait while another live daemon already serves *server*'s workspace.
+def _wait_while_server_is_served(server: str) -> None:
+    """Wait for a live daemon serving this exact URL to stop."""
+    from triune.cli import _daemon_owner_is_live, _find_daemon_record, _resolve_host_server
+    from triune.host.daemon_lifecycle import normalize_daemon_target
 
-    The host would be refused and exit, and the service manager would restart
-    it every few seconds. Waiting keeps the other daemon as the only one and
-    lets this service take over once it stops, up to a minute later.
-
-    :param server: Remote Triune server URL, e.g.
-        ``"https://example.databricks.com/triune"``.
-    """
-    from triune.cli import _resolve_host_server, _same_workspace_daemon
-
-    resolved = _resolve_host_server(server)
+    target = normalize_daemon_target(_resolve_host_server(server))
     announced = False
-    while (sibling := _same_workspace_daemon(resolved)) is not None:
+    while (sibling := _find_daemon_record(target)) is not None and _daemon_owner_is_live(sibling):
         if not announced:
             click.echo(
-                f"Host daemon pid {sibling.pid} already serves this workspace through "
-                f"{sibling.target}; waiting until it stops.",
+                f"Host daemon pid {sibling.pid} already serves {target}; waiting until it stops.",
                 err=True,
             )
             announced = True
@@ -53,7 +45,7 @@ def main() -> int:
     server = "" if args.local else args.server
     try:
         if server:
-            _wait_while_workspace_is_served(server)
+            _wait_while_server_is_served(server)
         cli.main(
             args=["host", "--server", server, "--non-interactive"],
             prog_name="triune",

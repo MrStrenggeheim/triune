@@ -48,6 +48,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("SidebarServerPicker", () => {
+  it("keeps managed HTTPS mounts distinct and switches to the selected path", async () => {
+    window.__TRIUNE_BASE_PATH__ = "/active";
+    const origin = "https://team.example.org";
+    const target = origin + "/next";
+    try {
+      getServerPicker.mockResolvedValue({
+        currentOrigin: origin,
+        recentServers: [target + "/"],
+        managedServers: [origin + "/active", target],
+      });
+      renderPicker();
+      await openMenu();
+      expect(screen.getByRole("menuitem", { name: /team.example.org\/active/ })).toHaveAttribute(
+        "data-disabled",
+      );
+      fireEvent.click(screen.getByRole("menuitem", { name: /team.example.org\/next/ }));
+      await waitFor(() => expect(switchServer).toHaveBeenCalledExactlyOnceWith(target));
+    } finally {
+      delete window.__TRIUNE_BASE_PATH__;
+    }
+  });
   // TRIUNE-FULL-AUDIT-c95741cf4ef425
   it.skip("renders nothing in a plain browser (bridge resolves null)", async () => {
     getServerPicker.mockResolvedValue(null);
@@ -178,79 +199,12 @@ describe("SidebarServerPicker", () => {
     expect(await screen.findByText("also-not-a-url")).toBeInTheDocument();
   });
 
-  // TRIUNE-FULL-AUDIT-4cfb65059d4488
-  it.skip("tells apart two workspaces behind one account host", async () => {
-    // Sign-in moved this window to workspace 1's own host; the shell names the pick.
-    getServerPicker.mockResolvedValue({
-      currentOrigin: "https://dbc-1.cloud.databricks.com",
-      currentServer: "https://accounts.example.com/triune?o=1",
-      recentServers: ["https://accounts.example.com/?o=1", "https://accounts.example.com/?o=2"],
-    });
-    renderPicker();
-    // The row names the picked host, not the workspace host sign-in moved to.
-    expect(
-      await screen.findByRole("button", { name: "Server: accounts.example.com. Switch server" }),
-    ).toHaveTextContent("Switch server");
-    await openMenu();
-    // Workspace 2 stays a switch target even though it shares the account origin.
-    const items = screen.getAllByRole("menuitem");
-    const other = items.find(
-      (item) =>
-        !item.hasAttribute("data-disabled") &&
-        /accounts\.example\.com/.test(item.textContent ?? ""),
-    );
-    expect(other).toBeDefined();
-    fireEvent.click(other!);
-    await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://accounts.example.com/?o=2"),
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-7f703f6924d827
-  it.skip("names a recent by the server the user picked for it", async () => {
-    getServerPicker.mockResolvedValue({
-      currentOrigin: "http://localhost:8000",
-      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/triune"],
-      recentLabels: {
-        "https://dbc-1.cloud.databricks.com/triune": "https://accounts.example.com/triune?o=1",
-      },
-    });
-    renderPicker();
-    await openMenu();
-    expect(screen.queryByText("dbc-1.cloud.databricks.com")).toBeNull();
-    fireEvent.click(await screen.findByText("accounts.example.com"));
-    // The switch still goes to the workspace host, where the sign-in is.
-    await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/triune"),
-    );
-  });
-
-  // TRIUNE-FULL-AUDIT-60221dce1d0c0d
-  it.skip("folds a recent into the managed server it was reached through", async () => {
-    getServerPicker.mockResolvedValue({
-      currentOrigin: "http://localhost:8000",
-      managedServers: ["https://accounts.example.com/triune?o=1"],
-      recentServers: ["http://localhost:8000/", "https://dbc-1.cloud.databricks.com/triune"],
-      recentLabels: {
-        "https://dbc-1.cloud.databricks.com/triune": "https://accounts.example.com/triune?o=1",
-      },
-    });
-    renderPicker();
-    await openMenu();
-    // Listed once, as managed; selecting it switches through the recent's host.
-    expect(screen.getAllByText("accounts.example.com")).toHaveLength(1);
-    fireEvent.click(screen.getByText("accounts.example.com"));
-    await waitFor(() =>
-      expect(switchServer).toHaveBeenCalledWith("https://dbc-1.cloud.databricks.com/triune"),
-    );
-  });
-
   // TRIUNE-FULL-AUDIT-b10487d9a3a160
   it.skip("names managed servers from the organization's server names", async () => {
     getServerPicker.mockResolvedValue({
-      currentOrigin: "https://dbc-1.cloud.databricks.com",
-      managedServers: ["https://dbc-1.cloud.databricks.com/?o=1", "https://two.example.com/"],
-      managedServerNames: { "https://dbc-1.cloud.databricks.com/?o=1": "Engineering" },
+      currentOrigin: "https://team.example.com",
+      managedServers: ["https://team.example.com/", "https://two.example.com/"],
+      managedServerNames: { "https://team.example.com/": "Engineering" },
       recentServers: [],
     });
     renderPicker();
@@ -377,21 +331,5 @@ describe("SidebarServerPicker", () => {
     await openMenu();
     expect(await screen.findByText("Connect to new server…")).toBeInTheDocument();
     expect(screen.queryByTestId("sidebar-server-sign-out")).toBeNull();
-  });
-
-  // TRIUNE-FULL-AUDIT-66d9f756166882
-  it.skip("doesn't offer the workspace host it moved to as another server", async () => {
-    getServerPicker.mockResolvedValue({
-      currentOrigin: "https://dbc-1.cloud.databricks.com",
-      currentServer: "https://accounts.example.com/triune?o=1",
-      managedServers: ["https://dbc-1.cloud.databricks.com/"],
-      recentServers: ["https://accounts.example.com/?o=1"],
-    });
-    renderPicker();
-    await openMenu();
-    const managedRow = screen
-      .getAllByRole("menuitem")
-      .find((item) => /dbc-1\.cloud\.databricks\.com/.test(item.textContent ?? ""));
-    expect(managedRow).toHaveAttribute("data-disabled");
   });
 });

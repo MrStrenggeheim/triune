@@ -133,7 +133,7 @@ _HARNESS_CASES = [
         "cursor-native-ui",
         "cursor",
         "default",
-        "databricks-claude-opus-4-8",
+        "claude-opus-4-8",
         [
             {"id": "auto", "model": None, "displayName": "Auto"},
             {"id": "gpt-5.3-codex", "model": None, "displayName": "Codex 5.3"},
@@ -148,7 +148,7 @@ _HARNESS_CASES = [
         "kiro-native-ui",
         "kiro",
         "auto",
-        "databricks-claude-haiku-4-5",
+        "claude-haiku-4-5",
         [
             {"id": "auto", "model": None, "displayName": "Auto", "isDefault": True},
             {"id": "claude-haiku-4.5", "model": None, "displayName": "Claude Haiku 4.5"},
@@ -159,7 +159,7 @@ _HARNESS_CASES = [
         "opencode-native-ui",
         "opencode",
         "anthropic/claude-sonnet-4-6",
-        "databricks-claude-opus-4-8",
+        "claude-opus-4-8",
         [
             {
                 "id": "anthropic/claude-sonnet-4-6",
@@ -173,13 +173,13 @@ _HARNESS_CASES = [
     pytest.param(
         "pi-native-ui",
         "pi",
-        "triune-openai/system.ai.gpt-5-6-sol",
+        "triune-openai/gpt-5.4-mini",
         None,
         [
             {
-                "id": "triune-openai/system.ai.gpt-5-6-sol",
-                "model": "triune-openai/system.ai.gpt-5-6-sol",
-                "displayName": "system.ai.gpt-5-6-sol",
+                "id": "triune-openai/gpt-5.4-mini",
+                "model": "triune-openai/gpt-5.4-mini",
+                "displayName": "gpt-5.4-mini",
             }
         ],
         id="pi",

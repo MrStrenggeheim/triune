@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: Claude SDK executor sandbox isolation (mock LLM).
 
 Verifies that the Claude SDK executor's sandbox restricts file
@@ -73,7 +74,6 @@ def _register_sandbox_agent(
         name=name,
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt=(
             "You are a coding assistant. Follow instructions exactly. "
             "Use the tools provided to complete tasks."

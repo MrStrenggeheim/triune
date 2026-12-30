@@ -22,10 +22,7 @@ const SAFE_CODES = new Set([
   "BROWSER_UNAVAILABLE",
   "LOOPBACK_TIMEOUT",
   "NO_STORED_TOKEN",
-  "NO_REFRESH_TOKEN",
   "SESSION_REJECTED",
-  "SESSION_TRANSPORT",
-  "IP_ACL_BLOCKED",
   "SIGNED_OUT",
   "SIGN_OUT_INCOMPLETE",
   "PERMISSION_DENIED",
@@ -42,10 +39,7 @@ const SAFE_CODES = new Set([
 ]);
 const SAFE_LABEL = /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
 const SAFE_PHASES = new Set([
-  "databricks",
   "oidc",
-  "session_create",
-  "workspace_landing",
   "recovery",
   "background",
   "authorization_code",

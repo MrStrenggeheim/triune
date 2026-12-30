@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Shared helpers and constants for e2e tests.
 
 The response-body extraction helpers (:func:`get_output_items`,
@@ -16,8 +17,6 @@ per-module health waits share a single source of truth.
 
 from __future__ import annotations
 
-import configparser
-from pathlib import Path
 from typing import Any
 
 # Polling cadence for server-health and response-poll loops. 0.1s
@@ -32,24 +31,6 @@ POLL_INTERVAL_S: float = 0.1
 # xdist -n 8 the cumulative startup cost of the sessions stack's new
 # modules can exceed the prior budget on contended runners.
 HEALTH_TIMEOUT_S: float = 60.0
-
-_DATABRICKSCFG_PATH = Path.home() / ".databrickscfg"
-
-
-def lookup_databricks_host(profile: str) -> str | None:
-    """Return the workspace ``host`` for *profile* from
-    ``~/.databrickscfg``.
-
-    :param profile: The Databricks profile name to look up.
-    :returns: The workspace host with any trailing ``/`` stripped,
-        or ``None`` when the profile is absent from
-        ``~/.databrickscfg`` or the section has no ``host`` key.
-    """
-    cfg = configparser.ConfigParser()
-    if _DATABRICKSCFG_PATH.exists():
-        cfg.read(_DATABRICKSCFG_PATH)
-    host = cfg[profile].get("host") if profile in cfg else None
-    return host.rstrip("/") if host else None
 
 
 def get_output_items(

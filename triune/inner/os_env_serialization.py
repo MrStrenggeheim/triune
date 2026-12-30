@@ -25,8 +25,12 @@ def decode_sandbox_spec(value: object) -> OSEnvSandboxSpec:
     """Restore a sandbox from its JSON-safe representation.
 
     This is the normalized runtime representation, not the agent YAML schema.
-    Decode nested credential entries, sources, and Databricks profiles so
+    Decode nested credential entries and sources so
     sandbox startup can resolve credentials using their typed attributes.
     Fields are validated during decoding, before sandbox initialization.
     """
+    if isinstance(value, dict):
+        policy = value.get("credential_proxy")
+        if isinstance(policy, dict) and policy.keys() - {"entries"}:
+            raise ValueError("Unsupported credential_proxy fields. Configure host entries.")
     return _SANDBOX_ADAPTER.validate_python(value)

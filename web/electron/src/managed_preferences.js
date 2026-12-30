@@ -1,16 +1,13 @@
 // Modified for Triune.
 "use strict";
 
+const { normalizeServerTarget } = require("./url");
+
 /** Public macOS Managed Preferences key in the io.github.mrstrenggeheim.triune.desktop domain. */
 const SERVER_URLS_KEY = "serverUrls";
 
 /** Optional query parameter on a serverUrls entry naming that server. */
 const SERVER_NAME_PARAM = "triuneServerName";
-
-/**
- * Only an explicit true enables Databricks-internal features.
- */
-const DATABRICKS_INTERNAL_FEATURES_KEY = "databricksInternalFeaturesEnabled";
 
 /** Keep organization-provided choices bounded on the connect screen. */
 const MAX_SERVER_URLS = 10;
@@ -28,19 +25,20 @@ function parseManagedServerEntry(value) {
   const trimmed = value.trim();
   if (trimmed === "") throw new Error("server URL is empty");
   const withScheme = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
-  let url;
-  try {
-    url = new URL(withScheme);
-  } catch (error) {
-    throw new Error(`invalid server URL: ${error.message}`, { cause: error });
+  const [base, query, ...extra] = withScheme.split("?");
+  const params = new URLSearchParams(query);
+  if (
+    withScheme.includes("#") ||
+    extra.length ||
+    (query !== undefined && (params.size !== 1 || !params.has(SERVER_NAME_PARAM)))
+  ) {
+    throw new Error("Unsupported managed server URL parameters");
   }
-  if (url.protocol !== "https:" || url.hostname === "") {
+  const url = normalizeServerTarget(base);
+  if (!url.startsWith("https://")) {
     throw new Error("managed server URLs must use https://");
   }
-  const name = url.searchParams.get(SERVER_NAME_PARAM)?.trim() || null;
-  // Rewriting the query re-encodes its other params, so only touch it when needed.
-  if (url.searchParams.has(SERVER_NAME_PARAM)) url.searchParams.delete(SERVER_NAME_PARAM);
-  return { url: url.toString(), name };
+  return { url, name: params.get(SERVER_NAME_PARAM)?.trim() || null };
 }
 
 /**
@@ -120,31 +118,7 @@ function getManagedServerNames(options) {
 }
 
 /**
- * Read the Databricks-internal-features flag from effective macOS preferences.
- * Fails closed: any missing value, wrong type, non-darwin platform, or read
- * error reads as disabled. Like the managed server list, the value is read on
- * demand and never persisted, so removing the profile disables it immediately.
- *
- * @param {{
- *   platform?: NodeJS.Platform,
- *   getUserDefault?: (key: string, type: string) => unknown,
- * }} [options]
- * @returns {boolean}
- */
-function getDatabricksInternalFeaturesEnabled({
-  platform = process.platform,
-  getUserDefault,
-} = {}) {
-  if (platform !== "darwin" || typeof getUserDefault !== "function") return false;
-  try {
-    return getUserDefault(DATABRICKS_INTERNAL_FEATURES_KEY, "boolean") === true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Remove user recents whose origin is already supplied by the organization.
+ * Remove duplicate choices while preserving other deployments on the same origin.
  *
  * @param {unknown} candidates
  * @param {string[]} managedServers
@@ -152,24 +126,15 @@ function getDatabricksInternalFeaturesEnabled({
  */
 function excludingManagedServers(candidates, managedServers) {
   if (!Array.isArray(candidates)) return [];
-  const managedOrigins = new Set(managedServers.map((url) => new URL(url).origin));
-  return candidates.filter((candidate) => {
-    if (typeof candidate !== "string") return false;
-    try {
-      return !managedOrigins.has(new URL(candidate).origin);
-    } catch {
-      return true;
-    }
-  });
+  const managed = new Set(managedServers);
+  return candidates.filter((candidate) => typeof candidate === "string" && !managed.has(candidate));
 }
 
 module.exports = {
-  DATABRICKS_INTERNAL_FEATURES_KEY,
   MAX_SERVER_URLS,
   SERVER_NAME_PARAM,
   SERVER_URLS_KEY,
   excludingManagedServers,
-  getDatabricksInternalFeaturesEnabled,
   getManagedServerNames,
   getManagedServerUrls,
   parseManagedServerUrls,

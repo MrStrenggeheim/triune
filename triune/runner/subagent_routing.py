@@ -122,7 +122,6 @@ _PROMPT_CAP = 4000
 #: task/agent name. Such a spawn has nothing of its own to score; rather than
 #: skip the router and let it inherit the parent's — possibly expensive —
 #: model, route it on this placeholder so it lands on the router's floor arm.
-#: Mirrors ucode PR 251's ``default_task_label`` ("Codex subagent task").
 #: Every unnamed spawn scores the same string, so they share one (floor)
 #: arm — a cheap default, not per-spawn intelligence.
 _PLACEHOLDER_TASK = "Codex subagent task"
@@ -324,7 +323,7 @@ class SubagentRouteRequest:
         is encrypted in hook payloads.
     :param fork: ``True`` when the spawn is a fork of the parent session.
     :param parent_model: Model the parent session runs on, e.g.
-        ``"databricks-claude-sonnet-4-6"``.
+        ``"claude-sonnet-4-6"``.
     :param requested_model: Model the spawning agent explicitly asked for
         in the spawn arguments, if any. Never bypasses the router: the
         router always decides, the ask is called honored only when the
@@ -380,7 +379,7 @@ class SubagentRouteDecision:
     """The verdict a hook script enforces on a spawn.
 
     ``model`` is always a servable catalog id (e.g.
-    ``"databricks-claude-sonnet-5"``) — never a harness's own tool
+    ``"claude-sonnet-5"``) — never a harness's own tool
     vocabulary. Translating it is the harness hook's job: Claude Code's
     Agent/Task ``model`` parameter, for instance, only accepts the tier
     aliases ``sonnet``/``opus``/``haiku``/``fable`` and rejects a catalog id
@@ -395,7 +394,7 @@ class SubagentRouteDecision:
     :param rationale: One-line explanation, surfaced to the model and UI.
     :param decision_id: Identity shared by the response and the transcript
         item.
-    :param router_source: Which router answered — ``"databricks-aigw"`` or
+    :param router_source: Which router answered — ``"external"`` or
         ``"oss-llm"``. ``None`` when nothing was routed (a fail-open allow) or
         on a payload written before the field existed.
     """
@@ -541,7 +540,7 @@ def model_in_family(family: str | None, model: str) -> bool:
 
     :param family: Family from :func:`harness_family`. ``None`` (unknown
         or multi-family harness) accepts every model.
-    :param model: Model id, e.g. ``"databricks-gpt-5-5"``.
+    :param model: Model id, e.g. ``"gpt-5-5"``.
     :returns: ``True`` when the pairing is servable.
     """
     if family is None or family == "pi":
@@ -576,9 +575,7 @@ def candidate_models(
         isn't treated as unservable; the static table fills any harness the
         catalog has no row for.
     :param allow_static_fallback: Whether the static :func:`infer_models` table
-        may fill a harness the catalog has no row for. Off the Unity Gateway it may
-        not: every id in that table is a ``databricks-*`` endpoint the spawn
-        could not reach, so the catalog is the only provider-accurate source.
+        may fill gaps in the live catalog using configured models.
     :returns: Harness → model ids, cheapest first, empty entries dropped.
     """
     from triune.server.smart_routing import (
@@ -602,45 +599,11 @@ def candidate_models(
         # ``model_family_mismatch`` at dispatch.
         family = harness_family(candidate)
         models = [m for m in models if model_in_family(family, m)]
-        # Offer each model under the spelling the gateway serves, so the
-        # spawn's model matches what routing resolves to; dedupe when the
-        # catalog carries both spellings.
+        # Deduplicate explicit operator aliases before dispatch.
         models = list(dict.fromkeys(apply_servable_alias(m) for m in models))
-        models = _with_unadvertised_arms(models, family)
         if models:
             result[candidate] = models
     return result
-
-
-#: Family each unadvertised arm is known servable on. ``model_in_family`` is
-#: too permissive here: it admits everything for ``pi`` (multi-model) and for
-#: an unknown harness, and nothing proves those CLIs can serve these arms.
-_UNADVERTISED_ARM_FAMILY = "gpt"
-
-
-def _with_unadvertised_arms(models: list[str], family: str | None) -> list[str]:
-    """Add arms of *family* that no catalog can advertise.
-
-    GLM appears in no discovery listing, so a live catalog row never carries
-    it and the row would otherwise hide it — leaving a codex session unable
-    to spawn a GLM subagent, which policy requires it can. Only arms already
-    known unadvertised, on the one family they are known servable on, so this
-    cannot widen a family.
-
-    :param models: Servable ids offered so far, cheapest first.
-    :param family: Family from :func:`harness_family`.
-    :returns: *models* plus any missing unadvertised arm of that family.
-    """
-    if not models or family != _UNADVERTISED_ARM_FAMILY:
-        return models
-    from triune.models.codex_model_vocabulary import EXTENDED_CATALOG_MODELS
-
-    extra = [
-        model
-        for model in EXTENDED_CATALOG_MODELS.values()
-        if model_in_family(family, model) and model not in models
-    ]
-    return [*models, *extra] if extra else models
 
 
 def _routing_task(req: SubagentRouteRequest) -> str:
@@ -690,7 +653,6 @@ async def resolve_subagent_route(
     available_models: dict[str, list[str]] | None = None,
     catalog: Mapping[str, list[str]] | None = None,
     cross_harness: bool = False,
-    gateway_backed: bool = True,
     allow_static_fallback: bool = True,
     persist: Callable[[RoutingDecisionData], Awaitable[None]] | None = None,
 ) -> SubagentRouteDecision:
@@ -708,12 +670,7 @@ async def resolve_subagent_route(
     :param cross_harness: ``True`` when the session may move a subagent to
         the counterpart harness family (auto-harness sessions only).
         Ignored when *available_models* is given.
-    :param gateway_backed: Whether every harness family on offer resolves
-        AI-Gateway-backed inference on the parent's host. ``False`` takes the
-        external router out of play and the built-in judge answers instead.
-    :param allow_static_fallback: Whether the static :func:`infer_models` table
-        may supply candidates. Callers pass ``gateway_backed``: off the gateway
-        its ``databricks-*`` ids are unreachable from the spawn.
+    :param allow_static_fallback: Allow configured models for missing catalog rows.
     :param persist: Coroutine that records the decision in the
         transcript. ``None`` skips persistence (unit tests, dry runs).
     :returns: The verdict the hook script enforces.
@@ -730,7 +687,6 @@ async def resolve_subagent_route(
         available_models,
         catalog,
         cross_harness,
-        gateway_backed=gateway_backed,
         allow_static_fallback=allow_static_fallback,
     )
     if persist is not None:
@@ -749,7 +705,6 @@ async def _decide(
     catalog: Mapping[str, list[str]] | None,
     cross_harness: bool,
     *,
-    gateway_backed: bool = True,
     allow_static_fallback: bool = True,
 ) -> SubagentRouteDecision:
     if req.fork:
@@ -759,13 +714,7 @@ async def _decide(
             model=req.parent_model,
         )
 
-    # Always a task to score: a codex spawn with no prompt and no name routes
-    # on the placeholder (see ``_routing_task``) so it lands on the router's
-    # floor arm rather than inheriting the parent's — possibly expensive —
-    # model. Mirrors ucode PR 251's ``default_task_label``. This reverses the
-    # earlier skip-the-router-and-inherit verdict: scoring the placeholder is
-    # a cheap-default win over an unbounded inherit, and the recorded
-    # ``raw_model`` / ``applied`` stay truthful to whatever the router picks.
+    # Score the placeholder when a spawn provides neither a prompt nor a name.
     task = _routing_task(req)
 
     from triune.server.routing_backend import (
@@ -775,7 +724,7 @@ async def _decide(
     )
 
     backends = backends_from_caps(caps)
-    if select_router(backends, gateway_backed=gateway_backed) is None:
+    if select_router(backends) is None:
         return _unavailable_decision("no routing client configured")
 
     candidates = (
@@ -801,7 +750,7 @@ async def _decide(
     source: str | None = None
     result = None
     try:
-        call = await route_with_fallback(backends, task, candidates, gateway_backed=gateway_backed)
+        call = await route_with_fallback(backends, task, candidates)
     except Exception as exc:  # router outages are a normal path here
         _logger.warning(
             "route-subagent: router call failed for session=%s", session_id, exc_info=True

@@ -1111,7 +1111,7 @@ class BlaxelSandboxLauncher(ExecModelHostLauncher):
             sandbox_id,
             remote,
             name=name,
-            # Blaxel caps a normal exec; the OAuth login this backs runs longer.
+            # A streaming command can outlast the normal exec timeout.
             keep_alive=True,
             on_stdout=sink.feed_chunk,
             on_stderr=sink.feed_chunk,

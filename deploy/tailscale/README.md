@@ -1,93 +1,78 @@
 # Triune on Tailscale
 <!-- Modified for Triune. -->
 
-[Tailscale](https://tailscale.com) gives every device on your network a
-stable private hostname (`<machine>.ts.net`) and connects them peer-to-peer
-over WireGuard — no port forwarding, no firewall rules. This makes it easy
-to access a server running on your laptop from your phone, tablet, or any
-other device you own.
+Install Tailscale on the server and your client devices.
+Use the server's full MagicDNS hostname in place of `machine.example-tailnet.ts.net` throughout.
+Restrict access to the intended devices in your tailnet.
 
-> [!NOTE]
-> This is not a cloud deploy. Tailscale is a networking layer, not a hosting
-> service — you still run the server yourself (laptop, VPS, home server).
-> If you want the server to stay up when your laptop closes, deploy to a
-> cloud platform (see [../README.md](../README.md)) and use Tailscale just
-> for private access.
+## One trusted user
 
-## Prerequisites
+The [personal setup](../../README.md#run-on-a-remote-server-ssh) uses the local account on port 6767 by default.
+Anyone who can reach it shares that account and its host access.
+Use this only for your own devices and never expose it with Funnel.
 
-- Tailscale installed on your server machine and every client device.
-  All signed in to the same Tailscale account.
-- Triune server running locally (e.g. `triune server` or
-  `docker compose up -d` from `deploy/docker/`).
+## Accounts behind Tailscale Serve
 
-## Tailnet-only access (phone / tablet / remote laptop)
+For separate users, complete private setup **before** enabling Serve.
+Use a machine where only trusted processes can reach loopback.
+On shared machines, pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` securely before first boot.
 
-Expose the local server over HTTPS to every device on your tailnet:
+### Docker Compose
 
-```bash
-tailscale serve https / http://localhost:8000
-```
+1. Follow the [Docker quickstart](../docker/README.md#quickstart-with-local-accounts) and create the administrator privately.
+2. In `deploy/docker/.env`, set the following values using your server's HTTPS address.
+   All clients use the same server origin.
 
-Tailscale issues a TLS certificate for `https://<machine>.ts.net` and
-proxies traffic to `localhost:8000`. No other device on the internet can
-reach it.
+   ```dotenv
+   TRIUNE_AUTH_PROVIDER=accounts
+   TRIUNE_ACCOUNTS_BASE_URL=https://machine.example-tailnet.ts.net
+   TRIUNE_WS_ALLOWED_ORIGINS=https://machine.example-tailnet.ts.net
+   ```
 
-Set two environment variables on the server before starting it:
+3. In `deploy/docker/operator.yaml`, forward the browser origin setting.
+   The [base stack](../docker/docker-compose.yaml) already forwards the other two values.
 
-```dotenv
-# Trust the Tailscale origin so WebSocket handshakes and multipart
-# uploads are accepted from the browser on your phone/tablet.
-TRIUNE_WS_ALLOWED_ORIGINS=https://<machine>.ts.net
+   ```yaml
+   services:
+     triune:
+       environment:
+         TRIUNE_WS_ALLOWED_ORIGINS: "${TRIUNE_WS_ALLOWED_ORIGINS:?set browser origin}"
+   ```
 
-# Public base URL — used to build the correct __Host- cookie prefix
-# and any invite / magic-link URLs.
-TRIUNE_ACCOUNTS_BASE_URL=https://<machine>.ts.net
-```
+4. From `deploy/docker/`, apply the override and publish only to the tailnet.
 
-Without `TRIUNE_WS_ALLOWED_ORIGINS` the browser will get WebSocket close
-code `4403` and an HTTP 403 *"Forbidden: this endpoint requires a trusted
-Origin header"* on chat and file uploads. Without `TRIUNE_ACCOUNTS_BASE_URL`
-session cookies won't use the `__Host-` prefix and invite links resolve to
-the wrong host.
+   ```bash
+   docker compose -f docker-compose.yaml -f operator.yaml up -d
+   tailscale serve --bg 8000
+   ```
 
-If several devices on your tailnet will each connect with their own
-`<machine>.ts.net` hostname, trust the whole tailnet in one entry instead
-of listing every machine — but scope the wildcard to *your* tailnet's
-name, not the bare `ts.net` suffix. `ts.net` is Tailscale's single shared
-public suffix across every customer's tailnet, so `https://*.ts.net`
-would trust every Tailscale user's devices, not just yours:
+### Foreground CLI server
 
-```dotenv
-TRIUNE_WS_ALLOWED_ORIGINS=https://*.<tailnet>.ts.net
-```
-
-Find `<tailnet>` in a device's full MagicDNS name (`tailscale status`, or
-the admin console) — it's the label between the machine name and
-`ts.net`: `laptop.foo-tailnet.ts.net` → `<tailnet>` is `foo-tailnet`. See
-[`../README.md`](../README.md#browser-origin-allowlist) for the general
-`*.` wildcard syntax. `TRIUNE_ACCOUNTS_BASE_URL` still needs one
-concrete host, since it is used to build actual URLs rather than to
-check one.
-
-**With Docker Compose** (`deploy/docker/`), add both lines to your `.env`:
+For a fresh installation, first run `TRIUNE_AUTH_PROVIDER=accounts triune server --port 8000` privately.
+Create the administrator at `http://localhost:8000` and stop the server with Ctrl-C.
+Restart in the same environment with the public URL so secure cookies and invite links work.
+Managed local startup overrides this URL with HTTP loopback.
 
 ```bash
-# generate and edit .env if you haven't already
-cp deploy/docker/.env.example deploy/docker/.env
-
-# add to .env:
-TRIUNE_WS_ALLOWED_ORIGINS=https://<machine>.ts.net
-TRIUNE_ACCOUNTS_BASE_URL=https://<machine>.ts.net
+export TRIUNE_AUTH_PROVIDER=accounts
+export TRIUNE_ACCOUNTS_BASE_URL=https://machine.example-tailnet.ts.net
+export TRIUNE_WS_ALLOWED_ORIGINS="$TRIUNE_ACCOUNTS_BASE_URL"
+triune server --host 127.0.0.1 --port 8000
 ```
 
-Then restart:
+Run `tailscale serve --bg 8000` in another terminal.
+
+### Check access
+
+Open the HTTPS address in a private browser window and confirm it requires login.
+Sign in and verify uploads and live chat updates.
+The [origin allowlist](../README.md#browser-origin-allowlist) protects browser requests and does not authenticate users.
+To register a host, use the same HTTPS URL for both commands.
 
 ```bash
-docker compose up -d
+triune login https://machine.example-tailnet.ts.net
+triune host --server https://machine.example-tailnet.ts.net
 ```
-
-Open `https://<machine>.ts.net` on any device on your tailnet.
 
 ## Cloud sandbox hosts and Tailscale Funnel
 
@@ -130,13 +115,13 @@ sandbox:
 
 | Goal | Command | Reachable from |
 |---|---|---|
-| Access from devices on your tailnet | `tailscale serve https / http://localhost:8000` | Tailnet only |
+| Accounts on your tailnet | `tailscale serve --bg 8000` | Tailnet only |
 | Cloud sandbox hosts + tailnet | `tailscale funnel 8000` | Public internet + tailnet |
 
 ## Environment variable reference
 
 | Variable | Purpose |
 |---|---|
-| `TRIUNE_WS_ALLOWED_ORIGINS` | Comma-separated origin allowlist. Set to `https://<machine>.ts.net` to trust the Tailscale origin for WebSocket and multipart routes, or `https://*.<tailnet>.ts.net` to trust every device on *your* tailnet in one entry — never the bare `https://*.ts.net`, which spans every Tailscale customer's tailnet (see [`../README.md`](../README.md#browser-origin-allowlist)). |
+| `TRIUNE_WS_ALLOWED_ORIGINS` | Use the server's exact HTTPS origin for WebSockets and uploads. |
 | `TRIUNE_ACCOUNTS_BASE_URL` | Public base URL. Used for session cookie security (`__Host-` prefix) and invite / magic-link URLs. |
-| `TRIUNE_AUTH_ENABLED` | `1` to require login. Recommended when using Tailscale Funnel (public internet exposure). |
+| `TRIUNE_AUTH_PROVIDER` | Pin `accounts` for this guide. Require authentication before publishing through Funnel. |

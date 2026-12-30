@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast
 
 if TYPE_CHECKING:
     from triune.harnesses.claude_native.bridge import ClaudeNativeToolRelay
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
     from triune.terminals.registry import TerminalListEntry, TerminalRegistry
 
 import httpx
@@ -145,13 +145,13 @@ def register_resource_routes(
     _publish_event: Callable[[str, Mapping[str, object]], None],
     _qwen_terminal_ensure_locks: dict[str, asyncio.Lock],
     _rebind_claude_bridge: Callable[[str, str], Coroutine[Any, Any, None]],
-    _record_session_claude_launch_config: Callable[[str, ClaudeNativeUcodeConfig | None], None],
+    _record_session_claude_launch_config: Callable[[str, ClaudeNativeConfig | None], None],
     _repl_terminal_ensure_locks: dict[str, asyncio.Lock],
     _repop_pending_cost_popup_on_attach: Callable[[str, str, str], Coroutine[Any, Any, None]],
     _resolve_session_agent_spec: Callable[[str], Coroutine[Any, Any, AgentSpec | None]],
     _resolve_session_agent_spec_or_none: Callable[[str], Coroutine[Any, Any, AgentSpec | None]],
     _resolve_session_claude_launch_config: Callable[
-        [str], Coroutine[Any, Any, ClaudeNativeUcodeConfig | None]
+        [str], Coroutine[Any, Any, ClaudeNativeConfig | None]
     ],
     _resolve_session_fs_registry: Callable[[str], Coroutine[Any, Any, FilesystemRegistry | None]],
     _resolve_session_spec_entry: Callable[[str], Coroutine[Any, Any, _SpecEntry | None]],

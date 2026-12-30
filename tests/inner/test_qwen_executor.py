@@ -432,6 +432,9 @@ async def test_start_process_resets_handshake_state(
     # previous (now-dead) subprocess.
     executor._initialized = True
     executor._image_supported = True
+    executor._session_id = "previous-session"
+    executor._active_model = "previous-model"
+    executor._system_prompt_sent = True
 
     async def _fake_subprocess_exec(*_args, **_kwargs):
         proc = MagicMock()
@@ -447,6 +450,9 @@ async def test_start_process_resets_handshake_state(
 
     assert executor._initialized is False
     assert executor._image_supported is False
+    assert executor._session_id is None
+    assert executor._active_model is None
+    assert not executor._system_prompt_sent
 
 
 # ---------------------------------------------------------------------------
@@ -553,6 +559,28 @@ async def test_run_turn_applies_configured_model_without_per_turn_override() -> 
 
     executor._apply_model_override.assert_awaited_once_with("s1", "qwen-plus")
     assert any(isinstance(event, TurnComplete) for event in events)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"error": {"message": "unknown model"}},
+        {"result": {"configOptions": [{"id": "model", "currentValue": "other"}]}},
+    ],
+)
+async def test_rejected_model_never_sends_prompt_to_another_model(reply: dict) -> None:
+    executor = QwenExecutor(model="selected")
+    executor._initialized = True
+    executor._session_id = "s1"
+    executor._proc = MagicMock(returncode=None)
+    executor._rpc = AsyncMock(return_value=reply)  # type: ignore[method-assign]
+    executor._send = AsyncMock()  # type: ignore[method-assign]
+    events = [
+        event async for event in executor.run_turn([{"role": "user", "content": "hi"}], [], "")
+    ]
+    assert len(events) == 1 and isinstance(events[0], ExecutorError)
+    assert events[0].undelivered and events[0].preserve_session
+    executor._send.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -847,6 +875,7 @@ async def test_run_turn_emits_usage_on_turn_complete(monkeypatch: pytest.MonkeyP
     )
 
     executor = QwenExecutor(model="qwen/qwen3-coder")
+    executor._active_model = "qwen/qwen3-coder"
     executor._initialized = True
     executor._session_id = "sess-usage"
     executor._proc = MagicMock()
@@ -2395,19 +2424,45 @@ def test_text_from_blocks_marks_image_only_when_requested() -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_gateway_env_runs_auth_command() -> None:
+async def test_resolve_gateway_env_runs_auth_command(monkeypatch) -> None:
     """A wired gateway → OPENAI_* env with the token from the auth command."""
+    process = MagicMock(
+        returncode=0, communicate=AsyncMock(return_value=(b"synthetic-token", None))
+    )
+    spawn = AsyncMock(return_value=process)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
     executor = QwenExecutor(
         model="qwen/qwen3-coder",
         gateway_base_url="https://gw.example/v1",
-        gateway_auth_command="printf '%s' sk-tok-123",
+        gateway_auth_command="credential-helper print",
     )
     env = await executor._resolve_gateway_env()
+    assert spawn.await_args.args == ("sh", "-c", "credential-helper print")
     assert env == {
         "OPENAI_BASE_URL": "https://gw.example/v1",
-        "OPENAI_API_KEY": "sk-tok-123",
+        "OPENAI_API_KEY": "synthetic-token",
         "OPENAI_MODEL": "qwen/qwen3-coder",
     }
+
+
+@pytest.mark.asyncio
+async def test_static_key_reaches_only_qwen_env(monkeypatch, caplog) -> None:
+    from triune.inner.qwen_harness import _build_qwen_executor
+
+    spawn = AsyncMock(side_effect=AssertionError("unexpected shell"))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    key = "synthetic-'$key'"
+    monkeypatch.setenv("HARNESS_QWEN_API_KEY", key)
+    monkeypatch.setenv("HARNESS_QWEN_GATEWAY_BASE_URL", "https://gateway.invalid/v1")
+    env = await _build_qwen_executor()._build_spawn_env()
+    assert env["OPENAI_API_KEY"] == key
+    assert env["OPENAI_BASE_URL"] == "https://gateway.invalid/v1"
+    assert "HARNESS_QWEN_API_KEY" not in env
+    monkeypatch.setenv("HARNESS_QWEN_GATEWAY_AUTH_COMMAND", "credential-helper print")
+    with pytest.raises(ValueError) as error:
+        await _build_qwen_executor()._build_spawn_env()
+    assert key not in str(error.value) + caplog.text
+    spawn.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -2417,20 +2472,32 @@ async def test_resolve_gateway_env_runs_auth_command() -> None:
 async def test_resolve_gateway_env_empty_without_config() -> None:
     """No gateway configured → no OPENAI_* overrides (ambient auth path)."""
     assert await QwenExecutor(model="m")._resolve_gateway_env() == {}
-    # base URL without an auth command is also inert.
     only_url = QwenExecutor(gateway_base_url="https://gw/v1")
-    assert await only_url._resolve_gateway_env() == {}
+    only_command = QwenExecutor(gateway_auth_command="printf token")
+    for incomplete in (only_url, only_command):
+        with pytest.raises(ValueError, match="a base URL and a credential"):
+            await incomplete._resolve_gateway_env()
 
 
 @pytest.mark.asyncio
-async def test_resolve_gateway_env_raises_on_command_failure() -> None:
+@pytest.mark.parametrize("failure", ["launch", "exit", "decode"])
+async def test_resolve_gateway_env_raises_on_command_failure(monkeypatch, failure) -> None:
     """A failing auth command surfaces a clear error rather than an empty key."""
+    process = MagicMock(
+        returncode=3 if failure == "exit" else 0,
+        communicate=AsyncMock(return_value=(b"sensitive\xff", b"sensitive")),
+    )
+    spawn = AsyncMock(return_value=process)
+    if failure == "launch":
+        spawn.side_effect = OSError("sensitive")
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
     executor = QwenExecutor(
         gateway_base_url="https://gw/v1",
-        gateway_auth_command="exit 3",
+        gateway_auth_command="credential-helper print",
     )
-    with pytest.raises(RuntimeError, match="auth command failed"):
+    with pytest.raises(RuntimeError, match="auth command") as error:
         await executor._resolve_gateway_env()
+    assert "sensitive" not in str(error.value)
 
 
 @pytest.mark.asyncio

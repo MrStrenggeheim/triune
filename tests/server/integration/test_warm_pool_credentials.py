@@ -21,7 +21,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from triune.connections.databricks import DatabricksConnectionStore
 from triune.connections.github import GithubConnectionStore
 from triune.db.utils import now_epoch
 from triune.host.identity import MANAGED_HOST_TOKEN_HEADER
@@ -31,7 +30,6 @@ from triune.onboarding.sandboxes.agent_sandbox_warm_pool import (
     WarmPoolHandle,
 )
 from triune.onboarding.sandboxes.types import RepoWorkspace
-from triune.server.databricks_app import DatabricksTokenSet
 from triune.server.github_app import GitHubTokenSet
 from triune.server.managed_hosts import (
     ManagedSandboxConfig,
@@ -208,13 +206,12 @@ class _WarmCluster:
         assert payload["pod_uid"] == member["pod"].metadata.uid
         host = self.host_store.resolve_launch_token(payload["host_id"], payload["token"])
         assert host is not None and host.sandbox_id == handle.encode()
-        # The actual payload must already authenticate to both brokers at delivery.
-        for provider in ("github", "databricks"):
-            response = self.credential(payload, provider)
-            assert response.status_code == 200
-            assert response.json()["owner"] == host.user_id
-            assert response.json()["connected"] is True
-            assert response.headers["cache-control"] == "no-store"
+        # The actual payload must already authenticate to the broker at delivery.
+        response = self.credential(payload, "github")
+        assert response.status_code == 200
+        assert response.json()["owner"] == host.user_id
+        assert response.json()["connected"] is True
+        assert response.headers["cache-control"] == "no-store"
         member["payload"] = copy.deepcopy(payload)
         self.activations.append(copy.deepcopy(payload))
         self.host_store.upsert_on_connect(
@@ -262,7 +259,6 @@ async def test_warm_activation_keeps_owner_brokers_across_refresh_wake_and_delet
     host_store = HostStore(db_uri)
     cipher = _MemoryCipher()
     github_store = GithubConnectionStore(db_uri, cipher)
-    databricks_store = DatabricksConnectionStore(db_uri, cipher)
     expiry = now_epoch() + 3600
     for index, owner in enumerate(("alice", "bob")):
         github_store.upsert(
@@ -271,30 +267,13 @@ async def test_warm_activation_keeps_owner_brokers_across_refresh_wake_and_delet
             github_user_id=index,
             tokens=GitHubTokenSet(f"gh-{owner}", f"gh-refresh-{owner}", expiry, None, "repo"),
         )
-        databricks_store.upsert(
-            owner,
-            workspace_host=f"https://{owner}.cloud.databricks.com",
-            databricks_user=f"{owner}@example.com",
-            databricks_user_id=str(index),
-            tokens=DatabricksTokenSet(
-                f"db-{owner}", f"db-refresh-{owner}", expiry, None, "all-apis"
-            ),
-        )
     github_client = SimpleNamespace(
         refresh_token=AsyncMock(
             return_value=GitHubTokenSet("gh-alice-rotated", "gh-new-refresh", expiry, None, "repo")
         )
     )
-    databricks_client = SimpleNamespace(
-        refresh_token=AsyncMock(
-            return_value=DatabricksTokenSet(
-                "db-alice-rotated", "db-new-refresh", expiry, None, "all-apis"
-            )
-        )
-    )
     app = FastAPI()
     app.state.github_store, app.state.github_client = github_store, github_client
-    app.state.databricks_store, app.state.databricks_client = databricks_store, databricks_client
     app.include_router(create_host_credentials_router(host_store), prefix="/v1")
     cluster = _WarmCluster(monkeypatch, host_store)
     deployment = ManagedSandboxDeployment.single(
@@ -328,18 +307,12 @@ async def test_warm_activation_keeps_owner_brokers_across_refresh_wake_and_delet
         assert alice_launch.workspace.endswith("/private")
         for payload, owner in ((alice, "alice"), (bob, "bob")):
             assert cluster.credential(payload, "github").json()["token"] == f"gh-{owner}"
-            databricks = cluster.credential(payload, "databricks").json()
-            assert databricks["token"] == f"db-{owner}"
-            assert databricks["workspace_host"] == f"https://{owner}.cloud.databricks.com"
+            assert cluster.credential(payload, "unknown").status_code == 404
             command = json.dumps(payload["prepare_command"])
             assert "configure_clone_credentials" in command
             assert payload["token"] not in command
             assert f"gh-{owner}" not in json.dumps(payload)
-            assert f"db-{owner}" not in json.dumps(payload)
-        for provider in ("github", "databricks"):
-            assert (
-                cluster.credential({**alice, "token": bob["token"]}, provider).status_code == 401
-            )
+        assert cluster.credential({**alice, "token": bob["token"]}, "github").status_code == 401
 
         # Existing warm hosts fetch provider rotations through the same stores.
         github_store.update_tokens(
@@ -352,23 +325,8 @@ async def test_warm_activation_keeps_owner_brokers_across_refresh_wake_and_delet
                 "repo",
             ),
         )
-        databricks_store.update_tokens(
-            "alice",
-            DatabricksTokenSet(
-                "expired-db",
-                "db-refresh-alice",
-                now_epoch() - 1,
-                None,
-                "all-apis",
-            ),
-        )
         assert cluster.credential(alice, "github").json()["token"] == "gh-alice-rotated"
-        assert cluster.credential(alice, "databricks").json()["token"] == "db-alice-rotated"
         github_client.refresh_token.assert_awaited_once_with("gh-refresh-alice")
-        databricks_client.refresh_token.assert_awaited_once_with(
-            "https://alice.cloud.databricks.com",
-            "db-refresh-alice",
-        )
 
         host = host_store.get_host(alice_launch.host_id)
         assert host is not None
@@ -381,13 +339,11 @@ async def test_warm_activation_keeps_owner_brokers_across_refresh_wake_and_delet
         assert resumed["token"] != alice["token"] and resumed["pod_uid"] != alice["pod_uid"]
         host = host_store.get_host(alice_launch.host_id)
         assert host is not None and host.sandbox_id == assigned_handle
-        for provider in ("github", "databricks"):
-            assert cluster.credential(alice, provider).status_code == 401
-            assert cluster.credential(resumed, provider).json()["owner"] == "alice"
+        assert cluster.credential(alice, "github").status_code == 401
+        assert cluster.credential(resumed, "github").json()["owner"] == "alice"
 
         await terminate_managed_host(host, host_store, deployment)
         assert host_store.get_host(alice_launch.host_id) is None
         assert len(cluster.members) == 1
-        for provider in ("github", "databricks"):
-            assert cluster.credential(resumed, provider).status_code == 401
-            assert cluster.credential(bob, provider).json()["owner"] == "bob"
+        assert cluster.credential(resumed, "github").status_code == 401
+        assert cluster.credential(bob, "github").json()["owner"] == "bob"

@@ -91,7 +91,7 @@ def _patch_session_as_codex_native(
         payload["model_options"] = [
             {
                 "id": "gpt-5.5",
-                "model": "databricks-gpt-5-5",
+                "model": "gpt-5.5-2026-04-23",
                 "displayName": "Codex Pretty 5.5",
                 "defaultReasoningEffort": "xhigh",
                 "supportedReasoningEfforts": [
@@ -121,7 +121,7 @@ def _patch_session_as_codex_native(
     ("reported_model", "expected_label"),
     [
         pytest.param("gpt-5.5", "Codex Pretty 5.5", id="catalog-id"),
-        pytest.param("databricks-gpt-5-5", "Codex Pretty 5.5", id="wire-model"),
+        pytest.param("gpt-5.5-2026-04-23", "Codex Pretty 5.5", id="wire-model"),
     ],
 )
 def test_codex_native_picker_uses_raw_model_metadata(
@@ -299,9 +299,9 @@ def test_codex_native_plan_mode_toggle_uses_codex_session_patch(
 _PRE_CATALOG_HOST_ID = "host_pre_catalog_probe"
 _HOST_PROBE_ROWS = [
     {
-        "id": "gpt-5.6-luna",
-        "model": "gpt-5.6-luna",
-        "displayName": "GPT-5.6-Luna",
+        "id": "gpt-5.4-mini",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "displayName": "GPT-5.4 Mini",
         "defaultReasoningEffort": "medium",
         "supportedReasoningEfforts": [
             {"reasoningEffort": "low", "description": "Low"},
@@ -317,7 +317,7 @@ def _patch_precatalog_codex_session_on_host(
     page: Page,
     session_id: str,
     *,
-    reported_model: str = "gpt-5.6-luna",
+    reported_model: str = "gpt-5.4-mini",
     runner_online: bool = True,
 ) -> None:
     """Shape ``session_id`` as a host-bound codex session with no catalog yet.
@@ -401,19 +401,19 @@ def test_offline_codex_model_label_matches_gateway_id_to_host_catalog(
     _patch_precatalog_codex_session_on_host(
         page,
         session_id,
-        reported_model="system.ai.gpt-5-6-luna",
+        reported_model="gpt-5.4-mini-2026-03-17",
         runner_online=False,
     )
     page.goto(f"{base_url}/c/{session_id}")
 
     gear = page.get_by_test_id("composer-config-gear")
-    expect(gear).to_contain_text("GPT-5.6-Luna", timeout=15_000)
+    expect(gear).to_contain_text("GPT-5.4 Mini", timeout=15_000)
     expect(page.get_by_role("status", name="Loading model")).to_have_count(0)
     gear.click()
-    expect(page.get_by_test_id("composer-agent-model-value")).to_have_text("GPT-5.6-Luna")
-    row = page.locator('[role="menuitemcheckbox"][data-model-id="gpt-5.6-luna"]')
+    expect(page.get_by_test_id("composer-agent-model-value")).to_have_text("GPT-5.4 Mini")
+    row = page.locator('[role="menuitemcheckbox"][data-model-id="gpt-5.4-mini"]')
     expect(row).to_have_attribute("aria-checked", "true")
-    expect(row).to_contain_text("GPT-5.6-Luna")
+    expect(row).to_contain_text("GPT-5.4 Mini")
 
 
 def test_codex_gear_offers_host_probe_rows_before_the_session_catalog(
@@ -450,9 +450,9 @@ def test_codex_gear_offers_host_probe_rows_before_the_session_catalog(
     expect(page.get_by_test_id("composer-agent-efforts")).to_be_visible(timeout=10_000)
 
     # The Model section lists the host probe row under its display name.
-    model_row = page.locator('[role="menuitemcheckbox"][data-model-id="gpt-5.6-luna"]')
+    model_row = page.locator('[role="menuitemcheckbox"][data-model-id="gpt-5.4-mini"]')
     expect(model_row).to_be_visible()
-    expect(model_row).to_contain_text("GPT-5.6-Luna")
+    expect(model_row).to_contain_text("GPT-5.4 Mini")
     # The Effort section offers exactly the host row's reasoning efforts.
     for level in ("low", "medium", "xhigh"):
         expect(

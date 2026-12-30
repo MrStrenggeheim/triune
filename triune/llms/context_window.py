@@ -48,8 +48,7 @@ def _catalog_context_window(model: str) -> int | None:
 
 
 # Fallback cache pricing as a multiple of the plain input rate, used when the
-# catalog publishes no explicit cache rate for a model (e.g. ``databricks-*``
-# entries today omit them). Both providers we serve publish the same ratios:
+# catalog publishes no explicit cache rate for a model.
 # a cache *read* (cache hit) bills at ~10% of input — OpenAI gpt-5 0.125/1.25,
 # gpt-5-mini 0.075/0.75, Anthropic sonnet 0.30/3.00 are all exactly 0.10 — and
 # an Anthropic cache *write* (5-minute cache creation) bills at 1.25× input
@@ -95,15 +94,6 @@ def find_model_context_window(model: str) -> int | None:
                 return int(limit)
     except Exception:
         pass
-    if model.startswith("databricks-"):
-        try:
-            info = litellm.get_model_info(f"databricks/{model}")
-            if info:
-                limit = info.get("max_input_tokens")
-                if isinstance(limit, (int, float, str)) and limit:
-                    return int(limit)
-        except Exception:
-            pass
     return None
 
 
@@ -119,12 +109,11 @@ def get_model_context_window(model: str) -> int:
        in the model id, currently Anthropic's ``[1m]`` beta marker.
     3. Shared MLflow catalog metadata. This is the authoritative dynamic
        source and reuses the onboarding/model-resolver cache.
-    4. ``litellm.get_model_info()`` — optional local metadata. Also
-       tried with the ``databricks/`` prefix for Databricks models.
+    4. ``litellm.get_model_info()`` — optional local metadata.
     5. ``_DEFAULT_CONTEXT_WINDOW`` (128 K) — conservative fallback.
 
     :param model: The model identifier, e.g. ``"openai/gpt-4o"`` or
-        ``"databricks-gpt-5-5"``.
+        ``"gpt-5.5"``.
     :returns: Context window size in tokens.
     """
     window = find_model_context_window(model)
@@ -183,8 +172,7 @@ class ModelPricing:
     Anthropic-style providers report ``input_tokens`` as the *non-cached*
     portion of the prompt and bill cache reads / cache writes at separate
     rates, so cost is the sum of the four priced parts. When the catalog
-    publishes no cache rates (e.g. OpenAI and ``databricks-*`` entries in
-    the MLflow catalog), ``cache_read_per_token`` / ``cache_write_per_token``
+    publishes no cache rates, ``cache_read_per_token`` / ``cache_write_per_token``
     are ``None`` and :func:`compute_llm_cost` derives them from
     ``input_per_token`` via the standard ratios (see
     ``_FALLBACK_CACHE_READ_INPUT_RATIO`` / ``_FALLBACK_CACHE_WRITE_INPUT_RATIO``).
@@ -215,7 +203,7 @@ def fetch_model_pricing(model: str) -> ModelPricing | None:
     same unambiguous family-prefix fallback for newly released variants.
 
     :param model: Model identifier, e.g. ``"anthropic/claude-sonnet-4-6"``
-        or ``"databricks-gpt-5-5"``.
+        or ``"gpt-5.5"``.
     :returns: A :class:`ModelPricing`, or ``None`` when pricing is
         unavailable (network error, model not in catalog, or catalog
         entry lacks input/output pricing data).
@@ -264,8 +252,7 @@ def compute_llm_cost(usage: dict[str, Any], pricing: ModelPricing) -> float:
     input rate.
 
     Prices cache-read and cache-write (cache-creation) input tokens at
-    their own rates when the catalog publishes them; when it doesn't (e.g.
-    ``databricks-*`` entries), it derives them from the input rate via the
+    their own rates when available. Otherwise, derive them from the input rate via the
     standard ratios — cache read ≈ 0.10× input, cache write ≈ 1.25× input
     (see ``_FALLBACK_CACHE_READ_INPUT_RATIO`` /
     ``_FALLBACK_CACHE_WRITE_INPUT_RATIO``). Providers that don't break out
@@ -285,12 +272,7 @@ def compute_llm_cost(usage: dict[str, Any], pricing: ModelPricing) -> float:
     output_tokens = usage.get("output_tokens") or 0
     cache_read = usage.get("cache_read_input_tokens") or 0
     cache_write = usage.get("cache_creation_input_tokens") or 0
-    # No published cache rate → derive one from the input rate using the
-    # industry-standard ratios (see _FALLBACK_CACHE_*_INPUT_RATIO). This keeps
-    # cache reads at ~10% of input on models whose catalog entry omits cache
-    # pricing (``databricks-*`` today) instead of billing them at full input
-    # rate, which over-charged cache-heavy sessions ~10×. Never drop the
-    # tokens — cache reads/writes still cost something.
+    # Estimate unpublished cache rates from the input rate.
     cache_read_rate = (
         pricing.cache_read_per_token
         if pricing.cache_read_per_token is not None

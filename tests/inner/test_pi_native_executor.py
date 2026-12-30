@@ -119,22 +119,25 @@ async def test_enqueue_session_message_queues_steering(tmp_path: Path, monkeypat
     assert seen == ["steer"]
 
 
-async def test_turn_refreshes_baked_bearer(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("affinity", ["0", "1"])
+async def test_turn_refreshes_baked_bearer(tmp_path: Path, monkeypatch, affinity: str) -> None:
     """Each turn re-mints the bearer into the config the extension re-reads.
 
-    The token baked into ``config.json`` at launch dies with the ~1h
-    Databricks OAuth lifetime; without a per-turn refresh the resident
-    extension's policy/MCP POSTs fail closed once the session outlives it.
+    A long session can outlive the token written at launch.
     Both turn paths (``run_turn`` and live steering) must refresh, and both
     must mint off the event loop: minting is synchronous and can run CLI auth.
     """
     import triune.runner._entry as entry
+    from triune.runner.identity import RUNNER_SLICE_KEY_ENV_VAR
 
+    monkeypatch.setenv("TRIUNE_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", affinity)
+    monkeypatch.setenv(RUNNER_SLICE_KEY_ENV_VAR, "synthetic-host")
     mint_threads: list[int] = []
 
     def _mint() -> str:
         mint_threads.append(threading.get_ident())
-        return "tok"
+        return f"token-{len(mint_threads)}"
 
     monkeypatch.setattr(entry, "_make_auth_token_factory", lambda *a, **k: _mint)
     monkeypatch.setattr(pne, "enqueue_user_message", lambda *a: "msg")
@@ -148,9 +151,44 @@ async def test_turn_refreshes_baked_bearer(tmp_path: Path, monkeypatch) -> None:
 
     [_ async for _ in ex.run_turn([{"role": "user", "content": "hi"}], [], "")]
     assert await ex.enqueue_session_message("main", "steer") is True
-    assert refreshed == [{"Authorization": "Bearer tok"}, {"Authorization": "Bearer tok"}]
+    route = {"X-Triune-Slice-Key": "synthetic-host"} if affinity == "1" else {}
+    assert refreshed == [{"Authorization": f"Bearer token-{i}", **route} for i in (1, 2)]
     assert len(mint_threads) == 2
     assert threading.get_ident() not in mint_threads
+
+
+def test_bridge_refresh_uses_the_stored_account_at_the_configured_base_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    import triune.cli_auth as auth
+    import triune.runner._entry as entry
+
+    server = "https://triune.example.test/tools/assistant"
+    refreshed: list[str] = []
+    written: list[dict[str, str]] = []
+
+    def load(server_url: str, *, min_remaining_seconds: float = 0.0) -> str | None:
+        assert server_url == server
+        assert min_remaining_seconds == auth.REFRESH_MIN_REMAINING_SECONDS
+        return "renewed" if refreshed else None
+
+    def refresh(server_url: str) -> str:
+        refreshed.append(server_url)
+        return "renewed"
+
+    monkeypatch.setattr(entry, "_runner_auth_factory", None)
+    monkeypatch.setattr(auth, "load_token", load)
+    monkeypatch.setattr(auth, "refresh_stored_token", refresh)
+    monkeypatch.setattr(
+        pne, "refresh_config_auth_headers", lambda _path, headers: written.append(headers)
+    )
+    env = {"RUNNER_SERVER_URL": server + "/", "TRIUNE_DISABLE_TELEMETRY": "1"}
+    with patch.dict(os.environ, env, clear=True):
+        pne.PiNativeExecutor(bridge_dir=tmp_path)._refresh_auth_headers()
+    assert refreshed == [server]
+    assert written == [{"Authorization": "Bearer renewed"}]
 
 
 async def test_slow_mint_keeps_overlapping_messages_in_arrival_order(
@@ -222,12 +260,12 @@ async def test_run_turn_queues_routed_model_before_message(tmp_path: Path) -> No
     from triune.inner.executor import ExecutorConfig
 
     ex = pne.PiNativeExecutor(bridge_dir=tmp_path)
-    config = ExecutorConfig(model="triune/databricks-claude-haiku-4-5")
+    config = ExecutorConfig(model="triune/claude-haiku-4-5")
     [_ async for _ in ex.run_turn([{"role": "user", "content": "hi"}], [], "", config=config)]
 
     queued = [json.loads(p.read_text()) for p in sorted((tmp_path / "inbox").glob("*.json"))]
     assert [(q["type"], q.get("model") or q.get("content")) for q in queued] == [
-        ("model_change", "triune/databricks-claude-haiku-4-5"),
+        ("model_change", "triune/claude-haiku-4-5"),
         ("user_message", "hi"),
     ]
 

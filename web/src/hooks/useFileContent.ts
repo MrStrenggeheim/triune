@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { withBasePath } from "@/lib/basePath";
 import { previewContent, PreviewUnavailable, type PdfSource } from "@/lib/previewBytes";
-import { isDatabricksWorkspace } from "@/lib/host";
+import { getTriuneHostConfig, isHostRoutingEnabled } from "@/lib/host";
 import { authenticatedFetch } from "@/lib/identity";
 import { isAndroidShell, isIOSShell } from "@/lib/nativeBridge";
 import { isTempConvId } from "@/lib/tempConversationId";
@@ -169,7 +169,12 @@ export async function downloadWorkspaceFile(
 ): Promise<void> {
   const url = workspaceFileUrl(conversationId, path, { download: "true" }, workspace);
   const filename = path.split("/").pop() ?? path;
-  if (!isDatabricksWorkspace() && !isIOSShell() && !isAndroidShell()) {
+  if (
+    !getTriuneHostConfig().fetcher &&
+    !isHostRoutingEnabled() &&
+    !isIOSShell() &&
+    !isAndroidShell()
+  ) {
     // A direct anchor navigation, so it must carry the deployment subpath the
     // fetch paths get for free via hostFetch/authenticatedFetch. Without it a
     // stripping proxy (`/proxy/<port>/`) sends it to the origin root and misses

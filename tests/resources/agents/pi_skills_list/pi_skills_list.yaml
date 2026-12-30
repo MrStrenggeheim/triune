@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Pi skills e2e fixture — `skills: [<one-name>]`.
 #
 # Same bundle layout as the other pi_skills_* fixtures (two
@@ -17,4 +18,4 @@ skills:
   - pi-e2e-xyz-greet-c4a8d5
 executor:
   harness: pi
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6

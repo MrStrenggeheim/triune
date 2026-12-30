@@ -12,13 +12,7 @@ interface ImportMetaEnv {
   readonly VITE_OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   /** Service name reported for browser spans. Defaults to `triune-web`. */
   readonly VITE_OTEL_SERVICE_NAME?: string;
-  /**
-   * `"true"` when the dev proxy targets a Databricks workspace-hosted server
-   * (behind the multi-replica sharding layer), set by `vite.config.ts` from
-   * `TRIUNE_URL`. Signals the standalone dev bundle to emit the host_id slice
-   * key on host-scoped traffic; see `isDatabricksWorkspace` in `host.ts`.
-   */
-  readonly VITE_DATABRICKS_WORKSPACE?: string;
+  readonly TRIUNE_HOST_SLICE_KEY_ENABLED?: string;
 }
 
 interface ImportMeta {

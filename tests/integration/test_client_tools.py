@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Client-side tool result threading across turns.
 
 Turn 1 forces a tunneled client-tool call, posts a marker payload as
@@ -160,7 +161,6 @@ def _turn_with_tool(
 def test_client_tool_result_recalled_across_turns(
     live_server: str,
     journey_session: JourneySession,
-    mock_llm_server_url: str | None,
 ) -> None:
     marker = f"widget-color-{uuid.uuid4().hex[:8]}"
     call_id = f"call_{uuid.uuid4().hex[:8]}"
@@ -171,7 +171,7 @@ def test_client_tool_result_recalled_across_turns(
     # result, the second response includes the marker; the third
     # response (turn 2) recalls from transcript.
     configure_mock_llm(
-        mock_llm_server_url,
+        journey_session.mock_url,
         [
             {
                 "tool_calls": [

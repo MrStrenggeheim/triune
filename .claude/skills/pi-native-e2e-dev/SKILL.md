@@ -67,9 +67,7 @@ Two ways a turn reaches Pi — test both:
    .venv/bin/python -c "from triune.pi_native_credentials import resolve_pi_native_provider as r; p=r(); print('provider:', getattr(p,'provider_id',None), '| api:', getattr(p,'api',None), '| model:', getattr(p,'model',None))"
    ```
    `None` → no triune provider configured; Pi falls back to its own `/login`
-   (run `triune setup`, or log into `pi` directly). A Databricks default
-   resolves to the AI-Gateway `anthropic-messages` surface with a refreshed
-   bearer token.
+   (run `triune setup`, or log into `pi` directly).
 6. **Network egress to the model backend.** A turn that hangs/fails to connect on
    a locked-down host is usually egress, not a harness bug.
 
@@ -184,7 +182,7 @@ that wires Pi's provider/model. Key env vars: `HARNESS_PI_NATIVE_BRIDGE_DIR`,
 1. **It's a TUI, not `triune run`.** Use `triune pi`. There is no
    `triune run <bundle>` path for pi-native; the executor only enqueues into the
    bridge — Pi must be alive (attached) for a turn to be processed.
-2. **`config.yaml`'s `server:` defaults to a remote server.** Always pass
+2. **`server:` can point to a remote server.** Always pass
    `--server "$SERVER"` (or `--server ""` to auto-spawn local). If a *local*
    server rejects `pi-native`, it's running stale code — restart it from your
    checkout (allowlist: `triune/spec/_triune_compat.py`).

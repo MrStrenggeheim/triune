@@ -1114,7 +1114,6 @@ async def test_peer_message_readdresses_across_replicas(
 
     from tests.server.integration.test_sessions_permissions import _register_online_host
     from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
-    from triune.runner._entry import _RunnerDatabricksAuth
     from triune.server.routes import sessions
     from triune.server.routes._sessions.helpers import _get_runner_client_impl
 
@@ -1162,6 +1161,7 @@ async def test_peer_message_readdresses_across_replicas(
     ]
 
     async def ingress(request):
+        assert request.headers["Authorization"] == "Bearer test-bearer"
         key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         on_target = key is None if legacy_host else key == host_id
         response = await transports[int(on_target)].handle_async_request(request)
@@ -1172,7 +1172,7 @@ async def test_peer_message_readdresses_across_replicas(
     async with open_server_client(
         "http://sharded",
         headers=source_headers,
-        auth=_RunnerDatabricksAuth(lambda: "test-bearer", "http://sharded"),
+        bearer_token="test-bearer",
         transport=httpx.MockTransport(ingress),
     ) as client:
         result = await _send(client, source, target)
@@ -1198,7 +1198,6 @@ async def test_managed_create_is_addressed_before_provisioning(
     import httpx
 
     from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
-    from triune.runner._entry import _RunnerDatabricksAuth
     from triune.server.routes.sessions import routes_core
 
     stack = two_replica_stack
@@ -1223,6 +1222,7 @@ async def test_managed_create_is_addressed_before_provisioning(
     reserved = []
 
     async def ingress(request):
+        assert request.headers["Authorization"] == "Bearer test-bearer"
         key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         if request.method == "POST":
             body = json.loads(request.content)
@@ -1235,7 +1235,7 @@ async def test_managed_create_is_addressed_before_provisioning(
     async with open_server_client(
         "http://sharded",
         headers=headers,
-        auth=_RunnerDatabricksAuth(lambda: "test-bearer", "http://sharded"),
+        bearer_token="test-bearer",
         transport=httpx.MockTransport(ingress),
     ) as client:
         result = json.loads(
@@ -1277,7 +1277,6 @@ async def test_same_host_creation_across_replicas(
     from tests.server.integration.test_sessions_permissions import _register_online_host
     from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
     from triune.host.frames import HostLaunchRunnerFrame, HostStatFrame, decode_host_frame
-    from triune.runner._entry import _RunnerDatabricksAuth
     from triune.server.routes import _host_launch
 
     stack = two_replica_stack
@@ -1328,6 +1327,7 @@ async def test_same_host_creation_across_replicas(
     posts = []
 
     async def ingress(request):
+        assert request.headers["Authorization"] == "Bearer test-bearer"
         key = request.headers.get(TRIUNE_SLICE_KEY_HEADER)
         on_target = key is None if routing in {"keyless", "wrong_replica"} else key == host_id
         response = await transports[int(on_target)].handle_async_request(request)
@@ -1339,7 +1339,7 @@ async def test_same_host_creation_across_replicas(
     async with open_server_client(
         "http://sharded",
         headers=headers,
-        auth=_RunnerDatabricksAuth(lambda: "test-bearer", "http://sharded"),
+        bearer_token="test-bearer",
         transport=httpx.MockTransport(ingress),
     ) as client:
         result = json.loads(

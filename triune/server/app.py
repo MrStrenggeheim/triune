@@ -579,7 +579,7 @@ def _session_id_from_request(request: Request) -> str | None:
     """Best-effort session id parsed from a ``/v1/sessions/<id>/…`` request path.
 
     Threaded into exception-handler logs so a 500 on a session route carries its
-    conversation id in the debug-logs table. Parsed from the path here (rather
+    conversation id in the debug log. Parsed from the path here (rather
     than the matched route param) because a handler may raise before the id is
     otherwise in scope; the ambient request-scoped session ContextVar bound by
     the middleware (:func:`triune.debug_logging.set_current_session_id`) covers
@@ -745,10 +745,10 @@ def _emit_audit_event(
     session_id: str | None,
     **attributes: str,
 ) -> None:
-    """Emit one server audit row (table-only, gated on the debug sink).
+    """Emit one server audit event to an explicitly attached debug sink.
 
-    A no-op when the debug-log sink is off, so it costs nothing for OSS / users
-    who never enabled it. ``event_name`` is the operation (handler name) and
+    Without a sink the function returns immediately.
+    ``event_name`` is the operation (handler name) and
     ``phase`` / ``route`` / ``status`` / ``duration_ms`` ride as attributes so a
     reader groups by operation and filters by phase.
     """
@@ -1395,8 +1395,6 @@ def create_app(
     sandbox_config: ManagedSandboxDeployment | None = None,
     github_config: Any | None = None,  # GitHubAppConfig — GitHub App integration
     github_store: Any | None = None,  # GithubConnectionStore — GitHub App integration
-    databricks_config: Any | None = None,  # DatabricksConfig — Databricks Connect
-    databricks_store: Any | None = None,  # DatabricksConnectionStore — Databricks Connect
     mcp_registry: Any | None = None,
     mcp_gateway_backend: McpGatewayBackend | None = None,
     sharing_mode: SharingMode | Callable[[], SharingMode] | None = None,
@@ -2173,21 +2171,12 @@ def create_app(
     # a full-page redirect (not covered by BasePathMiddleware's inbound-only
     # strip) can prefix it themselves. "" for a root deployment.
     app.state.base_path = resolved_base_path
-    # GitHub App integration: enabled only when both the config and the
-    # connection store are wired. The client is stateless (holds config),
-    # built once and reused for the connect flow.
-    # Per-user connection providers (GitHub, ...). One registry entry per
-    # provider (connections_registry) drives uniform wiring: each gets
-    # ``app.state.<name>_{config,store,client}``, populated only when both its
-    # config and its store are present, else None. The info endpoint's
-    # enabled_connections list and the router mounting below both read these.
+    # Use one provider registry for state, owner binding, routes and capabilities.
     from triune.server.connections_registry import connection_providers
 
-    _connection_inputs = {
-        "github": (github_config, github_store),
-        "databricks": (databricks_config, databricks_store),
-    }
-    for _provider in connection_providers():
+    _connection_inputs = {"github": (github_config, github_store)}
+    _providers = connection_providers()
+    for _provider in _providers:
         _cfg, _store = _connection_inputs.get(_provider.name, (None, None))
         _on = _cfg is not None and _store is not None
         setattr(app.state, f"{_provider.name}_config", _cfg if _on else None)
@@ -2198,8 +2187,7 @@ def create_app(
             _provider.client_factory(_cfg) if _on else None,
         )
     # Managed-sandbox owner identity: a launcher that acts as the host's owner
-    # (e.g. the `databricks` provider) resolves that user's
-    # connected credential through these, keyed by connection provider.
+    # resolves the owner's credential by connection provider.
     if sandbox_config is not None:
         from dataclasses import replace as _dc_replace
 
@@ -2211,7 +2199,7 @@ def create_app(
                 store=getattr(app.state, f"{_provider.name}_store"),
                 client=getattr(app.state, f"{_provider.name}_client"),
             )
-            for _provider in connection_providers()
+            for _provider in _providers
             if _provider.owner_identity_resolver is not None
             and getattr(app.state, f"{_provider.name}_store", None) is not None
         }
@@ -2264,8 +2252,7 @@ def create_app(
     # written from Settings → Sharing) takes precedence when present — read per
     # request so a change applies without a restart. Editable here.
     #
-    # A static value or a callable (managed/embedded deploys, e.g. a Databricks
-    # SAFE flag) is authoritative and NOT editable via the admin endpoint.
+    # An injected value or callable is authoritative and cannot be edited here.
     if sharing_mode is None:
         from triune.server.sharing_settings import read_sharing_mode_override
 
@@ -2455,9 +2442,7 @@ def create_app(
         # Bind the request's authenticated user so debug-log records emitted
         # while handling it are attributed. Request-scoped: each request runs in
         # its own task/context, so concurrent users never see each other's id.
-        # Best-effort — attribution must never fail a request. The raw identity
-        # (incl. the "local" single-user sentinel) is kept; it is a meaningful
-        # queryable value in the debug table.
+        # Preserve the "local" single-user sentinel for attribution.
         try:
             set_current_user_id(
                 auth_provider.get_user_id(request) if auth_provider is not None else None
@@ -2629,8 +2614,7 @@ def create_app(
         :param exc: The application error.
         :returns: A JSON response with the error code and message.
         """
-        # Stamp attribution onto the per-request audit-envelope row (table-only,
-        # one per request) for EVERY code, so the 4xx we deliberately don't log
+        # Stamp attribution on each request's audit event so the 4xx we don't log
         # to the ERROR stream are still queryable by owner/impact/phase. The
         # dedicated ERROR/WARN logs below stay reserved for the 5xx and the
         # offline-runner state, keeping the ERROR stream low-noise (see #6242).
@@ -3024,7 +3008,7 @@ def create_app(
         over the hosts table (:meth:`HostStore.online_host_ids`) —
         rather than the per-session ``get_conversation`` + per-host
         ``is_online`` fan-out the sidebar poll used to drive. That
-        fan-out was ``O(n)`` synchronous Lakebase round-trips per
+        fan-out was ``O(n)`` synchronous database round-trips per
         ``/health`` call (~3 per offline session); for the sidebar's
         20-session batch it serialized ~60 queries on the request,
         and because ``/health`` ran them on the event loop it blocked
@@ -3378,10 +3362,10 @@ def create_app(
         # one panel per provider. A provider appears only when both its config
         # and its connection store are present.
         enabled_connections = [
-            provider
-            for provider in ("github", "databricks")
-            if getattr(app.state, f"{provider}_config", None) is not None
-            and getattr(app.state, f"{provider}_store", None) is not None
+            provider.name
+            for provider in _providers
+            if getattr(app.state, f"{provider.name}_config", None) is not None
+            and getattr(app.state, f"{provider.name}_store", None) is not None
         ]
         if mcp_registry is not None:
             enabled_connections.append("mcp")
@@ -3401,11 +3385,7 @@ def create_app(
         # — a configured RoutingClient (a server llm: block, routing.provider=
         # external, or an explicit routing_backends pair) or a managed
         # deployment's policy_llm_connection_factory.
-        # smart_routing_sources names WHICH router can answer: "external" is the
-        # workspace AI-Gateway task_v1 client, "oss" the built-in judge. A
-        # harness whose inference is not gateway-backed can only be served by
-        # the built-in one, so the SPA and the CLI read this to pick a source
-        # instead of hiding the surface.
+        # smart_routing_sources advertises the external router and built-in judge separately.
         # Both come from one helper, so the flag can never claim routing is off
         # for a deployment whose sources say a router would answer.
         try:
@@ -4895,7 +4875,7 @@ def create_app(
     # callback / status / disconnect. One registry entry per provider; each is
     # mounted only when configured (config + store present), so an unconfigured
     # provider's surface stays absent exactly like a build without the feature.
-    for _provider in connection_providers():
+    for _provider in _providers:
         _cfg = getattr(app.state, f"{_provider.name}_config", None)
         _store = getattr(app.state, f"{_provider.name}_store", None)
         if _cfg is None or _store is None:

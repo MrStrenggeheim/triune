@@ -1,179 +1,161 @@
 # Modified for Triune.
-"""Resolve the runtime environment used by harness bench processes."""
+"""Explicit, family-specific provider settings for live bench processes."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from tests.harness_bench.profile import BenchProfile
+from triune.onboarding.gemini_gateway import GEMINI_BASE_URL_ENV
+from triune.onboarding.provider_config import (
+    ANTHROPIC_FAMILY,
+    OPENAI_FAMILY,
+    load_providers,
+    provider_family_for_harness,
+    valid_setup_endpoint,
+)
+
+# The local server, runner and native host share these process settings.
+# Provider routes, credentials and CLI login locations are selected separately.
+_PROCESS_SETTINGS = (
+    "PATH",
+    "HOME",
+    "USER",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "WINDIR",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "COMSPEC",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "TRIUNE_DATA_DIR",
+    "TRIUNE_HARNESS_TMP_PARENT",
+    "TRIUNE_DISABLE_KEYRING",
+    "TRIUNE_DISABLE_CATALOG_LOOKUP",
+    "TRIUNE_SKIP_WEB_UI",
+    "TRIUNE_AUTH_ENABLED",
+    "TRIUNE_AUTH_PROVIDER",
+    "TRIUNE_AUTH_HEADER",
+    "TRIUNE_AUTH_HEADER_STRIP_PREFIX",
+    "TRIUNE_OIDC_ISSUER",
+    "TRIUNE_LOCAL_SINGLE_USER",
+)
+
+_NATIVE_SETTINGS = {
+    "antigravity-native": (
+        "GEMINI_API_KEY",
+        GEMINI_BASE_URL_ENV,
+        "TRIUNE_GEMINI_API_KEY",
+        f"TRIUNE_{GEMINI_BASE_URL_ENV}",
+    ),
+    "cursor-native": ("CURSOR_API_KEY",),
+    "kimi-native": ("KIMI_CODE_HOME",),
+    "pi-native": ("PI_CODING_AGENT_DIR",),
+    "qwen-native": ("OPENAI_MODEL",),
+}
+
+
+def _family(profile: BenchProfile) -> str:
+    if profile.harness in ("pi", "pi-native"):
+        # Match the runtime's mixed-provider choice for an explicit Pi model.
+        return ANTHROPIC_FAMILY if "claude" in profile.model.lower() else OPENAI_FAMILY
+    return provider_family_for_harness(profile.harness) or OPENAI_FAMILY
+
+
+def bench_creds_skip_reason(profile: BenchProfile, *, require_gateway: bool = True) -> str | None:
+    """Check only the endpoint and key for this harness's API family."""
+    if not require_gateway:
+        return None
+    prefix = _family(profile).upper()
+    required = (f"{prefix}_BASE_URL", f"{prefix}_API_KEY")
+    if any(not os.environ.get(name, "").strip() for name in required):
+        return f"{profile.harness} needs both {required[0]} and {required[1]}"
+    if not valid_setup_endpoint(os.environ[required[0]]):
+        return f"{profile.harness} needs a valid API root in {required[0]}"
+    return None
 
 
 @dataclass(frozen=True)
 class BenchRuntimeEnv:
-    """The environment a bench server/runner/host-daemon is spawned with.
+    """Keep actual credentials in the child environment, outside the agent bundle."""
 
-    :param base_env: The full env dict (``os.environ`` plus any derived
-        ``OPENAI_*`` / ``DATABRICKS_CONFIG_PROFILE``).
-    :param db_profile: The resolved Databricks profile name (for
-        ``spec.executor.profile`` / skip-gating), or ``None`` when auth came
-        from the ambient env or the SDK default.
-    """
+    base_env: dict[str, str] = field(repr=False)
+    provider_config: dict[str, object]
 
-    base_env: dict[str, str]
-    db_profile: str | None
+    def write_provider_config(self, root: Path) -> Path:
+        """Isolate the server and runner from user defaults using environment references."""
+        home = root / "triune-config"
+        home.mkdir(mode=0o700, exist_ok=True)
+        (home / "config.yaml").write_text(yaml.safe_dump(self.provider_config), encoding="utf-8")
+        return home
 
+    def sdk_env(self, profile: BenchProfile) -> dict[str, str]:
+        """Use the production provider adapter for each supported SDK transport."""
+        from triune.runtime.workflow import AgentHarnessType, configure_agent_harness_with_provider
 
-def _profile_from_config() -> str | None:
-    """Return the Databricks profile ``triune run`` would use, or ``None``.
-
-    Mirrors ``triune run``'s profile sources, in the same precedence:
-
-    1. the user-level ``auth:`` block (``triune setup`` writes this);
-    2. a top-level ``profile:`` key;
-    3. the default ``providers:`` entry of ``kind: databricks`` — the common
-       case for a machine configured through the provider wizard rather than
-       ``auth:`` (e.g. ``providers.databricks {default: true, profile: DEFAULT}``).
-       ``triune run`` resolves creds from this entry's ``profile`` (see
-       ``runtime/workflow.py`` ``DATABRICKS_KIND`` branch), so the bench must too
-       or a no-flag run would go offline where ``triune run`` goes live.
-
-    All imports are lazy so importing this module never drags in ``triune.cli``
-    at load time.
-    """
-    from triune.config import load_effective_config, load_global_config
-
-    try:
-        global_config = load_global_config()
-    except Exception:
-        global_config = {}
-    raw_auth = global_config.get("auth")
-    if isinstance(raw_auth, dict) and raw_auth.get("type") == "databricks":
-        profile = raw_auth.get("profile")
-        if profile:
-            return str(profile)
-
-    try:
-        config = load_effective_config()
-    except Exception:
-        return None
-
-    cfg_profile = config.get("profile")
-    if cfg_profile:
-        return str(cfg_profile)
-
-    # Reuse the runtime resolver so bench and normal launches select identically.
-    try:
-        from triune.onboarding.provider_config import (
-            DATABRICKS_KIND,
-            default_provider_for_harness,
-        )
-
-        # claude-sdk is a representative gateway harness; the databricks
-        # provider is auth-only (serves every family), so the harness choice
-        # only decides which family's default is consulted, not the profile.
-        provider = default_provider_for_harness(config, "claude-sdk")
-    except Exception:
-        provider = None
-    if provider is not None and provider.kind == DATABRICKS_KIND and provider.profile:
-        return str(provider.profile)
-    return None
+        env = {f"{profile.env_prefix}MODEL": profile.model}
+        harnesses: dict[str, AgentHarnessType] = {
+            "openai-agents": "openai-agents-sdk",
+            "claude-sdk": "claude-sdk",
+            "codex": "codex",
+            "pi": "pi",
+            "qwen": "qwen",
+        }
+        if harness_type := harnesses.get(profile.harness):
+            # The SDK adapter expands references in this process, unlike the server.
+            prefix = _family(profile).upper()
+            for name in (f"{prefix}_BASE_URL", f"{prefix}_API_KEY"):
+                if name not in self.base_env or os.environ.get(name) != self.base_env[name]:
+                    raise OSError(f"{name} missing or changed since benchmark setup")
+            provider = load_providers(self.provider_config)["bench"]
+            configure_agent_harness_with_provider(env, provider, harness_type=harness_type)
+        return env
 
 
-def resolve_bench_env(
-    explicit_profile: str | None, *, require_gateway: bool = True
-) -> BenchRuntimeEnv:
-    """Build the bench runtime env, mirroring ``triune run``'s credential layering.
-
-    Precedence:
-
-    1. **Ambient wins.** If both ``OPENAI_BASE_URL`` and ``OPENAI_API_KEY`` are
-       already in the environment, use them and skip credential resolution
-       entirely — the same short-circuit ``triune run`` has
-       (``inner/databricks_executor.py``). This also lets a run with an
-       exported gateway token work with no profile configured.
-    2. **Profile.** ``explicit_profile`` (the ``--profile`` flag) wins; else the
-       config-derived profile (``auth:``/``profile`` in
-       ``~/.triune/config.yaml``). May be ``None`` (the resolver then uses the
-       SDK / ``[DEFAULT]`` path, as ``triune run`` does).
-    3. **Compose** ``OPENAI_*`` from
-       :func:`resolve_databricks_workspace` — OAuth-profile aware, fails loud on
-       a typo'd named profile — filling in only the vars not already ambient.
-
-    :param explicit_profile: The ``--profile`` value, or ``None`` to derive.
-    :param require_gateway: When ``False`` — an ``own_auth`` native harness that
-        authenticates its own model (agy, cursor, …) — unresolvable creds are
-        tolerated: the server boots with no ``OPENAI_*`` rather than raising,
-        since a native-tui turn never routes through the gateway. Ambient
-        ``OPENAI_*`` or a resolvable profile is still used when present.
-    :returns: A :class:`BenchRuntimeEnv`.
-    :raises OSError: When ``require_gateway`` and credentials cannot be resolved
-        and no ambient ``OPENAI_*`` covers auth (surfaced by the caller as a
-        clean skip).
-    """
-    base = dict(os.environ)
-    have_ambient = bool(base.get("OPENAI_BASE_URL")) and bool(base.get("OPENAI_API_KEY"))
-    profile = explicit_profile or _profile_from_config()
-
-    if have_ambient:
-        # Ambient OPENAI_* already routes the gateway; don't mint. Still stamp
-        # the profile so the runner's DATABRICKS_CONFIG_PROFILE matches.
-        if profile:
-            base["DATABRICKS_CONFIG_PROFILE"] = profile
-        return BenchRuntimeEnv(base_env=base, db_profile=profile)
-
-    from triune.runtime.credentials.databricks import resolve_databricks_workspace
-
-    try:
-        creds = resolve_databricks_workspace(profile)
-    except OSError:
-        if require_gateway:
-            raise
-        # own_auth native: the vendor logs its own model in, so the server
-        # needs no gateway. Boot without OPENAI_* rather than skip the harness.
-        if profile:
-            base["DATABRICKS_CONFIG_PROFILE"] = profile
-        return BenchRuntimeEnv(base_env=base, db_profile=profile)
-    base["OPENAI_BASE_URL"] = f"{creds.host}/serving-endpoints"
-    base["OPENAI_API_KEY"] = creds.token
-    if profile:
-        base["DATABRICKS_CONFIG_PROFILE"] = profile
-    return BenchRuntimeEnv(base_env=base, db_profile=profile)
-
-
-def bench_creds_skip_reason(
-    explicit_profile: str | None, *, require_gateway: bool = True
-) -> str | None:
-    """Cheap gate: why the bench cannot get gateway creds, or ``None`` if it can.
-
-    Mirrors :func:`resolve_bench_env`'s precedence without minting a token, so a
-    driver's ``unavailable()`` can skip a live run cleanly (no creds) rather than
-    fail mid-provision. A ``--profile`` is no longer required: an ambient
-    ``OPENAI_*`` or a configured ``~/.triune`` profile is enough, matching
-    ``triune run``.
-
-    :param explicit_profile: The ``--profile`` value, or ``None`` to derive.
-    :param require_gateway: When ``False`` — an ``own_auth`` native harness that
-        authenticates its own model — the gateway is optional, so a missing
-        credential is never a skip: the harness's own turns don't route through
-        it. Mirrors :func:`resolve_bench_env`'s ``require_gateway``.
-    :returns: A skip reason, or ``None`` when creds are resolvable (or not
-        required).
-    """
+def resolve_bench_env(*profiles: BenchProfile, require_gateway: bool = True) -> BenchRuntimeEnv:
+    """Validate selected routes and prepare config without persisting keys or URLs."""
+    provider: dict[str, object] = {"kind": "key", "default": True}
+    settings = set(_PROCESS_SETTINGS)
     if not require_gateway:
-        return None
-    if os.environ.get("OPENAI_BASE_URL") and os.environ.get("OPENAI_API_KEY"):
-        return None
-    profile = explicit_profile or _profile_from_config()
-    if not profile:
-        return (
-            "no gateway creds: pass --profile, configure a profile in "
-            "~/.triune/config.yaml (like `triune run`), or export OPENAI_API_KEY + "
-            "OPENAI_BASE_URL"
-        )
-    from tests.e2e.helpers import lookup_databricks_host
-
-    if lookup_databricks_host(profile) is None:
-        return f"databricks profile {profile!r} missing/hostless in ~/.databrickscfg"
-    return None
-
-
-__all__ = ["BenchRuntimeEnv", "bench_creds_skip_reason", "resolve_bench_env"]
+        settings.add("TRIUNE_CONFIG_HOME")
+    for profile in profiles:
+        if not require_gateway:
+            settings.update(_NATIVE_SETTINGS.get(profile.harness, ()))
+            if profile.harness not in ("pi-native", "qwen-native"):
+                continue
+        reason = bench_creds_skip_reason(profile)
+        if reason:
+            if require_gateway:
+                raise OSError(reason)
+            continue
+        family = _family(profile)
+        prefix = family.upper()
+        settings.update((f"{prefix}_BASE_URL", f"{prefix}_API_KEY"))
+        if require_gateway:
+            provider[family] = {
+                "base_url": f"${prefix}_BASE_URL",
+                "api_key_ref": f"env:{prefix}_API_KEY",
+            }
+    config: dict[str, object] = {"providers": {"bench": provider}} if require_gateway else {}
+    base_env = {name: os.environ[name] for name in settings if name in os.environ}
+    base_env["TRIUNE_DISABLE_TELEMETRY"] = "1"
+    return BenchRuntimeEnv(base_env=base_env, provider_config=config)

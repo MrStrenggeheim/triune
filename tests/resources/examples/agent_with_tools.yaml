@@ -2,13 +2,13 @@
 # Agent with tools — demonstrates tool calling with a real LLM.
 #
 # Usage:
-#   export DATABRICKS_CONFIG_PROFILE=<your-profile>
+#   Configure the model provider with triune setup.
 #
-#   python -m triune examples/agent_with_tools.yaml \
+#   triune run tests/resources/examples/agent_with_tools.yaml \
 #       --prompt "What is the current time in Tokyo?"
 #
 #   # Example blocked tool call
-#   python -m triune examples/agent_with_tools.yaml \
+#   triune run tests/resources/examples/agent_with_tools.yaml \
 #       --prompt "Use the sleep tool to sleep for 8 seconds."
 
 name: assistant_with_tools
@@ -23,7 +23,8 @@ prompt: |
   asks you to start background work.
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  harness: claude-sdk
+  model: claude-sonnet-4-6
 
 tools:
   get_current_time:

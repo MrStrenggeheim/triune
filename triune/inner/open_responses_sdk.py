@@ -8,8 +8,6 @@ existing Session-managed tool loop intact.
 Environment:
     OPENAI_API_KEY           – direct OpenAI / OpenAI-compatible API key
     OPENAI_BASE_URL          – optional override for OpenAI-compatible endpoints
-    DATABRICKS_CONFIG_PROFILE – optional Databricks profile selector
-    ~/.databrickscfg         – host + token profile used for Databricks FMAPI passthrough
 """
 
 from __future__ import annotations
@@ -29,6 +27,7 @@ from triune.harnesses.replay_budget import budget_history
 from triune.inner.resume import HistoryPrefix, active_turn_start, recorded_call_id
 from triune.llms.adapters._content import redact_inline_data_uris
 from triune.llms.context_window import get_model_context_window
+from triune.llms.routing import validate_model_route
 from triune.models import model_catalog
 from triune.spec.types import RetryPolicy
 from triune.util.json_types import JsonValue
@@ -73,7 +72,7 @@ def _redact_inline_base64(value: Any) -> Any:  # type: ignore[explicit-any]
 
 
 # Placeholder for the OpenAI SDK's ``api_key`` kwarg on OpenAI-compatible
-# endpoints (e.g. Databricks model serving) that authenticate through a
+# endpoints that authenticate through a
 # separate mechanism and ignore the key.
 _OPENAI_KEY_PLACEHOLDER = "unused"
 
@@ -83,38 +82,14 @@ _SESSION_ONLY_EXECUTOR_EXTRA_KEYS = {
 }
 
 
-def _databricks_openai_base_url(host: str) -> str:
-    # The OpenAI SDK appends /responses to the base_url automatically.
-    # Databricks exposes native OpenAI-compatible Responses at
-    # /ai-gateway/openai/v1; /serving-endpoints/responses does not exist.
-    host = host.rstrip("/")
-    return host + "/ai-gateway/openai/v1"
-
-
-def _is_legacy_databricks_serving_base_url(client: OpenAI) -> bool:
-    # Imported lazily so the ``openai`` dependency stays optional for
-    # importers that never actually construct an OpenAI client. The
-    # runtime isinstance guard also lets tests pass duck-typed fakes.
-    from openai import OpenAI as _OpenAI
-
-    if not isinstance(client, _OpenAI):
-        return False
-    return "/serving-endpoints" in str(client.base_url)
-
-
 def _get_openai_client(
-    profile: str | None = None,
+    *,
     retry_policy: RetryPolicy | None = None,
 ) -> OpenAI:
     """Construct an OpenAI client for the Responses API.
 
-    Supports three configuration modes (in priority order):
-      1. Direct OpenAI-compatible: OPENAI_BASE_URL + OPENAI_API_KEY
-      2. Direct OpenAI default endpoint: OPENAI_API_KEY
-      3. Databricks config file: ~/.databrickscfg
+    Local endpoints may omit a key when OPENAI_BASE_URL is configured.
 
-    :param profile: Optional ``~/.databrickscfg`` profile name for the
-        Databricks fallback path, e.g. ``"<your-profile>"``.
     :param retry_policy: Optional retry policy. When provided, its
         ``policy.openai.kwargs()`` (max_retries, timeout) are spread
         into the ``OpenAI(...)`` constructor for L0 retry budget.
@@ -133,10 +108,7 @@ def _get_openai_client(
     if os.environ.get("OPENAI_BASE_URL"):
         return OpenAI(
             base_url=os.environ["OPENAI_BASE_URL"],
-            # Some OpenAI-compatible endpoints (Databricks model serving)
-            # don't validate the API key client-side; the SDK still
-            # requires a non-empty value, so we supply this documented
-            # placeholder when OPENAI_API_KEY isn't set.
+            # The SDK requires a key even for a keyless local endpoint.
             api_key=os.environ.get("OPENAI_API_KEY", _OPENAI_KEY_PLACEHOLDER),
             **retry_kwargs,
         )
@@ -145,23 +117,7 @@ def _get_openai_client(
     if api_key:
         return OpenAI(api_key=api_key, **retry_kwargs)
 
-    from .databricks_executor import _read_databrickscfg
-
-    creds = _read_databrickscfg(profile)
-
-    if creds is not None:
-        return OpenAI(
-            base_url=_databricks_openai_base_url(creds.host),
-            api_key=creds.token,
-            **retry_kwargs,
-        )
-
-    raise OSError(
-        "OpenResponsesExecutor requires either "
-        "(OPENAI_BASE_URL + OPENAI_API_KEY), "
-        "OPENAI_API_KEY, "
-        "or a valid ~/.databrickscfg profile with host and token."
-    )
+    raise OSError("OpenResponsesExecutor requires OPENAI_API_KEY or OPENAI_BASE_URL.")
 
 
 def _convert_tools_to_responses(tools: list[ToolSpec]) -> list[ResponsesItem]:
@@ -458,17 +414,10 @@ def _normalize_response_output_items(items: list[ResponseOutputItem]) -> list[Re
 class OpenResponsesExecutor(Executor):
     """Execute turns with the OpenAI Responses API."""
 
-    def __init__(self, client: OpenAI | None = None, profile: str | None = None) -> None:
-        """Create an OpenResponsesExecutor.
-
-        :param client: A preconfigured ``openai.OpenAI`` client.  When ``None``
-            the executor calls :func:`_get_openai_client` with ``profile``.
-        :param profile: Optional ``~/.databrickscfg`` profile name, passed
-            through to :func:`_get_openai_client` when constructing a client.
-        """
-        self._profile = profile
-        self._client = client if client is not None else _get_openai_client(profile=profile)
-        self._stream_responses = not _is_legacy_databricks_serving_base_url(self._client)
+    def __init__(self, client: OpenAI | None = None, *, stream: bool = True) -> None:
+        """Use an injected client or the configured OpenAI-compatible endpoint."""
+        self._client = client if client is not None else _get_openai_client()
+        self._stream_responses = stream
         self._supports_previous_response_id = True
         self._session_states: dict[str, _ResponsesSessionState] = {}
 
@@ -568,7 +517,7 @@ class OpenResponsesExecutor(Executor):
         ] + result
 
     def supports_streaming(self) -> bool:
-        return True
+        return self._stream_responses
 
     def supports_tool_calling(self) -> bool:
         return True
@@ -592,6 +541,7 @@ class OpenResponsesExecutor(Executor):
                 family="openai",
             )
             model = resolution.model_id
+        validate_model_route(model)
         session_key = self._session_key(messages)
         state = self._get_or_create_session_state(session_key)
         state.interrupt_requested = False

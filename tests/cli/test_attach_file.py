@@ -11,6 +11,22 @@ from click.testing import CliRunner
 from triune.cli import cli
 
 
+def test_attach_file_invalid_target_does_not_read_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "example.txt"
+    path.write_bytes(b"hello")
+    read = Mock()
+    monkeypatch.setattr("triune.native.attachment_upload.read_attachment", read)
+    result = CliRunner().invoke(
+        cli,
+        ["attach-file", str(path), "--session", "conv_test", "--server", "proxy.example?o=123"],
+    )
+    assert result.exit_code == 1
+    assert "Invalid server URL" in result.output
+    read.assert_not_called()
+
+
 def test_attach_file_offline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     path = tmp_path / "example.txt"
     path.write_bytes(b"hello")

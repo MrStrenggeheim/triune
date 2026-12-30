@@ -1,33 +1,21 @@
 # Triune Slack Bot
 <!-- Modified for Triune. -->
 
-Slack Socket Mode bot that maps one Slack thread to one Triune session. The
-bot talks to **one** Triune server, set by the operator via
-`TRIUNE_SERVER_URL` — Slack users never enter a URL, so the bot only ever
-issues requests to that fixed host. Each user still authenticates as their own
-Triune identity against it.
+The Slack Socket Mode bot maps each Slack thread to one Triune session.
+The operator sets the server in `TRIUNE_SERVER_URL`.
+Each Slack user approves access to their own Triune account.
 
-> This README is the operator/user guide (setup, scopes, running, auth). For the
-> user-facing behaviour contract (setup, DM, channels, error handling), see
-> **[docs/CUJS.md](docs/CUJS.md)**; for the Databricks-App auth design, see
-> **[docs/DATABRICKS_APP_WEBAUTH_DESIGN.md](docs/DATABRICKS_APP_WEBAUTH_DESIGN.md)**.
+See [user journeys](docs/CUJS.md) for DM, channel and recovery behavior.
 
 ## Setup
 
 Use a checkout and install the matching Slack package with `uv sync --locked --extra slack`.
 The three-wheel server download excludes the separate Slack integration.
 
-**The quick path — create the app from the manifest.** At
-[api.slack.com/apps](https://api.slack.com/apps) → **Create New App** → **From
-an app manifest** → pick the workspace → paste
-[`deploy/slack-app-manifest.yaml`](deploy/slack-app-manifest.yaml). That sets
-Socket Mode, Interactivity, the default scopes and events below, and the
-`/triune` command in one step. For Databricks web-auth, uncomment
-`users:read` and `users:read.email` in the manifest before pasting it. A
-manifest cannot mint tokens, so finish with the two steps from the manifest
-header — generate a `connections:write` app-level token (**Basic Information →
-App-Level Tokens**) and **Install to Workspace** for the bot token — then
-continue from step 5.
+At [api.slack.com/apps](https://api.slack.com/apps), create an app from the [manifest](deploy/slack-app-manifest.yaml) in the intended Slack workspace.
+The manifest enables Socket Mode, interactivity, event subscriptions and the `/triune` command.
+Generate an app-level token with `connections:write` and install the app to obtain the bot token.
+Continue with step 5.
 
 Doing it by hand instead:
 
@@ -65,7 +53,6 @@ required for the bot's core behaviour:
 | `im:history` | Read direct messages. DMs are a first-class entry point and do **not** fire `app_mention`, so without this the bot can't respond in DMs. |
 | `commands` | Register and receive the `/triune` slash command. |
 | `team:read` | Read the workspace name (`team.info`) to label the delegated-login request. |
-| `users:read`, `users:read.email` | Read the user's email (`users.info`) — **required only for Databricks web-auth mode**, where it's signed into the enrollment link and matched against the OAuth-authenticated email to bind the token to the right person. Omit for `accounts`/`oidc` mode. |
 
 **Channel history — add per channel type where the bot will run.** These back
 the plain-`message` event; add only the ones matching where you'll use the bot:
@@ -115,14 +102,27 @@ while it's already up is a no-op that reports the existing process.
 
 ### Configuration
 
-All configuration (the two Slack tokens, `TRIUNE_SERVER_URL`, and the
-optional `TRIUNE_DEVICE_CLIENT_SECRET` / `TRIUNE_SLACK_TOKEN_ENCRYPTION_KEY`
-/ the setup defaults below) comes from **real environment variables** — the bot does **not** read a `.env`
-file itself. For local dev, either export the vars, or launch under a tool that
-injects a `.env` — e.g. `uv run --env-file .env triune integration slack`, or
-`export $(grep -v '^#' .env | xargs)` before running. In production the
-Docker / Databricks deploy sets them directly. `.env.example` documents the
-full set of variables to copy from.
+Use [the environment template](.env.example) to configure your service manager.
+For local development, supply a private environment file with `uv run --env-file .env triune integration slack`.
+The bot reads only process environment variables.
+
+- Set `TRIUNE_SERVER_URL` to the public HTTPS address shared by Slack users and the bot, including any reverse proxy base path.
+  An example is `https://triune.example.org/team`.
+  Only loopback addresses can use HTTP for local development.
+  Embedded credentials, query strings and fragments are rejected.
+- Provide the two Slack tokens through your secret manager.
+  Set `TRIUNE_SLACK_TOKEN_ENCRYPTION_KEY` to persist encrypted credentials.
+  Keep the database in a private persistent directory and use a separate `TRIUNE_SLACK_DATABASE_PATH` per deployment.
+- Run a single foreground process under supervision with outbound HTTPS and WebSocket access.
+  Socket Mode and the server-hosted consent page require no inbound callback on the bot.
+
+**Moving from a separate enrollment service**
+
+Stop the previous bot and revoke its grants at their issuer.
+Remove `TRIUNE_SLACK_SERVER_AUTH`, previous client credentials, callback settings and signing keys.
+Remove unused email and user lookup permissions from the Slack app.
+Configure accounts or OIDC on the target server, start with a fresh bot database and have each user run `/triune`.
+Keep the previous database separate so its credentials, host selections and thread mappings stay with the original deployment.
 
 The bot lives in the separate `triune-slack` package, which must be installed
 **in the same environment as** `triune` for the `triune integration slack` commands
@@ -134,7 +134,8 @@ uv sync --locked --extra slack
 . .venv/bin/activate
 ```
 
-Set `LOG_LEVEL=DEBUG` in the environment when diagnosing why Slack events are not producing replies.
+Set `LOG_LEVEL=DEBUG` to diagnose bot behavior.
+Transport loggers stay at warning level or higher to protect approval links.
 
 ## Per-user setup flow
 
@@ -145,12 +146,10 @@ for channel mentions, drops an ephemeral pointer in the thread.
 The button opens a modal that connects to the operator-configured server (no
 URL to enter):
 
-1. The bot validates connectivity to `TRIUNE_SERVER_URL`. If the server has
-  authentication enabled, the modal shows a login link; once the user approves
-   it in their browser the **same modal advances automatically** (see
-   **Authentication** below). If the server has no online host, setup shows how
-   to start one (see below) instead of continuing — a session needs a host to
-   run on.
+1. The bot checks the configured server.
+   Open the login link in your own setup modal and approve only if the browser shows the same code.
+   The same modal advances automatically after approval.
+   If no host is available, the modal explains how to start one.
 2. Pick the **agent** and **host** (both required) from menus populated by the
   server, and set the **workspace path** — an absolute directory on the host
    where each session's runner starts. It defaults to the selected host's home
@@ -203,63 +202,26 @@ owner across callers and are unsupported by this integration.
 
 ## Authentication
 
-The Slack integration supports accounts, OIDC, and Databricks Apps deployments
-with per-user delegated credentials. For Databricks Apps, set
-`TRIUNE_SLACK_SERVER_AUTH=databricks` and use the delegated-token setup below.
-Anonymous servers and ordinary header/proxy deployments without delegated-token
-enrollment are unsupported: user operations require an individual delegated
-token even if the target server would accept them without one. Before upgrading
-an unsupported deployment, configure a supported authentication flow, then have
-each Slack user complete `/triune` setup again.
-Accounts deployments must also enable the device grant described below.
-Each Slack user logs in with
-their own Triune identity — no Triune credential ever passes through Slack.
-Login happens inside the single `/triune` configuration modal, not a separate
-command.
+The bot checks `GET /v1/me` without credentials to choose a sign-in flow.
+Anonymous servers, header-only authentication and unrecognized login responses cannot supply individual credentials for this integration.
 
-The bot **auto-detects the server's auth mode** (an unauthenticated `GET /v1/me`, exactly as the `triune login` CLI does) and picks the matching flow:
+| Triune authentication | Browser approval | Credentials kept by the bot |
+| --- | --- | --- |
+| Accounts | Device authorization with fresh password verification | Scoped access token and rotating refresh token |
+| OIDC | Sign in with the configured provider and approve the PKCE-bound login ticket | Session token until expiry |
 
-- `accounts` **mode** → **OAuth 2.0 Device Authorization Grant** (RFC 8628).
-The modal shows a one-click login link (code prefilled) and the short code to
-confirm; the user opens the link and approves a consent page in their browser.
-(The consent page **forces a fresh password entry** before it will approve —
-even if the user is already signed in — so a link the user didn't personally
-start can't be approved by reflex.) The server issues a short-lived,
-session-scoped delegated
-token plus a rotating refresh token, so the bot silently refreshes and the
-token can't reach admin endpoints. **The Triune server must have the device
-grant enabled** (`TRIUNE_DEVICE_GRANT_ENABLED=1` — it is default-off);
-otherwise the `/oauth/*` routes are absent and accounts-mode login can't
-complete. If the server sets `TRIUNE_DEVICE_CLIENT_SECRET`, set the same
-value as the bot's `TRIUNE_DEVICE_CLIENT_SECRET` so only this authorized
-socket server can drive the device flow.
-- `oidc` **mode** → the server's **PKCE-bound cli-login ticket flow**
-(`/auth/cli-login` + `/auth/cli-poll`). The modal shows a login link and
-confirmation code; the user signs in at *your IdP* in their browser, then
-explicitly approves the request on the server's consent page (checking the
-code matches). The server hands back its session JWT — the same
-token a browser session gets. There is **no device grant and no refresh token**:
-the session lasts its normal TTL (default 8h), after which the user logs in
-again.
-- `header` **/ proxy mode** → identity is asserted by a trusted upstream proxy
-header (e.g. `X-Forwarded-Email`), so the server mints no token and exposes no
-per-user login the auto-detect flow can drive. Two options:
-  - **Databricks Apps** (the common case): set
-    `TRIUNE_SLACK_SERVER_AUTH=databricks` and the bot enrolls each user
-    through a web page it serves as its own Databricks App — see
-    [Databricks Apps web-auth](#databricks-apps-web-auth) below.
-  - Otherwise run the server in `accounts`/`oidc` mode. A shared identity proxy
-    alone does not provide the individual delegated credentials this bot needs.
+For accounts, enable `TRIUNE_DEVICE_GRANT_ENABLED=1` on the server.
+Set a matching `TRIUNE_DEVICE_CLIENT_SECRET` on the server and bot to restrict device authorization.
+The public consent URL must match the configured server mount.
 
-Either way the flow is the same from Slack's side:
+For OIDC, the bot starts a ticket with `POST /auth/cli-login` and redeems it through `GET /auth/cli-poll` with a private verifier.
+The server issues a session with the user's browser permissions.
+The bot discards any first-party CLI refresh grant and asks for fresh approval after session expiry.
 
-1. During setup, when the entered server requires authentication, the modal
-  shows a login link and waits.
-2. The user completes login in their own browser (consent page, or your IdP).
-3. The bot stores the resulting token **encrypted at rest** and attaches it on
-  that user's behalf.
-4. The **same modal advances automatically** to the agent / host / workspace
-  picker as the now-authenticated identity — no DM, no re-running the command.
+Only open links from your own setup request.
+Compare the browser confirmation code with the one in the Slack modal before approving.
+The bot associates the result with your Slack workspace, user ID and the configured server.
+It loads agents and hosts using your bearer token.
 
 The Triune server selects the authentication mode through its `TRIUNE_OIDC_*` and `TRIUNE_AUTH_*` environment variables.
 See the [server authentication guide](../../deploy/README.md#auth).
@@ -268,53 +230,11 @@ Set `TRIUNE_SLACK_TOKEN_ENCRYPTION_KEY` (see `.env.example`) to persist tokens
 encrypted at rest; without it tokens are kept in memory only and lost on restart
 (users simply re-authenticate) — the integration works either way.
 
-`/triune logout` fully resets you: it revokes your delegated token and clears
-all your saved settings (agent, host, workspace, and thread→session mappings).
-Run `/triune` afterwards to set up again.
+`/triune logout` clears the bot's saved tokens, setup choices and thread mappings for your Slack account.
+The bot also attempts to revoke the device grant on the configured server.
+An OIDC browser session remains independent.
 
-See `designs/DEVICE_AUTH.md` in the main repo for the full design and
-threat model.
-
-### Databricks Apps web-auth
-
-When the Triune server is deployed as a **Databricks App**, it runs in header
-mode: the Databricks Apps proxy authenticates every request and injects the
-user's identity. A Socket-Mode event carries no such proxy-authenticated
-request, so the device/OIDC flows above can't be driven. Instead the bot runs a
-**custom U2M OAuth app** (authorization code + PKCE, `offline_access`) via an
-enrollment page it serves as its own Databricks App:
-
-1. On `/triune`, the bot looks up the user's email (`users.info`), generates a
-   PKCE verifier + single-use nonce, and posts a *Sign in with Databricks* link
-   — the workspace `/oidc/v1/authorize` URL whose signed `state` carries that
-   email and nonce.
-2. The user signs in at the Databricks authorize screen and Databricks redirects
-   back to the bot's `GET /auth/callback` with a single-use, PKCE-bound code.
-3. The callback consumes the PKCE verifier for the nonce (single-use — a
-   replayed redirect is refused) and exchanges the code at `/oidc/v1/token` for
-   an **access + refresh** pair, reading the authenticated email from the
-   `id_token` (falling back to SCIM `Me`).
-4. **Identity binding (confused-deputy guard):** the callback requires the
-   OAuth-authenticated email to equal the Slack email in the signed state — so a
-   link bound to user A, signed in by victim V, can't store V's token under A.
-   Mismatch → refused (HTTP 403).
-5. **Confirm before storing:** the GET stores nothing — it shows a consent page
-   naming the exact identities being linked ("your Triune `<server>` account
-   `<idp-email>` with Slack user `<slack-email>`") and a **Confirm** button. The
-   pair is persisted only when the user submits the confirming POST, then the
-   setup modal advances automatically. The token is bounded by the OAuth app's
-   requested scopes, so it isn't a broad workspace credential.
-6. The bot calls the server with the access token; the proxy validates it and
-   injects the real `X-Forwarded-Email`, so the server maps the request to the
-   user — **no server-side change needed**. On expiry the bot refreshes silently
-   via the refresh token; the user signs in once, not hourly.
-
-Enabled with `TRIUNE_SLACK_SERVER_AUTH=databricks` plus the custom OAuth app's
-`TRIUNE_SLACK_DATABRICKS_CLIENT_ID` / `TRIUNE_SLACK_DATABRICKS_CLIENT_SECRET`
-and a `TRIUNE_SLACK_DATABRICKS_STATE_SECRET` (see `.env.example`). To deploy
-the bot as its own Databricks App, see
-[`deploy/databricks/README.md`](deploy/databricks/README.md); for the full
-design and threat model, [`docs/DATABRICKS_APP_WEBAUTH_DESIGN.md`](docs/DATABRICKS_APP_WEBAUTH_DESIGN.md).
+See [device authorization](../../designs/DEVICE_AUTH.md) for the threat model.
 
 Run `/triune` (or `/triune config`) any time to reopen this modal and change
 your agent, host, or workspace. The server is fixed by the operator, so there's
@@ -372,6 +292,7 @@ from the repo-root env:
 
 ```bash
 # From the repo root — install the Slack capability and contributor tooling:
-uv sync --extra slack --group dev
+uv sync --locked --extra slack --group dev
+TRIUNE_RUN_REVIEWED_TESTS=1 uv run --no-sync pytest integrations/slack/tests
 uv run --no-sync triune integration slack
 ```

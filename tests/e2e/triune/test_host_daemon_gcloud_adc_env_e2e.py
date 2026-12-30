@@ -330,7 +330,6 @@ def test_daemon_spawned_runner_receives_gcloud_adc_selectors(
                 name="adc-env-e2e",
                 harness="openai-agents",
                 model="gpt-4o",
-                profile="",
                 prompt="Reply briefly.",
                 mock_llm_base_url=env["OPENAI_BASE_URL"],
             )

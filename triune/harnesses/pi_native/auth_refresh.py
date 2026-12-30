@@ -7,13 +7,12 @@ import asyncio
 import logging
 from pathlib import Path
 
-from triune.cli_auth import databricks_request_headers
+from triune.cli_auth import server_request_headers
 from triune.harnesses.pi_native.bridge import refresh_config_auth_headers
 
 _logger = logging.getLogger(__name__)
 
-# Revisit cached tokens within the SDK's 40-second renewal margin;
-# stored OIDC tokens have a wider 90-second margin.
+# Revisit stored OIDC tokens within their 90-second renewal margin.
 PI_AUTH_REFRESH_INTERVAL_S = 30.0
 PI_AUTH_REFRESH_TIMEOUT_S = 30.0
 
@@ -57,8 +56,8 @@ async def supervise_pi_auth_refresh(
                 await asyncio.wait_for(asyncio.to_thread(factory), timeout_s) if factory else None
             )
             if token:
-                headers = databricks_request_headers(server_url, bearer_token=token)
-                refresh_config_auth_headers(bridge_dir, headers)
+                headers = server_request_headers(bearer_token=token)
+                refresh_config_auth_headers(bridge_dir, headers, server_url=server_url)
                 failing = False
             else:
                 # A managed mint can latch a temporary refusal without raising.

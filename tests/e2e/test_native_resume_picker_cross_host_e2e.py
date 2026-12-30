@@ -80,7 +80,6 @@ _STRIPPED_ENV_PREFIXES = (
     "TRIUNE_HOST_",
     "TRIUNE_REMOTE_AUTH_",
     "ANTHROPIC_",
-    "DATABRICKS_",
 )
 
 

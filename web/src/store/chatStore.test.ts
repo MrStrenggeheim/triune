@@ -9003,8 +9003,8 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
       useChatStore.setState({
         conversationId: "conv_model_seed",
         sessionModelSeeded: true,
-        sessionModelOverride: "system.ai.claude-opus-4-8[1m]",
-        llmModel: "system.ai.claude-opus-4-8[1m]",
+        sessionModelOverride: "team.claude-opus-4-8[1m]",
+        llmModel: "team.claude-opus-4-8[1m]",
       });
       fetchMock.mockImplementation(() =>
         mockResponse({
@@ -9022,8 +9022,8 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
       await useChatStore.getState().refreshSessionState("conv_model_seed");
       expect(useChatStore.getState()).toMatchObject({
         sessionModelSeeded: true,
-        sessionModelOverride: "system.ai.claude-opus-4-8[1m]",
-        llmModel: "system.ai.claude-opus-4-8[1m]",
+        sessionModelOverride: "team.claude-opus-4-8[1m]",
+        llmModel: "team.claude-opus-4-8[1m]",
       });
       handleSessionEvent({
         type: "session_model",
@@ -9122,10 +9122,10 @@ describe("chatStore — handleSessionEvent (session.* events)", () => {
       handleSessionEvent({
         type: "session_model",
         conversationId: "conv_abc",
-        model: "system.ai.claude-sonnet-5",
+        model: "team.claude-sonnet-5",
       });
       const state = useChatStore.getState();
-      expect(state.llmModel).toBe("system.ai.claude-sonnet-5");
+      expect(state.llmModel).toBe("team.claude-sonnet-5");
       expect(state.sessionModelSeeded).toBe(false);
       expect(state.sessionModelOverride).toBe("sonnet");
     });
@@ -12424,13 +12424,13 @@ describe("chatStore — session configuration scope", () => {
   const CLAUDE_MODEL_OPTIONS = [
     {
       id: "opus",
-      model: "system.ai.claude-opus-4-10",
+      model: "team.claude-opus-4-10",
       displayName: "Opus 4.10",
       isDefault: true,
     },
     {
       id: "sonnet",
-      model: "system.ai.claude-sonnet-5",
+      model: "team.claude-sonnet-5",
       displayName: "Sonnet 5",
       isDefault: false,
     },
@@ -12899,7 +12899,7 @@ describe("chatStore — session configuration scope", () => {
       model_options: [
         {
           id: "gpt-5.4",
-          model: "databricks-gpt-5-4",
+          model: "gpt-5-4",
           displayName: "GPT-5.4",
           defaultReasoningEffort: "high",
           supportedReasoningEfforts: [
@@ -18519,10 +18519,10 @@ describe("chatStore — startStreamPump reconnect loop", () => {
       await loop;
     }
 
-    // `isDatabricksWorkspace()` gates slice-key routing. The standalone build
+    // `isHostRoutingEnabled()` gates slice-key routing. An unsharded deployment
     // never keys a request, so there the rebind has nothing to correct.
-    function workspaceMode(): void {
-      vi.stubEnv("VITE_DATABRICKS_WORKSPACE", "true");
+    function enableHostRouting(): void {
+      vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
     }
 
     afterEach(() => {
@@ -18532,7 +18532,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     it.each(["host", "parent"])(
       "keeps an actual binding writable after a live %s routing change",
       async (change) => {
-        workspaceMode();
+        enableHostRouting();
         const id = `bound-rekey-${change}`;
         const parent = `${id}-parent`;
         const before = userMessage("bound-before", "Before routing changed");
@@ -18590,7 +18590,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     );
 
     it("discards an old bootstrap history read while a rekeyed binding remains writable", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "bound-rekey-pending-history";
       const obsolete = userMessage("obsolete-bootstrap", "Must stay absent");
       const committed = userMessage("current-host", "Current host history");
@@ -18641,7 +18641,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("re-keys a healthy hostless stream once the session's routing host is learned", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_learned";
       seedSession(id, []);
       const extras = new Map<string, Record<string, unknown>>([[id, { host_id: null }]]);
@@ -18684,7 +18684,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("reconciles the gap on a re-key: snapshot and items refetched, pending bubble acked", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_gap";
       const before = userMessage("rekey_pre", "before the gap");
       seedSession(id, [before]);
@@ -18727,7 +18727,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("forces gap reconciliation when the host is learned while the first open is still pending", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_pending_open";
       const before = userMessage("pend_pre", "before the gap");
       seedSession(id, [before]);
@@ -18772,7 +18772,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("forces gap reconciliation when the host is learned during a failed open's backoff", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_backoff";
       const before = userMessage("backoff_pre", "before the gap");
       seedSession(id, [before]);
@@ -18817,7 +18817,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("rebinds a hostless child's stream when its parent's host is learned", async () => {
-      workspaceMode();
+      enableHostRouting();
       const parent = "conv_rekey_parent";
       const child = "conv_rekey_child";
       seedSession(child, []);
@@ -18849,7 +18849,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("rebinds a child whose parent link is learned after the parent's host is known", async () => {
-      workspaceMode();
+      enableHostRouting();
       const parent = "conv_rekey_late_parent";
       const child = "conv_rekey_late_child";
       seedSession(child, []);
@@ -18884,7 +18884,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("ignores same-host, null, and unrelated-session notifications", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_steady";
       seedSession(id, []);
       const extras = new Map<string, Record<string, unknown>>([[id, { host_id: "host_b" }]]);
@@ -18923,7 +18923,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("does not reopen a released conversation's stream on a host change", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_released";
       seedSession(id, []);
       const route = routeKeyedStreamOpens();
@@ -18946,7 +18946,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
     });
 
     it("does not reopen after the binding itself was aborted", async () => {
-      workspaceMode();
+      enableHostRouting();
       const id = "conv_rekey_aborted";
       seedSession(id, []);
       const route = routeKeyedStreamOpens();
@@ -18965,7 +18965,7 @@ describe("chatStore — startStreamPump reconnect loop", () => {
       setSessionHost(id, null);
     });
 
-    it("stays inert outside a Databricks workspace", async () => {
+    it("stays inert when host routing is disabled", async () => {
       const id = "conv_rekey_standalone";
       seedSession(id, []);
       const route = routeKeyedStreamOpens();
@@ -24164,7 +24164,7 @@ describe("beginLocalConversation — optimistic model seed", () => {
 
 describe("chatStore — one error card per failed turn", () => {
   const error = {
-    code: "databricks_sign_in_pending",
+    code: "sign_in_pending",
     message: "Codex is waiting for a sign-in in this session's terminal.",
   };
   const errorBlocks = () => useChatStore.getState().blocks.filter((b) => b.type === "error");
@@ -27398,7 +27398,7 @@ it.each([false, true, "cancel and retry"])(
     const id = `bootstrap-child-${String(changed).replaceAll(" ", "-")}`;
     const parent = `bootstrap-parent-${String(changed).replaceAll(" ", "-")}`;
     seedSession(id, []);
-    vi.stubEnv("VITE_TRIUNE_HOST_ROUTING", "true");
+    vi.stubEnv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1");
     setSessionHostResolver((sessionId, options) =>
       prefetchSessionHostChain(client, sessionId, options),
     );

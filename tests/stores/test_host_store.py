@@ -54,7 +54,7 @@ def _set_updated_at(db_uri: str, host_id: str, value: int) -> None:
         session.commit()
 
 
-@pytest.mark.parametrize("provider", [None, "kubernetes", "agent_sandbox", "modal", "databricks"])
+@pytest.mark.parametrize("provider", [None, "kubernetes", "agent_sandbox", "modal", "daytona"])
 @pytest.mark.parametrize("saved_profile", [False, True])
 @pytest.mark.parametrize("binding", ["unbound", "same-host", "transfer"])
 def test_launch_admission_keeps_saved_profiles_on_managed_hosts(

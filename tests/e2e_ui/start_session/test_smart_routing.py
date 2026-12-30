@@ -71,10 +71,7 @@ _ROUTING_AGENTS_BODY = json.dumps(
     }
 )
 
-# One online host with no readiness or gateway-inference map: both read as
-# "unknown", which the landing treats as ready/backed (only an explicit false
-# withholds the row). A host that reported otherwise is the unavailable-notice
-# path, covered by the unit tests in web/src/shell/NewChatDialog.test.tsx.
+# The landing page offers the online host while readiness is unknown.
 _ROUTING_HOSTS_BODY = json.dumps(
     {
         "hosts": [
@@ -93,7 +90,7 @@ def _info_body(*, routing: bool) -> str:
     """Stub body for ``GET /v1/info``.
 
     :param routing: Whether the server advertises Smart Routing with the
-        external (AI-Gateway) router configured.
+        external router configured.
     :returns: JSON body.
     """
     return json.dumps(

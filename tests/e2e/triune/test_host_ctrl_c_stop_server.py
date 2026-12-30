@@ -108,8 +108,7 @@ def _spawn_connect(
 
     The empty positional argument selects local mode — connect spawns (or
     reuses) the detached local Triune server and connects the foreground daemon
-    to it. Databricks auth comes from the env (the ``--profile`` flag was
-    removed from the triune CLI).
+    to it.
 
     :param triune_python: Python interpreter with Triune installed.
     :param repo_root: Checkout root used as the subprocess cwd.

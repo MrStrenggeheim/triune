@@ -81,9 +81,8 @@ Choose evidence for the changed behavior, not a video for every PR:
 - Record the actual candidate build. For bugs, show before/after when practical
   and label each revision. Generated illustrations are explanations, not proof.
 - Caption each capture with the commit, harness/version (or N/A), entry point,
-  SDK/native transport, self-hosted/upstream Managed deployment, and mock or live provider/model.
-  State the action, observed outcome and what remains untested. Managed refers to the [upstream](../NOTICE) managed service.
-  A Triune instance using a hosted model gateway remains self-hosted.
+  SDK/native transport, deployment type and mock or live provider/model.
+  State the action, observed outcome and what remains untested.
 - A real-app recording may use a scripted provider: label it **mock** and do not
   claim live compatibility. Reuse an authorized verification run; do not make
   paid live calls just to obtain a video. Media supplements tests and proves
@@ -171,7 +170,7 @@ user-visible behavior. It then uses exactly these four H2 sections in order:
   deferred automatic following.
 - [Hosts in Settings](./hosts.md) covers listing, connecting, renaming, and removing owned machines.
 - [Login and host authentication](./login-and-host-auth.md) covers
-  `triune login`, host daemon credentials, Databricks auth modes, and embedded
+  `triune login`, host daemon credentials, OIDC, accounts, trusted headers and embedded
   authentication for project writes.
 - [Sessions](./sessions.md) covers the sidebar, whole-session and message forks,
   custom-agent targets, fork access checks, archive, reconnect, and resume.

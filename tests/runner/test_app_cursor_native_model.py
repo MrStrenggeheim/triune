@@ -3,15 +3,12 @@
 ``_cursor_native_model_from_spec`` is the seam that turns a session's
 ``executor.model`` (set via ``--model`` or a config.yaml ``model:`` key)
 into the ``cursor-agent --model`` value the native TUI launches with.
-A gateway-routed id is dropped so cursor-agent keeps its configured
-default instead of erroring on an id it does not recognise.
 """
 
 # Modified for Triune.
 
 from __future__ import annotations
 
-import logging
 import os
 from collections.abc import Callable
 
@@ -45,24 +42,19 @@ def _spec(model: str | None) -> AgentSpec:
         # No pin → None (cursor-agent uses its configured default).
         (None, None),
         ("", None),
-        # Gateway-routed ids are not cursor-agent model ids → dropped.
-        ("databricks-claude-opus", None),
-        ("databricks/claude-opus", None),
     ],
     ids=[
         "cursor-id-passthrough",
         "cursor-id-gpt5",
         "no-model",
         "empty-model",
-        "databricks-dash-dropped",
-        "databricks-slash-dropped",
     ],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4d935c085743d4"
 )
 def test_cursor_native_model_from_spec(model: str | None, expected: str | None) -> None:
-    """A usable cursor model id is returned; non-cursor ids resolve to None."""
+    """Pass through a nonempty model ID."""
     assert _cursor_native_model_from_spec(_spec(model)) == expected
 
 
@@ -72,18 +64,6 @@ def test_cursor_native_model_from_spec(model: str | None, expected: str | None) 
 def test_cursor_native_model_from_spec_none_spec() -> None:
     """A missing spec yields no model (no ``--model`` injected)."""
     assert _cursor_native_model_from_spec(None) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9f885fde91c10e"
-)
-def test_cursor_native_model_from_spec_warns_on_dropped_model(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Dropping a non-cursor id warns so the silent fallback is visible."""
-    with caplog.at_level(logging.WARNING):
-        assert _cursor_native_model_from_spec(_spec("databricks-claude-opus")) is None
-    assert any("databricks-claude-opus" in rec.getMessage() for rec in caplog.records)
 
 
 def _msg(role: str, text: str) -> dict:

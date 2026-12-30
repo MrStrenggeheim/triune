@@ -477,6 +477,45 @@ it("retains failed-hydration edits privately until an explicit return can read a
   persistence.dispose();
 });
 
+it.each(["change owner", "remove head"])(
+  "serializes legacy admission with a concurrent queue change (%s)",
+  async (change) => {
+    let scope = "alice";
+    const current = store([message("head")]);
+    const persistence = persistMessageQueue({
+      store: current,
+      scope: () => scope,
+      reportError: vi.fn(),
+    });
+    await persistence.saved();
+    const attachment = new File(["bytes"], "note.txt");
+    const read = vi.fn(async () => {
+      if (change === "change owner") {
+        scope = "bob";
+        persistence.refreshScope();
+      } else {
+        current.setState({ queuedMessages: [] });
+      }
+      return new TextEncoder().encode("bytes").buffer;
+    });
+    Object.defineProperty(attachment, "arrayBuffer", { value: read });
+    const first = persistence.admitLocal({ ...message("first"), files: [attachment] });
+    const second = persistence.admitLocal(message("second"));
+    const accepted = change === "remove head";
+    expect(await first).toBe(accepted);
+    expect(await second).toBe(accepted);
+    expect(read).toHaveBeenCalledOnce();
+    await persistence.saved();
+    const expected = accepted ? ["first", "second"] : ["head"];
+    expect((await readQueuedMessages("alice")).map((row) => row.queueId)).toEqual(expected);
+    expect(await readQueuedMessages("bob")).toEqual([]);
+    expect(current.getState().queuedMessages.map((row) => row.queueId)).toEqual(
+      accepted ? expected : [],
+    );
+    persistence.dispose();
+  },
+);
+
 it("keeps a late outgoing file failure with its owner and saves the new identity successfully", async () => {
   let scope = "alice";
   const current = store();

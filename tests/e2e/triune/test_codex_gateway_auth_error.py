@@ -51,7 +51,7 @@ def test_codex_gateway_auth_failure_exits_with_actionable_error(
                     print("ERROR: Reconnecting... 5/5", file=sys.stderr, flush=True)
                     print(
                         "ERROR: unexpected status 401 Unauthorized: {{}}, "
-                        "url: https://example.test/ai-gateway/codex/v1/responses",
+                        "url: https://example.test/models/v1/responses",
                         file=sys.stderr,
                         flush=True,
                     )
@@ -86,7 +86,7 @@ def test_codex_gateway_auth_failure_exits_with_actionable_error(
         async def main():
             executor = CodexExecutor(
                 cwd=os.environ["TEST_REPO_ROOT"],
-                model="databricks-gpt-5",
+                model="gpt-5",
                 codex_path=os.environ["FAKE_CODEX_PATH"],
                 enable_web_search=False,
             )
@@ -122,8 +122,8 @@ def test_codex_gateway_auth_failure_exits_with_actionable_error(
     output = f"{result.stdout}\n{result.stderr}"
     assert result.returncode != 0, output
     assert "gateway returned 401 Unauthorized" in output
-    assert "databricks-gpt-5" in output
-    assert "https://example.test/ai-gateway/codex/v1/responses" in output
+    assert "gpt-5" in output
+    assert "https://example.test/models/v1/responses" in output
     assert "auth likely expired/misconfigured" in output
     assert "wedged LLM" not in output
     assert "harness idle watchdog" not in output
@@ -144,7 +144,7 @@ def test_codex_launcher_certificate_failure_fails_fast_with_actionable_error(
     """An expired certificate named by the launcher fails the turn as soon as Codex reconnects.
 
     The scripted ``codex`` prints the launcher's certificate line to stderr at
-    start, as the Databricks wrapper does, then answers ``turn/start`` with the
+    start, as a gateway client does, then answers ``turn/start`` with the
     ``error``/``willRetry`` reconnect notification codex-cli 0.154 emits for a
     failed TLS handshake and keeps running without a terminal turn event.
     """
@@ -158,7 +158,7 @@ def test_codex_launcher_certificate_failure_fails_fast_with_actionable_error(
             import sys
 
             print(
-                "Failed to fetch safe flags from proxy: [SSL: SSLV3_ALERT_CERTIFICATE_EXPIRED] "
+                "TLS handshake failed: [SSL: SSLV3_ALERT_CERTIFICATE_EXPIRED] "
                 "ssl/tls alert certificate expired (_ssl.c:2580)",
                 file=sys.stderr,
                 flush=True,
@@ -235,7 +235,7 @@ def test_codex_launcher_certificate_failure_fails_fast_with_actionable_error(
         async def main():
             executor = CodexExecutor(
                 cwd=os.environ["TEST_REPO_ROOT"],
-                model="databricks-gpt-5",
+                model="gpt-5",
                 codex_path=os.environ["FAKE_CODEX_PATH"],
                 enable_web_search=False,
             )
@@ -288,11 +288,12 @@ def test_codex_launcher_certificate_failure_fails_fast_with_actionable_error(
     errors = json.loads(stdout_lines[-1])
     assert len(errors) == 1, output
     error = errors[0]
-    assert "could not connect to its model endpoint for databricks-gpt-5" in error["message"]
+    assert "could not connect to its model endpoint for gpt-5" in error["message"]
     assert "the TLS certificate has expired" in error["message"]
     assert "SSLV3_ALERT_CERTIFICATE_EXPIRED" in error["message"]
     assert error["code"] == "model_endpoint_certificate_rejected"
-    assert "run dbcert" in error["remediation"]
+    assert "TLS certificate and trust chain" in error["remediation"]
+    assert "Renew expired certificates" in error["remediation"]
     assert error["retryable"] is False
     assert "harness idle watchdog" not in output
     assert "wedged LLM" not in output

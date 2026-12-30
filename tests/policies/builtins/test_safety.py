@@ -631,7 +631,7 @@ def test_ask_on_scheduled_task_change_keeps_settings_visible_behind_a_long_promp
                     "agent_id": "ag_" + "a" * 70,
                     "host_id": "host_" + "b" * 70,
                     "workspace": "/srv/" + "c" * 70,
-                    "model_override": "databricks-" + "d" * 70,
+                    "model_override": "model-name-" + "d" * 70,
                     "execution_target": "managed_sandbox",
                     "permission_mode": "bypassPermissions",
                     "max_cost_usd": 2.5,

@@ -356,7 +356,7 @@ def test_default_claude_check_ignores_cached_positive(monkeypatch):
 async def test_default_check_publishes_before_reply(monkeypatch, before, login, provider, after):
     host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
     host._replace_capabilities(
-        {"claude-native": before, "native-claude": before, "claude-sdk": False}, {}
+        {"claude-native": before, "native-claude": before, "claude-sdk": False}
     )
     monkeypatch.setattr("triune.host.connect.claude_provider_configured", lambda: provider)
 
@@ -431,7 +431,7 @@ async def test_logout_only_selected_subscription(tmp_path, monkeypatch, slug, ma
 
     monkeypatch.setattr(accounts.subprocess, "run", run)
     host = HostProcess(HostIdentity("host_synthetic", "Test"), "http://localhost:8000")
-    host._replace_capabilities({harness: True}, {})
+    host._replace_capabilities({harness: True})
     sent = AsyncMock()
     monkeypatch.setattr(host, "_send_text", sent)
     frame = HostTerminalRequestFrame(

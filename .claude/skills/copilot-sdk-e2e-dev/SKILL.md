@@ -98,7 +98,7 @@ the full stack is good: token, egress, bundled CLI, harness.
 |------|-----|
 | Native tools (shell/edit/read) | `--tools coding`, prompt to create→read→edit a file; confirm it actually touches disk |
 | Bridged `sys_*` / sub-agent dispatch | declare a sub-agent (harness `copilot` so auth is satisfied), prompt the parent to delegate — exercises the SDK `Tool` async-handler bridge into `_tool_executor` |
-| Model routing | run the same bundle with several `--model` values; an unknown id fails **loud**, a `databricks-*` id is dropped to auto with a warning |
+| Model routing | Try several `--model` values and verify an unavailable ID fails visibly. |
 | LLM-phase policy | add a guardrail that denies a keyword; confirm `PHASE_LLM_REQUEST`/`PHASE_LLM_RESPONSE` blocks it |
 | Concurrency / leaks | fire several `triune run … &` at once; then `pgrep -af "copilot/bin/copilot"` to check for orphaned bundled-CLI subprocesses |
 
@@ -118,31 +118,12 @@ without one skips it). Run it with:
 .venv/bin/python -m pytest -o addopts="" tests/e2e/test_polly_copilot_e2e.py -v
 ```
 
-**2. Full orchestration (dispatch → collect → synthesize).** Use the
-`polly-e2e-dev` driver (in the internal `agent-framework` clone) — it boots a
-local server, polls the AP API, auto-answers elicitations, and asserts the
-fan-out. Drive the brain on copilot with `--brain-harness copilot`, and **always
-pass a Copilot-catalog `--brain-model`** (`auto`, `claude-haiku-4.5`,
-`gpt-5-mini`): the driver's default `--brain-model` is a Claude id that Copilot
-(no Databricks gateway) can't route. From the agent-framework clone:
-
-```bash
-.venv/bin/python .claude/skills/polly-e2e-dev/polly_driver.py \
-  --local --code-dir <this-worktree> \
-  --cuj smoke --brain-harness copilot --brain-model auto      # brain only
-# --cuj fanout  …  and  --cuj review-pr --repo MrStrenggeheim/triune --pr <n>  …
-#   exercise real sub-agent dispatch (claude_code + codex) under a copilot brain.
-```
-
-All three CUJs (smoke / fanout / review-pr) pass on a copilot brain (verified
-live: fanout dispatched 8 sub-agents, 8/8 OK + a synthesis). Note `triune run -p`
-exits after the dispatch turn (the brain parks until woken), so a sub-agent's
-final answer lands server-side — read it over the AP API
-(`GET /v1/sessions/{id}/items`, child sessions), not just stdout.
+**2. Mock orchestration.** Follow the [Polly driver instructions](../polly-e2e-dev/SKILL.md) to check delegation with scripted model responses.
+This check does not exercise Copilot authentication.
 
 ## Gotchas (these cost real time)
 
-1. **`config.yaml`'s `server:` defaults to a *remote* server.** Omitting
+1. **`server:` can point to a remote server.** Omitting
    `--server` sends your turn to that remote deploy — which may be **stale** and
    reject the copilot harness with `executor.config.harness: must be one of […]`.
    **Always pass `--server http://127.0.0.1:<port>`.** (If a *local* server
@@ -153,9 +134,7 @@ final answer lands server-side — read it over the AP API
    gh/Copilot-CLI OAuth token). Resolution precedence: spec `executor.auth`
    (api_key) > stored `copilot:` config block (`triune setup`) > ambient
    `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN`. Classic `ghp_` rejected.
-4. **No Databricks gateway.** Copilot talks only to GitHub's backend, so a
-   `databricks-*` model is silently resolved to Copilot's auto-select — it will
-   *not* route through the Unity Gateway like claude-sdk/codex/pi.
+4. **Endpoint.** Copilot uses GitHub's backend.
 5. **Use a model id from the account's catalog.** free_limited offers `auto`,
    `claude-haiku-4.5`, `gpt-5-mini`. Run `.venv/bin/python` + `client.list_models()`
    to discover the live set; an unknown id fails loud (server-side failed session).
@@ -184,7 +163,7 @@ bundle and runs real turns against the same `$SERVER`, then reports what broke.
 Highest-value targets: the `Tool` async-handler bridge (hangs / lost tool
 results / errors reported as success), model routing, policy enforcement,
 streamed-output rendering, and orphaned bundled-CLI processes after teardown.
-Cross-check the AP API (`GET /v1/sessions/{id}/items`) — a start failure can exit
+Cross-check the Triune API (`GET /v1/sessions/{id}/items`) — a start failure can exit
 0 with empty stdout while the server records a `failed` session.
 
 ## Known sharp edges (found via live bug-bash — "as of this writing")
@@ -201,7 +180,7 @@ Cross-check the AP API (`GET /v1/sessions/{id}/items`) — a start failure can e
   AND a server-side failed session + error item — verified, not swallowed.
 - **`triune run -p` against an async orchestrator exits after the dispatch turn**,
   so a delegated sub-agent's final answer is persisted server-side but may not
-  reach stdout in one-shot mode. Read the session over the AP API to see it.
+  reach stdout in one-shot mode. Read the session over the Triune API to see it.
 - **Non-graceful exit can orphan the bundled CLI.** Graceful teardown reaps it
   (`client.stop()`); after a `SIGKILL`/hard-exit, sweep
   `pgrep -af "copilot/bin/copilot"`.

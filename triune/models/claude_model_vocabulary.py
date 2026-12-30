@@ -1,7 +1,7 @@
 # Modified for Triune.
 """Claude Code's model vocabulary, and how to speak it.
 
-Triune routes to servable catalog ids (``databricks-claude-sonnet-5``),
+Triune routes to servable catalog ids (``custom-claude-sonnet-5``),
 but two Claude Code surfaces accept only the family *aliases*:
 
 * the ``Agent`` / ``Task`` tool's ``model`` parameter — a closed enum
@@ -15,7 +15,7 @@ but two Claude Code surfaces accept only the family *aliases*:
   network error otherwise.
 
 A gateway that manages the picker names its rows by the id it serves
-(``system.ai.glm-5-3``), family or not, and no alias spells those — so a
+(``custom/glm-5-3``), family or not, and no alias spells those — so a
 session's picker values are part of its vocabulary alongside the pinning.
 
 Claude Code resolves each alias to a concrete id via the workspace's
@@ -61,33 +61,11 @@ CUSTOM_MODEL_OPTION_ENV_VAR = "ANTHROPIC_CUSTOM_MODEL_OPTION"
 #: takes — so it is not part of the vocabulary below.
 CUSTOM_MODEL_OPTION_NAME_ENV_VAR = "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME"
 
-#: BACK-COMPAT. Triune's picker-row id for the custom slot. Named for the
-#: model the slot first carried (Sonnet 5, which had no family alias of its
-#: own), but a Smart Routing launch pins ITS model there, so the id does not
-#: describe the contents — read the slot, never this name. Sessions persist
-#: it as a model override, so retiring it needs a migration; slated for
-#: removal in 0.10.0 along with the row, once the ``sonnet`` pin is Sonnet 5.
-LEGACY_CUSTOM_SLOT_ROW_ID = "sonnet_5"
-
-#: BACK-COMPAT. Spellings the pre-0.10 substring test read as "this is the
-#: custom slot's model", kept because :func:`normalized_model_id` does not
-#: fold a vendor-prefixed ``anthropic/claude-sonnet-5`` onto the catalog id
-#: the slot holds. Consulted only after an exact match misses; retired with
-#: :data:`LEGACY_CUSTOM_SLOT_ROW_ID` in 0.10.0.
-LEGACY_CUSTOM_SLOT_SPELLINGS: tuple[str, ...] = ("sonnet-5", "sonnet_5")
-
 #: Launch-env keys that define this session's model vocabulary.
 MODEL_VOCABULARY_ENV_VARS: tuple[str, ...] = (
     *ALIAS_MODEL_ENV_VARS.values(),
     CUSTOM_MODEL_OPTION_ENV_VAR,
 )
-
-#: Catalog prefixes stripped before comparing ids. Must equal
-#: :data:`triune.server.smart_routing.MODEL_ID_PREFIXES` (asserted by
-#: ``test_catalog_prefixes_match_the_routing_defaults``); duplicated because
-#: this module stays stdlib-only for hook subprocesses, which also means it
-#: cannot honour a deployment's ``routing.model_prefix`` override.
-_CATALOG_PREFIXES: tuple[str, ...] = ("databricks-", "system.ai.")
 
 #: The vendor prefix every canonical Claude id starts with. Gateways spell
 #: their own ids around this core, so it is what maps a served id back to the
@@ -97,24 +75,12 @@ _SEGMENT_RE = re.compile(r"[^a-z0-9]+")
 
 
 def prefix_folded_model_id(model: str) -> str:
-    """Lower-case a model id and strip its catalog prefix, keeping ``[1m]``.
-
-    The mechanical ``databricks-`` / ``system.ai.`` prefixes and case never
-    distinguish models, but the ``[1m]`` marker does (a 1M-context request on
-    the same model), so it survives this fold.
-
-    :param model: Any model id or alias, e.g. ``"system.ai.claude-opus-4-8[1m]"``.
-    :returns: The prefix-folded id, e.g. ``"claude-opus-4-8[1m]"``.
-    """
-    bare = model.strip().lower()
-    for prefix in _CATALOG_PREFIXES:
-        if bare.startswith(prefix):
-            return bare[len(prefix) :]
-    return bare
+    """Fold case for picker comparisons while preserving namespaces and the [1m] marker."""
+    return model.strip().lower()
 
 
 def normalized_model_id(model: str) -> str:
-    """Lower-case a model id, dropping catalog prefix and ``[1m]`` suffix.
+    """Lower-case a model id, dropping its ``[1m]`` suffix.
 
     :param model: Any model id or alias.
     :returns: The comparable bare id, e.g. ``"claude-sonnet-5"``.
@@ -151,9 +117,9 @@ def model_vocabulary_env(options: Iterable[Mapping[str, Any]]) -> dict[str, str]
     itself — so they are skipped rather than read as a pin onto an alias.
 
     :param options: Picker rows, e.g.
-        ``[{"id": "opus", "model": "databricks-claude-opus-5"}]``.
+        ``[{"id": "opus", "model": "custom-claude-opus-5"}]``.
     :returns: A vocabulary env mapping, e.g.
-        ``{"ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5"}``.
+        ``{"ANTHROPIC_DEFAULT_OPUS_MODEL": "custom-claude-opus-5"}``.
         Empty when the rows pin no concrete model ids.
     """
     env: dict[str, str] = {}
@@ -181,7 +147,7 @@ def picker_command_values(options: Iterable[Mapping[str, Any]]) -> list[str]:
     gateway-managed picker lists for models of no Claude family, which no
     alias and no pin spells.
 
-    :param options: Picker rows, e.g. ``[{"id": "system.ai.glm-5-3"}]``.
+    :param options: Picker rows, e.g. ``[{"id": "custom/glm-5-3"}]``.
     :returns: The row ids in picker order, deduplicated, without the
         picker's own ``default`` choice (a launch with no model, not an
         id).
@@ -296,7 +262,7 @@ def claude_model_command_arg(
     :param env: Environment mapping holding the session's pinning.
         ``None`` reads :data:`os.environ`.
     :param picker_values: This session's picker values, when known, e.g.
-        ``("system.ai.claude-opus-4-8[1m]", "system.ai.glm-5-3")``.
+        ``("custom/claude-opus-4-8[1m]", "custom/glm-5-3")``.
     :returns: The ``/model`` argument, or ``None`` when the id maps to
         nothing the command accepts (the caller must skip the switch —
         an unaccepted value silently keeps the current model).
@@ -325,9 +291,11 @@ def claude_model_command_arg(
 
 def _model_version_key(model: str) -> tuple[tuple[int, str | int], ...]:
     """Order model ids naturally by their numeric segments (``4-8`` < ``5``)."""
+    bare = normalized_model_id(model)
+    family_id = canonical_claude_id(bare) or bare
     return tuple(
         (1, int(part)) if part.isdigit() else (0, part)
-        for part in re.split(r"(\d+)", normalized_model_id(model))
+        for part in re.split(r"(\d+)", family_id)
         if part
     )
 
@@ -335,7 +303,7 @@ def _model_version_key(model: str) -> tuple[tuple[int, str | int], ...]:
 def served_alias_pins(model_ids: Iterable[str]) -> dict[str, str]:
     """Map each family alias to the newest served id of that family.
 
-    A gateway that serves Claude under its own ids (``databricks-claude-opus-4-8``,
+    A gateway that serves Claude under its own ids (``custom-claude-opus-4-8``,
     ``anthropic/claude-opus-4-8``) leaves Claude Code's alias vocabulary
     unpinned, and an unpinned alias resolves to a canonical vendor id the
     gateway rejects. Every alias surface — the refusal-fallback, ``/model``,
@@ -343,7 +311,7 @@ def served_alias_pins(model_ids: Iterable[str]) -> dict[str, str]:
     family, the id the gateway actually serves so the launch env can pin it.
 
     :param model_ids: The ids a gateway's model listing reports.
-    :returns: Alias → served id, e.g. ``{"opus": "databricks-claude-opus-4-8"}``,
+    :returns: Alias → served id, e.g. ``{"opus": "custom-claude-opus-4-8"}``,
         for the families the listing serves. Ids of no Claude family are
         ignored.
     """
@@ -365,9 +333,9 @@ def canonical_claude_id(model_id: str) -> str | None:
     same way — by finding that substring — so this is also how a served id maps
     back to the spelling the CLI emits for it.
 
-    :param model_id: A served id, e.g. ``"databricks-claude-opus-4-8"``.
+    :param model_id: A served id, e.g. ``"custom-claude-opus-4-8"``.
     :returns: The canonical id (``"claude-opus-4-8"``), or ``None`` when
-        *model_id* spells no Claude model (``"databricks-gpt-5-6"``).
+        *model_id* spells no Claude model (``"custom-gpt-5-6"``).
     """
     comparable = model_id.strip().lower()
     index = comparable.rfind(_CANONICAL_ID_PREFIX)
@@ -391,7 +359,7 @@ def served_canonical_overrides(model_ids: Iterable[str]) -> dict[str, str]:
 
     :param model_ids: The ids a gateway's model listing reports.
     :returns: Canonical id → served id, e.g.
-        ``{"claude-opus-4-8": "databricks-claude-opus-4-8"}``, for served ids
+        ``{"claude-opus-4-8": "custom-claude-opus-4-8"}``, for served ids
         that spell a Claude model differently from its canonical form. Empty
         when the gateway already serves canonical spellings (nothing to
         rewrite) or serves no Claude model. When two served ids share a

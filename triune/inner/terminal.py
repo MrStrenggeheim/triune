@@ -1081,7 +1081,7 @@ class TerminalInstance:
     :param env: Extra environment variables for the terminal process.
     :param env_unset: Environment variables to strip from the
         terminal's environment before launching, e.g.
-        ``["DATABRICKS_CONFIG_PROFILE"]``. Applied AFTER ``env``
+        ``["AWS_PROFILE"]``. Applied AFTER ``env``
         is merged, so a listed key is removed unconditionally —
         if the same key also appears in ``env``, the strip wins.
         Intentional: ``env_unset`` is a leak-prevention boundary,

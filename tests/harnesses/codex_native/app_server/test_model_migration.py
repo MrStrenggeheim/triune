@@ -42,7 +42,7 @@ def test_codex_model_upgrade_target_reads_gateway_model_list_migration() -> None
 
     rows = [
         {
-            "id": "databricks-gpt-5-4",
+            "id": "custom-picker-row",
             "model": "gpt-5.4",
             "upgrade": "gpt-5.6-terra",
             "upgradeInfo": {"model": "gpt-5.6-terra"},

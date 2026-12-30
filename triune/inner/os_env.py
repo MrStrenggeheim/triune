@@ -39,7 +39,6 @@ from .async_utils import run_sync_on_thread
 from .credential_proxy import (
     CredentialProxyRuntime,
     CredentialRewriteRule,
-    MaterializedFile,
     prepare_credential_proxy_runtime,
 )
 from .datamodel import CredentialProxySpec, OSEnvSpec
@@ -131,7 +130,7 @@ class _PopenKwargs(TypedDict, total=False):
 # - ``TMPDIR`` / ``TMP`` / ``TEMP`` / ``TEMPDIR``: set explicitly by
 #   :func:`set_sandbox_env` to point at the per-helper scratch tmpdir.
 # - All credential families: ``AWS_*``, ``GITHUB_TOKEN``,
-#   ``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ``DATABRICKS_TOKEN``,
+#   ``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``,
 #   ``GOOGLE_APPLICATION_CREDENTIALS``, ``VAULT_TOKEN``, ``KUBECONFIG``,
 #   ``OP_SERVICE_ACCOUNT_TOKEN``, … User opts in per-spec via
 #   ``OSEnvSandboxSpec.env_passthrough``.
@@ -196,7 +195,7 @@ def build_helper_env(
     The parent process inherits the user's full shell environment, which
     typically carries credentials in well-known names (``AWS_*``,
     ``GITHUB_TOKEN``, ``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``,
-    ``DATABRICKS_TOKEN``, ``KUBECONFIG``, ``GOOGLE_APPLICATION_CREDENTIALS``,
+    ``KUBECONFIG``, ``GOOGLE_APPLICATION_CREDENTIALS``,
     ``VAULT_TOKEN``, ``SSH_AUTH_SOCK``, …). Passing all of that to a
     sandboxed helper undoes the filesystem masking that hides
     ``~/.aws/credentials`` and friends — the helper would just call
@@ -293,33 +292,6 @@ def _build_credential_proxy_parent_env(
             if value is not None:
                 resolved[entry.source.env] = value
     return resolved
-
-
-def _write_credential_proxy_files(
-    env: dict[str, str],
-    files: Sequence[MaterializedFile],
-    tmpdir: Path,
-) -> None:
-    """
-    Write placeholder-only credential-proxy files into the sandbox scratch dir.
-
-    Each file carries only synthetic ``oa_cred_*`` placeholders (never a
-    real secret), so writing it into the sandbox-visible scratch dir is
-    safe. When a file declares an ``env_var``, that variable is pointed at
-    the written file's absolute path so the tool discovers it (e.g.
-    ``DATABRICKS_CONFIG_FILE``).
-
-    :param env: The helper spawn env; pointer vars are set in place.
-    :param files: The files to materialize.
-    :param tmpdir: The sandbox scratch directory (a write root bound into
-        the sandbox).
-    """
-    for spec in files:
-        path = tmpdir / spec.name
-        path.write_text(spec.content, encoding="utf-8")
-        os.chmod(path, spec.mode)
-        if spec.env_var is not None:
-            env[spec.env_var] = str(path)
 
 
 @dataclass
@@ -565,11 +537,6 @@ class _HelperProcessClient:
                     cwd=self.cwd,
                 )
                 env.update(credential_runtime.helper_env_updates)
-                # Materialize placeholder-only config files (e.g. a
-                # ``.databrickscfg`` listing proxied profiles with
-                # ``oa_cred_*`` tokens) into the scratch dir and point the
-                # tool at them. No real secret is written to the sandbox.
-                _write_credential_proxy_files(env, credential_runtime.sandbox_files, self._tmpdir)
 
         # Start L7 egress proxy if rules are configured. The proxy
         # listens on a Unix socket in the scratch tmpdir; the helper

@@ -33,7 +33,7 @@ in a shared workspace, so delete-via-shell has no E2E coverage here.
 Usage::
 
     pytest tests/e2e/test_non_git_changed_files_e2e.py \\
-        --llm-api-key $LLM_API_KEY -v
+        -v
 """
 
 from __future__ import annotations
@@ -105,14 +105,13 @@ def non_git_workspace() -> Iterator[Path]:
 
 @pytest.fixture(scope="module")
 def non_git_stack(
-    llm_api_key: str,
     mock_llm_server_url: str,
     tmp_path_factory: pytest.TempPathFactory,
     non_git_workspace: Path,
 ) -> Iterator[ServerRunner]:
     """Run both processes in the workspace observed by the filesystem registry."""
     env = {
-        "OPENAI_API_KEY": llm_api_key,
+        "OPENAI_API_KEY": "mock-key",
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "TRIUNE_SKIP_ONBOARD": "1",
         "TRIUNE_NO_UPDATE_CHECK": "1",
@@ -124,7 +123,6 @@ def non_git_stack(
         server_env=env,
         health_timeout=HEALTH_TIMEOUT_S,
         poll_interval=POLL_INTERVAL_S,
-        wait_ready=False,
     ) as stack:
         stack.start_runner(cwd=non_git_workspace, env=env)
         yield stack

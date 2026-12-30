@@ -89,11 +89,9 @@ artifact for debugging but is not attached to Linear or a PR.
 ## The recorder needs its own local server
 
 A `web`/`terminal` recording runs the `tests/e2e_ui/` suite, which drives a live
-server. Do **not** point it at the app you were launched against: that app is
-typically auth-gated (a Databricks Apps deployment bounces an unauthenticated
-Playwright to SSO), so the recorder can't drive it. Let the `tests/e2e_ui/`
-fixtures **spawn their own local server + runner** (the default when no
-`--ui-base-url` is passed).
+server.
+Let the fixtures launch a local server and runner with synthetic test data by omitting `--ui-base-url`.
+This isolates the recording from signed-in sessions and SSO redirects.
 
 ## Build the SPA up front — before you run the recorder, not during it
 

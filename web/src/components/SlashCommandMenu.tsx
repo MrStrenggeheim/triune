@@ -169,7 +169,7 @@ export interface McpServerRow {
 
 /**
  * Where a row's sign-in happens: in the panel (the registry popup), on a page the
- * host named, or in Settings when a token or workspace URL has to be typed.
+ * host named, or in Settings when a token has to be typed.
  */
 export type McpSignIn =
   { kind: "inline" } | { kind: "url"; url: string } | { kind: "settings"; href: string };

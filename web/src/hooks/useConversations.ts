@@ -975,8 +975,7 @@ export async function deleteConversation(id: string, deleteBranch = false): Prom
  *
  * Overlaying in place instead of invalidating is deliberate:
  * `GET /v1/sessions` may serve titles from a search index that catches
- * up to the rename asynchronously (the Databricks deployment lists via
- * search-midtier over WHS), so an immediate refetch races the reindex
+ * up to the rename asynchronously, so an immediate refetch races the reindex
  * and loses — the sidebar would keep the old name until the next
  * reconciliation. List membership and ordering converge later via the
  * `WS /v1/sessions/updates` stream and the low-rate reconciliation
@@ -1210,7 +1209,7 @@ export function useArchiveConversation() {
  *
  * Patched in place rather than invalidated: `GET /v1/sessions` may be
  * served from a search index that catches up to the delete asynchronously
- * (the Databricks deployment lists via search-midtier over WHS), so a
+ * so a
  * refetch races the reindex and can resurrect the row (the same race
  * `useRenameConversation` documents for titles).
  *

@@ -14,7 +14,7 @@ Two sources set the signal:
 * Explicit: every in-tree launcher serves the app through
   :class:`triune.server.graceful_shutdown.ShutdownSignalingServer`, whose
   ``shutdown()`` override calls :func:`mark_server_shutting_down` before the
-  tunnels close (``triune server`` and the Docker/Databricks entrypoints).
+  tunnels close (``triune server`` and the Docker entrypoint).
 * In-band: uvicorn closes WebSockets with close code 1012 ("service
   restart") only while shutting down, so a runner-tunnel disconnect carrying
   that code proves the close was ours. The tunnel route reports every close

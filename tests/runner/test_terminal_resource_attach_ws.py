@@ -725,8 +725,8 @@ def test_direct_attach_forwards_attach_params_to_handler() -> None:
 )
 def test_allowed_origin_for_server_strips_path_and_keeps_port() -> None:
     assert (
-        allowed_origin_for_server("https://triune.example.databricksapps.com/some/base")
-        == "https://triune.example.databricksapps.com"
+        allowed_origin_for_server("https://triune.example.org/some/base")
+        == "https://triune.example.org"
     )
     assert allowed_origin_for_server("http://127.0.0.1:6767") == "http://127.0.0.1:6767"
     assert allowed_origin_for_server("not a url") is None

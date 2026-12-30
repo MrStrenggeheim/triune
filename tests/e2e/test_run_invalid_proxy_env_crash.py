@@ -52,10 +52,6 @@ _RUN_TIMEOUT_S = 120
 # runner/host identity leaked by a server-spawned runner all change launch
 # behavior, so an explicit list here would rot.
 _ENV_TO_CLEAR = (
-    "DATABRICKS_HOST",
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_CONFIG_PROFILE",
-    "DATABRICKS_CONFIG_FILE",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "HTTP_PROXY",
@@ -135,7 +131,7 @@ def _launch_env(home: Path) -> dict[str, str]:
         env["TRIUNE_HARNESS_TMP_PARENT"] = harness_tmp_parent
     env["HOME"] = str(home)
     env["TRIUNE_DATA_DIR"] = str(home / ".triune")
-    env["TRIUNE_AUTH_PROVIDER"] = "header"
+    env["TRIUNE_AUTH_ENABLED"] = "0"
     env["TRIUNE_LOCAL_SINGLE_USER"] = "1"
     env["NO_PROXY"] = _POISON_NO_PROXY
     env["no_proxy"] = _POISON_NO_PROXY

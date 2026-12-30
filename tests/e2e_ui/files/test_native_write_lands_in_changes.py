@@ -18,17 +18,13 @@ Changes tab selected. The assertions encode the CORRECT behavior — the
 natively written file must be listed — so this test fails on a build with the
 bug and passes once native writes are tracked.
 
-Skips when the ``claude`` CLI is unavailable. With ``LLM_API_KEY`` set the
-turn runs against the real gateway; without it the mock LLM scripts the
-``Write`` tool call, keeping the journey deterministic in keyless
-environments.
+The mock model scripts the Write call and the installed Claude CLI executes it.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -36,7 +32,6 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
@@ -113,17 +108,12 @@ def native_claude_nongit_session(
     workspace = tmp_path / "plain-folder"
     workspace.mkdir()
 
-    use_mock = not os.environ.get("LLM_API_KEY")
-    if use_mock:
-        validate_native_claude_mock_routing(mock_llm_server_url)
+    validate_native_claude_mock_routing(mock_llm_server_url)
     respawned = _ensure_runner_online(live_server, tmp_path_factory)
     runner_id = str(_server_state["runner_id"])
-    ctx: Any = (
-        _temp_triune_mock_config(mock_llm_server_url, "claude")
-        if use_mock
-        else contextlib.nullcontext()
-    )
-    with ctx:
+    with _temp_triune_mock_config(
+        mock_llm_server_url, "claude", workflow_owned=bool(_server_state.get("workflow_owned"))
+    ):
         session_id = _create_claude_session_in_workspace(live_server, runner_id, workspace)
         try:
             yield (live_server, session_id, workspace)
@@ -148,28 +138,20 @@ def test_native_claude_write_lands_in_changes(
     """A file Claude Code writes natively appears in the session's Changes."""
     base_url, session_id, workspace = native_claude_nongit_session
     target = workspace / _FILE_NAME
-    use_mock = not os.environ.get("LLM_API_KEY")
-
-    if use_mock:
-        reset_mock_llm(mock_llm_server_url)
-        go_token = f"native-write-go-{uuid.uuid4().hex[:6]}"
-        write_args = json.dumps({"file_path": str(target), "content": _FILE_CONTENT})
-        configure_mock_llm(
-            mock_llm_server_url,
-            [
-                {"tool_calls": [{"name": "Write", "arguments": write_args}]},
-                {"text": "created the file"},
-            ],
-            key="native-write",
-            match=go_token,
-            required_tools=["Write"],
-        )
-        prompt = f"create the report file now {go_token}"
-    else:
-        prompt = (
-            f"Use your Write tool to create the file {target} containing exactly "
-            f"'{_FILE_CONTENT.strip()}'. Do nothing else and use no other tools."
-        )
+    reset_mock_llm(mock_llm_server_url)
+    go_token = f"native-write-go-{uuid.uuid4().hex[:6]}"
+    write_args = json.dumps({"file_path": str(target), "content": _FILE_CONTENT})
+    configure_mock_llm(
+        mock_llm_server_url,
+        [
+            {"tool_calls": [{"name": "Write", "arguments": write_args}]},
+            {"text": "created the file"},
+        ],
+        key="native-write",
+        match=go_token,
+        required_tools=["Write"],
+    )
+    prompt = f"create the report file now {go_token}"
 
     page.goto(f"{base_url}/c/{session_id}")
 
@@ -213,13 +195,12 @@ def test_native_claude_write_lands_in_changes(
         "not reach the state the changes assertions need."
     )
 
-    if use_mock:
-        expect(
-            page.locator(
-                '[data-testid="message-bubble"][data-role="assistant"]',
-                has_text="created the file",
-            ).last
-        ).to_be_visible(timeout=30_000)
+    expect(
+        page.locator(
+            '[data-testid="message-bubble"][data-role="assistant"]',
+            has_text="created the file",
+        ).last
+    ).to_be_visible(timeout=30_000)
 
     # The file exists on disk, so the session's changed-files view must list
     # it. Open the rail only now, so the panel's first fetch is post-write.

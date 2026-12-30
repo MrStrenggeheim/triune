@@ -5,7 +5,7 @@
 // Journey: boot the shell connected to a server that sits behind an SSO-style
 // auth gate → a conversation opens the embedded browser pane (browser-use) →
 // the gate's session expires (every API call now 303-redirects to its login
-// page, exactly what the Databricks gate does after a VPN drop) → the shell
+// page after a session expires) → the shell
 // auto-reloads the window, which lands on the login page → the native
 // WebContentsView must detach instead of painting over the login page — and
 // must not still cover the SPA after signing back in.

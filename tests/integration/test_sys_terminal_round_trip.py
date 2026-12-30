@@ -74,6 +74,8 @@ from tests.e2e.conftest import (
     send_user_message_to_session,
 )
 
+pytestmark = pytest.mark.mock_only
+
 
 def _list_session_items(client: httpx.Client, session_id: str) -> list[dict[str, Any]]:
     """Return all persisted items for a session in one paginated snapshot.
@@ -159,7 +161,6 @@ def _register_terminal_agent(
     live_runner_id: str,
     harness_name: str,
     model_name: str,
-    request: pytest.FixtureRequest,
     mock_llm_server_url: str,
 ) -> str:
     """Register a minimal inline agent with the ``sys_terminal_*`` tools and bind a session.
@@ -176,7 +177,6 @@ def _register_terminal_agent(
         name=f"terminal-seq-{uuid.uuid4().hex[:6]}",
         harness=harness_name,
         model=model_name,
-        profile=request.config.getoption("--profile"),
         prompt=(
             "You are a terminal test assistant. Follow the scripted mock LLM tool calls exactly."
         ),
@@ -211,7 +211,6 @@ def terminal_session(
     live_runner_id: str,
     harness_name: str,
     model_name: str,
-    request: pytest.FixtureRequest,
     mock_llm_server_url: str | None,
 ) -> tuple[str, str]:
     """A fresh runner-bound session on an inline agent with terminals enabled.
@@ -226,7 +225,6 @@ def terminal_session(
         live_runner_id=live_runner_id,
         harness_name=harness_name,
         model_name=model_name,
-        request=request,
         mock_llm_server_url=mock_llm_server_url,
     )
     return session_id, model_name

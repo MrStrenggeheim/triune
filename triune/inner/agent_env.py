@@ -26,6 +26,19 @@ from collections.abc import Iterable, Mapping
 from triune._platform import WINDOWS_ENV_PASSTHROUGH
 from triune.runner.identity import TRIUNE_SESSION_ENV_VAR
 
+
+def reject_obsolete_provider_settings(harness: str) -> None:
+    """Stop stale launch settings from selecting ambient provider credentials."""
+    prefix = f"HARNESS_{harness}_"
+    for key in os.environ:
+        if key.startswith(prefix) and (
+            key.endswith("_PROFILE")
+            or key == f"{prefix}GATEWAY_HOST"
+            or key == "HARNESS_PI_GATEWAY_BASE_URL"
+        ):
+            raise ValueError(f"Unsupported setting {key}. Configure an explicit provider.")
+
+
 # Desktop access requires an explicit grant outside the sandbox.
 DESKTOP_SESSION_ENV_VARS: frozenset[str] = frozenset(
     {"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"}

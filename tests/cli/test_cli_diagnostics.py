@@ -69,7 +69,7 @@ def _capture_logger_snapshots() -> dict[str, _LoggerSnapshot]:
     :returns: Snapshot keyed by logger name.
     """
     snapshots: dict[str, _LoggerSnapshot] = {}
-    for name in ("", "triune", "triune_ui_sdk", "databricks.sdk"):
+    for name in ("", "triune", "triune_ui_sdk", "example.sdk"):
         logger = logging.getLogger(name)
         snapshots[name] = _LoggerSnapshot(
             handlers=list(logger.handlers),
@@ -297,12 +297,12 @@ def test_stale_host_hint_names_configured_wrapper(
     """Under a wrapper deployment the hint suggests the wrapper, not naked `triune`."""
     terminal_stderr = io.StringIO()
     monkeypatch.setattr(sys, "stderr", terminal_stderr)
-    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "wrapper triune")
 
     cli_diagnostics.print_stale_host_hint()
 
     hint = terminal_stderr.getvalue()
-    assert "`isaac triune stop`" in hint
+    assert "`wrapper triune stop`" in hint
     # The naked binary token must not be suggested when it would be refused.
     assert "`triune stop`" not in hint
     assert hint.count(" stop`") == 1
@@ -332,31 +332,26 @@ def test_redirect_stderr_to_log_retargets_existing_logging_stderr_handlers(
     handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
     root.addHandler(handler)
     root.setLevel(logging.WARNING)
-    databricks_logger = logging.getLogger("databricks.sdk")
-    databricks_logger.handlers.clear()
-    databricks_logger.setLevel(logging.WARNING)
-    databricks_logger.propagate = True
+    package_logger = logging.getLogger("example.sdk")
+    package_logger.handlers.clear()
+    package_logger.setLevel(logging.WARNING)
+    package_logger.propagate = True
     ctx = cli_diagnostics.setup_cli_logging(["run", "agent.yaml"])
 
     cli_diagnostics.redirect_stderr_to_log()
-    databricks_logger.warning(
-        "Databricks CLI v0.295.0 does not support --force-refresh "
-        "(requires >= v0.296.0). The CLI's token cache may provide stale tokens."
-    )
+    package_logger.warning("The configured endpoint is unavailable.")
     cli_diagnostics.restore_stderr()
-    databricks_logger.warning("after TUI")
+    package_logger.warning("after TUI")
 
     log_text = ctx.path.read_text(encoding="utf-8")
-    warning_line = (
-        "WARNING:databricks.sdk:Databricks CLI v0.295.0 does not support --force-refresh"
-    )
+    warning_line = "WARNING:example.sdk:The configured endpoint is unavailable."
     assert warning_line in log_text, (
         f"stderr-backed third-party logging should land in the CLI log: {log_text!r}"
     )
     assert "after TUI" not in log_text, (
         f"logging handlers should be restored after the TUI exits: {log_text!r}"
     )
-    assert terminal_stderr.getvalue() == "WARNING:databricks.sdk:after TUI\n", (
+    assert terminal_stderr.getvalue() == "WARNING:example.sdk:after TUI\n", (
         f"third-party logging painted into the terminal during TUI redirect: "
         f"{terminal_stderr.getvalue()!r}"
     )
@@ -440,6 +435,57 @@ def test_restore_stderr_logs_close_failures(
     assert "Traceback" in log_text, (
         f"redirected stderr close failures should include traceback context: {log_text!r}"
     )
+
+
+@pytest.mark.parametrize(
+    "command,contents",
+    [
+        ("setup", "auth: [private-fixture"),
+        ("setup", "providers: {private-fixture: {kind: bad}}"),
+        ("setup", "providers: {team: {kind: subscription, cli: codex, default: private-fixture}}"),
+        ("server", "allowed_domains: [private-fixture"),
+        ("server", "allowed_domains: [private-fixture]\nallowed_domains: []"),
+        ("server", "llm: {model: test, request_timeout: private-fixture}"),
+        ("server", "routing: {provider: external, base_url: private-fixture, router_name: test}"),
+        ("server", "database_uri: private-fixture"),
+        ("server", "{}"),
+    ],
+)
+def test_invalid_startup_keeps_values_out_of_terminal_and_diagnostics(
+    isolated_cli_diagnostics: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    contents: str,
+) -> None:
+    from triune import cli as cli_module
+
+    path = tmp_path / "config.yaml"
+    path.write_text(contents)
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("TRIUNE_DATA_DIR", str(tmp_path / "data"))
+    args = ["triune", command]
+    if command == "server":
+        args += ["--config", str(path), "--admin-password", "private-argument"]
+        if contents == "{}":
+            monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", "private-fixture")
+    monkeypatch.setattr(sys, "argv", args)
+    monkeypatch.setattr(
+        cli_module, "_maybe_fast_backfill_install_ledger", lambda _: pytest.fail("ledger write")
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli_module.main()
+    assert exc_info.value.code == 1
+    terminal = capsys.readouterr()
+    log = cli_diagnostics.current_cli_log_path()
+    assert log is not None
+    diagnostics = log.read_text(encoding="utf-8")
+    assert "Click CLI error" in diagnostics
+    assert "Error:" in terminal.err
+    assert "private-fixture" not in terminal.out + terminal.err + diagnostics
+    assert "private-argument" not in diagnostics
+    assert path.read_text() == contents
 
 
 @pytest.mark.skipif(
@@ -565,7 +611,7 @@ async def test_slash_command_exceptions_reach_cli_log(
             "failed before a response arrived (ReadTimeout)",
             True,
         ),
-        (401, "Sign in with `isaac triune login https://server.example`", False),
+        (401, "Sign in with `wrapper triune login https://server.example`", False),
     ],
 )
 @pytest.mark.skipif(
@@ -592,7 +638,7 @@ def test_main_reports_discovery_failure_without_runner_recovery_hint(
         return httpx.Response(failure, request=httpx.Request("GET", url))
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "isaac triune")
+    monkeypatch.setenv("TRIUNE_WRAPPER_COMMAND", "wrapper triune")
     monkeypatch.setattr(chat_module.httpx, "get", _get)
     monkeypatch.setattr(cli_module, "_load_global_config", dict)
     argv = ["triune", "run", "--server", server_url, "-p", "hi"]
@@ -604,7 +650,7 @@ def test_main_reports_discovery_failure_without_runner_recovery_hint(
         cli_module.main()
 
     assert excinfo.value.code == 1
-    assert requests == [f"{server_url}/v1/me", f"{server_url}/v1/agents"]
+    assert requests == [f"{server_url}/v1/agents"]
     output = capsys.readouterr().err
     assert "Error: " in output
     assert server_url in output

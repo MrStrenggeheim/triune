@@ -27,9 +27,8 @@ prompt: |
   in 5 words and don't touch the terminals.
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6
   harness: claude-sdk
-  profile: test-profile
 
 os_env:
   type: caller_process

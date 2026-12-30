@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared routing-decision test data. The same verdict shows up in three
 // vocabularies — the persisted wire row, the block-stream block, and the chip /
 // card component props — and the suites that cross those seams (renderItems,
@@ -33,7 +34,7 @@ export function routingDecisionItem(overrides: RoutingDecisionWire = {}): Conver
     type: "routing_decision",
     response_id: "routing_1",
     status: "completed",
-    model: "databricks-claude-opus-4-8",
+    model: "claude-opus-4-8",
     applied: true,
     rationale: "multi-file refactor needs deep reasoning",
     ...overrides,
@@ -54,7 +55,7 @@ export function routingDecisionBlock(
   return {
     type: "routing_decision",
     ctx,
-    model: "databricks-claude-opus-4-8",
+    model: "claude-opus-4-8",
     applied: true,
     rationale: "hard turn",
     ...overrides,

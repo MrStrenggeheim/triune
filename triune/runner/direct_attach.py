@@ -81,7 +81,7 @@ def allowed_origin_for_server(server_url: str) -> str | None:
     query, and userinfo are dropped; scheme and host:port are kept.
 
     :param server_url: The runner's server base URL, e.g.
-        ``"https://triune.example.databricksapps.com"`` or
+        ``"https://example.org/triune"`` or
         ``"http://127.0.0.1:6767"``.
     :returns: The origin string (``scheme://host[:port]``), or ``None``
         when *server_url* has no usable scheme/host (origin checks then

@@ -222,13 +222,8 @@ _BUILD_OUTPUT = _REPO_ROOT / "triune" / "server" / "static" / "web-ui"
 # validator at registration time (no shim defaults applied), so the
 # YAML must carry an explicit ``executor`` block — otherwise the
 # server rejects with ``executor.config.harness: required when
-# executor.type is 'triune'``. The model name (gpt-4o-mini) is a plain
-# (non-``databricks-``) name on purpose: the openai-agents harness then
-# resolves no provider auth and falls back to ``OPENAI_BASE_URL`` (the
-# in-process mock) rather than routing to the Databricks gateway, which
-# would need real credentials CI does not have. A ``databricks-``-prefixed
-# model forces Databricks DEFAULT-profile auth (see
-# triune/runtime/workflow.py) and fails with DatabricksAuthError in CI.
+# executor.type is 'triune'``. The runner points the openai-agents
+# harness at the fixture's mock Responses API through OPENAI_BASE_URL.
 _TEST_AGENT_YAML = """\
 name: hello_world
 prompt: You are a friendly assistant. Say hello and answer questions.
@@ -2557,20 +2552,9 @@ def server_pid(live_server: str) -> int:
 # ``native_claude_session`` is the native-CLI counterpart: it spins up a real
 # ``claude-native`` ("Claude Code") wrapper session — the same terminal-first
 # spec ``triune claude`` ships — and yields ``(base_url, session_id)``. The
-# runner auto-launches Claude Code in the session terminal on bind, including
-# the gateway auth it derives from the runner's own credentials and the
-# first-run trust/onboarding pre-accept, so no CLI client is needed. In CI the
-# workflow exchanges Databricks OAuth before pytest runs (the same gateway the
-# ``hello_world`` / ``echo_probe`` agents authenticate against), so Claude Code
-# boots non-interactively. The native render-parity suite drives this fixture.
-#
-# ``native_codex_session`` is the sibling native-CLI fixture for the
-# ``codex-native`` ("Codex") wrapper: it spins up a real Codex wrapper session —
-# the same terminal-first spec ``triune codex`` ships — and yields
-# ``(base_url, session_id)``. The runner auto-launches Codex in the session
-# terminal on bind (gateway auth derived from the runner's own credentials +
-# first-run pre-accept handled runner-side), exactly like the claude fixture.
-# The native codex render-parity suite drives it.
+# runner launches Claude Code when the session binds.
+# The sibling native_codex_session fixture starts the Codex terminal.
+# Both use the runner's configured provider or the CLI's own login.
 # ---------------------------------------------------------------------------
 
 # A precise-echo agent for mock-backed render-parity tests. Use the strict
@@ -2669,10 +2653,7 @@ def _create_native_claude_session(
     (which preserves ``executor.harness`` + ``terminals:``); a ``config.yaml``
     arcname would hit the strict parser and reject it.
 
-    Binding the session to the runner triggers the runner's claude-native
-    auto-bootstrap: it launches Claude Code in the session terminal, derives
-    the gateway auth from its own credentials, and pre-accepts the first-run
-    trust/onboarding prompts — no CLI client required.
+    On bind, the runner launches Claude Code and pre-accepts the first-run prompts.
 
     :param base_url: Spawned server base URL.
     :param runner_id: The token-bound runner id to bind.
@@ -2701,10 +2682,7 @@ def native_claude_session(
 ) -> Iterator[tuple[str, str]]:
     """A runner-bound session on the real ``claude-native`` ("Claude Code") wrapper.
 
-    The runner auto-launches Claude Code in the session terminal on bind
-    (gateway auth + first-run pre-accept handled runner-side), so the SPA's
-    Terminal view attaches to a live Claude Code TUI and its Chat view renders
-    the same canonical transcript. Drives the native render-parity suite.
+    The Terminal and Chat views share the same Claude Code transcript.
 
     :param live_server: Spawned server fixture; its runner is reused.
     :param tmp_path_factory: Pytest temp path factory (for a respawn log).
@@ -2806,13 +2784,8 @@ def _create_native_codex_session(
     (which preserves ``executor.harness`` + ``terminals:``); a ``config.yaml``
     arcname would hit the strict parser and reject it.
 
-    Binding the session to the runner triggers the runner's codex-native
-    auto-bootstrap: it launches Codex in the session terminal, derives the
-    gateway auth from its own credentials, and pre-accepts the first-run
-    trust/onboarding prompts — no CLI client required. ``model=None`` lets the
-    configured provider's default model win (matching the seeded codex bundle
-    built via ``_build_native_bundle``); tests can pin a specific catalog model
-    to exercise model-specific startup behavior.
+    On bind, the runner launches Codex and pre-accepts the first-run prompts.
+    Pass a model to override the configured default.
 
     :param base_url: Spawned server base URL.
     :param runner_id: The token-bound runner id to bind.
@@ -2839,10 +2812,7 @@ def native_codex_session(
 ) -> Iterator[tuple[str, str]]:
     """A runner-bound session on the real ``codex-native`` ("Codex") wrapper.
 
-    The runner auto-launches Codex in the session terminal on bind (gateway
-    auth + first-run pre-accept handled runner-side), so the SPA's Terminal
-    view attaches to a live Codex TUI and its Chat view renders the same
-    canonical transcript. Drives the native codex render-parity suite.
+    The Terminal and Chat views share the same Codex transcript.
 
     :param live_server: Spawned server fixture; its runner is reused.
     :param tmp_path_factory: Pytest temp path factory (for a respawn log).
@@ -3236,14 +3206,8 @@ def mocked_native_codex_session(
 # Two things differ from claude/codex, both stemming from cursor-agent owning
 # its own auth/approval:
 #
-# * **Auth has NO Databricks-gateway path.** cursor-agent talks only to
-#   Cursor's backend, so it does not derive auth from the runner's gateway
-#   credentials the way Claude Code / Codex do. It authenticates from the
-#   ambient ``cursor-agent login`` (``$HOME/.cursor``, inherited by the runner)
-#   or an ambient ``CURSOR_API_KEY``. The render-parity test is therefore gated
-#   to skip when neither the binary nor a usable login is present (CI does not
-#   provision a Cursor account by default), so it stays green there while
-#   running for real wherever Cursor is logged in.
+# * Cursor uses its own CLI login or an explicit CURSOR_API_KEY.
+#   The live journey requires both the binary and a usable login.
 # * **``-f`` (force/trust) is passed as a launch arg.** cursor-agent blocks on a
 #   per-directory "Workspace Trust" prompt and per-tool approval prompts; in a
 #   runner-owned tmux pane there is no one to answer them, so the TUI would

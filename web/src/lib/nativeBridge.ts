@@ -371,8 +371,6 @@ export interface CliStatus {
   installCommand: string;
   /** Whether a just-submitted path was accepted (present on pick/set results). */
   accepted?: boolean;
-  /** MDM policy disables set/browse/reset of custom CLI paths. */
-  customizationDisabled?: boolean;
 }
 
 /** This machine's identity, read from local config (fast — no subprocess). */
@@ -389,7 +387,7 @@ export interface HostActionResult {
   error?: string;
   /**
    * True when the failure was an authentication/sign-in problem — e.g. the
-   * server needs a Databricks/OIDC login the desktop couldn't complete
+   * server needs an OIDC login the desktop couldn't complete
    * headlessly — so the UI can offer a sign-in/retry affordance rather than a
    * generic error. Set by the desktop's `triune:host-control` handler.
    */
@@ -453,13 +451,6 @@ export interface ServerPickerInfo {
   /** Origin this window is connected to, e.g. `"http://localhost:8000"`. */
   currentOrigin: string;
   /**
-   * The server URL the user picked when sign-in moved to `currentOrigin`'s host
-   * (it may carry a workspace `?o=` selector), else null. Absent on older shells.
-   */
-  currentServer?: string | null;
-  /** Recent URL → the server URL the user picked for it, for display. Absent on older shells. */
-  recentLabels?: Record<string, string>;
-  /**
    * Server URLs supplied through macOS Managed Preferences. Optional because a
    * newer server-served SPA can run inside a desktop shell that predates MDM.
    */
@@ -467,8 +458,7 @@ export interface ServerPickerInfo {
   /** Display names for managed servers, server URL → name. Absent on older shells. */
   managedServerNames?: Record<string, string>;
   /**
-   * Whether the shell owns this server's sign-in (Databricks or OIDC browser
-   * sign-in) and can sign it out. Absent on older shells.
+   * Whether the shell owns OIDC sign-in and can sign out.
    */
   canSignOut?: boolean;
   /**

@@ -1,3 +1,4 @@
+# Modified for Triune.
 """
 End-to-end smoke test for image upload + multimodal inference (mock LLM).
 
@@ -63,7 +64,6 @@ def test_image_upload_reaches_llm(
         name=f"image-e2e-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a vision assistant. When the user sends an "
             "image, describe what you see. Be specific about "

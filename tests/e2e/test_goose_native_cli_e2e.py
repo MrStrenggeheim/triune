@@ -29,7 +29,7 @@ Environment requirements (why this is opt-in, not pure-CI)
     GOOSE_PROVIDER=openrouter GOOSE_MODEL=openai/gpt-4o-mini \
     OPENROUTER_API_KEY=... \
     .venv/bin/python -m pytest tests/e2e/test_goose_native_cli_e2e.py \
-        --profile oss --llm-api-key "..." -v
+        -v
 """
 
 from __future__ import annotations
@@ -77,7 +77,6 @@ _REPLY_TIMEOUT = 180.0
 def test_goose_native_cli_smoke(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """A goose-native turn driven through the server returns the model's reply.
 
@@ -87,10 +86,6 @@ def test_goose_native_cli_smoke(
     assistant item. Covers the whole path from CLI parse through tmux injection
     to the forwarder mirroring Goose's reply onto the conversation store.
     """
-    # goose-native authenticates via Goose's OWN provider config (e.g.
-    # GOOSE_PROVIDER/OPENROUTER_API_KEY), so the test server's LLM is irrelevant
-    # here — it runs the mock LLM when no --profile is given. Profile is optional.
-    profile = request.config.getoption("--profile") or ""
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -99,7 +94,7 @@ def test_goose_native_cli_smoke(
     triune = str(triune_console_script())
     handle = spawn_cli_background(
         [triune, "goose", "--server", resume_test_server],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:
@@ -137,7 +132,6 @@ def test_goose_native_cli_smoke(
 def test_goose_native_cli_runs_in_launch_cwd(
     resume_test_server: str,
     tmp_path: Path,
-    request: pytest.FixtureRequest,
 ) -> None:
     """``triune goose`` launches ``goose session`` in the directory it was run from.
 
@@ -147,10 +141,6 @@ def test_goose_native_cli_runs_in_launch_cwd(
     wrapper launched the TUI there *and* Goose's read tool ran. Requires
     ``GOOSE_MODE=auto`` in the environment so the tool call isn't approval-gated.
     """
-    # goose-native authenticates via Goose's OWN provider config (e.g.
-    # GOOSE_PROVIDER/OPENROUTER_API_KEY), so the test server's LLM is irrelevant
-    # here — it runs the mock LLM when no --profile is given. Profile is optional.
-    profile = request.config.getoption("--profile") or ""
 
     pwd_dir = tmp_path / "pwd"
     pwd_dir.mkdir()
@@ -160,7 +150,7 @@ def test_goose_native_cli_runs_in_launch_cwd(
     triune = str(triune_console_script())
     handle = spawn_cli_background(
         [triune, "goose", "--server", resume_test_server],
-        env=cli_env(profile=profile),
+        env=cli_env(config_home=tmp_path / "config"),
         cwd=str(pwd_dir),
     )
     try:

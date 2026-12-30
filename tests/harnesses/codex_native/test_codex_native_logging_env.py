@@ -116,7 +116,6 @@ async def test_app_server_start_passes_native_filter_only_to_enabled_subprocess(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path,
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path="/test/codex",
         reconcile_process_registry=False,

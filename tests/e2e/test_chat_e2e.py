@@ -13,7 +13,6 @@ Runs entirely against the mock LLM server — no real API key needed::
 
 from __future__ import annotations
 
-import os
 import uuid
 from pathlib import Path
 
@@ -116,7 +115,6 @@ def _make_inline_agent_yaml(
                 "executor": {
                     "harness": "openai-agents",
                     "model": model,
-                    "profile": "",
                     "auth": {
                         "type": "api_key",
                         "api_key": "mock-key",
@@ -131,6 +129,7 @@ def _make_inline_agent_yaml(
 
 @pytest.mark.compat_smoke
 def test_chat_local_starts_server_and_agent_responds(
+    monkeypatch: pytest.MonkeyPatch,
     mock_llm_server_url: str | None,
     tmp_path: Path,
 ) -> None:
@@ -168,8 +167,8 @@ def test_chat_local_starts_server_and_agent_responds(
 
     # Set env vars before _start_local_server so the spawned server
     # subprocess inherits them through child_env = {**os.environ, ...}.
-    os.environ["OPENAI_API_KEY"] = "mock-key"
-    os.environ["OPENAI_BASE_URL"] = f"{mock_llm_server_url}/v1"
+    monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", f"{mock_llm_server_url}/v1")
 
     reset_mock_llm(mock_llm_server_url)
     configure_mock_llm(mock_llm_server_url, [{"text": marker}], key=model)
@@ -211,6 +210,7 @@ def test_chat_local_starts_server_and_agent_responds(
 
 @pytest.mark.compat_smoke
 def test_chat_local_accepts_triune_yaml_file(
+    monkeypatch: pytest.MonkeyPatch,
     mock_llm_server_url: str | None,
     tmp_path: Path,
 ) -> None:
@@ -258,7 +258,6 @@ def test_chat_local_accepts_triune_yaml_file(
                 "executor": {
                     "model": model,
                     "harness": "openai-agents",
-                    "profile": "",
                     "auth": {
                         "type": "api_key",
                         "api_key": "mock-key",
@@ -271,8 +270,8 @@ def test_chat_local_accepts_triune_yaml_file(
 
     # Set env vars before _start_local_server so the spawned server
     # subprocess inherits them through child_env = {**os.environ, ...}.
-    os.environ["OPENAI_API_KEY"] = "mock-key"
-    os.environ["OPENAI_BASE_URL"] = f"{mock_llm_server_url}/v1"
+    monkeypatch.setenv("OPENAI_API_KEY", "mock-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", f"{mock_llm_server_url}/v1")
 
     reset_mock_llm(mock_llm_server_url)
     configure_mock_llm(mock_llm_server_url, [{"text": marker}], key=model)

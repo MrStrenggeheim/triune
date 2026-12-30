@@ -54,13 +54,13 @@ describe("basenamedRouting Link rebasing", () => {
     // Regression guard: the settings Back link targets the
     // pre-settings location captured from `useLocation()`, which in the embed
     // already includes the basename. On the home page that's the bare basename
-    // plus the host's `?o=<workspace>` search (e.g. `/mount?o=123`). The old
+    // plus the host's `?view=<tab>` search (e.g. `/mount?view=123`). The old
     // guard only treated `=== basename` / `${basename}/` as "already under",
     // so the `?`-boundary form fell through and was prefixed again, landing at
-    // `/mount/mount?o=123` — a 404 (the reported double-basename bug).
-    expect(renderRebasedLink("/mount", "/mount?o=123")).toBe("/mount?o=123");
-    expect(renderRebasedLink("/mount", { pathname: "/mount", search: "?o=123" })).toBe(
-      "/mount?o=123",
+    // `/mount/mount?view=123` — a 404 (the reported double-basename bug).
+    expect(renderRebasedLink("/mount", "/mount?view=123")).toBe("/mount?view=123");
+    expect(renderRebasedLink("/mount", { pathname: "/mount", search: "?view=123" })).toBe(
+      "/mount?view=123",
     );
   });
 
@@ -114,7 +114,7 @@ describe("rebasePath primitive", () => {
   it.skip("does not double-prefix a path already under the basename", () => {
     expect(basenamedRouting("/mount").rebasePath("/mount/c/abc")).toBe("/mount/c/abc");
     // The `?`/`#` boundary forms are equally "already under" the basename.
-    expect(basenamedRouting("/mount").rebasePath("/mount?o=123")).toBe("/mount?o=123");
+    expect(basenamedRouting("/mount").rebasePath("/mount?view=123")).toBe("/mount?view=123");
     expect(basenamedRouting("/mount").rebasePath("/mount#frag")).toBe("/mount#frag");
   });
 

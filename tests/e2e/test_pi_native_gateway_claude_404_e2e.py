@@ -1,46 +1,5 @@
 # Modified for Triune.
-"""pi-native: a Claude-family model on an openai-only gateway silently 404s.
-
-The journey
------------
-A user configures a ``kind: gateway`` provider (``default: [pi]``) that
-exposes ONLY an ``openai`` family (``wire_api: chat``, the gateway's OpenAI
-base URL) whose default model is a Claude-family id (``claude-fable-5-1`` -- a
-model the gateway serves only on its *Anthropic* surface). They launch a
-pi-native session (``triune pi``) and send a turn. Every turn fails with
-``404 status code (no body)``, because pi-native renders a managed
-``models.json`` with ``api: openai-completions`` and POSTs the Claude model id
-to the gateway's ``/chat/completions`` endpoint.
-
-Three defects, all in ``triune/harnesses/pi_native/credentials.py`` (the
-report cites the pre-relocation path ``triune/pi_native_credentials.py``):
-
-* **A -- silent cross-family fallthrough.** ``_inline_family_order`` tries the
-  model's own family first (``claude`` -> ``anthropic``) but, when that family
-  is not configured, deliberately falls through to ``openai``. That fallthrough
-  is meant for protocol-translating proxies, but for a known-family id on a raw
-  passthrough gateway it is wrong -- and ``unroutable_model_warning`` only fires
-  for Databricks-primary configs, so a gateway provider gets *no warning*.
-* **B -- unmanaged ``provider/`` prefix registered verbatim.**
-  ``_split_pi_native_model_selection`` only splits ``provider/model`` when the
-  prefix is a managed id (``triune*``). An override like
-  ``rpw-fable/databricks-claude-fable-5-1`` is registered verbatim as a literal
-  model id under provider ``triune`` -- same 404.
-* **C -- latent prefix-stripping.** ``_inline_family_pi_provider`` hardcodes
-  ``KEY_KIND`` in its ``normalize_model_for_provider`` call, so an override of
-  ``databricks-claude-fable-5-1`` renders as ``claude-fable-5-1`` -- wrong for a
-  gateway fronting Databricks Unity Gateway, which expects the prefixed endpoint
-  name. The family ``models.default`` path renders it correctly.
-
-The fail -> pass contract
--------------------------
-The runner surfaces ``credential_warning`` only as an *advisory* banner and
-still launches pi with the ``openai-completions`` ``models.json``
-(``triune/runner/native/orchestration.py``), so a warn-only fix still 404s
-against the gateway. The assertions therefore key on the *silent* misroute --
-``openai-completions`` **and** no routing warning -- exactly the report's
-requested regression tests A/B/C. Each test fails on the current build and
-passes after either a reroute fix or a warn/refuse fix.
+"""Check explicit Pi family routing and preserve endpoint-specific model IDs.
 
 The launch-render tests (B/C) render ``models.json`` through the exact runner
 launch path (``resolve_pi_native_provider`` -> ``pi_native_provider_launch``);
@@ -98,7 +57,6 @@ _PTY_COLS = 220
 # Env vars that, leaked from this (possibly triune-hosted) process into the pi
 # subprocess, would misroute the runner or shadow the harness's own auth/route.
 _STALE_ENV_VARS = (
-    "DATABRICKS_TOKEN",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "TRIUNE_RUNNER_ID",
@@ -148,7 +106,7 @@ def _gateway_config(*, base_url: str, with_anthropic: bool = False) -> dict:
         provider["anthropic"] = {
             "base_url": f"{base_url}/anthropic",
             "api_key": "test-gateway-key",
-            "models": {"default": "databricks-claude-fable-5-1"},
+            "models": {"default": "team-claude-fable-5-1"},
         }
     return {"providers": {"corp-gateway": provider}}
 
@@ -181,9 +139,10 @@ def _render_runner_models_json(*, model: str, with_anthropic: bool) -> tuple[dic
     cfg = _gateway_config(base_url="https://gw.invalid", with_anthropic=with_anthropic)
     provider = resolve_pi_native_provider(model=model, config_loader=lambda: cfg)
     assert provider is not None, f"provider unexpectedly unresolved for model {model!r}"
-    agent_dir = Path(tempfile.mkdtemp(prefix="pi-agent-"))
-    pi_native_provider_launch(agent_dir, provider, selection=model)
-    return json.loads((agent_dir / "models.json").read_text()), provider
+    with tempfile.TemporaryDirectory(prefix="pi-agent-") as directory:
+        agent_dir = Path(directory)
+        pi_native_provider_launch(agent_dir, provider, selection=model)
+        return json.loads((agent_dir / "models.json").read_text()), provider
 
 
 def _model_ids(models_json: dict) -> list[str]:
@@ -318,13 +277,13 @@ def test_facet_b_unmanaged_provider_prefix_not_registered_verbatim() -> None:
     model naming (e.g. ``zai-org/GLM-4.7``) and stay verbatim.
     """
     models_json, _ = _render_runner_models_json(
-        model="corp-gateway/databricks-claude-fable-5-1", with_anthropic=False
+        model="corp-gateway/team-claude-fable-5-1", with_anthropic=False
     )
     ids = _model_ids(models_json)
     slashed = [mid for mid in ids if "/" in mid]
     assert not slashed, (
         "An override qualified by the configured provider's name "
-        "('corp-gateway/databricks-claude-fable-5-1') was registered verbatim "
+        "('corp-gateway/team-claude-fable-5-1') was registered verbatim "
         f"as a literal model id in the rendered models.json: {slashed!r}. The "
         "endpoint serves no such slash id, so every turn 404s. The fix must "
         "split a configured-provider prefix in resolve_pi_native_provider."
@@ -332,31 +291,12 @@ def test_facet_b_unmanaged_provider_prefix_not_registered_verbatim() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Facet C -- databricks- prefix stripped on an anthropic-family gateway       #
-# --------------------------------------------------------------------------- #
-def test_facet_c_gateway_anthropic_family_keeps_databricks_prefix() -> None:
-    """C: an override of ``databricks-claude-fable-5-1`` against a gateway with
-    an anthropic family must be sent verbatim.
-
-    Report's regression test C: assert the id is not prefix-stripped. Fails now
-    (renders ``claude-fable-5-1`` because ``KEY_KIND`` is hardcoded in
-    ``normalize_model_for_provider``); passes once the entry's real kind
-    (``GATEWAY_KIND`` pass-through) is used. The family ``models.default`` path
-    already renders the prefixed id correctly -- only the override path strips.
-    """
-    models_json, _ = _render_runner_models_json(
-        model="databricks-claude-fable-5-1", with_anthropic=True
-    )
-    ids = _model_ids(models_json)
-    assert "databricks-claude-fable-5-1" in ids, (
-        "Override 'databricks-claude-fable-5-1' against a gateway with an "
-        f"anthropic family rendered model ids {ids!r} -- the 'databricks-' "
-        "prefix was stripped (KEY_KIND normalization hardcoded in "
-        "_inline_family_pi_provider), but a gateway fronting Databricks AI "
-        "Gateway expects the prefixed endpoint name. The fix must pass the "
-        "entry's real kind (treat GATEWAY_KIND as pass-through) to "
-        "normalize_model_for_provider."
-    )
+# A provider's own model namespace remains intact.
+def test_gateway_anthropic_family_keeps_endpoint_model_id() -> None:
+    model = "team-claude-fable-5-1"
+    models_json, _ = _render_runner_models_json(model=model, with_anthropic=True)
+    assert model in _model_ids(models_json)
+    assert "anthropic-messages" in _provider_apis(models_json)
 
 
 # --------------------------------------------------------------------------- #

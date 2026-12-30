@@ -25,7 +25,7 @@ def format_native_resume_command(
     :param session_id: Triune conversation id, e.g.
         ``"conv_abc123"``.
     :param server: Optional Triune server URL, e.g.
-        ``"https://example.databricks.com"``. Rendered only in the default
+        ``"https://triune.example.test/proxy"``. Rendered only in the default
         unprefixed form.
     :returns: Shell-quoted command string, e.g.
         ``"triune claude --resume conv_abc123"``. When
@@ -63,7 +63,7 @@ def echo_native_resume_hint(
     :param session_id: Triune conversation id, e.g.
         ``"conv_abc123"``.
     :param server: Optional Triune server URL, e.g.
-        ``"https://example.databricks.com"``.
+        ``"https://triune.example.test/proxy"``.
     :returns: None.
     """
     command = format_native_resume_command(

@@ -395,16 +395,11 @@ def _rotate_session_on_clear(bridge_dir: Path) -> str | None:
     )
     import httpx
 
-    # Route the whole rotation sequence (GET old, POST /v1/sessions or /fork,
-    # PATCH new, DELETE old) to the replica holding this host's tunnel: a managed
-    # create/fork notifies the host inline over its pod-local tunnel, so an
-    # off-replica request can't reach it. This hook client carries no
-    # _RunnerDatabricksAuth, so key the reused headers dict from the runner-env
-    # host_id (databricks_request_headers reads TRIUNE_RUNNER_SLICE_KEY when no
-    # explicit host_id; emitted only on the workspace mount).
-    from triune.cli_auth import databricks_request_headers
+    from triune.native.native_policy_hook import server_hook_headers
+    from triune.util.server_url import ServerUrl
 
-    headers.update(databricks_request_headers(ap_server_url))
+    ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+    headers = server_hook_headers(headers)
     try:
         with httpx.Client(
             headers=headers, timeout=httpx.Timeout(_SESSION_ROTATION_TIMEOUT_S)
@@ -453,16 +448,11 @@ def _rotate_session_on_fork(bridge_dir: Path) -> str | None:
     )
     import httpx
 
-    # Route the whole rotation sequence (GET old, POST /v1/sessions or /fork,
-    # PATCH new, DELETE old) to the replica holding this host's tunnel: a managed
-    # create/fork notifies the host inline over its pod-local tunnel, so an
-    # off-replica request can't reach it. This hook client carries no
-    # _RunnerDatabricksAuth, so key the reused headers dict from the runner-env
-    # host_id (databricks_request_headers reads TRIUNE_RUNNER_SLICE_KEY when no
-    # explicit host_id; emitted only on the workspace mount).
-    from triune.cli_auth import databricks_request_headers
+    from triune.native.native_policy_hook import server_hook_headers
+    from triune.util.server_url import ServerUrl
 
-    headers.update(databricks_request_headers(ap_server_url))
+    ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+    headers = server_hook_headers(headers)
     try:
         with httpx.Client(
             headers=headers, timeout=httpx.Timeout(_SESSION_ROTATION_TIMEOUT_S)
@@ -664,9 +654,6 @@ def _conversation_url_for_active_session(
     ap_server_url = config.get("ap_server_url")
     session_id = read_active_session_id(bridge_dir)
     if isinstance(ap_server_url, str) and ap_server_url and session_id:
-        # ``ap_server_url`` is the API base; route through the shared
-        # builder so workspace-hosted servers land on the ``/triune``
-        # SPA mount (with ``?o=<org>``) rather than the JSON API mount.
         from triune.conversation_browser import conversation_url
 
         return conversation_url(ap_server_url, session_id)
@@ -708,8 +695,7 @@ def _post_hook_with_reattach(
       off without counting, so the card re-parks when the network returns.
     * **Held-poll sever → reset the counter and the backoff.** An established
       connection that dropped mid-poll after being held ≥ the floor, or a
-      gateway 5xx (the Databricks front door answers an idle long-poll with
-      504 after 300s) that arrived after the poll was held ≥ the floor. Either
+      gateway 5xx after the poll was held at least that long. Either
       is a proxy severing an idle long-poll — the re-park mechanism working as
       intended — so it must NOT count, or a legitimately-parked human approval
       behind a severing proxy would be capped after a handful of severs.
@@ -752,8 +738,7 @@ def _post_hook_with_reattach(
     :param hook_label: Diagnostic prefix for stderr lines, e.g.
         ``"claude permission"``.
     :param reauth: Optional callable that re-mints fresh auth headers when the
-        server bounces the POST to its OAuth login flow (Apps 302→``/oidc/``)
-        or returns ``401`` — i.e. the one-shot ``ap_auth_headers`` token lapsed.
+        server returns 401 for a lapsed token.
         Called at most once per accepted poll: new headers trigger an immediate
         retry, and a poll the server then held past the floor re-arms it, so a
         wait longer than the token lifetime survives every lapse. Two rejections
@@ -774,7 +759,7 @@ def _post_hook_with_reattach(
     backoff_s = _PERMISSION_RETRY_INITIAL_BACKOFF_S
     import httpx
 
-    from triune.native.native_policy_hook import _is_login_redirect_or_unauthorized
+    from triune.native.native_policy_hook import _should_renew_hook_token
 
     timeout = httpx.Timeout(
         _PERMISSION_TIMEOUT_S,
@@ -802,33 +787,22 @@ def _post_hook_with_reattach(
             try:
                 with httpx.Client(headers=headers, timeout=timeout) as client:
                     resp = client.post(url, json=body)
-                    if (
-                        reauth is not None
-                        and not reauthed
-                        and _is_login_redirect_or_unauthorized(resp)
-                    ):
-                        # One-shot ``ap_auth_headers`` token lapsed (~1h OAuth
-                        # lifetime): re-mint and retry once rather than fail-asking
-                        # into a terminal prompt no one watches. Mirrors the
-                        # evaluate-policy hook and ``_RunnerDatabricksAuth``.
+                    if reauth is not None and not reauthed and _should_renew_hook_token(resp):
+                        # Retry once with a fresh server credential.
                         refreshed = reauth()
                         if refreshed:
                             headers = refreshed
                             reauthed = True
                             print(
                                 f"triune {hook_label} hook: Triune auth expired "
-                                "(login redirect/401); re-minted token and retrying",
+                                "(401); re-minted token and retrying",
                                 file=sys.stderr,
                             )
                             continue
                     resp.raise_for_status()
                     return resp
             except httpx.HTTPStatusError as exc:
-                if (
-                    reauth is not None
-                    and parked
-                    and _is_login_redirect_or_unauthorized(exc.response)
-                ):
+                if reauth is not None and parked and _should_renew_hook_token(exc.response):
                     # A parked prompt may outlive login; retry reauth until its deadline.
                     print(
                         f"triune {hook_label} hook: Triune auth lapsed and "
@@ -954,13 +928,11 @@ def _main_permission_request(argv: list[str]) -> int:
         raw_headers = config.get("ap_auth_headers")
         if isinstance(raw_headers, dict):
             headers = {str(key): str(value) for key, value in raw_headers.items()}
-    # A permission request raises a web elicitation that parks in the pod-local
-    # registry on the replica holding this session's runner tunnel; an unkeyed
-    # POST lands elsewhere and the approval is silently lost. Key from the
-    # runner-env host_id (reads TRIUNE_RUNNER_SLICE_KEY; workspace mount only).
-    from triune.cli_auth import databricks_request_headers
+    from triune.native.native_policy_hook import server_hook_headers
+    from triune.util.server_url import ServerUrl
 
-    headers.update(databricks_request_headers(ap_server_url))
+    ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+    headers = server_hook_headers(headers)
     url = (
         f"{ap_server_url.rstrip('/')}/v1/sessions/"
         f"{url_component(session_id)}/hooks/permission-request"
@@ -1109,12 +1081,11 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         raw_headers = config.get("ap_auth_headers")
         if isinstance(raw_headers, dict):
             headers = {str(k): str(v) for k, v in raw_headers.items()}
-        # This posts to the session's policy registry on the replica holding its
-        # tunnel; key from the runner-env host_id so it isn't misrouted. (The
-        # relay branch above targets a relay token URL, so it needs no key.)
-        from triune.cli_auth import databricks_request_headers
+        from triune.native.native_policy_hook import server_hook_headers
+        from triune.util.server_url import ServerUrl
 
-        headers.update(databricks_request_headers(ap_server_url))
+        ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+        headers = server_hook_headers(headers)
         session_component = url_component(session_id)
         url = f"{ap_server_url.rstrip('/')}/v1/sessions/{session_component}/policies/evaluate"
         reauth = policy_hook_reauth(ap_server_url, headers)

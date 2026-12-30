@@ -19,7 +19,7 @@ from tests.e2e_ui.conftest import seed_committed_turn
 from triune.inner.hook_scripts.subagent_router import build_route_request
 from triune.runner.subagent_routing import make_server_relay_resolver, start_subagent_router
 
-_PARENT_MODEL = "databricks-claude-sonnet-4-6"
+_PARENT_MODEL = "claude-sonnet-4-6"
 _TASKS = ("Review auth.py", "Review sessions.py", "Review tokens.py")
 
 

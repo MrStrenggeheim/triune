@@ -87,14 +87,14 @@ class ConnectActivity : ComponentActivity() {
     private fun connect(input: String) {
         val url = normalizeServerUrl(input)
         val error = findViewById<TextView>(R.id.error_text)
-        if (url == null || !supportsServer(url)) {
-            error.setText(
-                when {
-                    BuildConfig.STORE_RELEASE -> R.string.companion_invalid
-                    url == null -> R.string.connect_invalid
-                    else -> R.string.workspace_unavailable
-                },
-            )
+        if (url == null) {
+            val message =
+                if (BuildConfig.STORE_RELEASE) {
+                    R.string.companion_invalid
+                } else {
+                    R.string.connect_invalid
+                }
+            error.setText(message)
             error.visibility = View.VISIBLE
             return
         }

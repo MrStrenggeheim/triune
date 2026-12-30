@@ -4,15 +4,12 @@
 #
 # Installs Triune with matching SDKs from the latest published GitHub release.
 # Without a release it builds this repository's main branch from source.
-# Both entry points install Databricks support only on explicit request.
 #
 # Options:
 #   --version X   install a specific published release
 #   --source      build main from source (requires Node 22.13+ and pnpm)
 #   --repo URL    build that repository and ref from source, e.g. URL@branch
 #   --extra NAME  install optional extras (repeatable or comma-separated)
-#                 --extra databricks includes the Databricks CLI
-#   --no-databricks  still accepted, now the default
 #   --non-interactive, --verbose
 #
 # uv and git (only for source builds) are required; the installer offers to install
@@ -26,12 +23,6 @@ set -eu
 PACKAGE_NAME="triune"
 VERSION=
 EXTRAS=
-DATABRICKS_CLI_VERSION=1.21.0
-# SHA-256 values from this release's official SHA256SUMS manifest.
-DATABRICKS_CLI_SHA256_LINUX_AMD64=5599f6a4c01535142cdb1aa16527ec68e6aa849bd7ce72581ec4ed491e9d16b7
-DATABRICKS_CLI_SHA256_LINUX_ARM64=27440b096de110978ea8621ed936692bf88e6912ddadea810f7cac78850ceb02
-DATABRICKS_CLI_SHA256_DARWIN_AMD64=968946e53e0b197870931c34d103e2e4317002314db6e04a11495af2554415c3
-DATABRICKS_CLI_SHA256_DARWIN_ARM64=5c899a18bb280a33cb1814418fd1352a6a6e5487a2d9eb850c573114885c2f83
 # Published releases and the source fallback; --repo selects another source.
 RELEASE_REPO=MrStrenggeheim/triune
 DEFAULT_SOURCE=https://github.com/MrStrenggeheim/triune.git@main
@@ -84,8 +75,7 @@ print_banner() {
 }
 
 usage() {
-  printf 'Usage: install_oss.sh [--non-interactive] [--verbose] [--version X | --source | --repo URL] [--extra NAME] [--no-databricks]\n'
-  printf 'Use --extra databricks to include Databricks support and its CLI.\n'
+  printf 'Usage: install_oss.sh [--non-interactive] [--verbose] [--version X | --source | --repo URL] [--extra NAME]\n'
 }
 
 step() {
@@ -179,9 +169,6 @@ parse_args() {
       --verbose)
         VERBOSE=true
         ;;
-      --no-databricks)
-        : # Already the default. Explicit extras still apply.
-        ;;
       --source)
         FORCE_SOURCE=true
         ;;
@@ -206,6 +193,13 @@ parse_args() {
           usage >&2
           exit 1
         fi
+        # A retired extra can otherwise look like a successful base installation.
+        case ",$2," in
+          *,,* | *,[._-]* | *[._-],* | *[!A-Za-z0-9._,-]*) fail "Expected --extra NAME or a comma-separated list." ;;
+        esac
+        case "$(printf '%s' ",$2," | tr '[:upper:]' '[:lower:]')" in
+          *,databricks,*) fail "This extra was retired. Choose a supported provider or database driver." ;;
+        esac
         # Accumulate repeated flags into one comma-separated list; a value that
         # is itself comma-separated (--extra a,b) just concatenates cleanly.
         if [ -n "$EXTRAS" ]; then
@@ -222,13 +216,6 @@ parse_args() {
     esac
     shift
   done
-}
-
-has_databricks_extra() {
-  case ",$EXTRAS," in
-    *,databricks,*) return 0 ;;
-    *) return 1 ;;
-  esac
 }
 
 normalize_repo_url() {
@@ -697,78 +684,6 @@ install_triune() {
   run_with_spinner "uv tool install" uv tool install "$@" "$target"
 }
 
-install_databricks_cli() (
-  case "$(uname -s)" in
-    Darwin) databricks_os=darwin ;;
-    Linux) databricks_os=linux ;;
-    *) fail "The Databricks CLI requires macOS or Linux." ;;
-  esac
-  case "$(uname -m)" in
-    x86_64) databricks_arch=amd64 ;;
-    arm64 | aarch64) databricks_arch=arm64 ;;
-    *) fail "Unsupported Databricks CLI architecture: $(uname -m)." ;;
-  esac
-  case "$databricks_os:$databricks_arch" in
-    linux:amd64) databricks_sha256="$DATABRICKS_CLI_SHA256_LINUX_AMD64" ;;
-    linux:arm64) databricks_sha256="$DATABRICKS_CLI_SHA256_LINUX_ARM64" ;;
-    darwin:amd64) databricks_sha256="$DATABRICKS_CLI_SHA256_DARWIN_AMD64" ;;
-    darwin:arm64) databricks_sha256="$DATABRICKS_CLI_SHA256_DARWIN_ARM64" ;;
-  esac
-
-  databricks_tmp="$(mktemp -d "${TMPDIR:-/tmp}/triune-databricks.XXXXXX")" || exit 1
-  trap 'rm -rf "$databricks_tmp"' 0
-  trap 'exit 1' 1 2 15
-  databricks_archive="databricks_cli_${DATABRICKS_CLI_VERSION}_${databricks_os}_${databricks_arch}.zip"
-  curl -fsSL "https://github.com/databricks/cli/releases/download/v${DATABRICKS_CLI_VERSION}/${databricks_archive}" \
-    -o "$databricks_tmp/databricks.zip" || exit 1
-
-  # Reuse uv's Python so fresh machines need neither unzip nor sudo.
-  databricks_python="$(uv python find "$PYTHON_VERSION")" || exit 1
-  "$databricks_python" -c '
-import hashlib
-import sys
-import zipfile
-
-with open(sys.argv[1], "rb") as download:
-    digest = hashlib.file_digest(download, "sha256").hexdigest()
-if digest != sys.argv[3]:
-    raise SystemExit("Databricks CLI archive checksum mismatch.")
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    archive.extract("databricks", sys.argv[2])
-' "$databricks_tmp/databricks.zip" "$databricks_tmp" "$databricks_sha256" || exit 1
-  chmod +x "$databricks_tmp/databricks" || exit 1
-  "$databricks_tmp/databricks" auth login --help >/dev/null || exit 1
-  mkdir -p "$1" || exit 1
-  mv "$databricks_tmp/databricks" "$1/databricks" || exit 1
-)
-
-ensure_databricks_cli() {
-  databricks_path="$PATH"
-  if ! path_contains "$1"; then
-    databricks_path="$1:$PATH"
-  fi
-  databricks_cli="$(PATH="$databricks_path" command -v databricks 2>/dev/null || true)"
-  if [ -z "$databricks_cli" ] && { [ -e "$1/databricks" ] || [ -L "$1/databricks" ]; }; then
-    databricks_cli="$1/databricks"
-  fi
-  if [ -n "$databricks_cli" ]; then
-    if ! "$databricks_cli" auth login --help >/dev/null 2>&1; then
-      fail "Databricks CLI at $databricks_cli cannot run auth login. Update it using https://docs.databricks.com/aws/en/dev-tools/cli/install or rerun without the databricks extra."
-    fi
-    TRIUNE_LEDGER_DEP_DATABRICKS=preexisting
-    export TRIUNE_LEDGER_DEP_DATABRICKS
-    step "Databricks CLI is available at $databricks_cli"
-    return
-  fi
-
-  if ! run_with_spinner "Install Databricks CLI $DATABRICKS_CLI_VERSION" install_databricks_cli "$1"; then
-    fail "Databricks CLI installation failed. Check the error above and rerun this installer."
-  fi
-  TRIUNE_LEDGER_DEP_DATABRICKS=triune
-  export TRIUNE_LEDGER_DEP_DATABRICKS
-  step "Installed Databricks CLI at $1/databricks"
-}
-
 uv_tool_bin_dir() {
   uv tool dir --bin
 }
@@ -910,12 +825,6 @@ print_next_steps() {
   printf '  %striune setup\n\n' "$command_prefix"
   printf 'Uninstall the CLI but keep local history and credentials:\n'
   printf '  %striune uninstall --yes\n\n' "$command_prefix"
-  if has_databricks_extra; then
-    printf 'Connect to a Databricks-hosted Triune server:\n'
-    printf '  %striune login <workspace-url>/triune\n\n' "$command_prefix"
-    printf '%sDatabricks dependencies and CLI are installed. To use a workspace\n' "$DIM"
-    printf 'as your model provider, select Databricks in triune setup.%s\n' "$RESET"
-  fi
   if [ -n "$LATER_NOTES" ]; then
     printf '%sStill needed for agent terminals:%s\n%s\n' "$YELLOW" "$RESET" "$LATER_NOTES"
   fi
@@ -938,9 +847,6 @@ main() {
   install_triune
   bin_dir="$(uv_tool_bin_dir)"
   verify_triune "$bin_dir"
-  if has_databricks_extra; then
-    ensure_databricks_cli "$bin_dir"
-  fi
   maybe_add_bin_to_path "$bin_dir"
   write_install_ledger "$bin_dir"
   print_next_steps "$bin_dir"

@@ -2114,14 +2114,9 @@ def test_route_bare_model_prefixes_anthropic_claude() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-939a16ba95303b"
 )
-def test_route_bare_model_preserves_databricks_and_prefixed_ids() -> None:
-    """databricks-* still gets the databricks/ prefix; already-routed ids pass through."""
-    assert (
-        _route_bare_model_for_compaction(LLMConfig(model="databricks-claude-sonnet-4")).model
-        == "databricks/databricks-claude-sonnet-4"
-    )
-    # Already provider-prefixed — left untouched (no double prefixing).
-    for prefixed in ("anthropic/claude-haiku-4-5-20251001", "openai/gpt-4o", "databricks/foo"):
+def test_route_bare_model_preserves_prefixed_ids() -> None:
+    """An explicit provider prefix takes precedence over model heuristics."""
+    for prefixed in ("anthropic/claude-haiku-4-5-20251001", "openai/gpt-4o", "openai/claude-x"):
         assert _route_bare_model_for_compaction(LLMConfig(model=prefixed)).model == prefixed
     # Bare gpt-* is correctly OpenAI already — unchanged.
     assert _route_bare_model_for_compaction(LLMConfig(model="gpt-4o")).model == "gpt-4o"

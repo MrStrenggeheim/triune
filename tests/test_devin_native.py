@@ -1112,12 +1112,7 @@ class TestUserConfigJsonc:
 
 
 class TestPermissionRequestReauth:
-    """Devin's approval card must survive the launch bearer expiring.
-
-    The token baked in at launch dies with the ~1h Databricks OAuth lifetime, so
-    without a re-mint every card after that hour silently degraded to the terminal
-    prompt the mirror exists to replace.
-    """
+    """Devin's approval card must survive the launch bearer expiring."""
 
     def _mirror(
         self,
@@ -1163,17 +1158,20 @@ class TestPermissionRequestReauth:
                 raise AssertionError(f"unexpected scripted response {spec!r}")
 
         monkeypatch.setattr(devin_hook.httpx, "Client", _ScriptedClient)
+        monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
         monkeypatch.setenv(
             "_TRIUNE_AUTH_HEADERS",
-            json.dumps({"Authorization": "Bearer stale", "X-Databricks-Org-Id": "o1"}),
+            json.dumps({"Authorization": "Bearer stale", "X-Triune-Slice-Key": "host-1"}),
         )
         monkeypatch.setattr(
             "triune.runner._entry._make_auth_token_factory",
-            lambda server_url=None: lambda: "fresh",
+            lambda server_url: (
+                (lambda: "fresh") if server_url == "https://triune.example/team" else None
+            ),
         )
         verdict = devin_hook._mirror_permission_request(
             {"hook_event_name": "PermissionRequest", "tool_name": "write"},
-            server_url="https://triune.example.databricksapps.com",
+            server_url="https://triune.example/team",
             session_id="conv_abc",
         )
         return verdict, attempts
@@ -1184,14 +1182,14 @@ class TestPermissionRequestReauth:
         approve = '{"hookSpecificOutput": {"decision": {"behavior": "allow"}}}'
         verdict, attempts = self._mirror(
             monkeypatch,
-            [(302, "https://w.example.com/oidc/oauth2/v2.0/authorize"), (200, approve)],
+            [(401, "expired"), (200, approve)],
         )
         assert verdict == {"decision": "approve"}, "the web verdict must still land"
         assert len(attempts) == 2
         assert attempts[0]["Authorization"] == "Bearer stale"
         assert attempts[1]["Authorization"] == "Bearer fresh"
         # Routing header survives the re-mint, or the retry misroutes.
-        assert attempts[1]["X-Databricks-Org-Id"] == "o1"
+        assert attempts[1]["X-Triune-Slice-Key"] == "host-1"
         assert "re-minted token and retrying" in capsys.readouterr().err
 
     def test_a_healthy_bearer_is_not_re_minted(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1204,11 +1202,17 @@ class TestPermissionRequestReauth:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Re-mint happened but the server still rejects: fail-ask, never fail-open.
-        verdict, attempts = self._mirror(
-            monkeypatch, [(302, "https://w.example.com/oidc/authorize"), (401, "nope")]
-        )
+        verdict, attempts = self._mirror(monkeypatch, [(401, "expired"), (401, "nope")])
         assert verdict is None
         assert len(attempts) == 2
+
+    @pytest.mark.parametrize("status", [302, 403])
+    def test_redirect_or_denial_is_not_replayed(
+        self, monkeypatch: pytest.MonkeyPatch, status: int
+    ) -> None:
+        verdict, attempts = self._mirror(monkeypatch, [(status, "https://other.example/login")])
+        assert verdict is None
+        assert len(attempts) == 1
 
 
 class TestBlockedPromptRecord:

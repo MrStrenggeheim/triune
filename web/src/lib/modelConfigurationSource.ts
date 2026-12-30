@@ -1,3 +1,4 @@
+// Modified for Triune.
 import type { ModelConfigurationSource } from "@/lib/types";
 
 export interface ModelConfigurationSourceRow {
@@ -19,15 +20,13 @@ export function modelConfigurationSourceRows(
   const connection =
     source.kind === "subscription" && name
       ? `${name} subscription`
-      : source.kind === "databricks"
-        ? ["Databricks", source.name ?? source.host].filter(Boolean).join(" · ")
-        : source.kind === "gateway"
-          ? ["AI Gateway", source.name ?? source.host].filter(Boolean).join(" · ")
-          : source.kind === "bedrock"
-            ? ["Bedrock", source.name ?? source.host].filter(Boolean).join(" · ")
-            : source.kind === "key"
-              ? ["API key", source.name ?? source.host].filter(Boolean).join(" · ")
-              : [source.label, source.name, source.host].filter(Boolean).join(" · ");
+      : source.kind === "gateway"
+        ? ["AI Gateway", source.name ?? source.host].filter(Boolean).join(" · ")
+        : source.kind === "bedrock"
+          ? ["Bedrock", source.name ?? source.host].filter(Boolean).join(" · ")
+          : source.kind === "key"
+            ? ["API key", source.name ?? source.host].filter(Boolean).join(" · ")
+            : [source.label, source.name, source.host].filter(Boolean).join(" · ");
   return [
     {
       label: "Connection",

@@ -64,7 +64,6 @@ env:
   # needed (the conftest's live_server fixture points the spawned server's
   # OPENAI_BASE_URL/OPENAI_API_KEY at the mock).
   ANTHROPIC_API_KEY: ""
-  DATABRICKS_TOKEN: ""
   CODEX: ""
   CLAUDE_CODE: ""
   UV_INDEX_URL: https://pypi.org/simple

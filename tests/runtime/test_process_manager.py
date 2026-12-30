@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -33,6 +34,150 @@ class _AliveProc:
     """Subprocess stand-in that reports as still running (``returncode`` None)."""
 
     returncode = None
+    pid = 12345
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        {"HARNESS_OPENAI_AGENTS_API_KEY": "fresh"},
+        {"HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL": "http://localhost:9000/v1"},
+        {"HARNESS_CLAUDE_SDK_API_KEY": "fresh"},
+        {"HARNESS_CLAUDE_SDK_API_KEY_HELPER": "mint-current"},
+        {"HARNESS_CODEX_MODEL_PROVIDER": "openai"},
+        {"HARNESS_CODEX_GATEWAY": "true", "HARNESS_CODEX_API_KEY": "fresh"},
+        {"HARNESS_PI_GATEWAY_BASE_URLS": "{}", "HARNESS_PI_API_KEY": "fresh"},
+        {"HARNESS_QWEN_GATEWAY_AUTH_COMMAND": "mint-current"},
+        {"HARNESS_ANTIGRAVITY_API_KEY": "fresh"},
+        {"HARNESS_ANTIGRAVITY_VERTEX": "1", "HARNESS_ANTIGRAVITY_PROJECT": "selected"},
+        {"HARNESS_CURSOR_API_KEY": "fresh"},
+        {"HARNESS_COPILOT_GITHUB_TOKEN": "fresh"},
+        {"HARNESS_COPILOT_GITHUB_TOKEN": "fresh", "HARNESS_COPILOT_GITHUB_HOST": "git.invalid"},
+    ],
+)
+def test_spawn_binding_replaces_inherited_credentials_and_routes(
+    monkeypatch: pytest.MonkeyPatch, binding: dict[str, str]
+) -> None:
+    inherited = {
+        "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL": "https://previous.invalid",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND": "previous-command",
+        "HARNESS_OPENAI_AGENTS_API_KEY": "previous-key",
+        "HARNESS_OPENAI_AGENTS_USE_RESPONSES": "false",
+        "HARNESS_CLAUDE_SDK_API_KEY_HELPER": "previous-helper",
+        "HARNESS_CLAUDE_SDK_GATEWAY": "true",
+        "HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL": "https://previous.invalid",
+        "HARNESS_CLAUDE_SDK_GATEWAY_AUTH_REFRESH_INTERVAL_MS": "1000",
+        "HARNESS_CODEX_GATEWAY_AUTH_COMMAND": "previous-command",
+        "HARNESS_CODEX_MODEL_PROVIDER": "previous-provider",
+        "HARNESS_CODEX_WIRE_API": "chat",
+        "HARNESS_CODEX_SIGNER_PROVIDER": "previous-signer",
+        "HARNESS_CODEX_SIGNER_ENDPOINT": "https://previous.invalid/sign",
+        "HARNESS_CODEX_MODEL_EGRESS": "previous-egress",
+        "HARNESS_CODEX_GATEWAY_HOST": "previous.invalid",
+        "HARNESS_CODEX_PROFILE": "previous-profile",
+        "HARNESS_PI_GATEWAY_BASE_URLS": "previous-routes",
+        "HARNESS_PI_GATEWAY_OPENAI_WIRE_API": "chat",
+        "HARNESS_QWEN_API_KEY": "previous-key",
+        "HARNESS_COPILOT_GITHUB_HOST": "previous.invalid",
+        "HARNESS_COPILOT_GITHUB_TOKEN": "previous-token",
+        "HARNESS_CURSOR_API_KEY": "previous-key",
+        "HARNESS_ANTIGRAVITY_VERTEX": "1",
+        "HARNESS_ANTIGRAVITY_PROJECT": "previous-project",
+        "HARNESS_ANTIGRAVITY_LOCATION": "previous-location",
+        "HARNESS_ANTIGRAVITY_API_KEY": "previous-key",
+    }
+    ordinary = {
+        "OPENAI_BASE_URL": "https://standard.invalid/v1",
+        "HARNESS_CODEX_SKILLS_FILTER": "none",
+        "HARNESS_CLAUDE_SDK_PERMISSION_MODE": "default",
+        "HARNESS_OPENAI_AGENTS_MODEL": "selected-model",
+        "HELPER_INPUT": "reference",
+    }
+    parent = {**inherited, **ordinary, RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR: "private"}
+    monkeypatch.setattr(os, "environ", parent.copy())
+    assert _build_harness_spawn_env(binding) == {**ordinary, **binding}
+    assert os.environ == parent
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        None,
+        {},
+        {"HARNESS_OPENAI_AGENTS_MODEL": "model"},
+        {"HARNESS_OPENAI_AGENTS_USE_RESPONSES": "false"},
+    ],
+)
+def test_environment_only_gateway_remains_intact(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str] | None
+) -> None:
+    gateway = {
+        "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL": "https://configured.invalid/v1",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND": "mint",
+        "HARNESS_OPENAI_AGENTS_USE_RESPONSES": "true",
+    }
+    monkeypatch.setattr(os, "environ", gateway)
+    assert _build_harness_spawn_env(overrides) == {**gateway, **(overrides or {})}
+
+
+async def test_cached_process_tracks_effective_auth_without_logging_secrets(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Run the real spawn preparation with fake process and HTTP boundaries."""
+    from triune.runtime.harnesses import process_manager
+
+    pm = HarnessProcessManager()
+    pm._started = True
+    endpoint = _HarnessEndpoint(host="127.0.0.1", port=12345)
+    monkeypatch.setattr(_HarnessEndpoint, "create", lambda *_: endpoint)
+    monkeypatch.setattr(
+        _HarnessEndpoint, "make_transport", lambda _: httpx.MockTransport(lambda _: pytest.fail())
+    )
+    monkeypatch.setattr(process_manager, "_wait_for_bind", AsyncMock())
+    spawn = AsyncMock(return_value=_AliveProc())
+    monkeypatch.setattr(pm, "_spawn_harness_process", spawn)
+
+    async def close(entry: _SubprocessEntry) -> None:
+        await entry.client.aclose()
+
+    monkeypatch.setattr(pm, "_close_entry", close)
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL", "https://stale.invalid")
+    monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND", "mint-environment")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://first.invalid/v1")
+    caplog.set_level("INFO", logger=process_manager.__name__)
+    model = {"HARNESS_OPENAI_AGENTS_MODEL": "fixed"}
+    bound = {**model, "HARNESS_OPENAI_AGENTS_API_KEY": "synthetic-first"}
+    harness = "openai-agents"
+    first = await pm.get_client("worker", harness, env=bound)
+    try:
+        child_env = spawn.call_args.args[1]
+        assert "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL" not in child_env
+        assert "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND" not in child_env
+        assert child_env["OPENAI_BASE_URL"] == "https://first.invalid/v1"
+        monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL", "https://another.invalid")
+        assert await pm.get_client("worker", harness, env=bound) is first
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://second.invalid/v1")
+        assert await pm.get_client("worker", "any") is first
+        second = await pm.get_client("worker", harness, env=bound)
+        assert first.is_closed and second is not first
+        rotated = {**bound, "HARNESS_OPENAI_AGENTS_API_KEY": "synthetic-second"}
+        third = await pm.get_client("worker", harness, env=rotated)
+        assert second.is_closed and third is not second
+        assert "synthetic-" not in repr(vars(pm._entries["worker"]))
+        fourth = await pm.get_client("worker", harness, env=model)
+        assert third.is_closed and fourth is not third
+        assert spawn.call_args.args[1]["HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND"] == (
+            "mint-environment"
+        )
+        assert await pm.get_client("worker", harness, env=model) is fourth
+        monkeypatch.setenv("HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND", "mint-refreshed")
+        fifth = await pm.get_client("worker", harness, env=model)
+        assert fourth.is_closed and fifth is not fourth
+        assert spawn.await_count == 5
+        assert "synthetic-" not in caplog.text
+        assert "mint-environment" not in caplog.text
+    finally:
+        await pm._entries["worker"].client.aclose()
 
 
 @pytest.mark.asyncio

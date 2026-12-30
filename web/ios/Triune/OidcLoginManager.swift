@@ -16,7 +16,7 @@ final class OidcLoginManager {
 
   @MainActor
   func start(serverURL: URL, cookieStore: WKHTTPCookieStore, onSession: @escaping () -> Void) {
-    guard loginTask == nil, ServerURL.permitsTransport(serverURL) else { return }
+    guard loginTask == nil, ServerURL.permitsServer(serverURL) else { return }
 
     loginTask = Task { [weak self] in
       defer { self?.loginTask = nil }
@@ -54,7 +54,7 @@ final class OidcLoginManager {
 
   static func ticket(from data: Data, origin: URL) throws -> Ticket {
     let response = try JSONDecoder().decode(TicketResponse.self, from: data)
-    guard !response.ticket.isEmpty,
+    guard ServerURL.permitsServer(origin), !response.ticket.isEmpty,
       response.loginURL.hasPrefix("/"),
       !response.loginURL.hasPrefix("//"),
       let route = URLComponents(string: response.loginURL),
@@ -77,7 +77,7 @@ final class OidcLoginManager {
 
   static func sessionCookie(origin: URL, token: String) throws -> HTTPCookie {
     let name = origin.scheme?.lowercased() == "https" ? "__Host-ap_session" : "ap_session"
-    guard ServerURL.permitsTransport(origin), isJWTShaped(token),
+    guard ServerURL.permitsServer(origin), isJWTShaped(token),
       let cookie = OidcSessionToken(token: token, expiresAt: nil)
         .sessionCookie(named: name, serverURL: origin)
     else { throw LoginError.invalidResponse }
@@ -105,7 +105,7 @@ final class OidcLoginManager {
   }
 
   static func requestTicket(origin: URL, codeChallenge: String) async throws -> Ticket {
-    guard ServerURL.permitsTransport(origin), let url = origin.triuneEndpoint("/auth/cli-login")
+    guard ServerURL.permitsServer(origin), let url = origin.triuneEndpoint("/auth/cli-login")
     else { throw LoginError.invalidResponse }
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
@@ -126,7 +126,7 @@ final class OidcLoginManager {
   static func pollForToken(
     origin: URL, ticket: String, codeVerifier: String
   ) async throws -> String? {
-    guard ServerURL.permitsTransport(origin), let poll = origin.triuneEndpoint("/auth/cli-poll")
+    guard ServerURL.permitsServer(origin), let poll = origin.triuneEndpoint("/auth/cli-poll")
     else { throw LoginError.invalidResponse }
     let clock = ContinuousClock()
     let deadline = clock.now + pollTimeout

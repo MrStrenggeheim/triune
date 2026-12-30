@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Example: Secure Research Agent with Labels and Policies
 #
 # This agent demonstrates the label system for information flow control.
@@ -42,7 +43,8 @@ ask_timeout: 30
 policy_transparency: true
 
 executor:
-  model: databricks-claude-sonnet-4-6
+  harness: claude-sdk
+  model: claude-sonnet-4-6
 
 tools:
   search_web:

@@ -31,7 +31,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "NAME may be an official name, or a "
         "'module:attr' / 'module.ATTR' reference to a community "
         "BenchProfile. Examples: 'codex' or "
-        "'codex=system.ai.gpt-5-6-sol'. Defaults to every official harness.",
+        "'codex=gpt-5.4'. Defaults to every official harness.",
     )
     parser.add_argument(
         "--dimension",
@@ -41,29 +41,18 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "'reasoning' or 'streaming,reasoning'. Basic turn is included as the "
         "exercisability prerequisite. Defaults to every dimension.",
     )
-    parser.add_argument(
-        "--profile",
-        metavar="NAME",
-        default=None,
-        help="Databricks gateway profile override. Optional: without it the "
-        "bench derives creds the way `triune run` does (a configured "
-        "~/.triune profile or ambient OPENAI_*). The live layer turns on "
-        "whenever creds are resolvable; use --no-live for the offline matrix.",
-    )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--live",
-        dest="live",
         action="store_true",
-        default=None,
-        help="Force the live layer. Needs resolvable gateway creds (--profile, "
-        "a configured ~/.triune profile, or ambient OPENAI_*) unless every "
-        "selected harness authenticates its own model.",
+        default=False,
+        help="Run live probes with explicit API endpoints and credentials or native CLI login.",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--no-live",
         dest="live",
         action="store_false",
-        help="Force the offline (declared-only) render.",
+        help="Render the offline declared matrix (default).",
     )
     parser.add_argument(
         "--require-complete",
@@ -172,33 +161,6 @@ def _resolve_probes(values: list[str] | None) -> list[CapabilityProbe]:
     return [probe for probe in ALL_PROBES if probe.name in selected]
 
 
-def _all_own_auth_native(
-    profiles: list[BenchProfile], *, transport: str | None, fast: bool
-) -> bool:
-    """Whether every selected harness authenticates its own model.
-
-    Defers to :func:`~tests.harness_bench.native_tui_driver.requires_gateway`,
-    the predicate the driver itself uses, so this gate cannot drift from the one
-    ``NativeTuiDriver.unavailable`` applies a moment later.
-
-    :param profiles: The selected harness profiles.
-    :param transport: The ``--transport`` override, or ``None``.
-    :param fast: The ``--fast`` flag.
-    :returns: ``True`` when every profile lands on the native-tui driver with a
-        vendor that authenticates itself, so the run needs no gateway
-        credentials.
-    """
-    if not profiles:
-        return False
-    for profile in profiles:
-        resolved = resolve_transport_name(profile, override=transport, fast=fast)
-        if driver_registry().get(resolved) is not NativeTuiDriver:
-            return False
-        if requires_gateway(profile):
-            return False
-    return True
-
-
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv if argv is not None else sys.argv[1:])
 
@@ -237,23 +199,16 @@ def main(argv: list[str] | None = None) -> int:
 
     from tests.harness_bench.runtime_env import bench_creds_skip_reason
 
-    creds_skip = bench_creds_skip_reason(args.profile)
-    # Auto-live stays keyed on the gateway: with no explicit --live, a
-    # credential-less box gets the declared-only render rather than a surprise
-    # run that launches vendor CLIs.
-    live = args.live if args.live is not None else creds_skip is None
-    if (
-        live
-        and creds_skip is not None
-        and _all_own_auth_native(profiles, transport=args.transport, fast=args.fast)
-    ):
-        # Every selected harness logs its own model in, so the run never reaches
-        # the gateway. NativeTuiDriver.unavailable() already waives the check for
-        # these; refusing here would skip them on any box without a gateway.
-        creds_skip = None
-    if live and creds_skip is not None:
-        print(f"--live needs resolvable gateway creds: {creds_skip}", file=sys.stderr)
-        return 2
+    live = args.live
+    if live:
+        for profile in profiles:
+            transport = resolve_transport_name(profile, override=args.transport, fast=args.fast)
+            if driver_registry()[transport] is NativeTuiDriver and not requires_gateway(profile):
+                continue
+            reason = bench_creds_skip_reason(profile)
+            if reason:
+                print(f"--live needs resolvable gateway creds: {reason}", file=sys.stderr)
+                return 2
 
     sink = None
     if live:
@@ -263,7 +218,6 @@ def main(argv: list[str] | None = None) -> int:
         run_bench(
             profiles,
             probes=probes,
-            databricks_profile=args.profile,
             live=live,
             transport=args.transport,
             fast=args.fast,

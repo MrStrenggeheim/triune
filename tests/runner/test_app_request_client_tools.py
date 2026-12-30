@@ -203,7 +203,7 @@ def test_client_side_bypass_wins_over_other_signals() -> None:
 def test_non_client_side_tool_dispatches_in_session_native_mode() -> None:
     """With a TurnDispatch present, a non-client-side tool dispatches locally.
 
-    The ``dispatch is not None`` catch-all keeps spec-local / UC /
+    The ``dispatch is not None`` catch-all keeps spec-local /
     spec-callable tools dispatching on the runner in session-native mode.
     A False here would relay a runner-owned tool upstream and break it.
     """

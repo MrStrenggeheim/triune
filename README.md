@@ -16,7 +16,7 @@ Use Claude Code, Codex and other supported harnesses with your own accounts and 
 > The 0.2.0 source changes package names and storage locations.
 > To test this candidate before the matching release, use a fresh checkout of `dev` and the [manual build](#manual-installation-and-development) below.
 > The installer examples follow `main` and published releases.
-> For an existing installation, read the [cutover checklist](docs/managed-updater-migration.md) before changing any files.
+> For an existing installation, read the [cutover checklist](docs/managed-updater-migration.md) and [integration replacements](docs/managed-updater-migration.md#moving-from-the-retired-integrations) before changing any files.
 
 - Arrange chats, files, previews and terminals in remembered layouts.
 - Browse and edit workspace files with Git diffs, search, uploads and downloads.
@@ -56,7 +56,9 @@ triune start --server ""
 
 ### 1. Install and start on the server
 
-Use your normal login shell, so Node and your agent CLIs are on PATH.
+Use your normal login shell so Node and your agent CLIs are on PATH.
+The steps below assume only you can reach the machine's local ports.
+On a shared host, [configure login](deploy/README.md#auth) and pre-seed the first administrator before starting Triune.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install.sh | sh
@@ -75,25 +77,28 @@ ssh -N -L 6767:localhost:6767 user@server
 
 Open `http://localhost:6767`.
 
-**Tailscale** (when Tailscale runs on the server)
+**Tailscale for one trusted user**
+
+Use this only when tailnet rules restrict the service to your own devices.
+Everyone who reaches this server shares the local account and its host access.
+The browser origin allowlist does not authenticate users.
+For separate accounts, follow the [Tailscale accounts setup](deploy/tailscale/README.md#accounts-behind-tailscale-serve) instead.
+
+On the server, substitute its full Tailscale hostname and use the port printed at startup.
 
 ```sh
 triune stop
-export TRIUNE_WS_ALLOWED_ORIGINS=https://<machine>.<tailnet>.ts.net
+export TRIUNE_WS_ALLOWED_ORIGINS=https://machine.example-tailnet.ts.net
 triune start --server "" --no-open
 tailscale serve --bg 6767
 ```
 
-Open `https://<machine>.<tailnet>.ts.net` on any device in your tailnet.
-See [deploy/tailscale](deploy/tailscale/README.md) for details.
-
-> [!WARNING]
-> Other users on a shared server can reach its local ports.
-> On shared machines, enable [login](deploy/README.md#auth) before you start Triune.
+Open the HTTPS address printed by Tailscale on your own device.
+Never publish this single-user server through Funnel.
 
 ### 3. Optional: run as a service
 
-Start Triune at boot and restart it after crashes:
+For the single-user setup above, run these commands on the server to start Triune at boot and restart it after crashes.
 
 ```sh
 triune stop
@@ -144,6 +149,16 @@ This release breaks compatibility with earlier names and storage locations.
 Use `triune`, the `triune` Python package, `TRIUNE_*` settings and a fresh `~/.triune` state directory by default.
 Triune does not import old chats, credentials, connections or browser preferences automatically.
 Before installing, follow the [operator cutover checklist](docs/managed-updater-migration.md) to protect existing data and update callers.
+
+## Configure a deployment
+
+| Task | Guide |
+| --- | --- |
+| Sign in and register a host | [Accounts, trusted headers and OIDC](feature-map/login-and-host-auth.md) |
+| Connect a model API | [Executor credentials](docs/AGENT_YAML_SPEC.md#executor) |
+| Choose a routing backend | [Server routing](docs/AGENT_YAML_SPEC.md#server-routing) |
+| Run a remote sandbox | [Sandbox providers](docs/extending/sandbox_providers.md) |
+| Store connector credentials | [Encrypted credential store](designs/CREDENTIAL_STORE.md) |
 
 ## Mobile companions
 

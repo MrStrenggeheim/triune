@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Single-turn marker echo: the cheapest per-harness liveness signal.
 
 Kept separate from the multi-turn journeys so the nightly leg still
@@ -19,10 +20,9 @@ from tests.integration.helpers import all_message_text, failure_detail, run_turn
 def test_single_turn_marker_echo(
     http_client: httpx.Client,
     journey_session: JourneySession,
-    mock_llm_server_url: str | None,
 ) -> None:
     marker = f"SMOKE-{uuid.uuid4().hex[:8]}"
-    configure_mock_llm(mock_llm_server_url, [{"text": marker}])
+    configure_mock_llm(journey_session.mock_url, [{"text": marker}])
     body = run_turn(
         http_client,
         session_id=journey_session.session_id,

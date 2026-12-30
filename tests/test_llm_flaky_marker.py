@@ -33,16 +33,16 @@ _SEEN_MODELS: list[str] = []
 
 @pytest.mark.llm_flaky(reruns=2)
 def test_rotation() -> None:
-    _SEEN_MODELS.append(_model_pools.resolve_model("databricks-claude-sonnet-4-6", spread=False))
+    _SEEN_MODELS.append(_model_pools.resolve_model("claude-sonnet-4-6", spread=False))
     if len(_SEEN_MODELS) < 3:
         # Force a rerun; fails loudly if llm_flaky -> flaky is broken.
         raise AssertionError(f"forcing rerun, attempt {len(_SEEN_MODELS)} of 3")
     # 2-member anthropic chain: 3 attempts rotate sonnet -> opus ->
     # sonnet. A constant list means rotation never happened.
     assert _SEEN_MODELS == [
-        "databricks-claude-sonnet-4-6",
-        "databricks-claude-opus-4-6",
-        "databricks-claude-sonnet-4-6",
+        "claude-sonnet-4-6",
+        "claude-opus-4-6",
+        "claude-sonnet-4-6",
     ]
 """)
     result = pytester.runpytest_subprocess("-q", "-p", "tests.conftest", "--reruns", "0")

@@ -367,7 +367,7 @@ export interface RoutingDecisionBlock {
   ctx: BlockContext;
   /** Routing identity (harness, scope, decision id …); absent on legacy rows. */
   routing?: RoutingDecisionExtras;
-  /** Model id the router chose, e.g. `databricks-claude-opus-4-8`. */
+  /** Model id the router chose, e.g. `claude-opus-4-8`. */
   model: string;
   /** `true` when the brain ran on `model`; `false` = "would have picked". */
   applied: boolean;

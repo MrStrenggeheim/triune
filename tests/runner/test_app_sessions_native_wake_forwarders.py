@@ -942,7 +942,6 @@ async def test_auto_create_codex_terminal_recovers_without_restarting_healthy_se
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     class _SnapshotServerClient:
@@ -1290,7 +1289,6 @@ async def test_auto_create_codex_terminal_refused_resume_closes_app_server(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     class _SnapshotServerClient:
@@ -1453,7 +1451,6 @@ async def test_auto_create_codex_terminal_retries_resume_until_rollout_is_found(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     posted: list[str] = []
@@ -1718,7 +1715,6 @@ async def test_auto_create_codex_terminal_unreadable_thread_starts_fresh(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     posted: list[dict[str, Any]] = []

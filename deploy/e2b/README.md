@@ -12,19 +12,13 @@ running Triune hosts, two ways:
   when the session is deleted.
 
 > [!IMPORTANT]
-> **E2B boots from a pre-built *template*, not a registry image.** Unlike
-> the Modal / Daytona / CoreWeave launchers — which pull
-> `ghcr.io/mrstrenggeheim/triune-host` directly — E2B cannot start an
-> arbitrary registry image at create time. You must first build the
-> Triune host image into an E2B template (a one-time step, below); the
-> launcher's `template` field then names *that template*, not a
-> `ghcr.io/...` reference. This is the one real difference from the other
-> sandbox providers. This directory is **not** a server deploy target.
+> Build a template from your host image before launching a sandbox.
+> E2B takes the template name at launch.
 
 ## Prerequisites
 
 ```bash
-pip install 'triune[e2b]'   # installs the e2b SDK extra
+pip install ./sdks/python-client ./sdks/ui '.[e2b]'  # from the repository root
 npm i -g @e2b/cli             # the E2B CLI, for building the template
 ```
 
@@ -51,54 +45,46 @@ e2b auth login                # one-time, authenticates the E2B CLI too
 
 ## Build the host template (one time)
 
-E2B builds a template from a Dockerfile whose base image must be
-**Debian-based** and **single-stage**. The Triune host image
-(`python:slim`, Debian) satisfies both — so the template Dockerfile is a
-one-liner that layers nothing on top of the published image:
+Build the `host` target of [`deploy/docker/Dockerfile`](../docker/Dockerfile) for `linux/amd64` and push it to your registry.
+Use that Debian image in a single-stage template Dockerfile.
+Replace the example registry reference below with an image accessible to E2B.
 
 ```bash
-mkdir -p triune-e2b && cd triune-e2b
+mkdir -p triune-e2b
+(
+cd triune-e2b || exit 1
 cat > e2b.Dockerfile <<'EOF'
 # Single-stage, Debian-based — both E2B requirements. The host image
 # already bakes the full triune install plus git / tmux / curl, so
 # nothing else is needed here.
-FROM ghcr.io/mrstrenggeheim/triune-host:latest
+FROM registry.example.com/team/triune-host:your-version
 EOF
 
 e2b template build --name triune-host --dockerfile e2b.Dockerfile
+)
 ```
 
-`triune-host` is the default template name the launcher looks for
-([`DEFAULT_E2B_TEMPLATE`](../../triune/onboarding/sandboxes/e2b.py)), so
-a deployment that uses that name needs no further config. Use a different
-name (or pin a `:sha-<short>` host image) and point the launcher at it
-with `sandbox.e2b.template` / `TRIUNE_E2B_TEMPLATE`.
-
-To run your own host image, build the `host` target of
-[`deploy/docker/Dockerfile`](../docker/Dockerfile)
-(`--platform linux/amd64`), push it anywhere E2B can pull from, and `FROM`
-that ref in `e2b.Dockerfile` instead. Rebuild the template whenever the
-host image changes (the CLI flow still overlays your *local* wheels on
-top per-sandbox, so day-to-day code changes don't need a template
-rebuild).
+The launcher defaults to `triune-host`.
+For a different name, set `TRIUNE_E2B_TEMPLATE` on the CLI machine or `sandbox.e2b.template` on the server.
+Rebuild the template when the host image changes.
 
 ## CLI-launched sandboxes
 
-Provision a sandbox and ship your local checkout into it:
+Run these commands from the repository root with `uv` on your PATH.
+Use the template built above and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider e2b
+export TRIUNE_E2B_TEMPLATE=triune-host
+triune sandbox create --provider e2b --server https://triune.example.com/team
 ```
 
-This starts a sandbox from the `triune-host` template, builds wheels
-from your local checkout, and overlays them on top — so the sandbox runs
-*your* code, not whatever the template was built from. Then register it
-as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider e2b \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox and holds the
@@ -120,13 +106,6 @@ To inject LLM/git credentials into a CLI-launched sandbox, set
 variable names (e.g. `ANTHROPIC_API_KEY,GIT_TOKEN`) before running
 `create` — the named variables are copied from your environment into the
 sandbox at provision time.
-
-> [!NOTE]
-> E2B has no local→sandbox port forward (it exposes sandbox ports
-> *outward* via public URLs only). The interactive in-sandbox
-> `triune login` / App OAuth step is therefore skipped automatically
-> (as on Modal / Daytona): use E2B with servers that don't require
-> in-sandbox App auth, or authenticate via injected credentials (below).
 
 ## Server-managed sandboxes
 
@@ -208,16 +187,12 @@ The in-sandbox host forwards the same standard set to its runners, and
 `TRIUNE_RUNNER_ENV_PASSTHROUGH` (as an injected variable) names any
 extras.
 
-The same env-injection also carries **credentials for connecting to the
-server itself**, for a host that authenticates its dial-back with user
-credentials instead of a launch token. Managed launches never need this:
-the server injects a per-launch host token automatically. But a
-[CLI-launched](#cli-launched-sandboxes) host does when the server requires
-authentication — name the keys (e.g. `DATABRICKS_HOST` +
-`DATABRICKS_TOKEN`) in `TRIUNE_E2B_SANDBOX_ENV` before `create`. See
-[Connecting to an authenticated
-server](../modal/README.md#connecting-to-an-authenticated-server) in the
-Modal guide.
+A host running inside a sandbox needs its own credentials for an authenticated server.
+Use a server-managed sandbox when interactive login inside the sandbox is unavailable.
+The server issues a per-launch token to the managed host.
+Account login prompts for credentials in the sandbox.
+OIDC requires a working browser in the login environment while the CLI polls the server.
+Keep host credentials separate from model keys and provider control credentials.
 
 ## Security considerations
 

@@ -243,17 +243,8 @@ def _codex_auth_unavailable_reason() -> HarnessUnavailableReason | None:
     """
     Return why local Codex is unavailable, or ``None`` when available.
 
-    Readiness must ask the same question the launch resolver answers, not read a
-    credential file the launch ignores. :func:`resolve_native_codex_launch`
-    routes a Databricks-gateway / provider-configured setup through a Databricks
-    profile or a ``model_provider`` override and mints its bearer at run time
-    (``databricks auth token`` / a provider auth command) — it never reads
-    ``auth.json``. So on such a host ``auth.json`` is legitimately empty, and
-    gating on it is a false negative (the launch works). Only when the launch
-    defers to Codex's *own* login is ``auth.json`` the credential that decides
-    availability, so that is the only case gated on it. This mirrors the
-    fail-open the ``claude-sdk`` / ``openai-agents`` gateway harnesses already
-    rely on: their gateway token is a runtime mint the daemon can't observe.
+    A configured provider can authenticate using its own command or key.
+    Check Codex's local login only when the launch relies on it.
 
     "Defers to Codex" is not the same as "uses ``auth.json``", though: when the
     launch leaves Codex's provider selection alone, Codex resolves its own
@@ -272,8 +263,8 @@ def _codex_auth_unavailable_reason() -> HarnessUnavailableReason | None:
     reads) and, only on the defer-to-login path, inspects the local auth source.
     It never runs ``codex login`` or a status command; the CLI ``--version``
     probe it does run is bounded by ``READINESS_CLI_PROBE_TIMEOUT_S`` so a hung
-    CLI can't stall the readiness refresh, and any resolver failure fails safe
-    onto the ``auth.json`` check.
+    CLI can't stall the readiness refresh. A failed resolution cannot verify
+    the selected account.
 
     :returns: ``"binary-missing"`` when the CLI is absent, ``"needs-auth"``
         when a config-selected provider's declared env credential is missing
@@ -300,14 +291,13 @@ def _codex_auth_unavailable_reason() -> HarnessUnavailableReason | None:
     try:
         launch = resolve_native_codex_launch(model=None)
         routes_through_provider = (
-            launch.profile is not None
-            or codex_session_meta_model_provider(launch) != "openai"
+            codex_session_meta_model_provider(launch) != "openai"
             or native_codex_launch_base_url(launch) is not None
         )
         defers_to_codex_config = not native_codex_launch_pins_model_provider(launch)
-    except Exception:  # readiness must never raise; fail onto auth.json.
-        _logger.debug("codex readiness: launch resolve failed; using auth.json", exc_info=True)
-        routes_through_provider = False
+    except Exception:  # Readiness must not accept an unrelated local login.
+        _logger.debug("codex readiness: launch resolution failed", exc_info=True)
+        return HARNESS_NEEDS_AUTH
     if routes_through_provider and not defers_to_codex_config:
         return None
     try:
@@ -792,7 +782,7 @@ def _run_with_remote_server(
     Launch Codex on a Triune server via a daemon-spawned runner.
 
     :param base_url: Remote Triune server base URL, e.g.
-        ``"https://example.databricks.com"``.
+        ``"https://triune.example.test"``.
     :param spec_path: Generated Codex wrapper agent spec.
     :param session_id: Optional existing Triune session id.
     :param resume_picker: When ``True``, run the Codex-native picker.
@@ -806,7 +796,9 @@ def _run_with_remote_server(
     from triune.chat import _bundle_agent, _remote_headers, _server_auth
     from triune.cli import _ensure_host_daemon
     from triune.host.identity import load_or_create_host_identity
+    from triune.util.server_url import ServerUrl
 
+    base_url = ServerUrl(api_base=base_url).api_base
     # This machine's host id keys the WebSocket attach handshake (and its
     # reconnects) to the replica holding the runner's tunnel; the CLI can set WS
     # headers, so it rides the header (emitted only on a host-sharded deployment).
@@ -922,7 +914,7 @@ async def _prepare_codex_terminal_via_daemon(
     resource, and attaches to it.
 
     :param base_url: Triune server base URL, e.g.
-        ``"https://example.databricks.com"``.
+        ``"https://triune.example.test"``.
     :param headers: HTTP auth headers for Triune requests.
     :param session_id: Existing session id to resume, or ``None`` for a
         fresh session.
@@ -1200,11 +1192,7 @@ async def _prepare_codex_terminal(
         socket_path = socket_path_for_bridge_dir(bridge_dir)
         codex_home = codex_home_for_bridge_dir(bridge_dir)
         clear_bridge_state(bridge_dir)
-        # Route across all offerings: a configured provider (configure
-        # harness), the Databricks ucode profile, or Codex's own login —
-        # so `triune codex` honors the provider selection like the
-        # in-process codex harness. Resolved before any rollout synthesis
-        # so session_meta can name the provider the launch routes through.
+        # Resolve the selected provider before synthesizing rollout metadata.
         _codex_launch = resolve_native_codex_launch(model=model, terminal_launch_args=codex_args)
         if thread_id is not None:
             await _ensure_local_codex_resume_rollout(
@@ -1233,7 +1221,6 @@ async def _prepare_codex_terminal(
             codex_home=codex_home,
             cwd=Path.cwd(),
             model=_codex_launch.model,
-            profile=_codex_launch.profile,
             codex_path=command,
             extra_config_overrides=_codex_launch.config_overrides,
             bridge_dir=bridge_dir,
@@ -1864,7 +1851,7 @@ def _clone_codex_rollout(
         (its worktree or same dir). Written into the structural ``cwd``
         fields. Pass an already-resolved path.
     :param clone_model: Model the clone launches on, e.g.
-        ``"system.ai.gpt-6-1-sol"``. When the source's last turn ran on a
+        ``"gpt-5.5"``. When the source's last turn ran on a
         different model, the clone is declined: Codex would first compact
         the copied history on the source's model, and the fork would fail
         whenever that model is unavailable (for example, over budget).
@@ -1954,7 +1941,7 @@ async def _ensure_local_codex_resume_rollout(
         ``Path("/home/me/repo")``. Pass an already-resolved path so
         structural rollout cwd fields match the terminal cwd.
     :param model_provider: Provider id this session's launch routes through,
-        e.g. ``"triune_databricks"`` (see
+        e.g. ``"triune_provider"`` (see
         :func:`triune.harnesses.codex_native.app_server.codex_session_meta_model_provider`).
         Written into ``session_meta`` so codex's thread-store backfill can
         resolve the provider when it indexes the rollout.
@@ -2334,7 +2321,7 @@ def _codex_rollout_records_from_session_items(
     :param cwd: Working directory to write into structural rollout fields,
         e.g. ``Path("/home/me/repo")``.
     :param model_provider: Provider id for ``session_meta.model_provider``,
-        e.g. ``"triune_databricks"``.
+        e.g. ``"triune_provider"``.
     :param cli_version: Codex CLI version string for
         ``session_meta.cli_version``, e.g. ``"0.136.0"``.
     :param terminal_launch_args: Persisted Codex approval/sandbox launch args.
@@ -3056,7 +3043,7 @@ async def _launch_codex_terminal(
         as the app-server (and skips the OpenAI-login onboarding
         screen). See :func:`build_codex_remote_args`. Empty for a plain
         Codex-login launch. E.g.
-        ``('model_provider="triune_databricks"',)``.
+        ``('model_provider="triune_provider"',)``.
     :param codex_cli_version: Probed CLI version used to preserve older resume behavior.
     :returns: Launched terminal resource details.
     """

@@ -1,65 +1,32 @@
 # Modified for Triune.
-"""Live E2E: ``triune run`` calls a stdio MCP tool.
+"""A real stdio MCP subprocess supplies the result of a model tool call.
 
-Proves the full path landed by the stdio-MCP work:
-
-    YAML  →  Triune spec translator
-          (emits ``MCPServerConfig(transport=\"stdio\", ...)``)
-          →  ``ToolManager.start()`` (spawns the MCP subprocess
-          via ``mcp.client.stdio.stdio_client`` under the shared
-          ``wrap_with_srt`` helper)
-          →  openai-agents harness sees the MCP tool
-          →  LLM (OpenAI ``gpt-4o-mini``) calls the tool
-          →  ``echo: <probe>`` string round-trips back through
-          stdio, through the harness, through the Triune mode reply
-          render, into this test's stdout.
-
-No mocks in the whole chain. The MCP server is
-``tests/tools/fixtures/echo_stdio_mcp_server.py`` (a FastMCP
-subprocess this test spawns at run time); the LLM is OpenAI's
-real ``gpt-4o-mini`` endpoint reached via ``$OPENAI_API_KEY``.
-
-**What breaks if this fails:**
-
-- The Triune translator silently drops the
-  :class:`~triune.inner.tools.MCPTool`: the spec loads, but
-  the triune runtime never registers the tool, the LLM
-  never calls it, and the ``echo: <probe>`` fingerprint is
-  absent. The unit test
-  (``test_triune_adapter.py::test_load_mcp_stdio_yaml_
-  translates_to_mcp_server``) asserts the translator emits the
-  right ``MCPServerConfig``, but doesn't exercise the
-  subprocess side.
-- ``McpServerConnection._open_stdio_transport`` regresses so
-  the subprocess never spawns or the stdio handshake hangs —
-  the unit tests patch ``stdio_client``, only this test runs
-  the real one against a real FastMCP server.
-- ``wrap_with_srt`` mis-wraps on this host's configuration
-  (srt present but a runtime path rule denies the subprocess
-  from exec'ing ``python``): the unit tests cover the wrap's
-  branching truth table but can't catch host-environment
-  interactions.
-
-The test is skipped cleanly when ``OPENAI_API_KEY`` is absent
-so CI / other developers aren't blocked.
+The default journey verifies the model request after tool execution against a
+loopback Responses API. Only an explicit integration run with a supplied key
+can select the live OpenAI endpoint.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests._helpers.live_server import isolated_process_env
+from tests.e2e.conftest import configure_mock_llm, get_mock_requests
+from triune.testing.process_reaper import reap_leaked_triune_processes
 
 # Model chosen for predictable tool-calling behavior + low cost.
 # gpt-4o-mini follows the "call the tool" instruction reliably
 # enough that a single shot produces the echo fingerprint.
 _OPENAI_MODEL = "gpt-4o-mini"
 
-# Harness that honors ``OPENAI_API_KEY`` directly (no Databricks
-# ``.databrickscfg`` patching needed).
+# Use the OpenAI API directly.
 _HARNESS = "openai-agents"
 
 # Probe token the LLM must pass to the ``echo`` tool. Picked to
@@ -88,37 +55,6 @@ _TIMEOUT_SEC = 180
 _ECHO_MCP_REL = Path("tests/tools/fixtures/echo_stdio_mcp_server.py")
 
 
-def _skip_without_openai_key() -> str:
-    """
-    Skip this test when ``$OPENAI_API_KEY`` is not set to an
-    OpenAI key.
-
-    Keeps the suite runnable on CI / in environments where the
-    contributor hasn't exported a key. A stale Databricks PAT
-    export (``dapi...``) is also skipped — the openai-agents
-    harness would hit api.openai.com with it and 401.
-
-    :returns: The OpenAI API key string.
-    """
-    key = os.environ.get("OPENAI_API_KEY")
-    if key is None or not key.strip():
-        pytest.skip(
-            "OPENAI_API_KEY not set — this test spawns a live "
-            "OpenAI turn. Export a real OpenAI key "
-            "(``export OPENAI_API_KEY=sk-...``) and rerun."
-        )
-    key = key.strip()
-    if not key.startswith("sk-"):
-        pytest.skip(
-            f"OPENAI_API_KEY is set but doesn't look like an "
-            f"OpenAI key (expected a string starting with 'sk-', "
-            f"got {key[:6]!r}...). Refusing to run to avoid a "
-            f"confusing 401 against api.openai.com — this test "
-            f"targets OpenAI directly, not a Databricks gateway.",
-        )
-    return key
-
-
 def _write_stdio_mcp_yaml(tmp_path: Path, repo_root: Path) -> Path:
     """
     Materialize a triune agent YAML that declares the
@@ -136,8 +72,6 @@ def _write_stdio_mcp_yaml(tmp_path: Path, repo_root: Path) -> Path:
         absolute path to the echo MCP fixture.
     :returns: Path to the generated YAML.
     """
-    import sys
-
     echo_server_abs = repo_root / _ECHO_MCP_REL
     assert echo_server_abs.is_file(), (
         f"Expected echo MCP fixture at {echo_server_abs} — the "
@@ -168,62 +102,56 @@ def _write_stdio_mcp_yaml(tmp_path: Path, repo_root: Path) -> Path:
     return yaml_path
 
 
-def test_triune_stdio_mcp_tool_roundtrip(tmp_path: Path) -> None:
-    """
-    Run ``triune run <yaml>`` with a stdio MCP; the
-    LLM must invoke the tool and the echoed string must appear
-    in the agent's final reply.
-
-    Full-stack verification. Other tests cover each layer in
-    isolation (translator unit test, runtime transport unit
-    tests, ToolManager integration test) — this one catches
-    regressions that only surface when every layer runs
-    together with a live LLM.
-
-    :param tmp_path: Per-test temporary directory. Used to
-        materialize the generated agent YAML so the test owns
-        its own copy — no collateral risk to example YAMLs.
-    """
-    openai_key = _skip_without_openai_key()
-
-    # Resolve repo root from this test file's location. The
-    # ``triune_repo_root`` session fixture in conftest.py
-    # anchors on a worktree-specific constant; this test
-    # reproduces the same logic locally to stay independent of
-    # the fixture (so it works in any worktree layout).
+def test_triune_stdio_mcp_tool_roundtrip(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    isolated_mock_llm_server_url: str,
+) -> None:
+    """Exercise the real CLI and echo server, including tool registration and output."""
     repo_root = Path(__file__).resolve().parents[3]
-    # Reuse the pytest interpreter for the subprocess so we get the
-    # same ``openai-agents`` / ``triune`` install the test is
-    # running under. The in-tree ``.venv`` isn't guaranteed to
-    # have the harness SDK installed (some worktrees skip it), so
-    # hardcoding ``repo_root / ".venv" / "bin" / "python"`` would
-    # fail with ``ImportError: OpenAIAgentsSDKExecutor requires
-    # the 'openai-agents' package`` on those boxes.
-    import sys as _sys
-
-    python = Path(_sys.executable)
-
     yaml_path = _write_stdio_mcp_yaml(tmp_path, repo_root)
-
-    env = dict(os.environ)
-    env["OPENAI_API_KEY"] = openai_key
-    # Belt-and-suspenders: clear any stale base-URL override
-    # that could redirect the openai-agents harness's calls to
-    # a Databricks serving endpoint that doesn't know
-    # ``gpt-4o-mini``. Without this, a developer who exported
-    # ``OPENAI_BASE_URL`` earlier in their shell would see the
-    # test mysteriously route to a Databricks gateway.
-    env.pop("OPENAI_BASE_URL", None)
-    # Ditto for Databricks env vars the Triune mode shim might
-    # otherwise pick up and use to route credentials.
-    for stale in (
-        "DATABRICKS_CONFIG_PROFILE",
-        "DATABRICKS_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "CLAUDE_CODE",
-        "CLAUDECODE",
-    ):
-        env.pop(stale, None)
+    live_key = (
+        request.config.getoption("--llm-api-key")
+        if request.config.getoption("--integration")
+        else None
+    )
+    endpoint = "https://api.openai.com/v1" if live_key else f"{isolated_mock_llm_server_url}/v1"
+    home = tmp_path / "home"
+    config = home / ".triune"
+    config.mkdir(parents=True)
+    env = isolated_process_env(
+        home,
+        {
+            "TRIUNE_CONFIG_HOME": str(config),
+            "TRIUNE_SKIP_ONBOARD": "1",
+            "TRIUNE_NO_UPDATE_CHECK": "1",
+            "OPENAI_BASE_URL": endpoint,
+            "OPENAI_API_KEY": live_key or "mock-key",
+        },
+        {
+            key: value
+            for key, value in os.environ.items()
+            if key in {"PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TRIUNE_HARNESS_TMP_PARENT"}
+        },
+    )
+    if not live_key:
+        configure_mock_llm(
+            isolated_mock_llm_server_url,
+            [
+                {
+                    "tool_calls": [
+                        {
+                            "call_id": "echo-probe",
+                            "name": "echo_mcp__echo",
+                            "arguments": json.dumps({"text": _PROBE}),
+                        }
+                    ]
+                },
+                {"text": _SUCCESS_MARKER},
+            ],
+            key="stdio-probe",
+            match=_PROBE,
+        )
 
     # Explicit tool-name hint in the prompt so the LLM doesn't
     # mistake the ask for one of Triune' auto-registered
@@ -232,7 +160,7 @@ def test_triune_stdio_mcp_tool_roundtrip(tmp_path: Path) -> None:
     # only "echo X" — it heard "task-id X" instead of "text X".
     prompt = f"Use the ``echo`` tool with text='{_PROBE}' and reply with the tool's exact return."
     args = [
-        str(python),
+        sys.executable,
         "-m",
         "triune",
         "run",
@@ -244,14 +172,18 @@ def test_triune_stdio_mcp_tool_roundtrip(tmp_path: Path) -> None:
         "-p",
         prompt,
     ]
-    result = subprocess.run(
-        args,
-        env=env,
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-        timeout=_TIMEOUT_SEC,
-    )
+    try:
+        result = subprocess.run(
+            args,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=_TIMEOUT_SEC,
+        )
+    finally:
+        _, survivors = reap_leaked_triune_processes(config)
+        assert not survivors, survivors
 
     combined = result.stdout + result.stderr
 
@@ -261,8 +193,6 @@ def test_triune_stdio_mcp_tool_roundtrip(tmp_path: Path) -> None:
     # (see designs/TRIUNE_INTEGRATION.md gap log), so assert
     # up front.
     forbidden = (
-        # 401 from OpenAI means the key in /tmp/mykey was
-        # invalid or got routed to the wrong base URL.
         "401",
         # validator failure — the translator emitted a spec the
         # validator rejects.
@@ -283,12 +213,17 @@ def test_triune_stdio_mcp_tool_roundtrip(tmp_path: Path) -> None:
         f"stdout tail:\n{result.stdout[-2000:]}"
     )
 
-    # The reply must contain ``echo: <probe>``. This is the only
-    # assertion that catches the failure mode the whole stdio-
-    # MCP work was motivated by: if the translator drops the MCP
-    # tool silently, the LLM has no way to produce this string
-    # in its reply (it can only echo text it was given, and the
-    # prompt asks for the TOOL's return value).
+    if not live_key:
+        requests = get_mock_requests(isolated_mock_llm_server_url)
+        outputs = [
+            item.get("output")
+            for body in requests
+            for item in body.get("input", [])
+            if isinstance(item, dict)
+            and item.get("type") == "function_call_output"
+            and item.get("call_id") == "echo-probe"
+        ]
+        assert _SUCCESS_MARKER in json.dumps(outputs), outputs
     assert _SUCCESS_MARKER in result.stdout, (
         f"Expected {_SUCCESS_MARKER!r} in stdout but didn't "
         f"find it — the LLM either didn't call the ``echo`` "

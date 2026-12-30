@@ -491,7 +491,7 @@ describe("formatModelEffortStatusLabel", () => {
       formatModelEffortStatusLabel("gpt-5.5", "xhigh", [
         {
           id: "gpt-5.5",
-          model: "databricks-gpt-5-5",
+          model: "gpt-5-5",
           displayName: "codex says GPT-5.5",
           defaultReasoningEffort: "high",
           supportedReasoningEfforts: [
@@ -509,9 +509,7 @@ describe("formatModelEffortStatusLabel", () => {
   // TRIUNE-FULL-AUDIT-0cfb0cb2278f21
   it.skip("leaves unknown model ids raw", () => {
     expect(formatModelEffortStatusLabel("gpt-5.5", "xhigh")).toBe("gpt-5.5 xHigh");
-    expect(formatModelEffortStatusLabel("databricks-gpt-5-5", "xhigh")).toBe(
-      "databricks-gpt-5-5 xHigh",
-    );
+    expect(formatModelEffortStatusLabel("gpt-5-5", "xhigh")).toBe("gpt-5-5 xHigh");
   });
 
   // TRIUNE-FULL-AUDIT-3d3e75d0536fe3
@@ -532,7 +530,7 @@ describe("formatModelEffortStatusLabel", () => {
   // TRIUNE-FULL-AUDIT-ef59a5d535526b
   it.skip("preserves catalog-less IDs verbatim", () => {
     expect(formatModelEffortStatusLabel("sonnet", null)).toBe("sonnet");
-    expect(formatModelEffortStatusLabel("sonnet_5", null)).toBe("sonnet_5");
+    expect(formatModelEffortStatusLabel("team-model", null)).toBe("team-model");
     expect(formatModelEffortStatusLabel("fable", null)).toBe("fable");
   });
 

@@ -78,23 +78,8 @@ KEY_DOWN = "\x1b[B"
 KEY_ENTER = "\r"
 KEY_ESC = "\x1b"
 
-# Model-provider credentials we strip from the child env so a "cold" sandbox
-# is genuinely credential-free (the CLI auto-adopts ambient keys otherwise).
-LEAKED_CRED_VARS = (
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "CLAUDE_API_KEY",
-    "CLAUDE_CODE_OAUTH_TOKEN",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "CURSOR_API_KEY",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_HOST",
-    "DATABRICKS_CONFIG_PROFILE",
-)
+# A cold run inherits only local process settings, even for unknown providers.
+_PROCESS_ENV = ("HOME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SYSTEMROOT", "PATHEXT")
 
 
 def strip_ansi(text: str) -> str:
@@ -140,7 +125,7 @@ def build_sandbox(
     :param keep_env_creds: Keep ambient model keys (e.g. ``ANTHROPIC_API_KEY``)
         in the child env. Default False → a genuinely cold, credential-free run.
     :param inherit_home: Opt OUT of home isolation — use the real ``HOME`` (and
-        thus its ambient ``~/.claude`` / ``~/.databrickscfg`` auth). Needed to
+        thus its ambient ``~/.claude`` login). Needed to
         reach a real credentialed REPL, but **relaxes the safety guarantee**:
         non-help commands will then write ``cli-*.log`` into the real
         ``~/.triune/logs`` (the broadened fingerprint catches this).
@@ -156,8 +141,7 @@ def build_sandbox(
 
     env = dict(os.environ)
     if not keep_env_creds:
-        for var in LEAKED_CRED_VARS:
-            env.pop(var, None)
+        env = {key: env[key] for key in _PROCESS_ENV if key in env}
 
     env["TRIUNE_CONFIG_HOME"] = str(root / "config")
     env["TRIUNE_DATA_DIR"] = str(root / "data")

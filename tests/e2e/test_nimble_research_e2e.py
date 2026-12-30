@@ -173,7 +173,6 @@ def test_nimble_research_v2_happy_path(
         name=f"nimble-research-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model="gpt-4.1-mini",
-        profile="",
         prompt=(
             "You have a nimble_research research tool. When asked to research "
             "something, call nimble_research with the task and report the answer "

@@ -120,25 +120,12 @@ _SEND_TIMEOUT_S = 3600.0
 
 
 def _resolve_model(model: str | None) -> str | None:
-    """Resolve the Copilot model id, dropping ids Copilot can't honor.
+    """Let Copilot choose only when no model was selected."""
+    from triune.llms.routing import validate_model_route
 
-    The Copilot SDK accepts only ids in the account's catalog (``auto``,
-    ``claude-haiku-4.5``, ``gpt-5-mini``, ...), so a gateway-routed model id
-    (carried by a spec authored for another harness) falls back to Copilot's
-    own auto-select (``None`` → the SDK picks). ``None`` likewise lets the SDK
-    choose.
-    """
-    if not model or model.startswith(("databricks-", "databricks/")):
-        if model:
-            # Warn, not debug: the requested model is silently NOT honored, and
-            # a debug line is invisible in the harness subprocess — so a user who
-            # pinned a non-Copilot model would otherwise have no idea it was dropped.
-            logger.warning(
-                "CopilotExecutor: requested model %r is not a Copilot model id; "
-                "falling back to Copilot's auto-select.",
-                model,
-            )
+    if not model:
         return None
+    validate_model_route(model)
     return model
 
 
@@ -326,7 +313,7 @@ class CopilotExecutor(Executor):
         :param os_env: Optional OS environment / sandbox spec (its ``cwd`` is
             used when *cwd* is unset).
         :param model: Copilot model id (e.g. ``"claude-haiku-4.5"``); a
-            gateway-routed id or ``None`` falls back to Copilot's auto-select.
+            ``None`` lets Copilot choose.
         :param github_token: GitHub token carrying Copilot access. ``None``
             falls back to ``COPILOT_GITHUB_TOKEN`` / ``GH_TOKEN`` /
             ``GITHUB_TOKEN`` in the environment, then the ``gh`` CLI login.
@@ -378,6 +365,11 @@ class CopilotExecutor(Executor):
         # The SDK exposes no confirmed mid-turn steer wired here, so a message
         # can't be injected into a running turn.
         return False
+
+    def _sdk_error(self, error: object) -> str:
+        message = str(error)
+        token = self._github_token
+        return message.replace(token, "[redacted]") if token else message
 
     def _session_key(self, messages: list[Message]) -> str:
         if messages:
@@ -619,7 +611,9 @@ class CopilotExecutor(Executor):
             await self._ensure_session(state, model, tools, system_prompt, reasoning_effort)
         except Exception as exc:  # noqa: BLE001 — surfaced as ExecutorError (CancelledError propagates)
             await self.close_session(session_key)
-            yield ExecutorError(message=f"Failed to start copilot-sdk session: {exc}")
+            yield ExecutorError(
+                message=f"Failed to start copilot-sdk session: {self._sdk_error(exc)}"
+            )
             return
 
         prompt = _build_copilot_prompt(messages, is_first_turn=is_first_turn)
@@ -779,10 +773,11 @@ class CopilotExecutor(Executor):
             final_event = send_task.result()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            logger.exception("copilot-sdk turn failed mid-stream")
+        except Exception as exc:  # noqa: BLE001 — redact SDK errors before propagation
+            reason = self._sdk_error(exc)
+            logger.error("copilot-sdk turn failed mid-stream: %s", reason)
             await self.close_session(session_key)
-            yield ExecutorError(message=f"copilot-sdk turn failed: {exc}", retryable=True)
+            yield ExecutorError(message=f"copilot-sdk turn failed: {reason}", retryable=True)
             return
         finally:
             unsubscribe()
@@ -798,7 +793,9 @@ class CopilotExecutor(Executor):
         # so a stray earlier event is not treated as fatal.
         if turn_error and final_event is None:
             await self.close_session(session_key)
-            yield ExecutorError(message=f"copilot-sdk run error: {turn_error}", retryable=True)
+            yield ExecutorError(
+                message=f"copilot-sdk run error: {self._sdk_error(turn_error)}", retryable=True
+            )
             return
 
         # Prefer the streamed text (which carries the paragraph breaks inserted

@@ -79,10 +79,10 @@ describe("useSessionModelLabel", () => {
 
   // TRIUNE-FULL-AUDIT-4d4e832dee0e5b
   it.skip.each(["codex-native", "codex", "native-codex"])(
-    "names an offline %s session's Unity Catalog model from the host catalog",
+    "names an offline %s session's model from the host catalog",
     (harness) => {
       const codexScope = { ...scope, harness };
-      const reported = "system.ai.gpt-5-6-sol";
+      const reported = "team.gpt-5-6-sol";
       const codexProps = { ...defaults, scope: codexScope, model: reported };
       const key = getSessionModelLabelCacheKey(codexScope, reported);
       expect(readSessionModelLabelCache(key)).toBeNull();
@@ -92,7 +92,7 @@ describe("useSessionModelLabel", () => {
       expect(result.current).toEqual(loading);
       rerender({
         ...codexProps,
-        hostOptions: [{ id: "gpt-5.6-sol", model: "gpt-5.6-sol", displayName: "GPT-5.6-Sol" }],
+        hostOptions: [{ id: "gpt-5.6-sol", model: reported, displayName: "GPT-5.6-Sol" }],
       });
       const expected = { label: "GPT-5.6-Sol", loading: false, unavailable: false };
       expect.soft(result.current).toEqual(expected);
@@ -104,13 +104,13 @@ describe("useSessionModelLabel", () => {
   );
 
   // TRIUNE-FULL-AUDIT-59e7fa6c4e76c7
-  it.skip("prefers an exact Codex host match over an equivalent spelling", () => {
+  it.skip("prefers an exact Codex host match over a similar spelling", () => {
     const { result } = renderLabel({
       scope: { ...scope, harness: "codex-native" },
-      model: "system.ai.gpt-5-6-sol",
+      model: "team.gpt-5-6-sol",
       hostOptions: [
         { id: "gpt-5.6-sol", displayName: "Codex name" },
-        { id: "system.ai.gpt-5-6-sol", displayName: "Exact name" },
+        { id: "team.gpt-5-6-sol", displayName: "Exact name" },
       ],
     });
     expect(result.current).toEqual({ label: "Exact name", loading: false, unavailable: false });
@@ -118,9 +118,9 @@ describe("useSessionModelLabel", () => {
 
   // TRIUNE-FULL-AUDIT-391b2b5d2434bb
   it.skip.each([
-    ["codex-native", "system.ai.gpt-5-6-luna"],
-    ["codex-native", "system.ai.gpt-5-5-sol"],
-    ["claude-native", "system.ai.gpt-5-6-sol"],
+    ["codex-native", "team.gpt-5-6-luna"],
+    ["codex-native", "team.gpt-5-5-sol"],
+    ["claude-native", "team.gpt-5-6-sol"],
   ])("does not borrow a host name for %s reporting %s", (harness, reported) => {
     const { result } = renderLabel({
       scope: { ...scope, harness },
@@ -203,12 +203,12 @@ describe("useSessionModelLabel", () => {
 
   // TRIUNE-FULL-AUDIT-8977bcb3a2531d
   it.skip.each([
-    ["codex-native", "system.ai.gpt-6-astra", "system.ai.gpt-6-astra"],
-    ["pi-native", "triune-openai/system.ai.gpt-6-astra", "system.ai.gpt-6-astra"],
-    ["claude-native", "opus", "system.ai.claude-opus-5"],
+    ["codex-native", "team.gpt-6-astra", "team.gpt-6-astra"],
+    ["pi-native", "triune-openai/team.gpt-6-astra", "team.gpt-6-astra"],
+    ["claude-native", "opus", "team.claude-opus-5"],
   ])("keeps %s labels formatted across catalog loss and reload", (harness, id, wireModel) => {
     const props = { ...defaults, scope: { ...scope, harness }, model: id };
-    const expected = wireModel.slice("system.ai.".length);
+    const expected = wireModel;
     const first = renderLabel({
       ...props,
       options: [{ id, model: harness === "pi-native" ? id : wireModel, displayName: wireModel }],
@@ -221,14 +221,14 @@ describe("useSessionModelLabel", () => {
   });
 
   // TRIUNE-FULL-AUDIT-737944ec6fb788
-  it.skip.each(["system.ai.gpt-6-astra", "triune-openai/system.ai.gpt-6-astra"])(
+  it.skip.each(["team.gpt-6-astra", "triune-openai/team.gpt-6-astra"])(
     "formats an existing raw cached label for %s before metadata arrives",
     (reported) => {
       const key = getSessionModelLabelCacheKey(scope, reported);
-      writeSessionModelLabelCache(key, "system.ai.gpt-6-astra");
+      writeSessionModelLabelCache(key, "team.gpt-6-astra");
       const { result } = renderLabel({ model: reported });
       expect(result.current).toEqual({
-        label: "gpt-6-astra",
+        label: "team.gpt-6-astra",
         loading: false,
         unavailable: false,
       });
@@ -237,8 +237,8 @@ describe("useSessionModelLabel", () => {
 
   // TRIUNE-FULL-AUDIT-981bafe96e3c50
   it.skip("preserves deliberate cached display names with catalog prefixes", () => {
-    const reported = "triune-openai/system.ai.gpt-6-astra";
-    const label = "system.ai.gpt-6-astra (team)";
+    const reported = "triune-openai/team.gpt-6-astra";
+    const label = "team.gpt-6-astra (team)";
     writeSessionModelLabelCache(getSessionModelLabelCacheKey(scope, reported), label);
     expect(renderLabel({ model: reported }).result.current.label).toBe(label);
   });

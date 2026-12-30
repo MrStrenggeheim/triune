@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Unify the session-owner identity columns to ``user_id``.
 
 Revision ID: b3c1a2d4e5f6
@@ -9,7 +10,7 @@ schema-wide ``user_id`` convention (``session_permissions.user_id``,
 ``account_tokens.user_id``, ``device_grants.user_id``):
 
 - ``hosts.owner`` (``VARCHAR(256)``) → ``hosts.user_id`` (``VARCHAR(128)``).
-  Narrowing is safe: the value is a Databricks user identity (email) or the
+  Narrowing is safe: the value is an authenticated user identity (email) or the
   reserved ``"local"`` user, both far under 128. The
   ``uq_hosts_workspace_owner_name`` unique constraint is renamed to
   ``uq_hosts_workspace_user_id_name`` (same columns, ``owner`` → ``user_id``).

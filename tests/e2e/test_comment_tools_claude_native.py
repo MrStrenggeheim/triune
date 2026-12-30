@@ -131,7 +131,6 @@ def claude_native_ui_agent(
         return upload_agent(
             http_client,
             Path(tmpdir),
-            rewrite_model_for_databricks=False,
         )
 
 
@@ -158,12 +157,9 @@ def _claude_code_session(
 
     :param session_id: Triune session id, e.g. ``"conv_abc123"``.
     :param model: Claude model id to pin via ``--model``, e.g.
-        ``"databricks-claude-sonnet-4-6"``. ``None`` lets the CLI choose.
+        ``"claude-sonnet-4-6"``. ``None`` lets the CLI choose.
     :param launch_env: Extra environment for the launched ``claude``
-        process — Databricks Anthropic gateway auth + model-tier pins, e.g.
-        ``{"ANTHROPIC_BASE_URL": "https://host/serving-endpoints/anthropic"}``.
-        Empty when no ``--profile`` is set, so the developer's ambient
-        ``claude`` login is used instead.
+        process, such as a custom Anthropic API URL and model pins.
     :yields: None after the bridge is confirmed ready.
     :raises pytest.fail: If the bridge server does not start within
         :data:`_BRIDGE_READY_TIMEOUT_S`.
@@ -186,8 +182,6 @@ def _claude_code_session(
         "--allowedTools",
         "mcp__triune__list_comments,mcp__triune__update_comment",
     )
-    # Pin the model so the Databricks Anthropic gateway receives a served model
-    # id rather than a canonical Anthropic name it would reject.
     if model:
         base_args = (*base_args, "--model", model)
     claude_args = augment_claude_args(
@@ -220,7 +214,7 @@ def _claude_code_session(
         tmux_env.pop("ANTHROPIC_API_KEY", None)
     tmux_env.update(launch_env)
 
-    # In gateway mode (CI / --profile) claude runs with no prior onboarding,
+    # In gateway mode claude runs with no prior onboarding,
     # where the first-run theme picker and the workspace-trust dialog block the
     # TUI before the MCP bridge initializes — so serve-mcp / server.json never
     # appear. Point claude at an isolated HOME pre-seeded as already-onboarded
@@ -380,7 +374,6 @@ def test_claude_native_agent_addresses_comments_without_tool_guidance(
             "environment-dependent and block headless startup in CI; the relay "
             "wiring is covered by tests/runner/test_comment_relay.py and "
             "tests/harnesses/claude_native/test_claude_native_bridge.py. "
-            "Verified end-to-end locally via --profile oss with this gate set."
         )
     if shutil.which("claude") is None:
         pytest.skip("'claude' CLI is not on PATH. Install Claude Code to run this test.")

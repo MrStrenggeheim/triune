@@ -465,8 +465,7 @@ class MicrosandboxSandboxLauncher(SandboxLauncher):
     # applies.
     wheel_build_index_url: ClassVar[str | None] = None
     # forward_local_port pipes host connections into the guest over the SDK
-    # exec channel (see forward_local_port), so the in-sandbox App OAuth flow
-    # works under every network mode.
+    # exec channel under every network mode.
     supports_local_port_forward: ClassVar[bool] = True
     # Stopped/drained sandboxes keep their writable layer and restart in
     # place, so the server's managed-host wake path may revive them.
@@ -1069,8 +1068,7 @@ class MicrosandboxSandboxLauncher(SandboxLauncher):
         The local machine listens on ``localhost:<port>``; each accepted
         connection spawns a small python3 bridge inside the guest - its
         stdin/stdout piped over the SDK exec channel - that dials the guest's
-        ``127.0.0.1:<port>``, where the in-sandbox listener (e.g. the
-        ``triune login`` OAuth callback server) is bound. Riding the exec
+        ``127.0.0.1:<port>``, where the listener is bound. Riding the exec
         channel means every network mode works; the guest image must provide
         ``python3``.
 
@@ -1128,8 +1126,7 @@ class MicrosandboxSandboxLauncher(SandboxLauncher):
                     await writer.wait_closed()
 
         async def _start() -> asyncio.Server:
-            # "localhost", not 127.0.0.1: browsers may resolve the OAuth
-            # redirect's localhost to ::1, so bind every loopback family.
+            # Bind every loopback family because localhost may resolve to ::1.
             return await asyncio.start_server(_serve_connection, "localhost", port)
 
         try:

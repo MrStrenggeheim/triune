@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -24,15 +23,15 @@ _AUTO_REVIEW_ARGS = ["-c", 'approvals_reviewer="auto_review"']
     ("launch", "expected"),
     [
         (
-            codex_native_app_server.NativeCodexLaunch([], None, None),
+            codex_native_app_server.NativeCodexLaunch([], None),
             False,
         ),
         (
-            codex_native_app_server.NativeCodexLaunch([], None, "profile"),
+            codex_native_app_server.NativeCodexLaunch(['model_provider="custom"'], None),
             True,
         ),
         (
-            codex_native_app_server.NativeCodexLaunch(['model_provider="openai"'], None, None),
+            codex_native_app_server.NativeCodexLaunch(['model_provider="openai"'], None),
             True,
         ),
     ],
@@ -215,9 +214,9 @@ def test_build_codex_remote_args_passes_transport_verbatim(
             None,
             [
                 "-c",
-                'model="catalog-databricks-openai-default"',
+                'model="gpt-5.5"',
                 "-c",
-                'model_provider="triune_databricks"',
+                'model_provider="triune_provider"',
                 *_AUTO_REVIEW_ARGS,
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -229,9 +228,9 @@ def test_build_codex_remote_args_passes_transport_verbatim(
             "thread_host",
             [
                 "-c",
-                'model="catalog-databricks-openai-default"',
+                'model="gpt-5.5"',
                 "-c",
-                'model_provider="triune_databricks"',
+                'model_provider="triune_provider"',
                 "resume",
                 "--remote",
                 "ws://127.0.0.1:9876",
@@ -268,8 +267,8 @@ def test_build_codex_remote_args_emits_config_overrides_before_subcommand(
             thread_id=thread_id,
             remote_url="ws://127.0.0.1:9876",
             config_overrides=(
-                'model="catalog-databricks-openai-default"',
-                'model_provider="triune_databricks"',
+                'model="gpt-5.5"',
+                'model_provider="triune_provider"',
             ),
         )
         == expected
@@ -524,7 +523,6 @@ def test_build_codex_native_server_does_not_trust_project_by_default(
         codex_home=tmp_path / "codex-home",
         cwd=tmp_path / "workspace",
         model=None,
-        profile=None,
         bridge_dir=tmp_path / "bridge",
         codex_path="/opt/codex/bin/codex",
     )
@@ -540,9 +538,7 @@ def test_build_codex_native_server_does_not_trust_project_by_default(
 )
 def test_native_codex_launch_summary_defaults_empty() -> None:
     """The new summary field defaults to empty so existing call sites stay valid."""
-    launch = codex_native_app_server.NativeCodexLaunch(
-        config_overrides=[], model=None, profile=None
-    )
+    launch = codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None)
     assert launch.summary == ""
 
 
@@ -565,100 +561,5 @@ def test_resolve_native_codex_launch_no_provider_sets_login_fallback_summary(
 
     launch = codex_native_app_server.resolve_native_codex_launch(model=None)
 
-    assert launch.profile is None
     assert "no provider configured" in launch.summary
     assert "sign-in" in launch.summary
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-4a1ba4c68bbad2"
-)
-def test_resolve_native_codex_launch_databricks_provider_sets_summary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A Databricks provider default -> summary names the ucode profile (#2745)."""
-    from triune.onboarding import ambient, detected, provider_config
-
-    entry = SimpleNamespace(kind=provider_config.DATABRICKS_KIND, profile="my-profile")
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(
-        provider_config, "default_provider_for_harness", lambda cfg, harness: entry
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model="gpt-5.5")
-
-    assert launch.profile == "my-profile"
-    assert launch.summary == "Databricks ucode profile 'my-profile'"
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-313385d0351aa7"
-)
-def test_resolve_native_codex_launch_connect_broker_managed_host(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No configured provider, but a managed connect host (host-only [triune]
-    profile + broker sidecar) routes Codex through the gateway with broker auth."""
-    from triune.inner import databricks_executor
-    from triune.onboarding import ambient, detected, provider_config
-    from triune.runtime import workflow
-
-    # Everything unconfigured, so resolution reaches the last-resort branch.
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(detected, "effective_config_with_detected", lambda cfg: {})
-    monkeypatch.setattr(provider_config, "default_provider_for_harness", lambda cfg, harness: None)
-    monkeypatch.setattr(workflow, "_load_global_auth", lambda: None)
-    # Managed connect signal: [triune] profile host + broker sidecar present.
-    monkeypatch.setattr(
-        databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
-    )
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.broker_token_command",
-        lambda host, *a, **k: "python3 -m triune.host.databricks_credential token --coords /x",
-    )
-    monkeypatch.setattr(
-        codex_native_app_server,
-        "_resolve_databricks_codex_model",
-        lambda host, profile, model: "system.ai.gpt-6-astra",
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model=None)
-
-    assert launch.profile is None
-    assert launch.model == "system.ai.gpt-6-astra"  # ucode-served model
-    assert launch.config_overrides  # gateway provider table (base_url + broker auth)
-    assert "managed connect host" in launch.summary
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c9e45c2ffad810"
-)
-def test_resolve_native_codex_launch_no_broker_sidecar_falls_back_to_login(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """No broker sidecar (e.g. a laptop) → connect-broker branch is skipped and
-    Codex falls back to CLI login, so non-sandbox auth is untouched."""
-    from triune.inner import databricks_executor
-    from triune.onboarding import ambient, detected, provider_config
-    from triune.runtime import workflow
-
-    monkeypatch.setattr(provider_config, "load_config", dict)
-    monkeypatch.setattr(ambient, "codex_config_detection", lambda: None)
-    monkeypatch.setattr(detected, "dismissed_detection_names", lambda cfg: frozenset())
-    monkeypatch.setattr(detected, "effective_config_with_detected", lambda cfg: {})
-    monkeypatch.setattr(provider_config, "default_provider_for_harness", lambda cfg, harness: None)
-    monkeypatch.setattr(workflow, "_load_global_auth", lambda: None)
-    monkeypatch.setattr(
-        databricks_executor, "_read_databrickscfg_host", lambda profile: "https://ws.example"
-    )
-    monkeypatch.setattr(
-        "triune.host.databricks_credential.broker_token_command", lambda host, *a, **k: None
-    )
-
-    launch = codex_native_app_server.resolve_native_codex_launch(model=None)
-
-    assert "no provider configured" in launch.summary  # CLI-login fallback, not the gateway

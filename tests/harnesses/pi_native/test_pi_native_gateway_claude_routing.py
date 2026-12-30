@@ -1,32 +1,5 @@
 # Modified for Triune.
-"""Regression guards for pi-native cross-family gateway misrouting.
-
-A pi-native session launched with a Claude-family model against a
-``kind: gateway`` provider that configures only an ``openai`` family
-silently renders a managed ``models.json`` with ``api: openai-completions``
-and the gateway's OpenAI base URL. Every turn then fails with
-``404 status code (no body)`` because the gateway serves that Claude model
-only on its Anthropic surface, and no routing warning is surfaced.
-
-These tests pin the *resolution boundary* the runner calls at launch
-(:func:`resolve_pi_native_provider`), which is where all three reported
-defects live (``triune/harnesses/pi_native/credentials.py``). They encode
-the reported bug's suggested regression tests A/B/C and assert the
-**expected** (correct) behaviour, so they fail on the buggy build and pass
-once the fix lands:
-
-* A - openai-only gateway + a Claude-family model must not silently resolve
-  to ``openai-completions`` with no routing warning (fail loud, or refuse).
-* B - an unmanaged ``provider/model`` override must never be registered
-  verbatim as a literal model id carrying a ``provider/`` prefix.
-* C - a gateway provider's ``anthropic`` family override must keep its
-  ``databricks-`` gateway prefix verbatim (the gateway routes by that
-  prefixed endpoint name).
-
-The user-visible half of this journey (the ``404`` in the Pi TUI) is filmed
-by the CLI e2e sibling
-``tests/e2e/test_pi_native_gateway_claude_misroute_e2e.py``.
-"""
+"""Regression tests for endpoint selection and exact model names on generic proxies."""
 
 from __future__ import annotations
 
@@ -38,8 +11,8 @@ from triune.harnesses.pi_native import credentials as creds
 
 # A Claude-family model id the gateway serves only on its Anthropic surface.
 _CLAUDE_MODEL = "claude-fable-5-1"
-# The same id addressed by its Databricks-gateway endpoint name.
-_GATEWAY_CLAUDE_MODEL = "databricks-claude-fable-5-1"
+# The same id addressed by its custom endpoint name.
+_GATEWAY_CLAUDE_MODEL = "region-west-claude"
 
 
 def _openai_only_gateway_config() -> dict[str, object]:
@@ -50,7 +23,7 @@ def _openai_only_gateway_config() -> dict[str, object]:
     """
     return {
         "providers": {
-            "rpw-fable": {
+            "messages-proxy": {
                 "kind": "gateway",
                 "default": ["pi"],
                 "openai": {
@@ -65,14 +38,10 @@ def _openai_only_gateway_config() -> dict[str, object]:
 
 
 def _anthropic_gateway_config() -> dict[str, object]:
-    """A kind:gateway provider (default for pi) with an anthropic family.
-
-    Its default model carries the ``databricks-`` gateway endpoint prefix; the
-    gateway routes by that prefixed name.
-    """
+    """A Messages proxy with a region-specific deployment name."""
     return {
         "providers": {
-            "rpw-fable": {
+            "messages-proxy": {
                 "kind": "gateway",
                 "default": ["pi"],
                 "anthropic": {
@@ -89,119 +58,61 @@ def _anthropic_gateway_config() -> dict[str, object]:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b42f0fd7ce43ec"
 )
 def test_gateway_openai_only_claude_default_is_not_silently_misrouted() -> None:
-    """Defect 1 (default-model path): openai-only gateway + Claude default.
-
-    The provider's default model is the Claude-family id. Resolution must not
-    silently yield ``api == "openai-completions"`` with no routing warning:
-    a Claude id POSTed to ``/chat/completions`` 404s. The fix should fail loud
-    (surface a routing warning via ``credential_warning``) or refuse the model
-    (return ``None``).
-    """
+    """Warn when a Claude default uses an OpenAI-only endpoint."""
     provider = creds.resolve_pi_native_provider(config_loader=_openai_only_gateway_config)
-    assert not (
-        provider is not None
-        and provider.api == "openai-completions"
-        and provider.credential_warning is None
-    ), (
-        "openai-only gateway silently routed the Claude-family model "
-        f"{_CLAUDE_MODEL!r} to openai-completions with no routing warning "
-        "(base_url="
-        f"{getattr(provider, 'base_url', None)!r}) - every turn 404s with no "
-        "explanation to the user"
-    )
+    assert provider is not None
+    assert provider.api == "openai-completions"
+    assert provider.credential_warning
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d05d3b6f7e82d"
 )
 def test_gateway_openai_only_claude_override_is_not_silently_misrouted() -> None:
-    """Defect 1 (explicit-override path): openai-only gateway + Claude override.
-
-    Same silent cross-family fallthrough when the Claude id arrives as an
-    explicit session model override rather than the provider default.
-    """
+    """Warn when a Claude override uses an OpenAI-only endpoint."""
     provider = creds.resolve_pi_native_provider(
         model=_CLAUDE_MODEL,
         config_loader=_openai_only_gateway_config,
     )
-    assert not (
-        provider is not None
-        and provider.api == "openai-completions"
-        and provider.credential_warning is None
-    ), (
-        "openai-only gateway silently routed the Claude-family override "
-        f"{_CLAUDE_MODEL!r} to openai-completions with no routing warning"
-    )
+    assert provider is not None
+    assert provider.api == "openai-completions"
+    assert provider.credential_warning
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1a89c4620885e"
 )
 def test_unmanaged_provider_prefix_override_not_registered_verbatim() -> None:
-    """Defect 2: an unmanaged ``provider/model`` override is registered verbatim.
-
-    pi-native relocates ``PI_CODING_AGENT_DIR`` so a user's ``~/.pi/agent``
-    providers are never read, and the managed-picker split only recognises
-    ``triune*`` prefixes. An override like
-    ``rpw-fable/databricks-claude-fable-5-1`` is therefore registered as a
-    literal model id under provider ``triune`` - a slash-bearing id the
-    gateway can't route, so the same 404. The rendered ``models.json`` must
-    never contain a model id carrying an unmanaged ``provider/`` prefix.
-    """
+    """Strip the configured provider name before registering the endpoint ID."""
     provider = creds.resolve_pi_native_provider(
-        model="rpw-fable/databricks-claude-fable-5-1",
+        model="messages-proxy/region-west-claude",
         config_loader=_openai_only_gateway_config,
     )
-    if provider is None:
-        return  # Rejecting the unmanaged prefix outright is an acceptable fix.
+    assert provider is not None
     rendered = provider.to_models_config()
-    offending = [
-        entry.get("id")
-        for payload in rendered["providers"].values()
-        for entry in payload.get("models", [])
-        if isinstance(entry.get("id"), str) and "/" in entry["id"]
+    assert [row["id"] for row in rendered["providers"]["triune"]["models"]] == [
+        _GATEWAY_CLAUDE_MODEL
     ]
-    assert not offending, (
-        "rendered models.json registered an unmanaged provider/ prefixed model "
-        f"id verbatim: {offending!r} - the gateway can't route a slash id, so "
-        "every turn 404s"
-    )
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0d9b9de5e93e51"
 )
-def test_gateway_anthropic_override_keeps_databricks_prefix_verbatim() -> None:
-    """Defect 3: gateway anthropic override loses its ``databricks-`` prefix.
-
-    ``_inline_family_pi_provider`` hardcodes ``KEY_KIND`` in its
-    ``normalize_model_for_provider`` call, so a gateway override of
-    ``databricks-claude-fable-5-1`` is stripped to ``claude-fable-5-1`` - wrong
-    for a gateway fronting the Databricks Unity Gateway, which expects the
-    prefixed endpoint name. The family ``models.default`` path (control below)
-    already keeps it verbatim; the override path must too.
-    """
+def test_gateway_anthropic_override_keeps_deployment_prefix_verbatim() -> None:
+    """Preserve the exact deployment name supplied as a model override."""
     override = creds.resolve_pi_native_provider(
         model=_GATEWAY_CLAUDE_MODEL,
         config_loader=_anthropic_gateway_config,
     )
     assert override is not None
-    assert override.model == _GATEWAY_CLAUDE_MODEL, (
-        "gateway override lost its databricks- endpoint prefix: rendered "
-        f"{override.model!r} instead of {_GATEWAY_CLAUDE_MODEL!r} - the gateway "
-        "serves the prefixed endpoint name, so the stripped id 404s"
-    )
+    assert override.model == _GATEWAY_CLAUDE_MODEL
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-635ae8abe03ab2"
 )
-def test_gateway_anthropic_default_keeps_databricks_prefix_verbatim() -> None:
-    """Control for defect 3: the family default path already keeps the prefix.
-
-    Confirms the divergence is override-specific (the reported asymmetry): the
-    ``models.default`` path renders ``databricks-claude-fable-5-1`` verbatim.
-    """
+def test_gateway_anthropic_default_keeps_deployment_prefix_verbatim() -> None:
+    """Keep the exact deployment name when launching the default."""
     default = creds.resolve_pi_native_provider(config_loader=_anthropic_gateway_config)
     assert default is not None
     assert default.model == _GATEWAY_CLAUDE_MODEL

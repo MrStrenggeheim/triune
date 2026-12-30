@@ -6,7 +6,7 @@ Two layers, matching the design doc:
 - **Offline** (always, no network/creds): registry membership, profile
   completeness, reconciliation semantics, community-profile resolution,
   and that the matrix renders. Fast enough for every PR.
-- **Live** (gated on ``--profile`` + a runnable harness CLI): runs the
+- **Live** (gated on ``--integration`` and explicit provider settings): runs the
   full probe set against each official harness and asserts P0 dimensions
   match what the profile declares — i.e. no ``DRIFT`` and a working
   ``basic_turn``.
@@ -33,7 +33,7 @@ _OFFICIAL_IDS = [p.harness for p in _OFFICIAL]
 
 _FAKE_PROFILE = BenchProfile(
     harness="fake-community",
-    model="databricks-claude-sonnet-4-6",
+    model="claude-sonnet-4-6",
     env_prefix="HARNESS_FAKE_",
     marker="FAKE_OK",
 )
@@ -305,7 +305,6 @@ def test_infra_failure_reason_classifies_auth_and_ignores_capability_gaps() -> N
 
     for msg in (
         "inner executor error: provider auth command `sh` produced an empty token",
-        "PiExecutor(gateway=True) could not fetch a gateway token for the workspace host.",
         "Failed to resolve external API key auth",
     ):
         result = TurnResult(failed=True, error={"message": msg})
@@ -427,11 +426,11 @@ async def test_run_harness_emits_structured_events_and_linesink_adapts() -> None
     class _OKDriver:
         transport = "sdk-inproc"
 
-        def __init__(self, profile: BenchProfile, *, databricks_profile: str) -> None:
+        def __init__(self, profile: BenchProfile) -> None:
             pass
 
         @staticmethod
-        def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+        def unavailable(profile: BenchProfile) -> str | None:
             return None
 
         async def __aenter__(self):
@@ -468,7 +467,7 @@ async def test_run_harness_emits_structured_events_and_linesink_adapts() -> None
             harness="fake-sdk", model="m", env_prefix="HARNESS_FAKE_SDK_", marker="FAKE_OK"
         )
         sink = _CaptureSink()
-        await run_harness(profile, databricks_profile="oss", live=True, progress=sink)
+        await run_harness(profile, live=True, progress=sink)
     finally:
         monkeypatch.undo()
 
@@ -490,7 +489,7 @@ async def test_run_harness_emits_structured_events_and_linesink_adapts() -> None
         lambda p, *, override=None, fast=False: _OKDriver,
     )
     try:
-        await run_harness(profile, databricks_profile="oss", live=True, progress=lines.append)
+        await run_harness(profile, live=True, progress=lines.append)
     finally:
         monkeypatch.undo()
     assert any("Basic turn" in ln for ln in lines)
@@ -508,11 +507,11 @@ async def test_run_bench_jobs_preserves_order(monkeypatch: pytest.MonkeyPatch) -
     class _SlowDriver:
         transport = "sdk-inproc"
 
-        def __init__(self, profile: BenchProfile, *, databricks_profile: str) -> None:
+        def __init__(self, profile: BenchProfile) -> None:
             self._h = profile.harness
 
         @staticmethod
-        def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+        def unavailable(profile: BenchProfile) -> str | None:
             return None
 
         async def __aenter__(self):
@@ -548,7 +547,7 @@ async def test_run_bench_jobs_preserves_order(monkeypatch: pytest.MonkeyPatch) -
         BenchProfile(harness=f"fake-{i}", model="m", env_prefix=f"HARNESS_F{i}_", marker="X")
         for i in range(3)
     ]
-    matrix = await run_bench(profiles, databricks_profile="oss", live=True, jobs=3)
+    matrix = await run_bench(profiles, live=True, jobs=3)
     assert [r.profile.harness for r in matrix.reports] == ["fake-0", "fake-1", "fake-2"]
 
 
@@ -587,12 +586,12 @@ async def test_parallel_full_server_shares_one_server(monkeypatch: pytest.Monkey
     class _FSDriver:
         transport = "full-server"
 
-        def __init__(self, profile, *, databricks_profile: str, shared=None) -> None:
+        def __init__(self, profile, *, shared=None) -> None:
             self._profile = profile
             self._shared = shared
 
         @staticmethod
-        def unavailable(profile, *, databricks_profile):
+        def unavailable(profile):
             return None
 
         async def __aenter__(self):
@@ -628,7 +627,7 @@ async def test_parallel_full_server_shares_one_server(monkeypatch: pytest.Monkey
         lambda p, *, override=None, fast=False: _FSDriver,
     )
     monkeypatch.setattr("tests.harness_bench.bench.bench_creds_skip_reason", lambda p: None)
-    monkeypatch.setattr("tests.harness_bench.bench.resolve_bench_env", lambda p: object())
+    monkeypatch.setattr("tests.harness_bench.bench.resolve_bench_env", lambda *profiles: object())
 
     profiles = [
         BenchProfile(
@@ -640,9 +639,7 @@ async def test_parallel_full_server_shares_one_server(monkeypatch: pytest.Monkey
         )
         for i in range(3)
     ]
-    matrix = await run_bench(
-        profiles, databricks_profile="oss", live=True, jobs=3, transport="full-server"
-    )
+    matrix = await run_bench(profiles, live=True, jobs=3, transport="full-server")
     assert len(built) == 1
     assert sorted(built[0].registered) == ["fs-0", "fs-1", "fs-2"]
     assert [r.profile.harness for r in matrix.reports] == ["fs-0", "fs-1", "fs-2"]
@@ -713,7 +710,7 @@ def test_harness_model_override_and_dimension_slice_reach_report(capsys) -> None
             [
                 "--no-live",
                 "--harness",
-                "codex=system.ai.gpt-5-6-sol",
+                "codex=gpt-5.4",
                 "--dimension",
                 "reasoning",
                 "--json",
@@ -723,7 +720,7 @@ def test_harness_model_override_and_dimension_slice_reach_report(capsys) -> None
     )
     payload = json.loads(capsys.readouterr().out)
     harness = payload["harnesses"][0]
-    assert harness["model"] == "system.ai.gpt-5-6-sol"
+    assert harness["model"] == "gpt-5.4"
     assert [cell["dimension"] for cell in harness["cells"]] == ["basic_turn", "reasoning"]
 
 
@@ -738,9 +735,9 @@ def test_multi_harness_specs_keep_models_attached(capsys) -> None:
             [
                 "--no-live",
                 "--harness",
-                "codex=system.ai.gpt-5-6-sol",
+                "codex=gpt-5.4",
                 "--harness",
-                "claude-sdk=databricks-claude-opus-4-8",
+                "claude-sdk=claude-opus-4-8",
                 "--dimension",
                 "reasoning",
                 "--json",
@@ -751,8 +748,8 @@ def test_multi_harness_specs_keep_models_attached(capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     models = {harness["harness"]: harness["model"] for harness in payload["harnesses"]}
     assert models == {
-        "codex": "system.ai.gpt-5-6-sol",
-        "claude-sdk": "databricks-claude-opus-4-8",
+        "codex": "gpt-5.4",
+        "claude-sdk": "claude-opus-4-8",
     }
 
 
@@ -767,7 +764,7 @@ def test_multi_harness_specs_allow_default_and_custom_models(capsys) -> None:
             [
                 "--no-live",
                 "--harness",
-                "codex=system.ai.gpt-5-6-sol",
+                "codex=gpt-5.4",
                 "--harness",
                 "claude-sdk",
                 "--json",
@@ -777,7 +774,7 @@ def test_multi_harness_specs_allow_default_and_custom_models(capsys) -> None:
     )
     payload = json.loads(capsys.readouterr().out)
     models = {harness["harness"]: harness["model"] for harness in payload["harnesses"]}
-    assert models["codex"] == "system.ai.gpt-5-6-sol"
+    assert models["codex"] == "gpt-5.4"
     assert models["claude-sdk"] == OFFICIAL_PROFILES["claude-sdk"].model
 
 
@@ -792,22 +789,18 @@ def test_harness_spec_rejects_empty_model(capsys: pytest.CaptureFixture[str]) ->
 
 
 @pytest.fixture
-def databricks_profile(request: pytest.FixtureRequest) -> str:
-    profile = request.config.getoption("--profile")
-    if not profile:
-        pytest.skip("live bench requires --profile <name>")
-    return str(profile)
+def live_bench(request: pytest.FixtureRequest) -> None:
+    if not request.config.getoption("--integration"):
+        pytest.skip("live bench requires --integration")
 
 
 @pytest.mark.parametrize("profile", _OFFICIAL, ids=_OFFICIAL_IDS)
-async def test_live_harness_matches_declared(
-    profile: BenchProfile, databricks_profile: str
-) -> None:
-    reason = SdkInprocDriver.unavailable(profile, databricks_profile=databricks_profile)
+async def test_live_harness_matches_declared(profile: BenchProfile, live_bench: None) -> None:
+    reason = SdkInprocDriver.unavailable(profile)
     if reason is not None:
         pytest.skip(f"{profile.harness}: {reason}")
 
-    report = await run_harness(profile, databricks_profile=databricks_profile, live=True)
+    report = await run_harness(profile, live=True)
 
     basic = next(c for c in report.cells if c.probe_name == "basic_turn")
     if basic.observed is Verdict.SKIPPED:
@@ -842,7 +835,7 @@ async def test_full_server_async_shims_delegate_to_sync(monkeypatch: pytest.Monk
     from tests.harness_bench.profile import BenchProfile
 
     profile = BenchProfile(harness="stub", model="m", env_prefix="HARNESS_STUB_", marker="STUB_OK")
-    driver = FullServerDriver(profile, databricks_profile="oss")
+    driver = FullServerDriver(profile)
     calls: list[str] = []
 
     def _stub(name: str, **kw: object):
@@ -891,11 +884,11 @@ async def test_provisioning_failure_skips_and_tears_down(monkeypatch: pytest.Mon
     class _FailingDriver:
         transport = "stub"
 
-        def __init__(self, profile: BenchProfile, *, databricks_profile: str) -> None:
+        def __init__(self, profile: BenchProfile) -> None:
             pass
 
         @staticmethod
-        def unavailable(profile: BenchProfile, *, databricks_profile: str | None) -> str | None:
+        def unavailable(profile: BenchProfile) -> str | None:
             return None
 
         async def __aenter__(self):
@@ -912,7 +905,7 @@ async def test_provisioning_failure_skips_and_tears_down(monkeypatch: pytest.Mon
         lambda p, *, override=None, fast=False: _FailingDriver,
     )
 
-    report = await run_harness(profile, databricks_profile="oss", live=True)
+    report = await run_harness(profile, live=True)
 
     assert report.skipped_reason is not None and "provisioning failed" in report.skipped_reason
     assert all(c.observed in {Verdict.SKIPPED, Verdict.NOT_APPLICABLE} for c in report.cells)
@@ -940,11 +933,11 @@ async def test_expected_provisioning_error_logged_quietly(
         class _D:
             transport = "stub"
 
-            def __init__(self, profile, *, databricks_profile: str) -> None:
+            def __init__(self, profile) -> None:
                 pass
 
             @staticmethod
-            def unavailable(profile, *, databricks_profile):
+            def unavailable(profile):
                 return None
 
             async def __aenter__(self):
@@ -964,7 +957,7 @@ async def test_expected_provisioning_error_logged_quietly(
         ),
     )
     with caplog.at_level(logging.INFO, logger="tests.harness_bench.bench"):
-        await run_harness(profile, databricks_profile="oss", live=True)
+        await run_harness(profile, live=True)
     provisioning_logs = [r for r in caplog.records if "stub" in r.getMessage()]
     assert provisioning_logs, "expected a log line for the skip"
     assert all(r.levelno == logging.INFO and r.exc_info is None for r in provisioning_logs)
@@ -975,7 +968,7 @@ async def test_expected_provisioning_error_logged_quietly(
         lambda p, *, override=None, fast=False: _driver_raising(RuntimeError("boom")),
     )
     with caplog.at_level(logging.INFO, logger="tests.harness_bench.bench"):
-        await run_harness(profile, databricks_profile="oss", live=True)
+        await run_harness(profile, live=True)
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert warnings and any(r.exc_info is not None for r in warnings), (
         "an unexpected provisioning failure must keep its traceback"
@@ -1003,14 +996,15 @@ def test_native_tui_registered_and_gates(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert native_vendor("claude-sdk") is None
     codex_sdk = BenchProfile(harness="codex", model="m", env_prefix="X_", marker="X")
-    assert NativeTuiDriver.unavailable(codex_sdk, databricks_profile="oss") is not None
+    assert NativeTuiDriver.unavailable(codex_sdk) is not None
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.setattr("tests.harness_bench.runtime_env._profile_from_config", lambda: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     # A triune-credential native (claude-native routes its model through the
     # gateway) still skips when no creds resolve.
-    assert NativeTuiDriver.unavailable(claude_native, databricks_profile=None) is not None
+    assert NativeTuiDriver.unavailable(claude_native) is not None
 
     # An own_auth native (agy logs its own model in) is NOT skipped for missing
     # gateway creds — the creds gate is bypassed; only a missing vendor CLI can.
@@ -1021,7 +1015,7 @@ def test_native_tui_registered_and_gates(monkeypatch: pytest.MonkeyPatch) -> Non
         marker="X",
     )
     assert native_vendor("antigravity-native").own_auth is True
-    agy_reason = NativeTuiDriver.unavailable(agy_native, databricks_profile=None)
+    agy_reason = NativeTuiDriver.unavailable(agy_native)
     assert agy_reason is None or "gateway creds" not in agy_reason
 
 
@@ -1079,7 +1073,7 @@ async def test_native_provisioning_http_error_becomes_provisioning_error(
         marker="X",
         transport="native-tui",
     )
-    driver = NativeTuiDriver(profile, databricks_profile="oss")
+    driver = NativeTuiDriver(profile)
 
     def _boom() -> None:
         request = httpx.Request("POST", "http://localhost/resources/terminals")
@@ -1111,19 +1105,17 @@ def test_full_server_skips_native_with_accurate_message() -> None:
         marker="X",
         transport="native-tui",
     )
-    reason = FullServerDriver.unavailable(claude_native, databricks_profile="oss")
+    reason = FullServerDriver.unavailable(claude_native)
     assert reason is not None
     assert "native-tui" in reason and "sdk-inproc" not in reason
 
 
 @pytest.fixture
 def _no_gateway_creds(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Present a box with no Databricks profile and no ambient OPENAI_* creds."""
-    import tests.harness_bench.runtime_env as runtime_env
-
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
-    monkeypatch.setattr(runtime_env, "_profile_from_config", lambda: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
 
 
 @pytest.mark.skipif(
@@ -1134,11 +1126,7 @@ def test_live_runs_an_own_auth_native_without_gateway_creds(
 ) -> None:
     """``--live`` on an own_auth native must not be refused for missing creds.
 
-    A cursor/pi/kimi native logs its own model in through the vendor CLI, so the
-    run never reaches the gateway. ``NativeTuiDriver.unavailable`` already
-    waives the check for those; when the CLI's own gate does not, every
-    own_auth native is unreachable on a box with no Databricks or OpenAI
-    credentials — which is most contributors' boxes.
+    The native CLI supplies its own authentication.
     """
     from tests.harness_bench.__main__ import main
 
@@ -1180,18 +1168,19 @@ def test_live_is_still_refused_when_a_selected_harness_needs_the_gateway(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ccd48dbfdada83"
 )
 def test_omitting_live_still_renders_declared_only_without_creds(
-    _no_gateway_creds: None, capsys: pytest.CaptureFixture[str]
+    _no_gateway_creds: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The waiver must not turn a plain run into a surprise live one.
 
-    Auto-live is keyed on the gateway, so on a credential-less box a bare
-    invocation renders the declared matrix. Waiving the gateway for own_auth
-    natives here would silently start launching vendor CLIs for someone who
-    never asked to.
+    Explicit credentials alone must never start a live probe.
     """
     from tests.harness_bench.__main__ import main
 
     assert main(["--harness", "pi-native", "--dimension", "basic_turn"]) == 0
+    assert "declared, not observed" in capsys.readouterr().out
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://api.example.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic")
+    assert main(["--harness", "codex"]) == 0
     assert "declared, not observed" in capsys.readouterr().out
 
 

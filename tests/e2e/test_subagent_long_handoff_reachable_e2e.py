@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end: a long sub-agent handoff must be fully reachable by its parent.
 
 Journey (mock LLM, live server + runner):
@@ -127,7 +128,6 @@ def test_long_subagent_handoff_remains_fully_reachable_e2e(
         name=f"handoff-retrieval-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Follow the scripted mock tool calls exactly.",
         mock_llm_base_url=mock_base,
         extra_config={

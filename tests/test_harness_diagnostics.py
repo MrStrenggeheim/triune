@@ -261,15 +261,15 @@ def test_detect_sign_in_prompt_accepts_a_device_flow_by_its_instructions() -> No
     assert prompt.code == "1A2B-3C4D"
 
 
-_WORKSPACE = "https://example.cloud.databricks.com"
+_ISSUER = "https://login.example.org"
 _AUTHORIZE_URL = (
-    f"{_WORKSPACE}/oidc/v1/authorize?response_type=code&client_id=example-client"
+    f"{_ISSUER}/oauth2/authorize?response_type=code&client_id=example-client"
     "&redirect_uri=http%3A%2F%2Flocalhost%3A8020%2Foauth-callback"
     "&state=abc123&code_challenge=REDACTED&code_challenge_method=S256"
-    "&scope=offline_access+all-apis"
+    "&scope=openid+offline_access"
 )
 _OAUTH_FLOW_LINES = (
-    f"[INFO] Cached token expired or missing for {_WORKSPACE}. Starting OAuth flow...\n"
+    f"[INFO] Cached token expired or missing for {_ISSUER}. Starting OAuth flow...\n"
     "[INFO] Waiting for OAuth callback on port 8020. "
     "Please open this URL in your browser:\n"
     f"{_AUTHORIZE_URL}\n"
@@ -285,7 +285,7 @@ _PAUSED_AUTO_OPEN_LINES = (
 @pytest.mark.parametrize("reprint", ["", _PAUSED_AUTO_OPEN_LINES])
 def test_detect_sign_in_prompt_prefers_the_endpoint_over_a_cue_adjacent_host(reprint: str) -> None:
     """
-    A launcher names the workspace host above the real authorize link.
+    A launcher names the issuer host above the real authorize link.
 
     The host sits next to "open this URL" wording but is not the link; the
     authorize address is, including when the launcher prints it again.
@@ -300,7 +300,7 @@ def test_detect_sign_in_prompt_ignores_an_endpoint_the_launcher_moved_past() -> 
     """Output after the cue-adjacent host still marks a preferred endpoint as stale."""
     screen = (
         _OAUTH_FLOW_LINES
-        + "[INFO] Token cached for the workspace\n"
+        + "[INFO] Token cached for the issuer\n"
         + "╭── OpenAI Codex (v0.156.1) ──╮\n"
         + "› Ask Codex to do anything\n"
     )
@@ -366,8 +366,8 @@ def test_detect_sign_in_prompt_accepts_a_link_printed_again_after_a_trailer() ->
 
 
 def test_detect_sign_in_prompt_does_not_treat_an_auth_shaped_hostname_as_the_endpoint() -> None:
-    """Only the path, query, or fragment marks an endpoint, never the workspace host."""
-    authorize_url = "https://sso.corp.example.com/oidc/v1/authorize?response_type=code&state=x"
+    """Only the path, query, or fragment marks an endpoint, never the issuer host."""
+    authorize_url = "https://sso.corp.example.com/oauth2/authorize?response_type=code&state=x"
     screen = (
         "[INFO] Cached token expired or missing for https://sso.corp.example.com. "
         "Starting OAuth flow...\n"

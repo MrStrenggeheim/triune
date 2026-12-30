@@ -17,9 +17,8 @@ Run `triune setup` → **Antigravity** → **Configure native agy API key / gate
 | What you have | Setup option | Requirements |
 |---|---|---|
 | Google Gemini API key | **Gemini — API key** | A key issued by Google AI Studio; setup supplies the Google API root. |
-| External native Gemini gateway | **Gemini API gateway — URL + key** | Gemini `generateContent` and `streamGenerateContent`, `x-goog-api-key` authentication, and the models agy requests. No Databricks dependency. |
-| Databricks workspace | **Databricks — profile** | An authenticated Databricks profile, the `databricks` extra, and access to the workspace's native Gemini API and corresponding model services. |
-| OpenAI Responses or Chat Completions endpoint, including one serving Gemini | No direct agy support | Requires a protocol adapter that is not currently provided. This applies to Databricks and external gateways alike. |
+| External native Gemini gateway | **Gemini API gateway — URL + key** | Native Gemini streaming, `x-goog-api-key` and the models agy requests. |
+| OpenAI Responses or Chat Completions | No direct support | Requires a Gemini protocol adapter. |
 | External native Gemini gateway requiring Bearer auth or a token-refresh command | No direct support in the gateway option | Requires an authentication adapter; pasting a Bearer token into the key field does not change the header agy sends. |
 
 ## External Gemini API gateway
@@ -77,7 +76,7 @@ fake native Gemini server, including a file-tool round trip:
 
 ```sh
 TRIUNE_E2E_ANTIGRAVITY=mock uv run --no-sync pytest \
-  tests/e2e_ui/shells/test_antigravity_gateway_setup.py -q -k direct
+  tests/e2e_ui/shells/test_antigravity_gateway_setup.py::test_setup_gateway_reaches_real_agy_through_fresh_local_daemon -q
 ```
 
 For independent live evidence, use a pinned LiteLLM release and an authorized
@@ -90,68 +89,8 @@ in a separate test credential to verify authentication fails instead of bypassin
 the gateway. Record the gateway version, agy version, model choices, and results.
 
 That live run tests the gateway implementation and its actual upstream. The mock
-journey does not establish a third-party gateway's compatibility. A local gateway
-backed by Triune's Databricks adapter is useful for testing setup, but does not
-replace this independent canary. Run the same smoke against a second gateway
-before claiming interoperability across implementations.
-
-## Databricks
-
-Use **Databricks — profile** and enter your existing profile name, for example
-`work`. Do not paste a workspace URL or a token into the generic gateway option.
-This path requires a local profile on the host; managed `connection: databricks`
-providers are not supported for native Gemini. The profile uses Databricks SDK
-authentication. For a CLI OAuth login:
-
-```sh
-databricks auth login --profile work
-triune setup
-```
-
-Install the `databricks` extra in the environment running Triune if setup asks
-for it, for example `uv sync --locked --extra databricks` from a [Triune source checkout](custom-fork.md#run-it). PAT and service-principal
-credentials belong in the Databricks profile configuration; they do not require
-an interactive OAuth login.
-
-The selected profile owns both the workspace and identity. Ambient
-`DATABRICKS_HOST`, `DATABRICKS_TOKEN`, and OAuth client settings cannot override
-it, including during token refresh. `DATABRICKS_CONFIG_FILE` can select a custom
-profile file. An invalid profile fails instead of using ambient credentials.
-The workspace host must be an HTTPS root. HTTP hosts, including loopback, are
-rejected before authentication or discovery; configure the HTTPS workspace URL
-in your Databricks profile.
-
-Triune starts a local adapter with each agy process. It supplies the profile's
-Bearer token, refreshes access tokens through the profile's authentication
-provider, and maps agy's model names to the corresponding Databricks model
-services. It forwards native Gemini bodies and streaming responses unchanged to:
-
-```text
-https://<workspace>/ai-gateway/gemini/v1beta/models/<model-service>:streamGenerateContent
-```
-
-The adapter requires the same main and auxiliary model versions requested by
-agy. An unavailable or ambiguous match fails; it does not silently select a
-different model version. The adapter stops with agy and is recreated on resume.
-Users do not need to manage its local URL or session key.
-
-A workspace model page may instead show `/ai-gateway/mlflow/v1/responses`.
-That is an OpenAI Responses endpoint, even when its `model` is a Gemini service.
-The Databricks option uses the separate native Gemini route. Availability through
-Responses alone is insufficient: the native route and models must be accessible
-to the selected profile. Support must be verified in your workspace.
-
-Setup verifies profile authentication. Gemini model availability is checked
-when agy starts; a profile with no accessible Gemini services cannot launch a
-session. The model catalog is discovered once at startup. Start a new session
-to pick up models added later.
-
-If OAuth refresh fails, run `databricks auth login --profile work` again in the
-same environment. `DATABRICKS_AUTH_STORAGE=plaintext` is not required by
-Triune; some CLI versions use it to access an older file credential cache.
-Use a consistent storage setting for login and Triune. To move to the CLI's
-default secure store, unset that variable before logging in again. Restart an
-existing local host daemon after changing its authentication environment.
+journey does not establish a third-party gateway's compatibility.
+Run the same smoke against a second gateway before claiming interoperability across implementations.
 
 ## Select and verify the connection
 
@@ -167,7 +106,7 @@ repair hint; it does not silently fall back to another identity. If two
 providers explicitly claim Gemini, setup first asks which default to keep.
 Canceling leaves the conflict unresolved without rewriting the configuration.
 
-New Gemini-only gateway entries and Databricks `native_gemini` entries are not
+New Gemini-only gateway entries are not
 compatible with older Triune versions that lack this feature. Before
 downgrading, remove those new entries or restore your previous configuration.
 
@@ -205,8 +144,8 @@ not removed.
 
 For a 404, check both the API route and the availability of the requested model;
 changing `/model` cannot repair an incompatible API protocol. For a 401/403,
-check the key or profile login and model permissions. Setup rejects recognized
-Databricks URLs and OpenAI endpoints in the Gemini gateway field. Previously
+check the key and model permissions.
+Setup rejects recognized OpenAI endpoints in the Gemini gateway field. Previously
 saved incompatible entries also fail at launch with guidance instead of falling
 back to ambient credentials.
 
@@ -228,7 +167,5 @@ the presence of a Gemini model on a Responses endpoint.
 
 Before offering that route, verification needs to cover real agy startup,
 streaming, tool calls and results over multiple turns, model and auxiliary-model
-selection, and process resume. It must include both Databricks and an independent
-external Responses implementation. Unsupported features must fail clearly.
-The current Databricks adapter passes Gemini messages through and does not
-perform this protocol translation.
+selection, and process resume.
+Unsupported features must fail clearly.

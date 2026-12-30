@@ -29,7 +29,7 @@ from triune.runner.mcp_manager import McpSchemasResult
 from triune.runner.native.orchestration import ResolvedSpec
 from triune.runner.resource_registry import SessionResourceRegistry
 from triune.runtime.harnesses.process_manager import NoLiveHarnessError
-from triune.spec.types import AgentSpec, ApiKeyAuth, DatabricksAuth, ExecutorSpec, ProviderAuth
+from triune.spec.types import AgentSpec, ApiKeyAuth, ExecutorSpec, ProviderAuth
 from triune.tools.mcp import McpElicitationRequired
 
 pytestmark = pytest.mark.asyncio
@@ -625,7 +625,7 @@ async def test_summarize_uses_an_explicit_connection_and_counts_tokens(llm: _Fak
 async def test_summarize_falls_back_to_cl100k_for_unknown_models(llm: _FakeLlm) -> None:
     status, body = await _summarize(
         Harness(),
-        {"messages": [], "model": "databricks/claude-sonnet", "connection": {"api_key": "k"}},
+        {"messages": [], "model": "anthropic/claude-sonnet", "connection": {"api_key": "k"}},
     )
     assert status == 200
     assert body["token_count"] == 2
@@ -655,41 +655,6 @@ async def test_summarize_resolves_api_key_auth_from_the_session_spec(llm: _FakeL
     assert await _connection_for(h, llm) == {"api_key": "sk", "base_url": "https://llm.example"}
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-31e50e3ee2dc32"
-)
-async def test_summarize_resolves_databricks_auth_to_serving_endpoints(
-    llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        lambda profile: SimpleNamespace(host=f"https://{profile}.cloud/", token="dapi"),
-    )
-    h = Harness()
-    h.spec_cache[SESSION] = _spec(DatabricksAuth(profile="prod"))
-    assert await _connection_for(h, llm) == {
-        "base_url": "https://prod.cloud/serving-endpoints",
-        "api_key": "dapi",
-    }
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-213defeb9f75e7"
-)
-async def test_summarize_tolerates_an_unresolvable_databricks_profile(
-    llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def _boom(profile: str) -> Any:
-        raise OSError("no Databricks profile configured")
-
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace", _boom
-    )
-    h = Harness()
-    h.spec_cache[SESSION] = _spec(DatabricksAuth(profile="prod"))
-    assert await _connection_for(h, llm) is None
-
-
 def _providers(monkeypatch: pytest.MonkeyPatch, entries: dict[str, Any] | Exception) -> None:
     def _load_providers(config: Any) -> dict[str, Any]:
         if isinstance(entries, Exception):
@@ -702,7 +667,7 @@ def _providers(monkeypatch: pytest.MonkeyPatch, entries: dict[str, Any] | Except
 
 
 def _provider_entry(**families: Any) -> Any:
-    return SimpleNamespace(kind="generic", profile=None, family=lambda name: families.get(name))
+    return SimpleNamespace(kind="generic", family=lambda name: families.get(name))
 
 
 @pytest.mark.skipif(
@@ -722,7 +687,7 @@ async def test_summarize_resolves_a_provider_family_by_model(
     )
     h = Harness()
     h.spec_cache[SESSION] = _spec(ProviderAuth(name="work"))
-    assert await _connection_for(h, llm, model="claude-sonnet") == {
+    assert await _connection_for(h, llm, model="anthropic/claude-sonnet") == {
         "api_key": "an",
         "base_url": "https://a",
     }
@@ -732,7 +697,7 @@ async def test_summarize_resolves_a_provider_family_by_model(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68e98964e39c63"
 )
-async def test_summarize_provider_falls_back_to_the_other_family(
+async def test_summarize_provider_never_forwards_a_key_to_the_other_family(
     llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _providers(
@@ -741,7 +706,14 @@ async def test_summarize_provider_falls_back_to_the_other_family(
     )
     h = Harness()
     h.spec_cache[SESSION] = _spec(ProviderAuth(name="work"))
-    assert await _connection_for(h, llm, model="gpt-4o") == {"api_key": "an"}
+    await _assert_provider_unavailable(h, llm)
+
+
+async def _assert_provider_unavailable(h: Harness, llm: _FakeLlm) -> None:
+    status, body = await _summarize(h, {"messages": [], "model": "gpt-4o", "session_id": SESSION})
+    assert status == 424
+    assert body["error"]["code"] == "summary_provider_unavailable"
+    assert not llm.create_kwargs
 
 
 @pytest.mark.skipif(
@@ -758,46 +730,21 @@ async def test_summarize_provider_without_a_usable_family_yields_no_connection(
         },
     )
     h = Harness()
-    h.spec_cache[SESSION] = _spec(ProviderAuth(name="work"))
-    assert await _connection_for(h, llm) is None
-    h.spec_cache[SESSION] = _spec(ProviderAuth(name="empty"))
-    assert await _connection_for(h, llm) is None
-    h.spec_cache[SESSION] = _spec(ProviderAuth(name="missing"))
-    assert await _connection_for(h, llm) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-0a2e2aa5f6a71d"
-)
-async def test_summarize_databricks_provider_uses_its_profile(
-    llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _providers(
-        monkeypatch,
-        {"dbx": SimpleNamespace(kind="databricks", profile="team", family=lambda n: None)},
-    )
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
-    )
-    h = Harness()
-    h.spec_cache[SESSION] = _spec(ProviderAuth(name="dbx"))
-    assert await _connection_for(h, llm) == {
-        "base_url": "https://team/serving-endpoints",
-        "api_key": "t",
-    }
+    for name in ("work", "empty", "missing"):
+        h.spec_cache[SESSION] = _spec(ProviderAuth(name=name))
+        await _assert_provider_unavailable(h, llm)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-513fb52cc56edb"
 )
-async def test_summarize_provider_loader_failure_is_swallowed(
+async def test_summarize_provider_loader_failure_blocks_dispatch(
     llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _providers(monkeypatch, RuntimeError("config unreadable"))
     h = Harness()
     h.spec_cache[SESSION] = _spec(ProviderAuth(name="work"))
-    assert await _connection_for(h, llm) is None
+    await _assert_provider_unavailable(h, llm)
 
 
 @pytest.mark.skipif(
@@ -814,45 +761,8 @@ async def test_summarize_uses_global_auth_when_the_spec_declares_none(
     )
     assert await _connection_for(h, llm) == {"api_key": "g", "base_url": "https://g"}
 
-    monkeypatch.setattr(
-        "triune.runtime.workflow._load_global_auth", lambda: DatabricksAuth(profile="glob")
-    )
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
-    )
-    assert await _connection_for(h, llm) == {
-        "base_url": "https://glob/serving-endpoints",
-        "api_key": "t",
-    }
-
     monkeypatch.setattr("triune.runtime.workflow._load_global_auth", lambda: None)
     assert await _connection_for(h, llm) is None
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-01701e8c6c94ad"
-)
-async def test_summarize_databricks_model_uses_the_legacy_profile(
-    llm: _FakeLlm, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-        lambda profile: SimpleNamespace(host=f"https://{profile}", token="t"),
-    )
-    h = Harness()
-    h.spec_cache[SESSION] = _spec(profile="legacy")
-    assert await _connection_for(h, llm, model="databricks/dbrx") == {
-        "base_url": "https://legacy/serving-endpoints",
-        "api_key": "t",
-    }
-    h.spec_cache[SESSION] = _spec(config={"profile": "cfg"})
-    assert await _connection_for(h, llm, model="databricks-dbrx") == {
-        "base_url": "https://cfg/serving-endpoints",
-        "api_key": "t",
-    }
-    # A legacy profile with a non-databricks model resolves nothing.
-    assert await _connection_for(h, llm, model="gpt-4o") is None
 
 
 @pytest.mark.skipif(

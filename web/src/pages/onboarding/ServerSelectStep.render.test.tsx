@@ -53,7 +53,7 @@ describe("ServerSelectStep", () => {
         onConnect={vi.fn()}
       />,
     );
-    expect(screen.getByText("Local installation (localhost:6767)")).toBeInTheDocument();
+    expect(screen.getByText("Local installation (http://localhost:6767/)")).toBeInTheDocument();
   });
 
   // TRIUNE-FULL-AUDIT-206fa3596ea70b
@@ -67,7 +67,7 @@ describe("ServerSelectStep", () => {
         onConnect={vi.fn()}
       />,
     );
-    expect(screen.getByText("Engineering")).toBeInTheDocument();
+    expect(screen.getByText("Engineering (triune.example)")).toBeInTheDocument();
     expect(screen.queryByText(/Self-chosen/)).not.toBeInTheDocument();
   });
 
@@ -107,14 +107,24 @@ describe("ServerSelectStep", () => {
     await waitFor(() => expect(screen.getByText("Triune server")).toBeInTheDocument());
   });
 
-  it("Add shows an error for an invalid URL and adds nothing", () => {
+  it.each([
+    "javascript:alert(1)",
+    "desk.test/a/../b",
+    "https://hidden@desk.test",
+    "desk.test/c/hidden",
+    "https://desk.test/a?token=hidden",
+    "desk.test/a#hidden",
+    "localhost:6767/a%2Fb",
+  ])("rejects invalid input %s without probing or echoing it", (value) => {
     const onCheckServer = vi.fn();
     render(<ServerSelectStep {...baseProps} onConnect={vi.fn()} onCheckServer={onCheckServer} />);
     fireEvent.change(screen.getByLabelText("Server URL"), {
-      target: { value: "javascript:alert(1)" },
+      target: { value },
     });
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/valid http\(s\) server URL/i);
+    expect(screen.getByLabelText("Server URL")).toHaveValue("");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("hidden");
     expect(onCheckServer).not.toHaveBeenCalled();
   });
 

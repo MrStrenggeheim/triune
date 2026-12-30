@@ -80,8 +80,7 @@ A healthy run prints connection lines then the assistant reply (`PONG`). If
 that works, the full stack is good: key, egress, bridge, harness.
 
 - **Shell / file tools:** add `--tools coding`.
-- **Specific model:** add `--model gpt-5` (or `composer-1`, `auto`,
-  `databricks-claude-opus-4-8`, …).
+- **Specific model:** use `--model` with an ID from the account's catalog.
 
 ## Targeted scenarios
 
@@ -95,8 +94,7 @@ that works, the full stack is good: key, egress, bridge, harness.
 
 ## Gotchas (these cost real time)
 
-1. **`config.yaml`'s `server:` defaults to a *remote* server** (e.g. a
-   Databricks Apps URL). Omitting `--server` sends your turn to that remote
+1. **`server:` can point to a remote server.** Omitting `--server` can send your turn to a remote
    deploy — which may be **stale** and reject the cursor harness with
    `executor.config.harness: must be one of […], got 'cursor'`. **Always pass
    `--server http://127.0.0.1:<port>`** for local testing. (That allowlist is
@@ -107,9 +105,7 @@ that works, the full stack is good: key, egress, bridge, harness.
 3. **Cursor needs a `crsr_` API key** (no CLI login). Resolution precedence:
    spec `executor.auth` (api_key) > stored `cursor:` config block (`triune
    setup`) > ambient `CURSOR_API_KEY`.
-4. **No Databricks gateway.** Cursor talks only to Cursor's backend, so a
-   `databricks-*` model is silently resolved to cursor `auto` — it will *not*
-   route through the Unity Gateway like claude-sdk/codex/pi.
+4. **Endpoint.** Cursor uses its own backend.
 5. **Use a model id from the account's catalog.** Bare `gpt-5` is **not** valid;
    the SDK rejects unknown ids. Valid examples seen live: `default`,
    `composer-2.5`, `claude-opus-4-8`, `gpt-5.5`. Run with `--model` and read the

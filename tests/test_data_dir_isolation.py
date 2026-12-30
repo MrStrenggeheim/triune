@@ -28,15 +28,8 @@ def test_pytest_does_not_inherit_debug_log_delivery_credentials() -> None:
     env = {
         key: value for key, value in os.environ.items() if not key.startswith("TRIUNE_DEBUG_LOG_")
     }
-    env.update(
-        TRIUNE_DEBUG_LOG_CLIENT_ID="test-client",
-        TRIUNE_DEBUG_LOG_CLIENT_SECRET="test-secret",
-        TRIUNE_DEBUG_LOG_WORKSPACE_URL="https://workspace.example.test",
-        TRIUNE_DEBUG_LOG_ENDPOINT=(
-            "https://123.zerobus.example.test/zerobus/v1/tables/catalog.schema.logs/insert"
-        ),
-    )
-    check = "from triune.debug_logging import config_from_env; assert config_from_env() is None"
+    env["TRIUNE_DEBUG_LOG_CLIENT_SECRET"] = "synthetic"
+    check = "import os; assert not any(key.startswith('TRIUNE_DEBUG_LOG_') for key in os.environ)"
     result = subprocess.run(
         [
             sys.executable,

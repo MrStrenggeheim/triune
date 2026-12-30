@@ -160,7 +160,6 @@ def test_host_report_after_handoff_preserves_only_completed_turns(
             name=model,
             harness="openai-agents",
             model=model,
-            profile="",
             prompt="Return the configured answer.",
             mock_llm_base_url=f"{mock_url}/v1",
         )

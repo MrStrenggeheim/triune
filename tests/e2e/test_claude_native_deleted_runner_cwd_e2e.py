@@ -187,7 +187,7 @@ def test_claude_web_turn_survives_deleted_runner_cwd(
         TRIUNE_CONFIG_HOME=str(tmp_path / "triune-config"),
         TRIUNE_DATA_DIR=str(tmp_path / "triune-data"),
         TRIUNE_PROCESS_LOG_FILE=str(tmp_path / "runner.log"),
-        TRIUNE_AUTH_PROVIDER="header",
+        TRIUNE_AUTH_ENABLED="0",
         TRIUNE_LOCAL_SINGLE_USER="1",
         TRIUNE_DISABLE_CATALOG_LOOKUP="1",
         TRIUNE_RUNNER_ID=runner_id,

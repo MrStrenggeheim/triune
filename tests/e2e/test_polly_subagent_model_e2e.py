@@ -17,9 +17,7 @@ Four scenarios:
    must fail loud at the tool boundary and create no child.
 3. **List then dispatch**: the mock brain calls ``sys_list_models``, receives
    the runtime catalog, then dispatches pi on a Claude-family id from the list.
-4. **Canonical ID localization**: a canonical vendor id (``claude-opus-4-8``)
-   sent to a gateway-routed child is localized to the gateway endpoint name
-   before persisting.
+4. The child persists the exact model ID supplied by the parent.
 
 Why e2e and not unit: the unit/dispatch tests stub the server; this is the
 only layer that proves the full chain mock tool-call -> ``sys_session_send``
@@ -61,26 +59,10 @@ _POLLY = _REPO / "examples" / "polly"
 _RUN_TIMEOUT_SEC = 300
 
 # Models dispatched to each worker in the multi-dispatch test.
-# Under mock (no Databricks creds), the dispatch gate localizes models for
-# non-gateway children:
-# - ``pi`` (multi-provider, gateway-capable): databricks-gpt-5-4 passes through.
-# - ``codex`` (codex-native, subscription): databricks-gpt-5-4-mini is stripped
-#   to gpt-5-4-mini by normalize_model_for_provider("subscription").
-# - ``claude_code`` (claude-native, subscription): claude-sonnet-4-6 (no prefix).
-# These are the DISPATCHED model ids sent in sys_session_send.
 _DISPATCHED_MODELS = {
     "claude_code": "claude-sonnet-4-6",
-    "codex": "databricks-gpt-5-4-mini",
-    "pi": "databricks-gpt-5-4",
-}
-# These are the PERSISTED model_override values after localization. In mock
-# mode, rewrite_sub_agent_harnesses=True rewrites codex → openai-agents
-# (SDK-based, no native binary). openai-agents routes through the gateway,
-# so databricks- prefix is preserved (no subscription-provider stripping).
-_EXPECTED_MODELS = {
-    "claude_code": "claude-sonnet-4-6",
-    "codex": "databricks-gpt-5-4-mini",  # openai-agents harness; prefix preserved
-    "pi": "databricks-gpt-5-4",  # pi is gateway-capable; prefix preserved
+    "codex": "gpt-5.4-mini",
+    "pi": "gpt-5.4",
 }
 
 
@@ -211,7 +193,7 @@ def test_polly_dispatches_distinct_models_per_worker(
     persists exactly the requested ``model_override``.
 
     The mock brain emits three ``sys_session_send`` tool calls (one per worker)
-    with the exact models from ``_EXPECTED_MODELS``, then emits a text reply
+    with the exact models from ``_DISPATCHED_MODELS``, then emits a text reply
     after receiving the tool results. The runner validates family rules (the
     GPT id on pi exercises the multi-provider allowance) and persists the
     override on each child row before the parent turn ends.
@@ -320,8 +302,8 @@ def test_polly_dispatches_distinct_models_per_worker(
         child_id = k.get("session_id") or k.get("id")
         snap = _api(local_polly_server, f"/v1/sessions/{child_id}")
         seen[str(k.get("tool"))] = snap.get("model_override")
-    assert seen == _EXPECTED_MODELS, (
-        f"per-child model_override mismatch:\n  expected {_EXPECTED_MODELS}\n  got      {seen}"
+    assert seen == _DISPATCHED_MODELS, (
+        f"per-child model_override mismatch:\n  expected {_DISPATCHED_MODELS}\n  got      {seen}"
     )
 
 
@@ -365,7 +347,7 @@ def test_polly_rejects_cross_family_model_dispatch(
                                 "title": "explore-violation",
                                 "args": {
                                     "purpose": "explore",
-                                    "model": "databricks-gpt-5-4-mini",
+                                    "model": "gpt-5.4-mini",
                                     "input": "Report the first line of README.md.",
                                 },
                             }
@@ -443,7 +425,7 @@ def test_polly_lists_models_then_dispatches_pi_from_list(
     tag = uuid.uuid4().hex[:8]
     # Pick a concrete Claude model for pi — one that the family guard will accept
     # (it only needs to be a Claude-family id, not one from any real catalog).
-    pi_dispatch_model = "databricks-claude-sonnet-4-6"
+    pi_dispatch_model = "claude-sonnet-4-6"
 
     configure_mock_llm(
         mock_llm_server_url,
@@ -523,12 +505,7 @@ def test_polly_lists_models_then_dispatches_pi_from_list(
     assert len(pi_kids) == 1, f"expected exactly one pi child, got {kids}"
     child_id = pi_kids[0].get("session_id") or pi_kids[0].get("id")
     override = _api(local_polly_server, f"/v1/sessions/{child_id}").get("model_override")
-    # The dispatched model id may be localized (or pass through unchanged) depending
-    # on provider resolution; either way it must be non-null (the dispatch was accepted).
-    assert override is not None, (
-        f"pi child has no model_override; dispatch may have been silently dropped. "
-        f"Dispatched model: {pi_dispatch_model!r}"
-    )
+    assert override == pi_dispatch_model
 
 
 _CANONICAL_DISPATCH_PROMPT = (
@@ -540,24 +517,13 @@ _CANONICAL_DISPATCH_PROMPT = (
 )
 
 
-def test_polly_canonical_id_localized_for_gateway_child(
+def test_polly_preserves_canonical_id_for_gateway_child(
     local_polly_server: str,
     mock_llm_server_url: str,
     tmp_path: Path,
 ) -> None:
     """
-    A canonical vendor id (``claude-opus-4-8``) sent to a gateway-routed
-    child is localized at the dispatch gate before persisting.
-
-    The mock brain sends the canonical id verbatim. The test verifies that:
-    - The function_call item in the transcript records the canonical id the
-      brain passed (proving the transform happens in the gate, not the prompt).
-    - Exactly one pi child is created with a non-null ``model_override``
-      (proving the dispatch was accepted and localization did not drop it).
-
-    The exact localized value (e.g. ``databricks-claude-opus-4-8``) depends on
-    provider resolution at runtime; the test checks presence rather than an
-    exact Databricks prefix because the mock environment has no gateway creds.
+    The transcript and the Pi child must both retain the requested model.
 
     :param local_polly_server: Base URL of the in-tree local server fixture.
     :param mock_llm_server_url: Mock LLM server base URL.
@@ -577,7 +543,6 @@ def test_polly_canonical_id_localized_for_gateway_child(
     configure_mock_llm(
         mock_llm_server_url,
         [
-            # Dispatch pi with the canonical vendor id (no databricks- prefix).
             {
                 "tool_calls": [
                     {
@@ -600,7 +565,7 @@ def test_polly_canonical_id_localized_for_gateway_child(
             # End the turn after dispatch.
             {"text": "Dispatched pi on claude-opus-4-8. Waiting for inbox."},
             # Synthesis after pi completes (or fails fast on mock).
-            {"text": "Pi done. Canonical id localized and persisted."},
+            {"text": "Pi done. Canonical id persisted."},
         ],
         key=_MOCK_BRAIN_MODEL,
     )
@@ -635,10 +600,4 @@ def test_polly_canonical_id_localized_for_gateway_child(
     assert tools == ["pi"], f"expected exactly one pi child, got {tools}"
     child_id = kids[0].get("session_id") or kids[0].get("id")
     override = _api(local_polly_server, f"/v1/sessions/{child_id}").get("model_override")
-    # The dispatch gate accepted the canonical id; model_override must be non-null.
-    # In a real deployment the localized value would be "databricks-claude-opus-4-8";
-    # under mock we only require the gate did not drop it.
-    assert override is not None, (
-        "pi child has no model_override; canonical-id dispatch may have been dropped. "
-        "Sent model: 'claude-opus-4-8'"
-    )
+    assert override == "claude-opus-4-8"

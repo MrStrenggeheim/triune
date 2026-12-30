@@ -1058,7 +1058,7 @@ def test_sse_safe_attributes_captures_level_and_code_for_error_items() -> None:
     assert attrs["item_type"] == "error"
     assert attrs["item_level"] == "info"
     assert attrs["item_code"] == "pi_native_effort_ignored"
-    # message text must never reach the debug table
+    # message text must never reach the debug log
     assert "message" not in attrs
     flat = repr(attrs).lower()
     assert "effort ignored" not in flat
@@ -1120,7 +1120,7 @@ def test_sse_safe_attributes_uses_real_serializer_for_destructive_error() -> Non
     assert attrs["item_source"] == "execution"
     # No level means the dashboard should count this as a failure.
     assert "item_level" not in attrs
-    # message text must never reach the debug table
+    # message text must never reach the debug log
     assert "message" not in attrs
     flat = repr(attrs).lower()
     assert "terminal failed" not in flat

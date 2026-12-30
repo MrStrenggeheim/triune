@@ -35,10 +35,10 @@ def test_deepseek_tool_ids_do_not_mask_model_selections(tmp_path: Path) -> None:
 )
 def test_scan_flags_python_model_assignment(tmp_path: Path) -> None:
     dirty = tmp_path / "dirty.py"
-    dirty.write_text('DEFAULT_MODEL = "databricks-claude-sonnet-4-6"\n')
+    dirty.write_text('DEFAULT_MODEL = "claude-sonnet-4-6"\n')
 
     assert [(hit.line, hit.model) for hit in scan(dirty)] == [
-        (1, "databricks-claude-sonnet-4-6"),
+        (1, "claude-sonnet-4-6"),
     ]
 
 
@@ -47,10 +47,10 @@ def test_scan_flags_python_model_assignment(tmp_path: Path) -> None:
 )
 def test_scan_flags_python_positional_argument(tmp_path: Path) -> None:
     dirty = tmp_path / "dirty.py"
-    dirty.write_text('resolve("databricks-claude-sonnet-4-6")\n')
+    dirty.write_text('resolve("claude-sonnet-4-6")\n')
 
     assert [(hit.line, hit.model) for hit in scan(dirty)] == [
-        (1, "databricks-claude-sonnet-4-6"),
+        (1, "claude-sonnet-4-6"),
     ]
 
 
@@ -73,10 +73,10 @@ def test_scan_flags_gemini_release_ids(tmp_path: Path, model: str) -> None:
 )
 def test_scan_flags_python_bare_collection(tmp_path: Path) -> None:
     dirty = tmp_path / "dirty.py"
-    dirty.write_text('("databricks-claude-sonnet-4-6", "gpt-oss-120b")\n')
+    dirty.write_text('("claude-sonnet-4-6", "gpt-oss-120b")\n')
 
     assert [(hit.line, hit.model) for hit in scan(dirty)] == [
-        (1, "databricks-claude-sonnet-4-6"),
+        (1, "claude-sonnet-4-6"),
         (1, "gpt-oss-120b"),
     ]
 
@@ -87,8 +87,7 @@ def test_scan_flags_python_bare_collection(tmp_path: Path) -> None:
 def test_scan_ignores_model_family_fragments(tmp_path: Path) -> None:
     clean = tmp_path / "clean.py"
     clean.write_text(
-        'prefixes = ("databricks-claude-opus-", "databricks-claude-fable-")\n'
-        'families = ("gpt-oss", "gemini-2-5")\n'
+        'prefixes = ("claude-opus-", "claude-fable-")\nfamilies = ("gpt-oss", "gemini-2-5")\n'
     )
 
     assert scan(clean) == []
@@ -100,7 +99,7 @@ def test_scan_ignores_model_family_fragments(tmp_path: Path) -> None:
 def test_scan_ignores_python_docstrings(tmp_path: Path) -> None:
     clean = tmp_path / "clean.py"
     clean.write_text(
-        '"""For example, databricks-claude-sonnet-4-6."""\n'
+        '"""For example, claude-sonnet-4-6."""\n'
         "class Example:\n"
         '    """For example, gpt-5.5."""\n'
         "    def sync(self):\n"
@@ -199,15 +198,11 @@ def test_scan_flags_fallback_shape_outside_central_module(tmp_path: Path) -> Non
 )
 def test_scan_flags_yaml_model_key(tmp_path: Path) -> None:
     dirty = tmp_path / "agent.yaml"
-    dirty.write_text(
-        "# model example: databricks-gpt-5-4\n"
-        "model: databricks-gpt-5-5\n"
-        "notes: databricks-gpt-5-5\n"
-    )
+    dirty.write_text("# model example: gpt-5-4\nmodel: gpt-5-5\nnotes: gpt-5-5\n")
 
     assert [(hit.line, hit.model) for hit in scan(dirty)] == [
-        (2, "databricks-gpt-5-5"),
-        (3, "databricks-gpt-5-5"),
+        (2, "gpt-5-5"),
+        (3, "gpt-5-5"),
     ]
 
 
@@ -217,7 +212,7 @@ def test_scan_flags_yaml_model_key(tmp_path: Path) -> None:
 def test_scan_ignores_tests(tmp_path: Path) -> None:
     test_file = tmp_path / "tests" / "test_models.py"
     test_file.parent.mkdir()
-    test_file.write_text('MODEL = "databricks-gpt-5-5"\n')
+    test_file.write_text('MODEL = "gpt-5-5"\n')
 
     assert scan(test_file) == []
 

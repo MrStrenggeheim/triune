@@ -7,10 +7,6 @@ describe("modelConfigurationSourceRows", () => {
   // TRIUNE-FULL-AUDIT-4daab09feb70d9
   it.skip.each([
     [
-      { kind: "databricks", label: "Workspace", name: "production-west", host: "ws.example.com" },
-      "Databricks · production-west",
-    ],
-    [
       { kind: "gateway", label: "AI Gateway", name: "production", host: "gw.example.com" },
       "AI Gateway · production",
     ],

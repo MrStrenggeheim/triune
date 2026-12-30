@@ -107,12 +107,12 @@ swap-on-access:
 | `https_basic` | `Authorization: Basic b64(user:<real>)` | swap-on-access (optional `env:`) | Generic Basic auth; `username` defaults to `x-access-token`. |
 | `git_https` | `Authorization: Basic b64(user:<real>)` | swap-on-access | Preset for git-over-HTTPS; nothing in the sandbox. |
 | `gh_basic` | Basic for git host, `token` for api host | swap-on-access for git; `GH_TOKEN`/`GITHUB_TOKEN` env for api | Preset for GitHub CLI + git; defaults to `github.com` + `api.github.com`. |
-| `databricks_cli` | `Authorization: Bearer <real>` per workspace host | placeholder `.databrickscfg` file (one `oa_cred_*` per profile) | Preset for the Databricks CLI; takes `profiles` (+ optional `default`). See below. |
 
 Common fields: `target`/`targets` (host + optional path glob — only the
 host binds the credential; path scoping is delegated to `egress_rules`),
 and `source`, a single-key nested mapping naming where the parent reads
-the real secret — `{env: VAR}`, `{file: /path}`, or `{command: ...}`.
+the real secret — `{env: VAR}`, `{file: /path}`, `{unix_socket: /path}` or `{command: ...}`.
+See [refreshing proxy credentials](../docs/AGENT_YAML_SPEC.md#refreshing-proxy-credentials) for renewable sources.
 `https_*` take an **optional** `env` (the opt-in injection shim — when
 present, a synthetic placeholder is injected into that env var);
 `https_basic` / `git_https` take an optional `username`.
@@ -124,7 +124,9 @@ os_env:
     egress_rules:
       - "* github.com/**"
       - "* api.github.com/**"
-      - "* mycorp.atlassian.net/**"
+      - "* tracker.example.org/**"
+      - "* git.example.org/team/project.git/**"
+      - "* gating-saas.example.com/**"
     credential_proxy:
       # gh_basic: git host is pure swap-on-access; the api host injects
       # GH_TOKEN/GITHUB_TOKEN because gh gates on a local token.
@@ -133,12 +135,12 @@ os_env:
       # git_https: nothing enters the sandbox — git fires its request and
       # the proxy injects Basic auth for the bound host.
       - type: git_https
-        target: github.com/databricks-eng/agent-framework.git
-        source: {env: OA_TEST_GITHUB_PAT}
+        target: git.example.org/team/project.git
+        source: {env: GIT_READ_TOKEN}
       # https_bearer with no `env`: swap-on-access. curl/python send no
       # Authorization header; the proxy attaches Bearer <real>.
       - type: https_bearer
-        target: mycorp.atlassian.net/rest/**
+        target: tracker.example.org/rest/**
         source: {env: JIRA_PAT}
       # https_bearer WITH `env`: opt-in placeholder injection for a
       # client that won't call without a local token.
@@ -154,54 +156,6 @@ parser) that rejects unknown keys, enforces exactly one source key, and
 checks POSIX env-var names — then converts to the `CredentialSourceSpec`
 dataclass the runtime consumes.
 
-### `databricks_cli` — profile-keyed, refreshing, file-materialized
-
-The Databricks CLI is a fifth type that differs from the four host-keyed
-primitives above:
-
-- **Profile-keyed, not host-keyed.** It takes `profiles: [name, ...]`
-  (and optional `default`) instead of `target`/`targets`/`source`. The
-  workspace host behind each profile is only known once the parent
-  resolves it, so profiles are carried on `DatabricksProxySpec` rather
-  than in the host-keyed `entries` list. Only the listed profiles are
-  proxied; every other profile is invisible to the sandbox.
-- **File materialization, not env injection.** The CLI gates on a local
-  credential (like `gh`) and `DATABRICKS_HOST`/`DATABRICKS_TOKEN` carry
-  only one workspace, so per-profile selection needs a config file. The
-  parent writes a placeholder-only `.databrickscfg` into the sandbox
-  scratch dir — one `[profile]` section per profile with the real `host`
-  and a synthetic `token = oa_cred_*` — and points `DATABRICKS_CONFIG_FILE`
-  at it (and `DATABRICKS_CONFIG_PROFILE` when `default` is set). The CLI
-  emits `Authorization: Bearer oa_cred_*`, which the proxy swaps per host.
-- **Refreshing secret.** Databricks profiles are usually OAuth
-  (`auth_type = databricks-cli`) with a ~1h token, so the rewrite rule
-  holds a `DatabricksProfileTokenProvider` (via the SDK) instead of a
-  static secret. The proxy calls `rule.resolve_secret()` on each swap; the
-  provider re-mints via `Config.authenticate()` at most once per throttle
-  window (the SDK caches in-memory and only re-shells near expiry), so a
-  long session survives token expiry. The provider requires the
-  `databricks` extra and fails loud if it is missing.
-- **Egress is operator-listed.** Reaching a workspace requires its host in
-  `egress_rules` (`* <host>/**`), the same as every other credential-proxy
-  type. The proxy does not widen egress on its own — an earlier draft
-  auto-added resolved hosts, but that was dropped to keep egress behavior
-  consistent across types (the operator declares every reachable host).
-- **Linux only.** The `databricks` CLI is a Go binary and Go on macOS
-  ignores `SSL_CERT_FILE`, so `databricks_cli` is rejected on
-  `darwin_seatbelt` (same rationale as `gh_basic`); use `linux_bwrap`.
-
-```yaml
-os_env:
-  sandbox:
-    type: linux_bwrap
-    egress_rules:
-      - "* pypi.org/**"
-    credential_proxy:
-      - type: databricks_cli
-        profiles: [example-workspace, oss]
-        default: example-workspace
-```
-
 ## Internal model
 
 `triune/inner/datamodel.py`:
@@ -212,11 +166,7 @@ os_env:
   type compiles down to: `host`, `scheme` (`basic`/`bearer`/`token`),
   `source`, `username | None`, `inject_env: list[str]` (empty for
   swap-on-access; populated only by the opt-in `env` shim).
-- `CredentialProxySpec` — list of entries plus an optional
-  `databricks: DatabricksProxySpec`; attached to
-  `OSEnvSandboxSpec.credential_proxy`.
-- `DatabricksProxySpec` / `DatabricksProfileBinding` — the profile list
-  (+ `default`, `config_env`) for the `databricks_cli` type.
+- `CredentialProxySpec` holds entries for `OSEnvSandboxSpec.credential_proxy`.
 
 The parser (`triune/spec/parser.py`, `_parse_credential_proxy`)
 validates each raw entry with a pydantic boundary model
@@ -241,11 +191,8 @@ backend allow-list, and the `gh_basic`-on-macOS guard.
   - `rewrites: list[CredentialRewriteRule]` — `(host, scheme,
     real_secret | secret_provider, synthetic | None, username)` for the
     proxy. `synthetic` is `None` for swap-on-access entries; it is minted
-    (and the matching placeholder injected) only when the entry sets `env`
-    (or, for `databricks_cli`, per proxied profile). A rule carries either
-    a static `real_secret` or a refreshing `secret_provider` — the proxy
-    calls `rule.resolve_secret()` — plus, for `databricks_cli`,
-    `sandbox_files` (the placeholder `.databrickscfg`).
+    (and the matching placeholder injected) only when the entry sets `env`.
+    A rule carries a static secret or obtains it from a credential provider.
 
 The real secret lives **only** in the parent process and the proxy's
 in-memory rewrite table. It is never serialized into the

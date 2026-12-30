@@ -64,7 +64,6 @@ from triune.inner.executor import ToolCallStatus, classify_tool_result
 from triune.models.model_override import (
     harness_supports_model_override,
     model_family_mismatch,
-    normalize_model_for_provider,
     validate_model_override,
 )
 from triune.native.native_coding_agents import public_agent_name
@@ -1200,109 +1199,6 @@ async def _execute_spec_callable_tool(
     return str(result) if result is not None else ""
 
 
-# ── Unity Catalog function dispatch ───────────────────────────
-#
-# UC function tools are declared with ``catalog_path:`` in the YAML
-# and executed via the Databricks SQL Statement Execution API.
-
-
-def _is_uc_function_tool(
-    tool_name: str,
-    agent_spec: AgentSpec | None,
-) -> bool:
-    """
-    Check whether *tool_name* is a UC function tool in the spec.
-
-    :param tool_name: Tool name from the LLM, e.g.
-        ``"classify_text"``.
-    :param agent_spec: The session's :class:`AgentSpec`. ``None``
-        when no spec is available.
-    :returns: ``True`` if the tool is a
-        :attr:`ToolRuntime.UC_FUNCTION` tool.
-    """
-    if agent_spec is None:
-        return False
-    local_tools = agent_spec.local_tools
-    from triune.spec.types import ToolRuntime
-
-    return any(
-        lt.name == tool_name and lt.runtime == ToolRuntime.UC_FUNCTION for lt in local_tools
-    )
-
-
-def _resolve_uc_profile(agent_spec: AgentSpec) -> str | None:
-    """
-    Extract the Databricks profile from the agent spec's executor
-    auth configuration.
-
-    Checks ``executor.auth`` (preferred) then falls back to
-    ``executor.profile`` (deprecated) and finally
-    ``executor.config["profile"]`` (compat bridge).
-
-    :param agent_spec: The session's :class:`AgentSpec`.
-    :returns: The profile name, e.g. ``"oss"``, or ``None`` for
-        SDK default resolution.
-    """
-    executor = agent_spec.executor
-    # Preferred: executor.auth.profile (DatabricksAuth).
-    auth = executor.auth
-    auth_profile = getattr(auth, "profile", None)
-    if isinstance(auth_profile, str) and auth_profile:
-        return auth_profile
-    # Deprecated: executor.profile.
-    if executor.profile:
-        return executor.profile
-    # Compat bridge: executor.config["profile"].
-    config = _string_object_dict(getattr(executor, "config", None))
-    if config is None:
-        return None
-    profile = config.get("profile")
-    return profile if isinstance(profile, str) and profile else None
-
-
-async def _execute_uc_function_tool(
-    tool_name: str,
-    args: _JsonObject,
-    *,
-    agent_spec: AgentSpec | None = None,
-) -> str:
-    """
-    Execute a Unity Catalog function tool and return the output
-    string.
-
-    Resolves the ``catalog_path`` from the spec's ``local_tools``,
-    extracts the Databricks profile and warehouse ID from the
-    executor config, then delegates to
-    :func:`triune.runner.uc_function.execute_uc_function`.
-
-    :param tool_name: Tool name from the LLM, e.g.
-        ``"classify_text"``.
-    :param args: Parsed argument dict from the LLM.
-    :param agent_spec: The session's :class:`AgentSpec`. Must not
-        be ``None`` (caller checks via :func:`_is_uc_function_tool`
-        first).
-    :returns: Tool output as a string, or an error message.
-    """
-    from triune.runner.uc_function import execute_uc_function
-
-    if agent_spec is None:
-        return f"Error: {tool_name} is not a UC function tool"
-    local_tools = agent_spec.local_tools
-    tool_info = next((lt for lt in local_tools if lt.name == tool_name), None)
-    if tool_info is None or tool_info.catalog_path is None:
-        return f"Error: {tool_name} is not a UC function tool"
-
-    profile = _resolve_uc_profile(agent_spec)
-    warehouse_id = getattr(tool_info, "warehouse_id", None)
-
-    return await execute_uc_function(
-        catalog_path=tool_info.catalog_path,
-        args=args,
-        profile=profile,
-        warehouse_id=warehouse_id,
-    )
-
-
 @dataclass(frozen=True)
 class _SubagentLabel:
     """
@@ -2329,10 +2225,9 @@ def _dispatch_model_mismatch(harness: str, model: str) -> str | None:
         except TriuneError as exc:
             return str(exc)
         return None
-    # Native pickers also serve opaque IDs (including aliases such as
-    # "opus"). Keep the legacy gateway and cross-vendor checks.
+    # Native pickers also serve opaque IDs such as "opus".
     terminal = native_terminal_name(harness)
-    if terminal in {"codex", "claude"} and not model.startswith(("databricks-", "system.ai.")):
+    if terminal in {"codex", "claude"}:
         from triune.models.model_override import is_codex_compatible_model
 
         if terminal == "codex" and "claude" not in model.lower():
@@ -2347,9 +2242,8 @@ def _harness_has_inference_binding(harness: str) -> bool:
 
     A bound harness resolves ids through ``resolve_bound_model`` at launch
     (see the opencode/claude launch paths in :mod:`triune.runner.app`), so a
-    binding-validated bare id needs no ``provider/`` prefix or Databricks
-    profile; ``_dispatch_model_mismatch`` has already vetted the id against
-    the binding's allowlist by the time inheritance consults this.
+    binding-validated bare id needs no provider prefix.
+    The dispatch check has already vetted it against the binding's allowlist.
 
     :param harness: The child's resolved harness, e.g. ``"opencode-native"``.
     :returns: ``True`` when a binding is configured for the harness.
@@ -2411,61 +2305,6 @@ def _child_is_foreign_harness(child_harness: str, parent_harness: object) -> boo
     if parent_canon is None:
         return True
     return _harness_vendor_key(parent_canon) != _harness_vendor_key(child_canon)
-
-
-def _normalize_subagent_model(
-    model: str,
-    *,
-    sub_agent_name: str,
-    agent_spec: AgentSpec | None,
-    harness: str | None,
-) -> str:
-    """
-    Localize a per-dispatch model id for the child's resolved provider.
-
-    Runs after the family guard (see
-    :func:`triune.models.model_override.normalize_model_for_provider` for
-    the ordering rationale): a canonical vendor id is prefixed with
-    ``databricks-`` when the child routes through the Databricks
-    gateway, and the prefix is stripped for a vendor-direct child. When
-    the child's provider cannot be determined, the id passes through
-    unchanged — the existing fail-loud harness error stays the net.
-
-    :param model: The validated requested model id, e.g.
-        ``"claude-sonnet-4-6"``.
-    :param sub_agent_name: Name of the sub-agent being dispatched.
-    :param agent_spec: Parent agent's spec. ``None`` skips normalization.
-    :param harness: The child's declared harness, e.g. ``"claude-native"``.
-    :returns: The id to persist as ``model_override``.
-    """
-    from triune.inference_config import binding_for_harness, load_runtime_inference_config
-    from triune.models.model_catalog import resolve_model_provider
-
-    # ACP commands own their model namespace, even when provider credentials are shared.
-    if canonicalize_harness(harness) == "acp" or (
-        harness is not None
-        and binding_for_harness(load_runtime_inference_config(), harness) is not None
-    ):
-        return model
-    sub_spec = _find_subagent_spec(sub_agent_name, agent_spec)
-    if sub_spec is None or harness is None:
-        return model
-    # resolve_model_provider is total — undeterminable providers come
-    # back as kind "none", which normalize passes through.
-    provider = resolve_model_provider(sub_spec, harness)
-    normalized = normalize_model_for_provider(model, provider.kind)
-    if normalized != model:
-        _logger.info(
-            "sys_session_send: localized model %r -> %r for sub-agent %r "
-            "(harness %s, provider kind %s)",
-            model,
-            normalized,
-            sub_agent_name,
-            harness,
-            provider.kind,
-            extra={"session_id": runner_primary_session_id()},
-        )
-    return normalized
 
 
 async def _execute_list_models_tool(*, agent_spec: AgentSpec | None) -> str:
@@ -2902,16 +2741,7 @@ async def _execute_subagent_tool(
                     f"Error: sys_session_send 'model' rejected for sub-agent "
                     f"{sub_agent_name!r}: {mismatch}"
                 )
-            # Family guard first (on the requested id, so the error
-            # quotes what the caller sent), then mechanical
-            # canonical<->gateway-local normalization. The normalized
-            # id is what the server persists as model_override.
-            create_body["model_override"] = _normalize_subagent_model(
-                model,
-                sub_agent_name=str(sub_agent_name),
-                agent_spec=agent_spec,
-                harness=child_harness,
-            )
+            create_body["model_override"] = model
         else:
             # No explicit per-dispatch model: inherit the parent session's
             # selection so the user's chosen model governs the whole session
@@ -2926,12 +2756,7 @@ async def _execute_subagent_tool(
                 child_harness=child_harness,
             )
             if inherited is not None:
-                create_body["model_override"] = _normalize_subagent_model(
-                    inherited,
-                    sub_agent_name=str(sub_agent_name),
-                    agent_spec=agent_spec,
-                    harness=child_harness,
-                )
+                create_body["model_override"] = inherited
         # A dispatch that names no effort inherits the sub-agent spec's
         # ``executor.reasoning_effort``, so a worker's default is declared
         # once in its config instead of depending on the orchestrator
@@ -3393,7 +3218,7 @@ def _build_session_create_body(
         string.
     :param message: Optional first user message; included only when a
         non-empty string.
-    :param model: Optional model override, e.g. ``"databricks-glm-5-2"``;
+    :param model: Optional model override, e.g. ``"glm-5-2"``;
         written as ``model_override`` on the session.
     :param reasoning_effort: Optional reasoning level, e.g. ``"high"``;
         written as ``reasoning_effort`` on the session.
@@ -7139,8 +6964,6 @@ async def execute_tool(
                     else cast(Path | None, local_tool_workdir)
                 ),
             )
-        elif _is_uc_function_tool(tool_name, agent_spec):
-            output = await _execute_uc_function_tool(tool_name, args, agent_spec=agent_spec)
         else:
             output = await _execute_spec_callable_tool(tool_name, args, agent_spec=agent_spec)
     except Exception as exc:

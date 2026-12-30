@@ -238,15 +238,18 @@ def oidc_invite_client(tmp_path: Path, db_uri: str) -> Iterator[tuple[TestClient
         yield client, admin_jwt, admin_list
 
 
+@pytest.mark.parametrize("base_path", ["", "/proxy/triune"])
 def test_invite_route_admin_mints_link(
     oidc_invite_client: tuple[TestClient, str, AdminList],
+    base_path: str,
 ) -> None:
     """An admin gets a usable invite URL pointing at /auth/login?invite=."""
     client, admin_jwt, _ = oidc_invite_client
+    client.app.state.base_path = base_path
     resp = client.post("/auth/invite", headers={"Authorization": f"Bearer {admin_jwt}"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["invite_url"].startswith("http://localhost:8000/auth/login?invite=")
+    assert body["invite_url"].startswith(f"http://localhost:8000{base_path}/auth/login?invite=")
     assert body["token"] in body["invite_url"]
 
 

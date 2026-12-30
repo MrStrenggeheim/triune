@@ -50,12 +50,6 @@ enum ServerURL {
     _ raw: String, storeRelease: Bool = ServerURL.storeRelease
   ) throws -> URL {
     let url = try normalize(raw, allowsInsecureHTTP: !storeRelease)
-    let authentication = ServerAuthentication(host: url.host)
-    // The store build requires the self-hosted manifest flow for every connection.
-    if storeRelease && authentication != .oidc { throw ServerURLError.unsupportedServer }
-    if authentication == .databricksWorkspace {
-      _ = try DatabricksWebContext.resolve(url)
-    }
     // WKSecurityOrigin omits the default port when checking native bridge messages.
     if url.port == (url.scheme?.lowercased() == "https" ? 443 : 80) {
       var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -74,6 +68,12 @@ enum ServerURL {
     return scheme == "https" || (!storeRelease && scheme == "http")
   }
 
+  /// Never derive an authentication endpoint by stripping a selector or token from an address.
+  static func permitsServer(_ url: URL, storeRelease: Bool = ServerURL.storeRelease) -> Bool {
+    permitsTransport(url, storeRelease: storeRelease)
+      && url.query == nil && url.fragment == nil && hasSafePath(url)
+  }
+
   static func normalize(_ raw: String, allowsInsecureHTTP: Bool) throws -> URL {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { throw ServerURLError.empty }
@@ -87,9 +87,7 @@ enum ServerURL {
     }
 
     guard let url = URL(string: withScheme, encodingInvalidCharacters: false),
-      let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty,
-      url.user == nil, url.password == nil, url.fragment == nil,
-      url.port.map({ (1...65535).contains($0) }) ?? true
+      let scheme = url.scheme?.lowercased()
     else {
       throw ServerURLError.invalid
     }
@@ -99,20 +97,18 @@ enum ServerURL {
     if scheme == "http" && !allowsInsecureHTTP {
       throw ServerURLError.insecureHTTPNotAllowed
     }
-    guard hasSafePath(url) else { throw ServerURLError.invalid }
-    if url.query != nil {
-      // Only a workspace selector is part of a server address. Never save tokens or tickets.
-      guard ServerAuthentication(host: host) == .databricksWorkspace,
-        let query = url.query, query.hasPrefix("o="), query.count > 2,
-        query.dropFirst(2).utf8.allSatisfy({ (48...57).contains($0) })
-      else { throw ServerURLError.invalid }
+    guard permitsServer(url, storeRelease: !allowsInsecureHTTP) else {
+      throw ServerURLError.invalid
     }
     return url
   }
 
-  /// A store page must stay on the admitted origin and under the selected mount.
-  static func permitsStorePage(_ page: URL, under server: URL) -> Bool {
-    guard permitsTransport(page, storeRelease: true), hasSafePath(page),
+  /// Keep navigation and bridge access on the admitted origin and under the selected mount.
+  static func permitsPage(
+    _ page: URL, under server: URL, storeRelease: Bool = ServerURL.storeRelease
+  ) -> Bool {
+    guard permitsServer(server, storeRelease: storeRelease),
+      permitsTransport(page, storeRelease: storeRelease), hasSafePath(page),
       let origin = server.triuneOrigin, page.triuneOrigin == origin
     else { return false }
     let mount = OidcWebSession.mountPath(of: server)
@@ -144,10 +140,7 @@ enum ServerURL {
   ///
   /// A remote host defaults to https even when `allowsInsecureHTTP` is set — that
   /// flag exists so a debug build can reach a local dev server over http, not to
-  /// silently downgrade a pasted remote host. Pinning `http://` for a server that
-  /// redirects to https breaks every pinned-origin check in the web view (bridge
-  /// trust, the workspace-chrome overlay, load-success recording), because the
-  /// pinned and live origins then differ by scheme.
+  /// silently downgrade a pasted remote host.
   private static func defaultScheme(for trimmed: String, allowsInsecureHTTP: Bool) -> String {
     guard allowsInsecureHTTP else { return "https" }
     let host = URL(string: "https://\(trimmed)")?.host?.lowercased() ?? ""

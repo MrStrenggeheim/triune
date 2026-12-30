@@ -313,19 +313,19 @@ final class OidcWebSessionTests: XCTestCase {
 @MainActor
 final class NativeServerBridgeTests: XCTestCase {
   func testStoreBridgeExposesCompanionModeWithoutServerInventory() {
-    let script = TriuneWebView.nativeBridgeScript(managesWorkspace: false, storeRelease: true)
+    let script = TriuneWebView.nativeBridgeScript(storeRelease: true)
     XCTAssertTrue(script.contains("storeRelease: true"))
     XCTAssertFalse(script.contains("getServerPicker"))
     XCTAssertFalse(script.contains("switchServer"))
   }
 
   func testSignOutWithoutInventoryOrRemoteSwitching() {
-    for managesWorkspace in [true, false] {
-      let script = TriuneWebView.nativeBridgeScript(managesWorkspace: managesWorkspace)
+    for release in [true, false] {
+      let script = TriuneWebView.nativeBridgeScript(storeRelease: release)
       XCTAssertTrue(script.contains("signOutOfServer()"))
       XCTAssertTrue(script.contains("openServerSetup()"))
-      XCTAssertTrue(script.contains("storeRelease: \(ServerURL.storeRelease)"))
-      XCTAssertEqual(script.contains("method: 'signOut'"), managesWorkspace)
+      XCTAssertTrue(script.contains("storeRelease: \(release)"))
+      XCTAssertFalse(script.contains("signOut()"))
       for forbidden in ["ServerPicker", "switchServer", "recentServers", "managedServers"] {
         XCTAssertFalse(script.contains(forbidden))
       }

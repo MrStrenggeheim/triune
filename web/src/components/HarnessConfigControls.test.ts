@@ -46,9 +46,9 @@ describe("nativeEffortOptions", () => {
 describe("nativeModelLabel", () => {
   // TRIUNE-FULL-AUDIT-5e6bfe5bd77794
   it.skip.each([
-    ["system.ai.claude-opus-4-6", "Opus"],
-    ["system.ai.claude-opus-4-8[1m]", "Opus"],
-    ["databricks-claude-sonnet-4-6", "Sonnet"],
+    ["team.claude-opus-4-6", "Opus"],
+    ["team.claude-opus-4-8[1m]", "Opus"],
+    ["claude-sonnet-4-6", "Sonnet"],
     ["claude-haiku-4-5-20251001", "Haiku"],
     ["claude-sonnet-5[1m]", "Sonnet (1M context)"],
   ])("shows the advertised display name for %s", (model, displayName) => {

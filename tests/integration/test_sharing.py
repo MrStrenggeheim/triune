@@ -16,13 +16,9 @@ from __future__ import annotations
 import uuid
 
 import httpx
-import pytest
 
-from tests.e2e.conftest import (
-    configure_mock_llm,
-    create_runner_bound_session,
-    register_inline_agent,
-)
+from tests.e2e.conftest import configure_mock_llm
+from tests.integration.conftest import JourneySession
 from tests.integration.helpers import all_message_text, failure_detail, run_turn
 
 # EDIT level mirrored from triune/server/auth.py (see the sharing
@@ -32,43 +28,27 @@ _LEVEL_EDIT = 2
 
 def test_share_and_second_user_continues(
     live_server: str,
-    live_runner_id: str,
-    harness_name: str,
-    model_name: str,
-    request: pytest.FixtureRequest,
-    mock_llm_server_url: str | None,
+    http_client: httpx.Client,
+    journey_session: JourneySession,
 ) -> None:
     suffix = uuid.uuid4().hex[:6]
     token = f"SHARED-{uuid.uuid4().hex[:8]}"
 
     # In mock mode: owner turn returns "ok", Bob's turn returns the token.
     configure_mock_llm(
-        mock_llm_server_url,
+        journey_session.mock_url,
         [
             {"text": "ok"},
             {"text": token},
         ],
     )
-    with (
-        httpx.Client(base_url=live_server, timeout=300) as owner,
-        httpx.Client(
-            base_url=live_server,
-            headers={"X-Forwarded-Email": f"bob-{suffix}@journey.test"},
-            timeout=300,
-        ) as bob,
-    ):
-        # Register AS the owner: agent lookup is permission-filtered
-        # (GET /v1/sessions), so the registration session must be theirs.
-        agent_name = register_inline_agent(
-            owner,
-            name=f"journey-share-{harness_name}-{suffix}",
-            harness=harness_name,
-            model=model_name,
-            profile=request.config.getoption("--profile"),
-            prompt="You are a terse test assistant. Follow instructions exactly.",
-            mock_llm_base_url=f"{mock_llm_server_url}/v1",
-        )
-        sid = create_runner_bound_session(owner, agent_name=agent_name, runner_id=live_runner_id)
+    owner = http_client
+    sid = journey_session.session_id
+    with httpx.Client(
+        base_url=live_server,
+        headers={"X-Forwarded-Email": f"bob-{suffix}@journey.test"},
+        timeout=300,
+    ) as bob:
         body_1 = run_turn(
             owner,
             session_id=sid,

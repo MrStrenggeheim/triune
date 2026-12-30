@@ -70,7 +70,7 @@ def build_sign_in_watch(
 
     async def _watch_sign_in_completion(conv_id: str) -> None:
         """
-        Post one "Signed in to Databricks" notice once the agent behind a sign-in card is ready.
+        Post one "Signed in" notice once the agent behind a sign-in card is ready.
 
         A turn failed because the session's launcher was parked on a sign-in
         prompt. This reads the session's running panes until no prompt is on
@@ -78,7 +78,7 @@ def build_sign_in_watch(
         silently when no pane is running any more: the launcher exited, which
         the next send reports on its own.
 
-        :param conv_id: Session whose turn failed with ``databricks_sign_in_pending``.
+        :param conv_id: Session whose turn failed with ``sign_in_pending``.
         """
         from triune.harnesses.diagnostics import detect_sign_in_prompt
 
@@ -119,7 +119,7 @@ def build_sign_in_watch(
         return True
 
     async def _post_sign_in_completed_notice(conv_id: str, harness: str | None) -> None:
-        """Append the neutral "Signed in to Databricks" notice to the session transcript."""
+        """Append the neutral "Signed in" notice to the session transcript."""
         agent = {"codex-native": "Codex", "claude-native": "Claude Code"}.get(
             harness or "", "The agent"
         )
@@ -132,8 +132,8 @@ def build_sign_in_watch(
                         "item_type": "error",
                         "item_data": {
                             "source": "harness",
-                            "code": "databricks_sign_in_completed",
-                            "title": "Signed in to Databricks",
+                            "code": "sign_in_completed",
+                            "title": "Signed in",
                             "message": f"{agent} is ready. Send your message again.",
                             "level": "info",
                         },
@@ -148,7 +148,7 @@ def build_sign_in_watch(
             )
             return
         _logger.info(
-            "Databricks sign-in completed for %s; %s is ready",
+            "Sign-in completed for %s; %s is ready",
             conv_id,
             agent,
             extra={"session_id": conv_id},

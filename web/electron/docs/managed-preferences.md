@@ -14,20 +14,20 @@ io.github.mrstrenggeheim.triune.desktop
 
 ## Keys
 
-| Key                                 | Type             | Required | Default | Description                                                                                                                                     |
-| ----------------------------------- | ---------------- | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serverUrls`                        | Array of strings | No       | `[]`    | Server URLs to offer, most-preferred first. Each must use `https://`. At most 10.                                                               |
-| `databricksInternalFeaturesEnabled` | Boolean          | No       | `false` | Defaults macOS apps to V2 onboarding and enables Databricks-internal features on supported servers. Only an explicit boolean `true` enables it. |
+| Key          | Type             | Required | Default | Description                                                                       |
+| ------------ | ---------------- | -------- | ------- | --------------------------------------------------------------------------------- |
+| `serverUrls` | Array of strings | No       | `[]`    | Server URLs to offer, most-preferred first. Each must use `https://`. At most 10. |
 
-A schemeless host is accepted and interpreted as `https://`. Paths are
-preserved, so an administrator can provide a workspace mount directly:
+A bare host defaults to HTTPS.
+A preset can include a server base path.
+Use a trusted origin for each independent server because browser permissions may apply across paths on the same origin.
 
 ```text
 https://team.example.com/triune
 ```
 
-Entries with the same origin are collapsed, keeping the first. An invalid type,
-an insecure or malformed entry, or more than 10 entries rejects the whole list.
+The first entry for each origin wins.
+An invalid type, embedded credentials, a malformed or insecure address, or more than ten entries rejects the whole list.
 
 To give a server a display name, add a `triuneServerName` query parameter
 to its entry. Triune removes the parameter before connecting:
@@ -36,10 +36,11 @@ to its entry. Triune removes the parameter before connecting:
 https://team.example.com/triune?triuneServerName=Engineering
 ```
 
-Encode spaces as `%20`, and write `&` as `&amp;` inside a plist. Unnamed servers
-show their host. The first managed server's name labels the connect screen's
-**Join your team** button; names also label the organization's servers in its
-dropdown and in the in-app server switcher.
+Encode spaces in the display name as `%20`.
+Use `triuneServerName` only once.
+Omit other query parameters, fragments and conversation links.
+The wizard and in-app server switcher can display these names.
+The direct form shows the server address.
 
 ## Behavior
 
@@ -50,26 +51,18 @@ screen and in the in-app server switcher. They are offered, not enforced:
 - People can still enter another server URL.
 - Managed values are read from macOS on demand rather than copied wholesale
   into `settings.json`.
-- A managed workspace path is loaded as configured instead of being reduced to
-  its origin.
+- An exact preset retains its configured path.
 
 Applying or removing a profile is reflected the next time the server switcher
 is opened or the connect screen is loaded.
 
-## Databricks-internal features
+## Upgrade
 
-When `databricksInternalFeaturesEnabled` is `true`, macOS apps, including unpackaged
-development, default to V2 onboarding for new and existing profiles. This does not require
-`serverUrls` or a connected server. An explicit selector choice still wins,
-and saved servers still reconnect on launch. Other platforms
-keep the legacy default; `TRIUNE_SERVER_SELECTOR_V2=1` still
-forces V2.
-
-With this preference enabled, local runner enrollment uses `isaac triune` for Databricks-managed HTTPS servers.
-These include workspace mounts on `*.databricks.com` and `*.azuredatabricks.net`, and Databricks Apps on `*.databricksapps.com`.
-Onboarding skips the separate CLI installation for these servers.
-Other servers use the configured or detected Triune CLI.
-This preference does not configure [Databricks OAuth](../README.md#optional-databricks-sign-in).
+Keep the `serverUrls` array and remove obsolete employer-specific switches from your profile.
+Use direct HTTPS endpoints for each server.
+With presets, setup defaults to the direct form so users can connect without enrolling a host.
+A saved server still reconnects first.
+See [desktop setup and upgrade](../README.md#upgrading-an-existing-desktop) for CLI and sign-in changes.
 
 ## MDM profile example
 
@@ -100,8 +93,6 @@ this as a custom settings or managed preferences payload.
                   <string>https://triune.corp.example.com/?triuneServerName=Engineering</string>
                   <string>https://team.example.com/triune</string>
                 </array>
-                <key>databricksInternalFeaturesEnabled</key>
-                <false/>
               </dict>
             </dict>
           </array>

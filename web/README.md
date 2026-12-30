@@ -32,13 +32,16 @@ The Vite dev server proxies `/v1` and `/api` to `http://localhost:6767`. Set
 TRIUNE_URL=http://localhost:9000 pnpm run dev
 ```
 
-To develop against a Databricks workspace-hosted server, point `TRIUNE_URL`
-at the bare workspace origin — the dev proxy fills in the `/api/2.0/triune`
-mount and authenticates with your `databricks auth login` token automatically:
+Set the full HTTPS base URL for a remote server, including any reverse proxy path.
 
 ```bash
-TRIUNE_URL=https://my-workspace.databricks.com pnpm run dev
+TRIUNE_URL=https://example.org/team/triune pnpm run dev
 ```
+
+The proxy preserves the base path for HTTP and WebSocket requests.
+Sign in through the app or supply an explicit `TRIUNE_AUTH_TOKEN` to the dev server.
+Only set `TRIUNE_HOST_SLICE_KEY_ENABLED=1` when the deployment routes requests by host ID.
+Set it when starting Vite or building the client.
 
 Additional `triune server` options:
 

@@ -141,9 +141,9 @@ export function ServiceConnection({
             {service.connected ? "Reconnect" : "Connect"}
           </Button>
         )}
-        {(service.auth === "github" || service.auth === "databricks") && (
+        {service.auth === "github" && (
           <p className="text-sm text-muted-foreground">
-            Uses your shared {service.auth === "github" ? "GitHub" : "Databricks"} connection.{" "}
+            Uses your shared GitHub connection.{" "}
             <a className="underline" href={withBasePath("/settings/integrations")}>
               Manage account in Sandbox Integrations
             </a>
@@ -463,25 +463,18 @@ export function McpRegistryPicker({
   const ownCatalog = useMcpRegistryCatalog(!catalog);
   const { services, error, loading, refresh } = catalog ?? ownCatalog;
   const { signIn, authorizing, error: connectionError, clearError } = useRegistrySignIn(refresh);
-  const [workspaceService, setWorkspaceService] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState("");
   useEffect(() => {
     onAuthorizingChange?.(authorizing !== null);
   }, [authorizing, onAuthorizingChange]);
   useEffect(() => () => onAuthorizingChange?.(false), [onAuthorizingChange]);
 
-  async function enable(service: RegistryService, workspaceUrl?: string) {
+  async function enable(service: RegistryService) {
     clearError();
     if (service.connected) {
       onToggle(service.id, true);
       return;
     }
-    if (service.auth === "databricks" && !workspaceUrl) {
-      setWorkspaceService(service.id);
-      return;
-    }
-    if (!(await signIn(service, workspaceUrl))) return;
-    setWorkspaceService(null);
+    if (!(await signIn(service))) return;
     if (!attached.includes(service.id)) onToggle(service.id, true);
   }
 
@@ -575,32 +568,6 @@ export function McpRegistryPicker({
                 >
                   Reconnect
                 </Button>
-              )}
-              {workspaceService === service.id && (
-                <div className="mt-3 space-y-2">
-                  <Input
-                    aria-label="Databricks workspace URL"
-                    placeholder="https://your-workspace.cloud.databricks.com"
-                    value={workspace}
-                    onChange={(e) => setWorkspace(e.target.value)}
-                    disabled={busy || authorizing !== null}
-                  />
-                  <Button
-                    size="sm"
-                    disabled={busy || authorizing !== null || !workspace.trim()}
-                    onClick={() => void enable(service, workspace.trim())}
-                  >
-                    Connect workspace
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={authorizing !== null}
-                    onClick={() => setWorkspaceService(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
               )}
               {connectionError?.id === service.id && (
                 <p role="alert" className="mt-2 text-sm text-destructive">

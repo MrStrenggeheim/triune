@@ -14,7 +14,6 @@ use crate::paths;
 
 pub const DEFAULT_REPO: &str = "https://github.com/MrStrenggeheim/triune.git";
 pub const DEFAULT_REF: &str = "main";
-pub const DEFAULT_EXTRA: &str = "databricks";
 pub const PYTHON_VERSION: &str = "3.12";
 
 /// Durable record of how the user wants triune installed. Persisted so
@@ -32,7 +31,7 @@ impl Default for InstallConfig {
         InstallConfig {
             repo: DEFAULT_REPO.to_string(),
             git_ref: DEFAULT_REF.to_string(),
-            extras: vec![DEFAULT_EXTRA.to_string()],
+            extras: Vec::new(),
         }
     }
 }
@@ -61,15 +60,44 @@ impl InstallConfig {
     }
 
     /// The PEP 508 install spec, e.g.
-    /// `triune[databricks] @ git+https://github.com/MrStrenggeheim/triune.git@main`.
+    /// `triune[postgres] @ git+https://github.com/MrStrenggeheim/triune.git@main`.
     /// With no extras it collapses to the bare `git+<repo>@<ref>` URL.
     pub fn spec(&self) -> String {
-        let source = format!("git+{}@{}", self.repo, self.git_ref);
+        let source = self.source();
         if self.extras.is_empty() {
             source
         } else {
             format!("triune[{}] @ {}", self.extras.join(","), source)
         }
+    }
+
+    fn source(&self) -> String {
+        format!("git+{}@{}", self.repo, self.git_ref)
+    }
+
+    /// Build the same three-package installation as the shell installer.
+    pub fn install_command(&self, reinstall: bool) -> Result<Command> {
+        if self
+            .extras
+            .iter()
+            .flat_map(|group| group.split(','))
+            .any(|extra| extra.trim().eq_ignore_ascii_case("databricks"))
+        {
+            bail!("A saved extra has been retired. Run `triunedev install` with supported extras.");
+        }
+        let source = self.source();
+        let mut cmd = Command::new("uv");
+        cmd.args(["tool", "install", "--force", "--python", PYTHON_VERSION]);
+        if reinstall {
+            cmd.arg("--reinstall");
+        }
+        cmd.args(["--no-binary-package", "claude-agent-sdk"]);
+        for (package, path) in [("triune-client", "python-client"), ("triune-ui-sdk", "ui")] {
+            cmd.arg("--with")
+                .arg(format!("{package} @ {source}#subdirectory=sdks/{path}"));
+        }
+        cmd.arg(self.spec());
+        Ok(cmd)
     }
 }
 
@@ -93,17 +121,9 @@ fn preflight() -> Result<()> {
 /// Install triune from git per `config`. `reinstall` forces uv past its cache
 /// so a moving ref (e.g. `main`) actually re-resolves.
 pub fn run_uv_install(config: &InstallConfig, reinstall: bool) -> Result<()> {
+    let mut cmd = config.install_command(reinstall)?;
     preflight()?;
-    let spec = config.spec();
-
-    let mut cmd = Command::new("uv");
-    cmd.args(["tool", "install", "--force", "--python", PYTHON_VERSION]);
-    if reinstall {
-        cmd.arg("--reinstall");
-    }
-    cmd.arg(&spec);
-
-    eprintln!("triunedev: uv tool install {spec}");
+    eprintln!("triunedev: installing Triune and its SDKs");
     let status = cmd
         .status()
         .context("running `uv tool install` (is uv installed?)")?;
@@ -113,12 +133,12 @@ pub fn run_uv_install(config: &InstallConfig, reinstall: bool) -> Result<()> {
     Ok(())
 }
 
-/// `install` subcommand: persist intent, install, then record the resolved sha.
+/// Save the selected ref and extras only after a successful install.
 pub fn install(config: &InstallConfig) -> Result<()> {
-    config.save()?;
     run_uv_install(config, false)?;
+    config.save()?;
     record_installed_sha(config);
-    println!("triunedev: installed triune ({})", config.spec());
+    println!("triunedev: installed Triune");
     Ok(())
 }
 
@@ -126,10 +146,10 @@ pub fn install(config: &InstallConfig) -> Result<()> {
 /// back to defaults when no config has been written yet.
 pub fn update() -> Result<()> {
     let config = InstallConfig::load()?.unwrap_or_default();
-    config.save()?;
     run_uv_install(&config, true)?;
+    config.save()?;
     record_installed_sha(&config);
-    println!("triunedev: updated triune ({})", config.spec());
+    println!("triunedev: updated Triune");
     Ok(())
 }
 

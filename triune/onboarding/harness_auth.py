@@ -16,7 +16,7 @@ raw secret never lands in ``config.yaml``; it lives only in the secret store.
 
 Scope is deliberately narrow (the v1 UI-auth surface): the ``anthropic`` /
 ``openai`` families served by ``key`` and ``gateway`` providers, which back the
-Claude / Codex / Pi harnesses. Subscription / bedrock / databricks kinds are
+Claude / Codex / Pi harnesses. Subscription and Bedrock kinds are
 out of scope here — they are either CLI-login-bound or configured elsewhere.
 """
 
@@ -24,20 +24,37 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable
-from typing import Literal, NamedTuple, Protocol
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from copy import deepcopy
+from pathlib import Path
+from typing import Literal, NamedTuple
+from uuid import uuid4
 
+import yaml
+from filelock import FileLock
+
+from triune.errors import ErrorCode, TriuneError
+from triune.onboarding.ambient import _ENV_KEY_FAMILY, DetectedProvider
 from triune.onboarding.configure_models import (
     build_gateway_provider_entry,
     build_key_provider_entry,
     default_base_url_for_family,
 )
+from triune.onboarding.detected import (
+    DISMISSED_DETECTIONS_KEY,
+    dismissed_detection_names,
+    synthesize_detected_entries,
+)
 from triune.onboarding.provider_config import (
     ANTHROPIC_FAMILY,
     OPENAI_FAMILY,
-    load_config,
-    provider_entry_settings,
+    _config_path,
+    load_setup_config,
+    setup_provider_settings,
 )
+from triune.onboarding.providers import PROVIDER_ENV_VARS
+from triune.util.env_credentials import env_names_with_triune_prefix
 
 _logger = logging.getLogger(__name__)
 
@@ -64,99 +81,114 @@ class StoreCredentialResult(NamedTuple):
     reason: str | None
 
 
-class _ConfigSaver(Protocol):
-    def __call__(
-        self,
-        settings: dict[str, object],
-        *,
-        deep_merge_providers: bool,
-    ) -> None: ...
+@contextmanager
+def setup_config_lock(path: Path) -> Iterator[None]:
+    """Serialize setup with other setup writers and cloud configuration imports."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(path) + ".import.lock", timeout=5, mode=0o600):
+            yield
+    except Exception:
+        # YAML and keyring errors can contain the submitted credential.
+        raise TriuneError(
+            "Could not save credentials. Check the credential store and provider defaults.",
+            code=ErrorCode.INVALID_INPUT,
+        ) from None
 
 
-def _config_writer() -> tuple[Callable[[], dict[str, object]], _ConfigSaver]:
-    """Return a ``(load, save)`` pair for the global config on this host.
+def setup_secret_slot(name: str, config: dict[str, object]) -> str:
+    """Never rebind a live reference, even during a failed or interrupted save."""
+    from triune.onboarding import secrets
 
-    Isolated so the daemon writes to the same ``~/.triune/config.yaml`` the
-    readiness layer reads, without importing the CLI. ``save`` deep-merges the
-    ``providers:`` block (adds/updates one entry without dropping siblings),
-    matching ``triune setup``'s writer.
-    """
-    import yaml
-
-    from triune.onboarding.provider_config import _config_path
-
-    def _load() -> dict[str, object]:
-        return load_config()
-
-    def _save(settings: dict[str, object], *, deep_merge_providers: bool) -> None:
-        path = _config_path()
-        cfg = _load()
-        for key, value in settings.items():
-            if deep_merge_providers and key == "providers" and isinstance(value, dict):
-                existing = cfg.get("providers")
-                merged = dict(existing) if isinstance(existing, dict) else {}
-                merged.update(value)
-                cfg["providers"] = merged
-            else:
-                cfg[key] = value
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            yaml.safe_dump(cfg, f, default_flow_style=False, sort_keys=True)
-
-    return _load, _save
+    # A keyring may be locked or only intermittently available. Never assume
+    # a predictable slot is unused across both the keyring and its file backend.
+    if (
+        secrets.active_backend() == secrets.KEYRING_BACKEND
+        or secrets.load_secret(name) is not None
+        or f"keychain:{name}" in yaml.safe_dump(config, allow_unicode=True)
+    ):
+        return f"{name}-{uuid4().hex}"
+    return name
 
 
-def _pin_defaults_after_write(
-    name: str,
-    family: str,
-    load: Callable[[], dict[str, object]],
-    save: _ConfigSaver,
+def commit_setup_settings(
+    path: Path,
+    config: dict[str, object],
+    settings: dict[str, object],
+    *,
+    slot: str | None,
+    secret: str | None,
+    save: Callable[[dict[str, object]], None] | None,
 ) -> None:
-    """Point the right defaults at a just-written provider entry *name*.
+    """Commit under setup_config_lock, cleaning up only a newly allocated slot."""
+    from triune.onboarding import secrets
 
-    Two pins, each only when nothing already claims the slot (so we never
-    silently re-route something the user configured):
+    payload = yaml.safe_dump({**config, **settings}, sort_keys=True).encode()
+    try:
+        if slot is not None and secret is not None:
+            secrets.store_secret(slot, secret.strip())
+        if load_setup_config(path) != config:
+            raise ValueError("Configuration changed during setup.")
+        if save is None:
+            from triune.configuration_commands import _write_private
 
-    1. The family default, when the family has none yet — the entry becomes
-       what claude/codex/pi resolve for that family.
-    2. Pi's own default, when Pi still can't resolve a provider. Pi consumes the
-       anthropic/openai families but has no CLI login, so it depends entirely on
-       a triune-managed provider. When the family default is a kind Pi can't
-       use — a subscription CLI login or bedrock — Pi's resolver skips it and
-       (unlike codex, which has a runtime route-around) finds nothing, leaving
-       Pi stuck at "needs-auth" even though the user just added a usable key. A
-       ``PI_SURFACE``-scoped default fixes that without touching the family's own
-       default (claude keeps its subscription). Applies to any pi-capable family
-       write; the guard makes it a no-op when the family default already serves
-       pi (the clean-config case).
+            _write_private(path.resolve(), payload)
+        else:
+            # Keep the CLI's existing atomic writer and legacy harness migration.
+            save(settings)
+    except Exception:
+        if slot is not None:
+            try:
+                secrets.delete_secret(slot)
+            except Exception:
+                _logger.warning("Could not remove the unused setup credential.")
+        raise
 
-    ``set_default_provider`` rewrites the whole providers block (it clears
-    sibling default flags a deep-merge can't reach), so each pin re-reads first.
-    """
-    from triune.onboarding.provider_config import (
-        PI_SURFACE,
-        default_provider_for_harness,
-        get_default_provider,
-        set_default_provider,
-    )
 
-    def _pin(scope: str, resolved: object | None) -> None:
-        if resolved is not None:
-            return
-        block = load().get("providers")
-        if isinstance(block, dict):
-            save(
-                {"providers": set_default_provider(block, name, scope)},
-                deep_merge_providers=False,
-            )
+def save_setup_provider(
+    name: str,
+    entry: dict[str, object],
+    *,
+    secret: str | None = None,
+    detection: str | None = None,
+    replace_subscriptions: tuple[str, ...] = (),
+    expected_providers: object = None,
+    path: Path | None = None,
+    save: Callable[[dict[str, object]], None] | None = None,
+) -> list[str]:
+    """Commit a validated provider and its defaults together under the user config lock."""
+    path = path or Path(_config_path())
+    with setup_config_lock(path):
+        config = load_setup_config(path)
+        if expected_providers is not None and config.get("providers", {}) != expected_providers:
+            raise ValueError("Providers changed while setup was open.")
+        slot = None
+        if secret is not None:
+            if not secret.strip():
+                raise ValueError("Empty provider credential.")
+            slot = setup_secret_slot(name, config)
+            entry = deepcopy(entry)
+            bound = False
+            for family in entry.values():
+                if isinstance(family, dict) and family.get("api_key_ref") == f"keychain:{name}":
+                    family["api_key_ref"] = f"keychain:{slot}"
+                    bound = True
+            if not bound:
+                raise ValueError("Missing credential reference.")
+        settings, defaults = setup_provider_settings(
+            config, name, entry, replace_subscriptions=replace_subscriptions
+        )
+        if detection is not None:
+            dismissed = dismissed_detection_names(config)
+            if detection in dismissed:
+                settings[DISMISSED_DETECTIONS_KEY] = sorted(dismissed - {detection})
 
-    _pin(family, get_default_provider(load(), family))
-    _pin(PI_SURFACE, default_provider_for_harness(load(), PI_SURFACE))
+        commit_setup_settings(path, config, settings, slot=slot, secret=secret, save=save)
+        return defaults
 
 
 def acp_api_key(harness: str) -> str | None:
     """Resolve a builtin ACP row's dedicated host secret."""
-    from triune.errors import TriuneError
     from triune.onboarding.secrets import load_secret
 
     try:
@@ -203,17 +235,24 @@ def store_harness_credential(
     :param kind: ``"key"`` (a vendor API key at the family's canonical endpoint)
         or ``"gateway"`` (an OpenAI/Anthropic-compatible proxy at *base_url*).
     :param secret: The API key / gateway token to store. Required and non-empty.
-    :param base_url: Required for ``kind="gateway"``; ignored for ``kind="key"``
-        (which uses the family's canonical endpoint).
+    :param base_url: Required for a gateway. Direct keys use the canonical endpoint.
     :param default_model: Optional family default model id to pin.
     :param wire_api: Optional OpenAI wire protocol (``"chat"`` / ``"responses"``)
         for the ``openai`` family; ignored for ``anthropic``.
     :returns: A :class:`StoreCredentialResult`.
     """
     if family not in _SUPPORTED_FAMILIES:
-        return StoreCredentialResult(False, None, f"unsupported family {family!r}")
+        return StoreCredentialResult(False, None, "Unsupported credential family.")
+    if kind not in ("key", "gateway"):
+        return StoreCredentialResult(False, None, "Choose an API key or gateway.")
     if not secret or not secret.strip():
         return StoreCredentialResult(False, None, "no credential provided")
+    if (
+        kind == "key"
+        and base_url
+        and base_url.strip().rstrip("/") != default_base_url_for_family(family).rstrip("/")
+    ):
+        return StoreCredentialResult(False, None, "Choose a gateway for a custom base_url.")
     if kind == "gateway":
         if not (base_url and base_url.strip()):
             return StoreCredentialResult(False, None, "a gateway requires a base_url")
@@ -224,18 +263,8 @@ def store_harness_credential(
                 False, None, "a gateway base_url must start with http:// or https://"
             )
 
-    from triune.onboarding import secrets as secret_store
-
-    # The entry name is the family for a key (one canonical vendor key per
-    # family), or "<family>-gateway" for a gateway, so a re-add updates in place
-    # rather than piling up duplicates. Keychain slot == entry name.
+    # Keep a stable provider name while rotating the credential independently.
     name = family if kind == "key" else f"{family}-gateway"
-    try:
-        secret_store.store_secret(name, secret.strip())
-    except Exception as exc:  # pragma: no cover - keychain/file backend failure
-        _logger.debug("store_harness_credential: secret store failed", exc_info=True)
-        return StoreCredentialResult(False, None, f"could not store the credential: {exc}")
-
     api_key_ref = f"keychain:{name}"
     if kind == "key":
         entry = build_key_provider_entry(
@@ -254,15 +283,12 @@ def store_harness_credential(
             models={family: default_model} if default_model else None,
         )
 
-    _load, _save = _config_writer()
     try:
-        # Add/update the one provider entry (deep-merge keeps siblings), then
-        # point the family default (and, when needed, Pi's own default) at it.
-        _save(provider_entry_settings(name, entry, make_default=False), deep_merge_providers=True)
-        _pin_defaults_after_write(name, family, _load, _save)
-    except Exception as exc:  # pragma: no cover - config write failure
-        _logger.debug("store_harness_credential: config write failed", exc_info=True)
-        return StoreCredentialResult(False, None, f"could not write provider config: {exc}")
+        save_setup_provider(name, entry, secret=secret)
+    except Exception:
+        return StoreCredentialResult(
+            False, None, "Could not save the credential. Check providers and models in setup."
+        )
 
     return StoreCredentialResult(True, name, None)
 
@@ -286,6 +312,14 @@ class DetectedCredential(NamedTuple):
     env_var: str | None
 
 
+def _provider_for_env_key(family: str, env_var: str) -> str | None:
+    """Match only the provider's own declared key, including its Triune prefix."""
+    for name, key in PROVIDER_ENV_VARS.items():
+        if _ENV_KEY_FAMILY.get(name) == family and env_var in env_names_with_triune_prefix(key):
+            return name
+    return None
+
+
 def detect_adoptable_credentials() -> list[DetectedCredential]:
     """Return credentials already on the host the UI can offer to adopt.
 
@@ -301,7 +335,7 @@ def detect_adoptable_credentials() -> list[DetectedCredential]:
 
         detected = detect_providers()
     except Exception:
-        _logger.debug("detect_adoptable_credentials: detection failed", exc_info=True)
+        _logger.debug("Credential detection failed.")
         return []
 
     result: list[DetectedCredential] = []
@@ -320,7 +354,7 @@ def detect_adoptable_credentials() -> list[DetectedCredential]:
         # Only env-var sources are adoptable by reference (env:<VAR>); a CLI
         # login isn't a key the UI can point a provider entry at.
         env_var = source.lstrip("$") if source.startswith("$") else None
-        if env_var is None:
+        if env_var is None or _provider_for_env_key(family, env_var) is None:
             continue
         key = (family, env_var)
         if key in seen:
@@ -346,7 +380,7 @@ def adopt_env_credential(*, family: str, env_var: str) -> StoreCredentialResult:
     :returns: A :class:`StoreCredentialResult` (``provider_name`` is the entry).
     """
     if family not in _SUPPORTED_FAMILIES:
-        return StoreCredentialResult(False, None, f"unsupported family {family!r}")
+        return StoreCredentialResult(False, None, "Unsupported credential family.")
     env_var = env_var.strip() if env_var else ""
     if not env_var:
         return StoreCredentialResult(False, None, "no environment variable named")
@@ -357,21 +391,18 @@ def adopt_env_credential(*, family: str, env_var: str) -> StoreCredentialResult:
     # adopt handler) already restricts this to vars ambient detection surfaced,
     # which are meaningfully set. (This runs on the runner, so os.environ is the
     # host's environment.)
+    name = _provider_for_env_key(family, env_var)
+    if name is None:
+        return StoreCredentialResult(False, None, "Choose a detected API key for this family.")
     if env_var not in os.environ:
         return StoreCredentialResult(False, None, f"{env_var} is not set on this host")
-
-    name = family
-    entry = build_key_provider_entry(
-        family=family,
-        base_url=default_base_url_for_family(family),
-        api_key_ref=f"env:{env_var.strip()}",
-        default_model=None,
-    )
-    _load, _save = _config_writer()
+    # Use the same endpoint, protocol and model as ambient setup.
+    detected = DetectedProvider(name=name, kind="key", family=family, source=f"${env_var}")
     try:
-        _save(provider_entry_settings(name, entry, make_default=False), deep_merge_providers=True)
-        _pin_defaults_after_write(name, family, _load, _save)
-    except Exception as exc:  # pragma: no cover - config write failure
-        _logger.debug("adopt_env_credential: config write failed", exc_info=True)
-        return StoreCredentialResult(False, None, f"could not write provider config: {exc}")
+        entry = synthesize_detected_entries([detected]).get(name)
+        if entry is None:
+            return StoreCredentialResult(False, None, "Check the detected API endpoint.")
+        save_setup_provider(name, entry, detection=name)
+    except Exception:
+        return StoreCredentialResult(False, None, "Could not adopt the key. Check triune setup.")
     return StoreCredentialResult(True, name, None)

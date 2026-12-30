@@ -5885,8 +5885,7 @@ async def test_native_rate_limit_failure_is_classified_live_and_after_reload(
     """Native 429 reports retain a retryable code on the stream and snapshot."""
     detail = (
         "API Error: Request rejected (429) · REQUEST_LIMIT_EXCEEDED: Exceeded "
-        "workspace input tokens per minute rate limit for databricks-test-model. "
-        "Work with your Databricks account team to request a higher FMAPI rate limit tier."
+        "input tokens per minute for the selected model. Retry in 60 seconds."
     )
     published: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -5958,7 +5957,7 @@ _OLD_CLI_CARD = {
 
 
 _CODEX_MODEL_DETAIL = (
-    "The 'system.ai.gpt-6-1-sol' model is not supported when using Codex with a ChatGPT account."
+    "The 'gpt-6-1-sol' model is not supported when using Codex with a ChatGPT account."
 )
 _CODEX_MODEL_CARD = {
     "title": "Model unavailable with ChatGPT login",
@@ -5972,8 +5971,8 @@ _CODEX_MODEL_CARD = {
 
 
 _CODEX_COMPACTION_MODELS = {
-    "compaction_model": "system.ai.gpt-6-astra",
-    "selected_model": "system.ai.gpt-6-1-sol",
+    "compaction_model": "gpt-6-astra",
+    "selected_model": "gpt-6-1-sol",
 }
 _CODEX_COMPACTION_BUDGET_DETAIL = (
     'unexpected status 403 Forbidden: {"error_code":"PERMISSION_DENIED","message":'
@@ -7199,7 +7198,7 @@ async def test_external_session_usage_codex_tokens_priced(
                 "context_tokens": 1000,
                 "cumulative_input_tokens": 1000,
                 "cumulative_output_tokens": 500,
-                "model": "databricks-gpt-5-5",
+                "model": "gpt-5.5",
             },
         },
     )
@@ -7281,12 +7280,12 @@ async def test_external_session_usage_codex_cached_tokens_no_catalog_cache_rate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    With no published cache rate (today's ``databricks-*`` catalog entries),
+    With no published cache rate,
     the cached portion is split out AND priced at the derived ratio default
     (0.10x input), so the dollar cost drops even though the catalog omits a
     cache rate.
 
-    This is the ``databricks-*`` path: the catalog has input/output rates but
+    The catalog has input/output rates but
     no ``cache_read_per_million_tokens``, so ``compute_llm_cost`` derives the
     cache-read rate from the input rate. Before the ratio fallback this billed
     cache reads at the full input rate (cost 0.002); now it bills 0.10x (cost
@@ -7309,7 +7308,7 @@ async def test_external_session_usage_codex_cached_tokens_no_catalog_cache_rate(
                 "cumulative_input_tokens": 1000,
                 "cumulative_cache_read_input_tokens": 800,
                 "cumulative_output_tokens": 500,
-                "model": "databricks-gpt-5-5",
+                "model": "gpt-5.5",
             },
         },
     )
@@ -8812,11 +8811,11 @@ async def test_post_external_model_options_populates_picker_and_publishes(
             "type": "external_model_options",
             "data": {
                 "models": [
-                    {"id": "databricks-claude-sonnet-4-6", "displayName": "Sonnet 4.6"},
+                    {"id": "claude-sonnet-4-6", "displayName": "Sonnet 4.6"},
                     # No displayName → falls back to the id.
                     {"id": "anthropic-claude-opus-4-1"},
                     # Duplicate id collapses.
-                    {"id": "databricks-claude-sonnet-4-6"},
+                    {"id": "claude-sonnet-4-6"},
                 ]
             },
         },
@@ -8828,7 +8827,7 @@ async def test_post_external_model_options_populates_picker_and_publishes(
 
     snapshot = (await client.get(f"/v1/sessions/{session['id']}")).json()
     assert [m["id"] for m in snapshot["model_options"]] == [
-        "databricks-claude-sonnet-4-6",
+        "claude-sonnet-4-6",
         "anthropic-claude-opus-4-1",
     ]
     assert snapshot["model_options"][0]["displayName"] == "Sonnet 4.6"
@@ -9590,14 +9589,14 @@ async def test_patch_model_override_records_system_note_for_inprocess_session(
 
     patch = await client.patch(
         f"/v1/sessions/{session['id']}",
-        json={"model_override": "databricks-gpt-5-4"},
+        json={"model_override": "gpt-5.4"},
     )
     assert patch.status_code == 200, patch.text
 
     # Exactly one note, naming the new model. A missing note would mean the
     # gate dropped an in-process session; a wrong string means the text
     # template drifted from what SystemMessageView keys on.
-    assert _model_change_notes(published) == ["[System: model changed to databricks-gpt-5-4]"]
+    assert _model_change_notes(published) == ["[System: model changed to gpt-5.4]"]
 
 
 async def test_patch_model_override_clear_records_reset_note(
@@ -9804,15 +9803,13 @@ async def test_patch_model_override_records_note_for_terminal_view_sdk_session(
 
     patch = await client.patch(
         f"/v1/sessions/{session['id']}",
-        json={"model_override": "databricks-claude-sonnet-4-6"},
+        json={"model_override": "claude-sonnet-4-6"},
     )
     assert patch.status_code == 200, patch.text
     # Note IS recorded: ``triune.ui == "terminal"`` alone must not suppress
     # it. An empty list here means the gate regressed to keying on
     # ``triune.ui``, re-breaking the polly/debby web ``/model`` feedback.
-    assert _model_change_notes(published) == [
-        "[System: model changed to databricks-claude-sonnet-4-6]"
-    ]
+    assert _model_change_notes(published) == ["[System: model changed to claude-sonnet-4-6]"]
 
 
 async def test_patch_model_override_silent_skips_note(
@@ -9830,7 +9827,7 @@ async def test_patch_model_override_silent_skips_note(
 
     patch = await client.patch(
         f"/v1/sessions/{session['id']}",
-        json={"model_override": "databricks-gpt-5-4", "silent": True},
+        json={"model_override": "gpt-5.4", "silent": True},
     )
     assert patch.status_code == 200, patch.text
     assert _model_change_notes(published) == []

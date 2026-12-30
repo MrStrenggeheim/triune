@@ -16,7 +16,7 @@ import {
 const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
   {
     id: "gpt-5.5",
-    model: "databricks-gpt-5-5",
+    model: "gpt-5-5",
     displayName: "GPT-5.5",
     defaultReasoningEffort: "high",
     supportedReasoningEfforts: [
@@ -29,7 +29,7 @@ const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
   },
   {
     id: "gpt-5.4-mini",
-    model: "databricks-gpt-5-4-mini",
+    model: "gpt-5-4-mini",
     displayName: "GPT-5.4 mini",
     defaultReasoningEffort: "medium",
     supportedReasoningEfforts: [

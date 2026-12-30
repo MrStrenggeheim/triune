@@ -28,7 +28,7 @@ async def test_codex_source_catalog_and_default(
     env = {
         key: value
         for key, value in app_server._clean_codex_env().items()
-        if not key.startswith(("OPENAI_", "DATABRICKS_"))
+        if not key.startswith("OPENAI_")
     }
     env["CODEX_HOME"] = str(source)
     bundled = json.loads(
@@ -76,7 +76,7 @@ async def test_codex_source_catalog_and_default(
     monkeypatch.setattr(app_server, "_clean_codex_env", lambda: dict(env))
     # Resolve the override through Codex's config/read, without a Triune pin.
     launch = app_server.NativeCodexLaunch(
-        ['model="catalog-first"'] if override else [], None, None
+        config_overrides=['model="catalog-first"'] if override else [], model=None
     )
 
     with monkeypatch.context() as direct:

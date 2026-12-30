@@ -142,26 +142,12 @@ _HOOK_APPROVAL_TIMEOUT_S = 86400
 
 
 def _resolve_model(model: str | None) -> str:
-    """Resolve the cursor model id, dropping ids cursor can't honor.
+    """Use Cursor's default only for an absent selection or its auto mode."""
+    from triune.llms.routing import validate_model_route
 
-    cursor-sdk accepts only Cursor model ids (``auto-smart``, ``gpt-5``,
-    ``composer-2.5``, ...), so a gateway-routed model id (carried by a spec
-    authored for another harness) falls back to cursor's auto-select. ``None``
-    likewise resolves to :data:`_DEFAULT_CURSOR_MODEL` (the SDK requires a model).
-    The legacy ``auto`` id is remapped to ``auto-smart``.
-    """
-    if not model or model.startswith(("databricks-", "databricks/")):
-        if model:
-            # Warn, not debug: the requested model is silently NOT honored, and
-            # a debug line is invisible in the harness subprocess — so a user who
-            # pinned a non-Cursor model would otherwise have no idea it was dropped.
-            logger.warning(
-                "CursorExecutor: requested model %r is not a Cursor model id; "
-                "falling back to %r auto-select.",
-                model,
-                _DEFAULT_CURSOR_MODEL,
-            )
+    if not model:
         return _DEFAULT_CURSOR_MODEL
+    validate_model_route(model)
     if model == _LEGACY_AUTO_MODEL:
         return _DEFAULT_CURSOR_MODEL
     return model
@@ -184,11 +170,10 @@ async def _resolve_model_against_catalog(
         listing = list_models(api_key=api_key)
         raw = await listing if isinstance(listing, Awaitable) else listing
         catalog: list[object] = list(raw) if isinstance(raw, Iterable) else []
-    except Exception:  # any listing failure degrades to backend-side validation
+    except Exception:  # noqa: BLE001 — SDK diagnostics can include the supplied key
         logger.warning(
             "CursorExecutor: model listing failed; dispatching %r unverified.",
             requested,
-            exc_info=True,
         )
         return requested
     requested_cf = requested.casefold()
@@ -610,8 +595,7 @@ class CursorExecutor(Executor):
             falls back to ``os_env.cwd`` then the process cwd.
         :param os_env: Optional OS environment / sandbox spec (its ``cwd`` is
             used when *cwd* is unset).
-        :param model: Cursor model id (e.g. ``"gpt-5"``); a gateway-routed id
-            or ``None`` falls back to cursor's ``auto-smart`` select. Legacy
+        :param model: Cursor model id, or ``None`` to use auto-select.
             ``"auto"`` is remapped to ``auto-smart``.
         :param api_key: Cursor API key. ``None`` falls back to ``CURSOR_API_KEY``
             in the environment.
@@ -661,6 +645,10 @@ class CursorExecutor(Executor):
         # The SDK exposes no confirmed mid-turn steer, so a message can't be
         # injected into a running turn.
         return False
+
+    def _sdk_error(self, error: object) -> str:
+        message = str(error)
+        return message.replace(self._api_key, "[redacted]") if self._api_key else message
 
     def _session_key(self, messages: list[Message]) -> str:
         if messages:
@@ -916,7 +904,9 @@ class CursorExecutor(Executor):
             return
         except Exception as exc:  # noqa: BLE001 — surfaced as ExecutorError (CancelledError propagates)
             await self.close_session(session_key)
-            yield ExecutorError(message=f"Failed to start cursor-sdk agent: {exc}")
+            yield ExecutorError(
+                message=f"Failed to start cursor-sdk agent: {self._sdk_error(exc)}"
+            )
             return
 
         model = state.model or model
@@ -1029,7 +1019,9 @@ class CursorExecutor(Executor):
             raise
         except Exception as exc:  # noqa: BLE001 — the SDK run failed mid-turn
             await self.close_session(session_key)
-            yield ExecutorError(message=f"cursor-sdk turn failed: {exc}", retryable=True)
+            yield ExecutorError(
+                message=f"cursor-sdk turn failed: {self._sdk_error(exc)}", retryable=True
+            )
             return
 
         # RunResult.status is Literal["finished", "error", "cancelled",
@@ -1040,12 +1032,16 @@ class CursorExecutor(Executor):
         if status == "error":
             await self.close_session(session_key)
             detail = getattr(result, "result", "") or "cursor-sdk run reported an error"
-            yield ExecutorError(message=f"cursor-sdk run error: {detail}", retryable=True)
+            yield ExecutorError(
+                message=f"cursor-sdk run error: {self._sdk_error(detail)}", retryable=True
+            )
             return
         if status == "expired":
             await self.close_session(session_key)
             detail = getattr(result, "result", "") or "cursor-sdk run expired"
-            yield ExecutorError(message=f"cursor-sdk run expired: {detail}", retryable=True)
+            yield ExecutorError(
+                message=f"cursor-sdk run expired: {self._sdk_error(detail)}", retryable=True
+            )
             return
         if status == "cancelled":
             await self.close_session(session_key)

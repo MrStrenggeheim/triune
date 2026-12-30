@@ -1,45 +1,9 @@
 # Modified for Triune.
-"""E2E: a gateway-namespace model pin must not abort a native terminal launch.
+"""A native terminal should honor an exact model pin from the host's catalog.
 
-Regression test for the cross-namespace launch-gate rejection: native
-claude/codex terminal launches fail hard when the model id
-the session is pinned to is spelled in a different namespace than the host's
-*launchable* catalog rows, even though the pin denotes a model that catalog
-serves. The pre-launch gate (``catalog_contains`` in
-``triune/model_catalog_store.py``) does a bare exact string compare with no
-folding of the mechanical ``databricks-`` / ``system.ai.`` prefixes or of
-codex's dotted-vs-dashed version spelling, so:
-
-* claude: a pin like ``system.ai.claude-opus-4-8[1m]`` is rejected while the
-  launch catalog lists ``('opus[1m]', 'claude-opus-4-8[1m]')``;
-* codex: a pin like ``databricks-gpt-5-5`` is rejected while the launch
-  catalog lists ``('gpt-5.5', 'gpt-5.5')``.
-
-The launch aborts with ``the requested model ... is not in this host's
-current model list`` *before* the CLI process starts, the session goes
-``failed``, and the user cannot recover from inside the product (the pin can
-live in a deployed agent spec, so a provider-side retirement bricks every
-session of that agent at once).
-
-The journey this drives is the reported one: create a native-terminal
-session, pin its model in the gateway/catalog spelling (what a deployed spec
-pin or an orchestrator pick carries), open the session so the runner launches
-the terminal, and watch the launch outcome. To stay truthful across CLI
-upgrades the pin is *derived* from the host's own launchable catalog (probed
-through the production ``codex_launch_catalog`` / ``claude_launch_catalog``
-paths under the rig's isolated HOME), then re-spelled into the gateway
-namespace — so by construction the pinned id denotes a model this host can
-launch, only spelled differently.
-
-While the bug is live the launch gate aborts and this test FAILS with the
-gate's own message; after a fix that folds equivalent spellings (or degrades
-within the family), the terminal comes up and the test passes.
-
-The rig mirrors ``test_codex_native_headless_login_timeout.py``: a dedicated
-server + runner pair with isolated ``HOME`` / ``TRIUNE_CONFIG_HOME`` so no
-ambient provider config or credential leaks in. No LLM traffic is needed —
-the failure under test happens before any CLI process starts, and on the
-fixed path the terminal resource registers even without a usable login.
+Probe each CLI under the isolated runner home, then pin one served ID before binding.
+A terminal on the provider default would hide a rejected pin, so check both
+the terminal and the runner's fallback warning.
 """
 
 from __future__ import annotations
@@ -97,8 +61,9 @@ _client = httpx.Client(trust_env=False)
 _AMBIENT_PROVIDER_ENV_PREFIXES = (
     "OPENAI_",
     "ANTHROPIC_",
-    "CLAUDE_CODE_",
-    "DATABRICKS_",
+    "TRIUNE_OPENAI_",
+    "TRIUNE_ANTHROPIC_",
+    "CLAUDE_",
     "CODEX_",
 )
 
@@ -314,33 +279,19 @@ def _probe_launch_catalog(harness: str, rig: _NativeRig) -> list[dict[str, objec
     return rows
 
 
-def _gateway_spelling_of_served_model(
-    harness: str, rows: list[dict[str, object]]
-) -> tuple[str, str]:
-    """Re-spell a served catalog model into the gateway/catalog namespace.
-
-    This is the spelling a deployed agent-spec pin or an orchestrator pick
-    carries for the SAME model the catalog row names (the report's
-    ``system.ai.claude-opus-4-8[1m]`` / ``databricks-gpt-5-6-sol`` shapes).
-
-    :param harness: ``"codex"`` or ``"claude"``.
-    :param rows: The probed launchable catalog rows.
-    :returns: ``(pin, served_spelling)``.
-    """
+def _served_model(harness: str, rows: list[dict[str, object]]) -> str:
+    """Choose a concrete wire ID, preferring the picker ID for Codex."""
     if harness == "codex":
         for row in rows:
             row_id = str(row.get("id") or row.get("model") or "")
             if row_id.startswith("gpt-"):
-                # codex spells versions dotted; the gateway catalog dashes
-                # them and prefixes the serving-endpoint namespace.
-                return "databricks-" + row_id.replace(".", "-"), row_id
-        pytest.skip("codex launch catalog lists no gpt-* model to re-spell")
+                return row_id
+        pytest.skip("codex launch catalog lists no gpt-* model")
     for row in rows:
         model = str(row.get("model") or "")
         if model.startswith("claude-"):
-            return "system.ai." + model, model
-    pytest.skip("claude launch catalog lists no claude-* model to re-spell")
-    raise AssertionError("unreachable")
+            return model
+    pytest.skip("claude launch catalog lists no claude-* model")
 
 
 def _create_unbound_native_session(base_url: str, harness: str) -> str:
@@ -400,27 +351,12 @@ def _session_launch_error(base_url: str, session_id: str) -> str | None:
 
 @pytest.mark.timeout(900)
 @pytest.mark.parametrize("harness", ["codex", "claude"])
-def test_gateway_namespace_pin_does_not_abort_native_launch(
+def test_catalog_pin_survives_native_launch(
     page: Page,
     native_launch_rig: _NativeRig,
     harness: str,
 ) -> None:
-    """A pin naming a served model in gateway spelling launches on that model.
-
-    Journey (the reported one): create a native codex/claude session, pin a
-    model this host's launchable catalog serves — spelled in the gateway /
-    catalog namespace, as a deployed agent spec or an orchestrator pick
-    spells it — open the session, and let the runner launch the terminal.
-
-    The original bug hard-failed this launch at the pre-launch model gate
-    (session ``failed``, no terminal). The recovery contract that landed on
-    main softened an unplaceable pin to a provider-default launch, so
-    terminal registration alone no longer distinguishes a folded pin from a
-    silently dropped one; the test therefore also asserts the gate did not
-    log its not-served fallback for the pin. Opportunistic smoke: it skips
-    without the real CLI on PATH — the autocreate unit tests assert the
-    exact ``--model`` and pick survival deterministically.
-    """
+    """A model chosen from the launch catalog survives terminal creation."""
     if shutil.which(harness) is None:
         pytest.skip(f"{harness} CLI is required for the native pinned-model launch e2e")
 
@@ -429,15 +365,9 @@ def test_gateway_namespace_pin_does_not_abort_native_launch(
     # The host's own launchable catalog, probed through the production
     # store path (also warms the store the launch gate will read).
     rows = _probe_launch_catalog(harness, rig)
-    pin, served = _gateway_spelling_of_served_model(harness, rows)
+    pin = _served_model(harness, rows)
     catalog_ids = [(row.get("id"), row.get("model")) for row in rows]
-    assert not any(pin in spelling_pair for spelling_pair in catalog_ids), (
-        f"probe catalog already lists {pin!r} verbatim; the cross-namespace "
-        "journey cannot be staged on this host"
-    )
 
-    # Step 1-2: the user's session exists with the gateway-spelled pin
-    # (spec pin / orchestrator pick / stale ``/model`` persist).
     session_id = _create_unbound_native_session(rig.base_url, harness)
     patch = _client.patch(
         f"{rig.base_url}/v1/sessions/{session_id}",
@@ -481,8 +411,7 @@ def test_gateway_namespace_pin_does_not_abort_native_launch(
                 expect(page.locator(_ERROR_PILL).first).to_be_visible(timeout=30_000)
             pytest.fail(
                 f"native {harness} terminal launch failed for a pin that denotes a "
-                f"served model: pin={pin!r} (served by the host's launchable catalog "
-                f"as {served!r}; rows={catalog_ids}). Launch error: {gate_error}"
+                f"served model: pin={pin!r}, rows={catalog_ids}. Launch error: {gate_error}"
             )
 
         assert launched, (
@@ -491,17 +420,16 @@ def test_gateway_namespace_pin_does_not_abort_native_launch(
             f"Runner log tail:\n{rig.runner_log.read_text()[-3000:]}"
         )
 
-        # The fallback warning precedes the terminal launch, so by the time
-        # the terminal has registered its absence proves the gate honored
-        # the pin (folded onto the catalog's spelling) rather than silently
-        # launching the provider default and resetting the pick.
+        # A fallback is logged before the terminal registers.
         runner_log = rig.runner_log.read_text()
         assert _FALLBACK_MARKERS[harness] not in runner_log, (
             f"native {harness} terminal launched, but on the provider default: "
-            f"the gate could not place the pin {pin!r} on the catalog (served as "
-            f"{served!r}) and fell back instead of folding it.\n"
+            f"the gate could not place the pin {pin!r} on the catalog.\n"
             f"Runner log tail:\n{runner_log[-3000:]}"
         )
+        snapshot = _client.get(f"{rig.base_url}/v1/sessions/{session_id}", timeout=10.0)
+        snapshot.raise_for_status()
+        assert snapshot.json()["model_override"] == pin
     finally:
         with contextlib.suppress(httpx.HTTPError):
             _client.delete(f"{rig.base_url}/v1/sessions/{session_id}", timeout=10.0)

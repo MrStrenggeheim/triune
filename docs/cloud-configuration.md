@@ -5,8 +5,8 @@ Save a portable snapshot from an existing machine, then review and import it
 on another. Later edits stay local until you explicitly save and import again.
 The server must enable preference storage with a stable
 `shared_preferences_authority_id`; use your normal server login.
-Use a trusted HTTPS server outside local loopback tests: the CLI uses the normal
-credential resolver, which can fall back to ambient Databricks credentials.
+Use a trusted HTTPS server outside local loopback tests.
+Run `triune login "$SERVER_URL"` on each machine that needs a stored server token.
 
 ```sh
 triune config cloud --server "$SERVER_URL" save
@@ -27,7 +27,7 @@ fresh preview. Failed requests leave the local configuration unchanged.
 
 Arguments copy verbatim: review any secrets or local paths in them before saving.
 A missing model/default in the snapshot clears that portable setting on import.
-Selecting Pi does not install it or make it available on Arclets.
+Install Pi on each execution host before selecting it.
 
 A launcher can include its existing plugin preferences:
 

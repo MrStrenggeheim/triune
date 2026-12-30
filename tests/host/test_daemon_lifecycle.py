@@ -4,33 +4,25 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import dataclasses
 import json
 import os
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
-import httpx
 import pytest
 
 from triune.host import connect
 from triune.host.connect import HostProcess
 from triune.host.daemon_lifecycle import (
-    WORKSPACE_DISCOVERY_BUDGET_S,
     DaemonLifecycleLock,
     HostDaemonRecord,
     daemon_record_path,
     daemon_target_server_url,
-    find_same_workspace_daemon,
     normalize_daemon_target,
-    probe_workspace_id,
     record_flock_is_held,
-    write_daemon_record,
 )
 from triune.host.identity import HostIdentity
-from triune.util.tls import client_ssl_context
 
 
 def _write_record(path: Path, pid: int) -> None:
@@ -50,11 +42,10 @@ def _write_record(path: Path, pid: int) -> None:
         ("http://X.Example.COM:8080/Path/", "http://x.example.com:8080/Path"),
         (
             "https://X.Example.COM/api/?next=/",
-            "https://x.example.com/api?next=/",
+            "https://x.example.com/api",
         ),
-        ("https://X.Example.COM/api/#/", "https://x.example.com/api#/"),
+        ("https://X.Example.COM/api/#/", "https://x.example.com/api"),
         ("https://[2001:DB8::1]:443/", "https://[2001:db8::1]"),
-        ("unix:///tmp/triune.sock/", "unix:///tmp/triune.sock"),
     ],
 )
 def test_normalize_daemon_target(server_url: str | None, expected: str) -> None:
@@ -71,40 +62,21 @@ def test_equivalent_server_urls_share_record_path(tmp_path: Path) -> None:
     )
 
 
-def test_daemon_targets_differ_per_workspace_on_one_account_host(tmp_path: Path) -> None:
-    """Daemons for two workspaces behind one account host must not share a record."""
-    server = "https://acct.example.com/api/2.0/triune"
-    prod = normalize_daemon_target(server, org_id="111")
-    canary = normalize_daemon_target(server, org_id="222")
-
-    assert prod == "https://acct.example.com/api/2.0/triune?o=111"
-    assert daemon_record_path(prod, base_dir=tmp_path) != daemon_record_path(
-        canary, base_dir=tmp_path
-    )
-    # An explicit selector on the URL is kept rather than overridden...
-    assert normalize_daemon_target(f"{server}?o=333", org_id="111") == f"{server}?o=333"
-    # ...but another query parameter doesn't suppress the workspace key.
-    assert normalize_daemon_target(f"{server}?trace=1", org_id="111") == f"{server}?trace=1&o=111"
-    assert normalize_daemon_target(f"{server}?trace=1", org_id="222") != normalize_daemon_target(
-        f"{server}?trace=1", org_id="111"
+def test_daemon_targets_differ_per_server_mount(tmp_path: Path) -> None:
+    first = normalize_daemon_target("https://server.example/team-a/")
+    second = normalize_daemon_target("https://server.example/team-b")
+    assert daemon_target_server_url(first) == "https://server.example/team-a"
+    assert daemon_record_path(first, base_dir=tmp_path) != daemon_record_path(
+        second, base_dir=tmp_path
     )
 
 
-@pytest.mark.parametrize(
-    ("target", "expected"),
-    [
-        (
-            "https://acct.example.com/api/2.0/triune?o=111",
-            "https://acct.example.com/api/2.0/triune",
-        ),
-        ("https://x.example.com/api?next=/&o=1", "https://x.example.com/api?next=%2F"),
-        ("https://x.example.com/api", "https://x.example.com/api"),
-        ("local", "local"),
-    ],
-)
-def test_daemon_target_server_url_drops_only_the_workspace_key(target: str, expected: str) -> None:
-    """Request paths are appended to the server URL, so it must not carry ``?o=``."""
-    assert daemon_target_server_url(target) == expected
+@pytest.mark.parametrize("target", ["https://user:token@server.example", "unix:///tmp/test.sock"])
+def test_daemon_target_rejects_invalid_server_urls(target: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_daemon_target(target)
+    with pytest.raises(ValueError):
+        daemon_target_server_url(target)
 
 
 def test_find_daemon_record_reuses_legacy_url_spelling(
@@ -267,7 +239,7 @@ def test_background_daemon_claims_record_before_connecting(
     from triune.host import identity as identity_module
     from triune.process_logging import DATA_DIR_ENV_VAR
 
-    target = "https://server.example.com/api/2.0/triune"
+    target = "https://server.example.com/team"
     log_path = tmp_path / "host.log"
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
     monkeypatch.setenv("TRIUNE_HOST_DAEMON_CONFIG_SIG", "config-signature")
@@ -280,19 +252,13 @@ def test_background_daemon_claims_record_before_connecting(
         "load_or_create_host_identity",
         lambda: HostIdentity(host_id=_HOST_ID, name="elected"),
     )
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    monkeypatch.setattr(
-        "triune.host.daemon_lifecycle.probe_workspace_id",
-        lambda url, *, org_id=None, **_kwargs: "7",
-    )
 
     connected: list[str] = []
 
     def _run(*, server_url: str, daemon_target: str, lifecycle_lock: object) -> None:
         assert record_flock_is_held(daemon_record_path(target, base_dir=tmp_path)) is True
         assert lifecycle_lock is not None
-        # The workspace stays claimed while the daemon serves.
-        other = DaemonLifecycleLock.for_workspace(_HOST_ID, "7", base_dir=tmp_path)
+        other = DaemonLifecycleLock.for_target(target, base_dir=tmp_path)
         assert other.try_acquire() is False
         connected.append(f"{server_url}|{daemon_target}")
 
@@ -304,28 +270,23 @@ def test_background_daemon_claims_record_before_connecting(
     assert payload["pid"] == os.getpid()
     assert payload["host_id"] == _HOST_ID
     assert payload["config_sig"] == "config-signature"
-    assert payload["workspace_id"] == "7"
+    assert payload["server_url"] == target
     assert connected == [f"{target}|{target}"]
     assert record_flock_is_held(daemon_record_path(target, base_dir=tmp_path)) is False
-    released = DaemonLifecycleLock.for_workspace(_HOST_ID, "7", base_dir=tmp_path)
+    released = DaemonLifecycleLock.for_target(target, base_dir=tmp_path)
     assert released.try_acquire() is True
     released.release()
 
 
-@pytest.mark.parametrize("held", ["target", "workspace"])
 def test_background_daemon_loser_exits_before_connecting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A second child for one target, or for one host id and workspace, never connects.
-
-    It leaves the live owner's record alone, and a child that yields to the
-    workspace's daemon removes its own record and releases its target lock.
-    """
+    """A second child for one target never connects or replaces its live owner."""
     from triune.host import _daemon_entry
     from triune.host import identity as identity_module
     from triune.process_logging import DATA_DIR_ENV_VAR
 
-    target = "https://server.example.com/api/2.0/triune"
+    target = "https://server.example.com/team"
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["triune.host._daemon_entry", "--server", target])
     monkeypatch.setattr(
@@ -341,28 +302,15 @@ def test_background_daemon_loser_exits_before_connecting(
         "load_or_create_host_identity",
         lambda: HostIdentity(host_id=_HOST_ID, name="loser"),
     )
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    monkeypatch.setattr(
-        "triune.host.daemon_lifecycle.probe_workspace_id",
-        lambda url, *, org_id=None, **_kwargs: "7",
-    )
     record_path = daemon_record_path(target, base_dir=tmp_path)
-    if held == "target":
-        owner = DaemonLifecycleLock.for_target(target, base_dir=tmp_path, pid=4242)
-        assert owner.acquire() is True
-        _write_record(record_path, 4242)
-    else:
-        owner = DaemonLifecycleLock.for_workspace(_HOST_ID, "7", base_dir=tmp_path)
-        assert owner.try_acquire() is True
-    before = record_path.read_text() if record_path.exists() else None
+    owner = DaemonLifecycleLock.for_target(target, base_dir=tmp_path, pid=4242)
+    assert owner.acquire() is True
+    _write_record(record_path, 4242)
+    before = record_path.read_text()
     try:
         _daemon_entry.main()
-        assert (record_path.read_text() if record_path.exists() else None) == before
-        if held == "workspace":
-            assert not (tmp_path / "host.pid").exists()
-            target_lock = DaemonLifecycleLock.for_target(target, base_dir=tmp_path)
-            assert target_lock.try_acquire() is True
-            target_lock.release()
+        assert record_path.read_text() == before
+        assert not (tmp_path / "host.pid").exists()
     finally:
         owner.release()
 
@@ -507,11 +455,8 @@ async def test_monitor_startup_grace_before_first_ownership(
             await monitor
 
 
-_VANITY = "https://vanity.databricks.com/api/2.0/triune"
-_WORKSPACE_HOST = "https://dbc-1.cloud.databricks.com/api/2.0/triune"
+_SERVER = "https://server.example/team"
 _HOST_ID = "a" * 32
-_APP_A = "https://app-a.aws.databricksapps.com"
-_APP_B = "https://app-b.aws.databricksapps.com"
 
 
 def _server_record(
@@ -530,400 +475,11 @@ def _server_record(
     )
 
 
-@pytest.mark.parametrize(
-    ("requested", "record", "logins", "live", "matches"),
-    [
-        # Two URLs for one workspace collide on (workspace, host id).
-        (
-            _VANITY,
-            _server_record(_WORKSPACE_HOST),
-            {_VANITY: "1", _WORKSPACE_HOST: "1"},
-            True,
-            True,
-        ),
-        # The URL's own ?o= selector identifies the workspace without a login record.
-        (f"{_VANITY}?o=1", _server_record(_WORKSPACE_HOST), {_WORKSPACE_HOST: "1"}, True, True),
-        # The same URL's per-target record (keyed by workspace) is the caller's job...
-        (
-            _VANITY,
-            HostDaemonRecord(
-                pid=4242,
-                target=f"{_VANITY}?o=1",
-                mode="server",
-                server_url=_VANITY,
-                log_path=None,
-                started_at=1,
-                host_id=_HOST_ID,
-            ),
-            {_VANITY: "1"},
-            True,
-            False,
-        ),
-        # ...as is its bare per-URL record.
-        (_VANITY, _server_record(_VANITY), {_VANITY: "1"}, True, False),
-        (
-            _VANITY,
-            _server_record(_WORKSPACE_HOST),
-            {_VANITY: "1", _WORKSPACE_HOST: "2"},
-            True,
-            False,
-        ),
-        # An unknown workspace id never matches: non-Databricks servers keep per-URL daemons.
-        (_VANITY, _server_record(_WORKSPACE_HOST), {_WORKSPACE_HOST: "1"}, True, False),
-        (_VANITY, _server_record(_WORKSPACE_HOST), {_VANITY: "1"}, True, False),
-        # A different host id is a different host, which the server keeps separately.
-        (
-            _VANITY,
-            _server_record(_WORKSPACE_HOST, host_id="b" * 32),
-            {_VANITY: "1", _WORKSPACE_HOST: "1"},
-            True,
-            False,
-        ),
-        (
-            _VANITY,
-            _server_record(_WORKSPACE_HOST),
-            {_VANITY: "1", _WORKSPACE_HOST: "1"},
-            False,
-            False,
-        ),
-        # Two apps on one workspace are separate servers, even with one org id.
-        (
-            _APP_B,
-            _server_record(_APP_A),
-            {_APP_A: "1", _APP_B: "1"},
-            True,
-            False,
-        ),
-    ],
-)
-def test_find_same_workspace_daemon(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    requested: str,
-    record: HostDaemonRecord,
-    logins: dict[str, str],
-    live: bool,
-    matches: bool,
-) -> None:
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    for server_url, org_id in logins.items():
-        store_databricks_auth(server_url, "https://dbc-1.cloud.databricks.com", org_id=org_id)
-
-    found = find_same_workspace_daemon(
-        [record], server_url=requested, host_id=_HOST_ID, is_live=lambda _record: live
-    )
-
-    assert (found == record) is matches
-
-
-def test_find_same_workspace_daemon_skips_local_records(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="1")
-    local = HostDaemonRecord(
-        pid=4242,
-        target="local",
-        mode="local",
-        server_url=None,
-        log_path=None,
-        started_at=1,
-        host_id=_HOST_ID,
-    )
-
-    assert (
-        find_same_workspace_daemon(
-            [local], server_url=_VANITY, host_id=_HOST_ID, is_live=lambda _record: True
-        )
-        is None
-    )
-
-
-def test_find_same_workspace_daemon_uses_recorded_and_probed_workspace_ids(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A record's own workspace id, or the server's answer, decides the match.
-
-    The server wins over a stale login record, as in
-    :func:`resolve_daemon_workspace_id`.
-    """
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="2")
-    recorded = dataclasses.replace(_server_record(_WORKSPACE_HOST), workspace_id="1")
-    dead = dataclasses.replace(_server_record("https://dead.databricks.com/api/2.0/triune"), pid=7)
-    probed: list[tuple[str, str | None]] = []
-
-    def _probe(url: str, *, org_id: str | None = None) -> str | None:
-        probed.append((url, org_id))
-        return "1"
-
-    found = find_same_workspace_daemon(
-        [dead, recorded],
-        server_url=_VANITY,
-        host_id=_HOST_ID,
-        is_live=lambda record: record.pid != 7,
-        probe=_probe,
-    )
-
-    assert found == recorded
-    # Only the requested URL needed the server, which got the login record's
-    # selector; the dead record cost nothing.
-    assert probed == [(_VANITY, "2")]
-
-
-def test_find_same_workspace_daemon_matches_host_id_spellings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The server canonicalizes host ids, so a dashed spelling is the same host."""
-    import uuid
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    dashed = str(uuid.UUID(_HOST_ID)).upper()
-    record = dataclasses.replace(_server_record(_WORKSPACE_HOST, host_id=dashed), workspace_id="1")
-
-    found = find_same_workspace_daemon(
-        [record],
-        server_url=_VANITY,
-        host_id=_HOST_ID,
-        is_live=lambda _record: True,
-        workspace_id="1",
-    )
-
-    assert found == record
-
-
-def test_find_same_workspace_daemon_legacy_only_skips_lock_holders(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    store_databricks_auth(_WORKSPACE_HOST, "https://dbc-1.cloud.databricks.com", org_id="1")
-    holder = dataclasses.replace(_server_record(_WORKSPACE_HOST), workspace_id="1")
-    legacy = _server_record(_WORKSPACE_HOST)
-
-    def _find(record: HostDaemonRecord) -> HostDaemonRecord | None:
-        return find_same_workspace_daemon(
-            [record],
-            server_url=_VANITY,
-            host_id=_HOST_ID,
-            is_live=lambda _record: True,
-            workspace_id="1",
-            legacy_only=True,
-        )
-
-    assert _find(holder) is None
-    assert _find(legacy) == legacy
-
-
-def test_resolve_daemon_workspace_id_prefers_the_server(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The server's answer beats a stale login record; the record covers a silent server."""
-    from triune.cli_auth import store_databricks_auth
-    from triune.host.daemon_lifecycle import resolve_daemon_workspace_id
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    store_databricks_auth(_VANITY, "https://dbc-1.cloud.databricks.com", org_id="2")
-    sent: list[str | None] = []
-
-    def _answers(answer: str | None):
-        def _probe(url: str, *, org_id: str | None = None, **_kwargs: object) -> str | None:
-            sent.append(org_id)
-            return answer
-
-        return _probe
-
-    assert resolve_daemon_workspace_id(_VANITY, probe=_answers("1")) == "1"
-    assert resolve_daemon_workspace_id(_VANITY, probe=_answers(None)) == "2"
-    # An app's URL names no workspace for this check, so it is never probed.
-    store_databricks_auth(_APP_A, "https://dbc-1.cloud.databricks.com", org_id="2")
-    assert resolve_daemon_workspace_id(_APP_A, probe=_answers("1")) is None
-    # The known selector is sent, so a shared host can name the workspace.
-    assert sent == ["2", "2"]
-
-
-def test_workspace_lock_admits_one_daemon_per_host_and_workspace(tmp_path: Path) -> None:
-    import uuid
-
-    first = DaemonLifecycleLock.for_workspace(_HOST_ID, "1", base_dir=tmp_path)
-    second = DaemonLifecycleLock.for_workspace(str(uuid.UUID(_HOST_ID)), "1", base_dir=tmp_path)
-    other_workspace = DaemonLifecycleLock.for_workspace(_HOST_ID, "2", base_dir=tmp_path)
-    other_host = DaemonLifecycleLock.for_workspace("b" * 32, "1", base_dir=tmp_path)
-    try:
-        assert first.try_acquire() is True
-        assert second.try_acquire() is False
-        assert other_workspace.try_acquire() is True
-        assert other_host.try_acquire() is True
-        first.release()
-        assert second.try_acquire() is True
-    finally:
-        for lock in (first, second, other_workspace, other_host):
-            lock.release()
-
-
 @pytest.fixture
 def _daemon_registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the daemon registry and login records at *tmp_path*."""
+    """Point the daemon registry at the temporary directory."""
     monkeypatch.setattr("triune.host.daemon_lifecycle.data_dir", lambda: tmp_path)
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    monkeypatch.setattr(
-        "triune.host.daemon_lifecycle.probe_workspace_id",
-        lambda url, *, org_id=None, **_kwargs: "1",
-    )
     return tmp_path
-
-
-def test_daemon_yields_when_another_daemon_holds_the_workspace(_daemon_registry: Path) -> None:
-    from triune.host._daemon_entry import _claim_workspace
-
-    holder = DaemonLifecycleLock.for_workspace(_HOST_ID, "1")
-    assert holder.try_acquire() is True
-    try:
-        workspace_id, lock = _claim_workspace(
-            server_url=_VANITY, daemon_target=_VANITY, host_id=_HOST_ID
-        )
-    finally:
-        holder.release()
-
-    assert (workspace_id, lock) == ("1", None)
-
-
-def test_daemon_yields_to_an_older_version_daemon_on_the_workspace(
-    _daemon_registry: Path,
-) -> None:
-    """A live daemon without the workspace lock still owns the workspace."""
-    from triune.host._daemon_entry import _claim_workspace
-
-    legacy = _server_record(_WORKSPACE_HOST, pid=os.getpid())
-    legacy_lock = DaemonLifecycleLock.for_target(legacy.target)
-    assert legacy_lock.try_acquire() is True
-    write_daemon_record(legacy)
-    try:
-        workspace_id, lock = _claim_workspace(
-            server_url=_VANITY, daemon_target=_VANITY, host_id=_HOST_ID
-        )
-    finally:
-        legacy_lock.release()
-
-    assert (workspace_id, lock) == ("1", None)
-    # The yielding daemon released the workspace lock it briefly took.
-    released = DaemonLifecycleLock.for_workspace(_HOST_ID, "1")
-    assert released.try_acquire() is True
-    released.release()
-
-
-def test_daemon_without_flock_yields_to_current_workspace_record(
-    _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Without a working workspace lock, a live current-version record still wins."""
-    from triune.host._daemon_entry import _claim_workspace
-
-    current = dataclasses.replace(
-        _server_record(_WORKSPACE_HOST, pid=os.getpid()), workspace_id="1"
-    )
-    current_lock = DaemonLifecycleLock.for_target(current.target)
-    assert current_lock.try_acquire() is True
-    write_daemon_record(current)
-    try:
-        with monkeypatch.context() as no_flock:
-            no_flock.setattr(DaemonLifecycleLock, "try_acquire", lambda self: None)
-            workspace_id, lock = _claim_workspace(
-                server_url=_VANITY, daemon_target=_VANITY, host_id=_HOST_ID
-            )
-    finally:
-        current_lock.release()
-
-    assert (workspace_id, lock) == ("1", None)
-
-
-def test_daemon_bounds_its_total_workspace_probe_time(
-    _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Probes of several older daemons share one budget, below the launcher's claim wait."""
-    from triune import cli
-    from triune.host import _daemon_entry
-    from triune.host._daemon_entry import _claim_workspace
-
-    clock = [0.0]
-    monkeypatch.setattr(_daemon_entry.time, "monotonic", lambda: clock[0])
-    timeouts: list[float] = []
-
-    def _probe(url: str, *, org_id: str | None = None, timeout_s: float = 3.0) -> str | None:
-        timeouts.append(timeout_s)
-        clock[0] += timeout_s  # Every probe runs to its deadline.
-        return "1" if url == _VANITY else None
-
-    monkeypatch.setattr("triune.host.daemon_lifecycle.probe_workspace_id", _probe)
-    legacy_locks = []
-    for index in range(3):
-        legacy = _server_record(
-            f"https://legacy-{index}.example.com/api/2.0/triune", pid=os.getpid()
-        )
-        legacy_lock = DaemonLifecycleLock.for_target(legacy.target)
-        assert legacy_lock.try_acquire() is True
-        legacy_locks.append(legacy_lock)
-        write_daemon_record(legacy)
-    try:
-        workspace_id, lock = _claim_workspace(
-            server_url=_VANITY, daemon_target=_VANITY, host_id=_HOST_ID
-        )
-    finally:
-        for legacy_lock in legacy_locks:
-            legacy_lock.release()
-    try:
-        assert workspace_id == "1"
-        assert lock is not None
-        assert sum(timeouts) <= WORKSPACE_DISCOVERY_BUDGET_S
-        assert WORKSPACE_DISCOVERY_BUDGET_S < cli._DAEMON_CLAIM_TIMEOUT_S
-        # The budget ran out before every older daemon was probed.
-        assert len(timeouts) < 4
-    finally:
-        if lock is not None:
-            lock.release()
-
-
-def test_yielding_daemon_removes_its_record_left_from_before_a_restart_exec(
-    _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """After a same-pid exec, the record written before it is this process's own."""
-    from triune.host._daemon_entry import _drop_own_record
-
-    monkeypatch.setattr("triune.process_logging.data_dir", lambda: _daemon_registry)
-    own = dataclasses.replace(_server_record(_VANITY), pid=os.getpid())
-    write_daemon_record(own, update_legacy_pidfile=True)
-    other = dataclasses.replace(_server_record(_WORKSPACE_HOST), pid=os.getpid() + 1)
-    write_daemon_record(other)
-
-    _drop_own_record(DaemonLifecycleLock.for_target(own.target))
-    _drop_own_record(DaemonLifecycleLock.for_target(other.target))
-
-    assert not daemon_record_path(own.target).exists()
-    assert not (_daemon_registry / "host.pid").exists()
-    # A record another process wrote is left for its owner or the CLI to prune.
-    assert daemon_record_path(other.target).exists()
-
-
-def test_daemon_skips_the_workspace_check_when_the_workspace_is_unknown(
-    _daemon_registry: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from triune.host._daemon_entry import _claim_workspace
-
-    monkeypatch.setattr(
-        "triune.host.daemon_lifecycle.probe_workspace_id",
-        lambda url, *, org_id=None, **_kwargs: None,
-    )
-
-    assert _claim_workspace(server_url=_VANITY, daemon_target=_VANITY, host_id=_HOST_ID) == (
-        None,
-        None,
-    )
 
 
 def test_read_daemon_records_loads_old_records_and_skips_lock_files(
@@ -931,15 +487,13 @@ def test_read_daemon_records_loads_old_records_and_skips_lock_files(
 ) -> None:
     from triune.host.daemon_lifecycle import read_daemon_records
 
-    old = _server_record(_WORKSPACE_HOST)
+    old = _server_record(_SERVER)
     path = daemon_record_path(old.target)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {k: v for k, v in dataclasses.asdict(old).items() if k != "workspace_id"}
+    payload = {**dataclasses.asdict(old), "obsolete_field": "ignored"}
     path.write_text(json.dumps(payload))
-    # A yielding daemon's empty record file and a workspace lock file.
-    daemon_record_path(_VANITY).write_text("")
-    workspace_lock = DaemonLifecycleLock.for_workspace(_HOST_ID, "1")
-    assert workspace_lock.try_acquire() is True
+    daemon_record_path("https://empty.example").write_text("")
+    (path.parent / "other.lock").write_text(json.dumps({**payload, "pid": 42}))
     # Syntactically valid JSON with wrong-typed fields.
     daemon_record_path("https://typo.example").write_text(
         json.dumps({**payload, "target": "https://typo.example", "pid": [1]})
@@ -949,26 +503,7 @@ def test_read_daemon_records_loads_old_records_and_skips_lock_files(
 
     records = read_daemon_records()
 
-    assert old in records
-    assert "https://typo.example" not in {record.target for record in records}
-    numeric = next(record for record in records if record.target == "123")
-    assert numeric.server_url is None
-    # Malformed records never abort the lookup, which still finds the valid
-    # old record (its workspace comes from the probe).
-    try:
-        assert (
-            find_same_workspace_daemon(
-                records,
-                server_url=_VANITY,
-                host_id=_HOST_ID,
-                is_live=lambda _record: True,
-                workspace_id="1",
-                probe=lambda url, *, org_id=None, **_kwargs: "1",
-            )
-            == old
-        )
-    finally:
-        workspace_lock.release()
+    assert records == [old]
 
 
 def test_record_owner_is_live_without_flock_never_signals(
@@ -996,177 +531,12 @@ def test_record_owner_is_live_without_flock_never_signals(
     now = int(time.time())
 
     assert record_owner_is_live(
-        dataclasses.replace(_server_record(_VANITY), pid=os.getpid(), started_at=now)
+        dataclasses.replace(_server_record(_SERVER), pid=os.getpid(), started_at=now)
     )
     assert not record_owner_is_live(
-        dataclasses.replace(_server_record(_VANITY), pid=exited.pid, started_at=now)
+        dataclasses.replace(_server_record(_SERVER), pid=exited.pid, started_at=now)
     )
     # A pid created long after the record was written is a recycled pid.
     assert not record_owner_is_live(
-        dataclasses.replace(_server_record(_VANITY), pid=os.getpid(), started_at=1)
+        dataclasses.replace(_server_record(_SERVER), pid=os.getpid(), started_at=1)
     )
-
-
-@pytest.mark.parametrize(
-    ("response", "org_id", "expected"),
-    [
-        # Databricks names the workspace even when it rejects the request.
-        ({"status": 401, "headers": {"x-databricks-org-id": "123"}}, "789", "123"),
-        ({"status": 200, "headers": {"x-databricks-org-id": " 456 "}}, "789", "456"),
-        ({"status": 401, "headers": {}}, "789", None),
-        ({"status": 200, "headers": {"x-databricks-org-id": "not-a-number"}}, "789", None),
-        # Non-ASCII digits and over-long values are not workspace ids.
-        (
-            {"status": 200, "headers": [(b"x-databricks-org-id", "\u0661\u0662".encode())]},
-            "789",
-            None,
-        ),
-        ({"status": 200, "headers": {"x-databricks-org-id": "1" * 33}}, "789", None),
-        (httpx.ConnectError("unreachable"), "789", None),
-        # A URL httpx rejects, or a selector it can't encode, is "unknown" too.
-        (httpx.InvalidURL("bad URL"), "789", None),
-        (UnicodeEncodeError("ascii", "\u00e9", 0, 1, "not ASCII"), "789", None),
-        # With no known selector, none is sent.
-        ({"status": 401, "headers": {"x-databricks-org-id": "123"}}, None, "123"),
-    ],
-)
-def test_probe_workspace_id_reads_the_org_header(
-    monkeypatch: pytest.MonkeyPatch,
-    response: dict[str, object] | Exception,
-    org_id: str | None,
-    expected: str | None,
-) -> None:
-    calls: list[dict[str, object]] = []
-
-    @contextlib.contextmanager
-    def _stream(method: str, url: str, **kwargs: object) -> Iterator[httpx.Response]:
-        calls.append({"method": method, "url": url, **kwargs})
-        if isinstance(response, Exception):
-            raise response
-        # Only the headers are read: the body is never consumed.
-        yield httpx.Response(
-            response["status"],  # type: ignore[arg-type]
-            headers=response["headers"],  # type: ignore[arg-type]
-            request=httpx.Request(method, url),
-        )
-
-    monkeypatch.setattr(httpx, "stream", _stream)
-
-    assert probe_workspace_id(f"{_VANITY}/", org_id=org_id) == expected
-    (call,) = calls
-    assert (call["method"], call["url"]) == ("GET", f"{_VANITY}/v1/me")
-    assert call["verify"] is client_ssl_context()
-    # The selector is forwarded only when known, no credentials are sent, and
-    # a login redirect is never followed.
-    assert call["headers"] == ({"X-Databricks-Org-Id": org_id} if org_id else {})
-    assert call["follow_redirects"] is False
-
-
-@pytest.mark.parametrize(
-    ("server_url", "probed_url"),
-    [
-        # Userinfo is dropped, so the probe sends no credentials.
-        (
-            "https://user:secret@example.databricks.com:8443/api/2.0/triune",
-            "https://example.databricks.com:8443/api/2.0/triune/v1/me",
-        ),
-        ("http://[::1]:8000/api/2.0/triune", "http://[::1]:8000/api/2.0/triune/v1/me"),
-        # Malformed and non-HTTP URLs are never requested.
-        ("file:///etc/passwd", None),
-        ("https://[::1/api", None),
-        ("https://example.databricks.com:99999/api", None),
-    ],
-)
-def test_probe_workspace_id_requests_only_plain_http_urls(
-    monkeypatch: pytest.MonkeyPatch, server_url: str, probed_url: str | None
-) -> None:
-    requested: list[str] = []
-
-    @contextlib.contextmanager
-    def _stream(method: str, url: str, **_kwargs: object) -> Iterator[httpx.Response]:
-        requested.append(url)
-        yield httpx.Response(
-            401, headers={"x-databricks-org-id": "1"}, request=httpx.Request(method, url)
-        )
-
-    monkeypatch.setattr(httpx, "stream", _stream)
-
-    assert probe_workspace_id(server_url) == ("1" if probed_url else None)
-    assert requested == ([probed_url] if probed_url else [])
-
-
-def test_probe_workspace_id_gives_up_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A request stuck before any httpx timeout fires (name resolution, say) still ends."""
-    import threading
-    import time
-
-    released = threading.Event()
-
-    @contextlib.contextmanager
-    def _stream(method: str, url: str, **_kwargs: object) -> Iterator[httpx.Response]:
-        released.wait(5)
-        yield httpx.Response(
-            401, headers={"x-databricks-org-id": "1"}, request=httpx.Request(method, url)
-        )
-
-    monkeypatch.setattr(httpx, "stream", _stream)
-    started = time.monotonic()
-    try:
-        assert probe_workspace_id(_VANITY, timeout_s=0.2) is None
-        assert time.monotonic() - started < 2.0
-    finally:
-        released.set()
-
-
-def test_daemon_entry_keys_by_workspace_but_connects_to_the_bare_url(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The background daemon's record key carries ``?o=``; its server URL does not."""
-    import triune.host.connect as connect
-    import triune.host.crash_reporting as crash_reporting
-    import triune.host.daemon_lifecycle as daemon_lifecycle
-    import triune.process_logging as process_logging
-    from triune.host import _daemon_entry
-
-    server = "https://acct.example.com/api/2.0/triune"
-    monkeypatch.setattr("sys.argv", ["_daemon_entry", "--server", server])
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
-
-    monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, f"{server}?o=111")
-    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
-    # Process plumbing the record logic doesn't depend on.
-    monkeypatch.setattr(process_logging, "ensure_stdio_survives_unencodable_output", lambda: None)
-    monkeypatch.setattr(
-        process_logging, "configure_process_logging", lambda *_a, **_kw: tmp_path / "host.log"
-    )
-    monkeypatch.setattr(crash_reporting, "install_host_crash_hooks", lambda **_kw: None)
-    monkeypatch.setattr(crash_reporting, "set_host_exit_context", lambda **_kw: None)
-
-    class _Lock:
-        def try_acquire(self) -> bool:
-            return True
-
-        def release(self) -> None:
-            pass
-
-    monkeypatch.setattr(daemon_lifecycle.DaemonLifecycleLock, "for_target", lambda target: _Lock())
-    seen: dict[str, object] = {}
-    monkeypatch.setattr(
-        daemon_lifecycle, "write_daemon_record", lambda record, **_kw: seen.update(record=record)
-    )
-    monkeypatch.setattr(
-        connect,
-        "run_host_process",
-        lambda *, server_url, daemon_target, lifecycle_lock: seen.update(
-            server_url=server_url, daemon_target=daemon_target
-        ),
-    )
-
-    _daemon_entry.main()
-
-    record = seen["record"]
-    assert isinstance(record, daemon_lifecycle.HostDaemonRecord)
-    assert record.target == f"{server}?o=111"
-    assert record.server_url == server
-    assert seen["daemon_target"] == record.target
-    assert seen["server_url"] == server

@@ -60,8 +60,8 @@ Preconditions: use an isolated test server with the default-enabled feature and 
 Use `TRIUNE_FEATURES=-session_orchestration` to exercise the administrator override.
 Own both sessions. Same-host creation requires a connected
 owned host/workspace. Managed creation requires a launch-capable provider in the
-server's sandbox configuration (for example, Modal or Daytona). Internal deployments
-can supply their own provider through the existing launcher interface.
+server's sandbox configuration (for example, Modal or Daytona).
+Operators can also [register a provider](../docs/extending/sandbox_providers.md).
 
 - Own environment: `uv run --no-sync pytest
   tests/e2e/test_private_session_orchestration.py --reruns 0` uses real local

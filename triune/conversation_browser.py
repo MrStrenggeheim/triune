@@ -11,10 +11,7 @@ import urllib.parse
 import webbrowser
 from collections.abc import Callable
 
-# The server-URL shape (API mount, UI mount, display mapping) lives in
-# ``triune.util.server_url`` — the one representation of a server URL. The
-# helpers below only borrow it to build browser links.
-from triune.util.server_url import WORKSPACE_UI_PATH, ServerUrl
+from triune.util.server_url import ServerUrl
 
 # Client-side SPA route for one conversation (see web/src/App.tsx's
 # ``c/:conversationId``). ``conversation_url`` appends it; ``strip_conversation_path``
@@ -35,9 +32,9 @@ def strip_conversation_path(url: str) -> str:
     the route recovers the base the API actually lives on.
 
     :param url: A server URL, possibly a copied conversation link, e.g.
-        ``"https://app.databricksapps.com/c/9bed9ec6"``.
+        ``"https://chat.example.test/c/9bed9ec6"``.
     :returns: The URL without the conversation route, e.g.
-        ``"https://app.databricksapps.com"``.
+        ``"https://chat.example.test"``.
     """
     stripped = url.rstrip("/")
     parsed = urllib.parse.urlsplit(stripped)
@@ -53,30 +50,12 @@ def conversation_url(base_url: str, conversation_id: str) -> str:
     """
     Build the browser URL for a Triune conversation.
 
-    For Databricks workspace-hosted servers
-    (``https://<ws>/api/2.0/triune``) the web UI lives on the
-    workspace SPA mount, so the link becomes
-    ``https://<ws>/triune/c/<id>`` — with the ``?o=<org>``
-    workspace selector appended when ``triune login`` recorded the
-    org id.
-
     :param base_url: Triune server base URL, e.g. ``"http://127.0.0.1:6767"``.
     :param conversation_id: Conversation id, e.g. ``"conv_abc123"``.
     :returns: Browser URL, e.g. ``"http://127.0.0.1:6767/c/conv_abc123"``.
     """
     encoded_id = urllib.parse.quote(conversation_id, safe="")
-    server = ServerUrl.from_api_base(base_url)
-    if server.is_workspace_hosted:
-        parsed = urllib.parse.urlsplit(server.api_base)
-        return urllib.parse.urlunsplit(
-            (
-                parsed.scheme,
-                parsed.netloc,
-                f"{WORKSPACE_UI_PATH}/c/{encoded_id}",
-                urllib.parse.urlencode({"o": server.org_id}) if server.org_id else "",
-                "",
-            )
-        )
+    base_url = ServerUrl.from_api_base(base_url).api_base
     # A local server started with --base-path serves the SPA (and its
     # BrowserRouter basename) under that prefix, so a bare /c/<id> link would
     # load a shell whose router matches nothing and render blank. Prefix it for
@@ -84,7 +63,7 @@ def conversation_url(base_url: str, conversation_id: str) -> str:
     from triune.host.local_server import local_server_base_path
 
     base_path = local_server_base_path(base_url)
-    return f"{base_url.rstrip('/')}{base_path}/c/{encoded_id}"
+    return f"{base_url}{base_path}/c/{encoded_id}"
 
 
 def open_conversation_url(url: str) -> bool:

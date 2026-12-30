@@ -1,40 +1,28 @@
 # Modified for Triune.
 """E2E: Claude's pre-session picker and the created session resolve one config.
 
-With a global ``auth: {type: databricks, profile: ...}`` block (written by
-``triune setup``), the New Chat preview resolves the profile's ucode/gateway
-launch config, so the picker offers the Databricks workspace's Claude catalog.
-The generated claude-native session wrapper carries no profile of its own, so
-the created session must resolve the same global auth: its catalog, model rows,
-and default must match what the preview showed.
-
-The rig boots a real ``triune server`` + ``triune host`` with an isolated
-``$HOME`` carrying a ``.databrickscfg`` profile pinned to a local fake
-Databricks workspace, ucode state for that workspace's Claude gateway, the
-global databricks ``auth:`` block, and a scripted ``claude`` CLI double whose
-``/model`` picker follows the launch environment exactly like the real CLI:
-gateway model pins when ``ANTHROPIC_BASE_URL`` is set, the subscription
-aliases otherwise. The browser drives the real SPA.
+A real server and host run with an isolated home and a default Anthropic provider
+pointed at the mock model server.
+The scripted Claude CLI offers the configured pins or, if the launch loses
+its provider, a different subscription catalog.
 """
 
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import re
 import socket
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, expect
 
@@ -48,7 +36,7 @@ pytestmark = [
         os.name != "posix", reason="boots POSIX server/host daemons with a scripted claude CLI"
     ),
     # The host subprocess reads the real managed-settings chain, which outranks
-    # the rig's global ``auth:`` block.
+    # the rig's default provider.
     pytest.mark.skipif(
         claude_managed_gateway_routes() is not None,
         reason="Claude Code managed settings on this machine own Claude routing",
@@ -59,9 +47,6 @@ _SERVER_HEALTH_TIMEOUT_S = 90.0
 _HOST_READY_TIMEOUT_S = 120.0
 _PICKER_WARMUP_TIMEOUT_S = 120.0
 _SESSION_PICKER_TIMEOUT_S = 120.0
-
-#: The profile workspace's gateway catalog (what ucode pins into the launch env).
-_WS_PROFILE_MODELS = ("claude-opus-5", "claude-sonnet-5")
 
 _GATEWAY_ROWS = {"opus": "Opus 5", "sonnet": "Sonnet 5"}
 _GATEWAY_DEFAULT_ID = "opus"
@@ -91,9 +76,9 @@ TIER_ENV = {
     "haiku": "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 }
 GATEWAY_LABELS = {
-    "databricks-claude-opus-5": "Opus 5",
-    "databricks-claude-sonnet-5": "Sonnet 5",
-    "databricks-claude-haiku-5": "Haiku 5",
+    "claude-opus-5": "Opus 5",
+    "claude-sonnet-5": "Sonnet 5",
+    "claude-haiku-5": "Haiku 5",
 }
 
 if os.environ.get("ANTHROPIC_BASE_URL"):
@@ -238,9 +223,11 @@ def _sanitized_env() -> dict[str, str]:
             (
                 "TRIUNE_RUNNER",
                 "TRIUNE_PROCESS",
+                "TRIUNE_ANTHROPIC_",
+                "TRIUNE_CLAUDE_",
+                "TRIUNE_OPENAI_",
                 "ANTHROPIC_",
                 "OPENAI_",
-                "DATABRICKS_",
                 "CLAUDE_",
             )
         ):
@@ -249,77 +236,6 @@ def _sanitized_env() -> dict[str, str]:
         env.pop(key, None)
     env["PYTHONPATH"] = _subprocess_pythonpath()
     return env
-
-
-def _start_fake_workspace(bare_model_ids: tuple[str, ...]) -> tuple[str, Callable[[], None]]:
-    """Serve the two Databricks discovery listings for a fake workspace."""
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
-            if path == "/api/2.1/unity-catalog/model-services":
-                body: dict[str, object] = {
-                    "model_services": [
-                        {"name": f"model-services/system.ai.{model_id}"}
-                        for model_id in bare_model_ids
-                    ]
-                }
-            elif path == "/ai-gateway/anthropic/v1/models":
-                body = {"data": [{"id": f"databricks-{model_id}"} for model_id in bare_model_ids]}
-            else:
-                self.send_response(404)
-                self.end_headers()
-                return
-            payload = json.dumps(body).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-        def log_message(self, *args: object) -> None:
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return f"http://127.0.0.1:{server.server_port}", server.shutdown
-
-
-def _write_databricks_home(home: Path, workspace_url: str) -> None:
-    (home / ".databrickscfg").write_text(
-        f"[oss]\nhost = {workspace_url}\ntoken = dapi-fake-profile-token\n"
-    )
-    ucode_dir = home / ".ucode"
-    ucode_dir.mkdir(parents=True, exist_ok=True)
-    gateway = f"{workspace_url}/ai-gateway/anthropic"
-    (ucode_dir / "state.json").write_text(
-        json.dumps(
-            {
-                "state_version": 1,
-                "current_workspace": workspace_url,
-                "workspaces": {
-                    workspace_url: {
-                        "workspace": workspace_url,
-                        "claude_models": {
-                            "opus": "databricks-claude-opus-5",
-                            "sonnet": "databricks-claude-sonnet-5",
-                        },
-                        "base_urls": {"claude": gateway},
-                        "available_tools": ["claude"],
-                        "agents": {
-                            "claude": {
-                                "model": "databricks-claude-opus-5",
-                                "base_url": gateway,
-                                "auth_command": "echo fake-gateway-token",
-                                "auth_refresh_interval_ms": 900000,
-                                "env": {"ANTHROPIC_BASE_URL": gateway},
-                            }
-                        },
-                    }
-                },
-            }
-        )
-    )
 
 
 @dataclass
@@ -340,7 +256,7 @@ class ClaudeParityRig:
 
 
 @contextlib.contextmanager
-def _booted_rig(root: Path) -> Iterator[ClaudeParityRig]:
+def _booted_rig(root: Path, mock_url: str) -> Iterator[ClaudeParityRig]:
     home = root / "home"
     home.mkdir()
     stub_bin = root / "stub-bin"
@@ -349,12 +265,24 @@ def _booted_rig(root: Path) -> Iterator[ClaudeParityRig]:
     stub.write_text(_CLAUDE_STUB)
     stub.chmod(0o755)
 
-    profile_ws, stop_profile_ws = _start_fake_workspace(_WS_PROFILE_MODELS)
-    _write_databricks_home(home, profile_ws)
-
     host_config_home = root / "host-config-home"
     host_config_home.mkdir()
-    (host_config_home / "config.yaml").write_text("auth:\n  type: databricks\n  profile: oss\n")
+    provider = {
+        "kind": "gateway",
+        "default": ["anthropic"],
+        "anthropic": {
+            "base_url": mock_url,
+            "api_key": "mock-key",
+            "models": {
+                "default": "claude-opus-5",
+                "opus": "claude-opus-5",
+                "sonnet": "claude-sonnet-5",
+            },
+        },
+    }
+    (host_config_home / "config.yaml").write_text(
+        yaml.safe_dump({"providers": {"preview": provider}})
+    )
 
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -363,6 +291,7 @@ def _booted_rig(root: Path) -> Iterator[ClaudeParityRig]:
     logs = []
 
     server_env = _sanitized_env()
+    server_env["HOME"] = str(home)
     server_env["TRIUNE_CONFIG_HOME"] = str(root / "server-config-home")
     server_env["TRIUNE_DATA_DIR"] = str(root / "server-data")
     server: subprocess.Popen[bytes] | None = None
@@ -404,6 +333,7 @@ def _booted_rig(root: Path) -> Iterator[ClaudeParityRig]:
 
         host_env = _sanitized_env()
         host_env["HOME"] = str(home)
+        host_env["TRIUNE_CLAUDE_PATH"] = str(stub)
         host_env["PATH"] = f"{stub_bin}{os.pathsep}{os.environ['PATH']}"
         host_env["TRIUNE_CONFIG_HOME"] = str(host_config_home)
         host_env["TRIUNE_DATA_DIR"] = str(root / "host-data")
@@ -457,16 +387,15 @@ def _booted_rig(root: Path) -> Iterator[ClaudeParityRig]:
     finally:
         _stop(host)
         _stop(server)
-        stop_profile_ws()
         for handle in logs:
             handle.close()
 
 
 @pytest.fixture(scope="module")
 def parity_rig(
-    built_spa: None, tmp_path_factory: pytest.TempPathFactory
+    built_spa: None, tmp_path_factory: pytest.TempPathFactory, mock_llm_server_url: str
 ) -> Iterator[ClaudeParityRig]:
-    with _booted_rig(tmp_path_factory.mktemp("claude_parity_rig")) as rig:
+    with _booted_rig(tmp_path_factory.mktemp("claude_parity_rig"), mock_llm_server_url) as rig:
         yield rig
 
 
@@ -606,12 +535,8 @@ def test_created_session_offers_the_previewed_claude_catalog(
 ) -> None:
     """The session created from New Chat must offer the previewed catalog.
 
-    Under a global databricks ``auth:`` block the New Chat preview resolves the
-    profile's ucode/gateway config and offers the workspace's Claude catalog
-    (Opus 5 / Sonnet 5, Opus 5 default). The generated session wrapper is
-    profile-less; it must resolve the same global auth rather than falling back
-    to Claude's own login, so the session's model rows and default must match
-    the preview.
+    The session wrapper has no explicit provider.
+    Both paths must use the configured gateway's models and default.
     """
     # Create the recorded page only after the rig has booted, so footage starts
     # at the New Chat journey rather than the server/host warmup.
@@ -623,7 +548,7 @@ def test_created_session_offers_the_previewed_claude_catalog(
     preview_rows = _landing_model_rows(page, parity_rig, "Claude Code")
     preview_ids = {row["id"] for row in preview_rows}
     assert preview_ids == set(_GATEWAY_ROWS), (
-        f"rig self-check: the New Chat preview must offer the profile workspace's gateway "
+        f"rig self-check: the New Chat preview must offer the configured gateway "
         f"catalog {sorted(_GATEWAY_ROWS)}, got {sorted(preview_ids)}\n{parity_rig.log_tail()}"
     )
     for row in preview_rows:
@@ -644,9 +569,8 @@ def test_created_session_offers_the_previewed_claude_catalog(
 
     assert session_ids == preview_ids, (
         f"the created Claude session offers {sorted(session_ids)} but the New Chat preview "
-        f"offered {sorted(preview_ids)}: the profile-less session wrapper resolved a different "
-        f"auth/catalog than the pre-session preview (global databricks auth was dropped at "
-        f"launch)\nsession rows: {session_rows}\npreview rows: {preview_rows}"
+        f"offered {sorted(preview_ids)}: the session resolved a different provider catalog\n"
+        f"session rows: {session_rows}\npreview rows: {preview_rows}"
     )
     session_labels = {row["id"]: row["text"] for row in session_rows}
     for row_id, label in _GATEWAY_ROWS.items():

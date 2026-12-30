@@ -15,13 +15,13 @@
 // Vite dev proxy keep working. Identity rides the ingress/dev proxy on the
 // handshake, as with those sockets.
 
-import { getTriuneHostConfig, resolveWebSocketUrl } from "@/lib/host";
+import { isHostRoutingEnabled, resolveWebSocketUrl } from "@/lib/host";
 import { modalHostId } from "@/lib/sessionHost";
 
 /**
  * Build the `ws(s)://` URL for the dictation stream.
  *
- * When a host fetcher is installed, append `?triune_slice_key=<modal host>` —
+ * When host routing is enabled, append `?triune_slice_key=<modal host>` —
  * the same query-param seam the session-updates and terminal-attach sockets use
  * (a browser WS handshake can't set request headers). Dictation is NOT
  * host-scoped — any replica transcribes a take equally, so correctness is
@@ -36,7 +36,7 @@ import { modalHostId } from "@/lib/sessionHost";
  */
 function buildDictationUrl(): string {
   const path = "/v1/dictation/stream";
-  if (!getTriuneHostConfig().fetcher) return resolveWebSocketUrl(path);
+  if (!isHostRoutingEnabled()) return resolveWebSocketUrl(path);
   const sliceKey = modalHostId();
   return resolveWebSocketUrl(
     sliceKey ? `${path}?triune_slice_key=${encodeURIComponent(sliceKey)}` : path,

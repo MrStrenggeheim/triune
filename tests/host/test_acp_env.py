@@ -16,15 +16,13 @@ from triune.runtime.workflow import _build_acp_spawn_env
 from triune.spec.types import AgentSpec, ExecutorSpec
 
 
-@pytest.mark.parametrize("server_url", [None, "https://example.databricksapps.com"])
+@pytest.mark.parametrize("server_url", [None, "https://server.example.test/team"])
 def test_acp_env_exclusion_reaches_vendor_through_daemon_and_runner(
     tmp_path: Path, server_url: str | None
 ) -> None:
     """Keep requested credentials available to other harnesses, then strip them for ACP."""
-    # Remote daemons inherit Databricks credentials; local daemons also inherit API keys.
-    prefix = "DATABRICKS_" if server_url else ""
-    excluded_name = f"{prefix}OPENAI_API_KEY"
-    retained_name = f"{prefix}ANTHROPIC_API_KEY"
+    excluded_name = "OPENAI_API_KEY"
+    retained_name = "ANTHROPIC_API_KEY"
     spec = AgentSpec(
         spec_version=1,
         name="test-acp",

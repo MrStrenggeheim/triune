@@ -152,7 +152,6 @@ def _wait_for_function_call_outputs(
 
 @pytest.fixture(scope="module")
 def repl_env(
-    llm_api_key: str,
     mock_llm_server_url: str,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[dict[str, str]]:
@@ -178,23 +177,17 @@ def repl_env(
       ``run`` flag; config is the supported path). ``TRIUNE_CONFIG_HOME``
       points at the same dir so the CLI reads it too.
 
-    Because ``HOME`` is redirected, ``DATABRICKS_CONFIG_FILE`` is pinned
-    to the real ``~/.databrickscfg`` so ``--profile`` lookups still
-    resolve, and ``TRIUNE_SKIP_ONBOARD`` guards against any other
-    first-run prompt (these tests exercise REPL approval, not onboarding).
+    ``TRIUNE_SKIP_ONBOARD`` prevents first-run prompts.
 
     ``OPENAI_BASE_URL`` is pointed at the session-scoped mock LLM
     server so the REPL subprocess's inner OpenAI harness routes all
     completions through the mock instead of hitting ``api.openai.com``.
 
-    :param llm_api_key: The API key for the LLM (``"mock-key"`` in
-        mock mode).
     :param mock_llm_server_url: Base URL of the mock LLM server,
         e.g. ``"http://127.0.0.1:12345"``.
     :param tmp_path_factory: Pytest temp-path factory for the fake HOME.
     :yields: Env mapping for ``pexpect.spawn``; reaps this module's runtime on teardown.
     """
-    real_databrickscfg = Path.home() / ".databrickscfg"
     fake_home = tmp_path_factory.mktemp("repl_home")
     config_home = fake_home / ".triune"
     config_home.mkdir(parents=True, exist_ok=True)
@@ -203,14 +196,13 @@ def repl_env(
     )
     env: dict[str, str] = {
         **os.environ,
-        "OPENAI_API_KEY": llm_api_key,
+        "OPENAI_API_KEY": "mock-key",
         # Point the inner OpenAI harness at the mock LLM server.
         # The SDK appends /responses to the base URL, so include /v1.
         "OPENAI_BASE_URL": f"{mock_llm_server_url}/v1",
         "HOME": str(fake_home),
         "TRIUNE_CONFIG_HOME": str(config_home),
         "TRIUNE_DATA_DIR": str(config_home),
-        "DATABRICKS_CONFIG_FILE": str(real_databrickscfg),
         "TRIUNE_SKIP_ONBOARD": "1",
         # Test tool callables live in this repo's ``tests`` package.
         "PYTHONPATH": os.pathsep.join(

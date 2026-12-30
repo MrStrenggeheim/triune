@@ -100,10 +100,9 @@ generator already running".
 
 ### Mid-turn stream reconnect
 
-A proxy max-duration cap severs the long-lived stream while the turn keeps running
-server-side. Databricks-App-hosted servers sit behind a ~5-minute cutoff of exactly
-that kind. The client re-opens the stream and the server replays the turn so far;
-`_reconcile_delta` de-dups the replayed text so nothing renders twice.
+A proxy time limit can close a long-lived stream while the turn keeps running on the server.
+The client reconnects and the server replays the turn so far.
+`_reconcile_delta` removes duplicate text.
 
 The budget counts **consecutive attempts that make no progress**, not total ones. A
 leg that forwards a genuinely new event resets the counter, so a long healthy turn

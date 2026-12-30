@@ -59,7 +59,7 @@ import unicodedata
 import urllib.parse
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
@@ -662,11 +662,11 @@ class ClaudeSignInPending(RuntimeError):
 
     :param message: Human-readable failure text.
     :param title: Card headline, e.g.
-        ``"Claude Code can't start until you sign in to Databricks"``.
+        ``"Claude Code can't start until you sign in"``.
     :param remediation: The link (and code) to open, phrased as the next step.
     """
 
-    code = "databricks_sign_in_pending"
+    code = "sign_in_pending"
 
     def __init__(self, message: str, *, title: str, remediation: str) -> None:
         super().__init__(message)
@@ -1808,17 +1808,17 @@ def prepare_bridge_dir(
         ``None`` normalizes old sessions by using *conversation_id*.
     :param workspace: Runner workspace/cwd used for local OS tools.
     :param launch_model: Gateway model name that Claude was launched
-        with, e.g. ``"databricks-claude-opus-4-7"``.  Persisted so the
+        with, e.g. ``"claude-opus-4-7"``.  Persisted so the
         forwarder can re-inject it when Claude Code's ``/model``
         normalizes the name to one the gateway rejects.  ``None`` when
-        no ucode profile is active.
+        no model pin is active.
     :param launch_env: Launch environment for the terminal. Its model
         vocabulary keys (``ANTHROPIC_DEFAULT_*_MODEL`` /
         ``ANTHROPIC_CUSTOM_MODEL_OPTION``) are persisted so runner-side
         callers — which don't share the terminal's env — can translate a
         routed model id into a ``/model`` argument the CLI accepts.
     :param picker_values: The ``/model`` spellings this session's picker
-        offers, e.g. ``["system.ai.glm-5-3"]``. Persisted for the same
+        offers, e.g. ``["glm-5-3"]``. Persisted for the same
         translation: a gateway-managed picker names rows by served id, and
         no pin spells those.
     :param sandbox: Resolved ``os_env.sandbox`` for this session (the
@@ -2161,8 +2161,7 @@ def read_launch_model(bridge_dir: Path) -> str | None:
 
     :param bridge_dir: Bridge directory path.
     :returns: Gateway model name, e.g.
-        ``"databricks-claude-opus-4-7"``, or ``None`` when no ucode
-        profile was active at launch time.
+        ``"claude-opus-4-7"``, or ``None`` without a configured model.
     """
     config = _read_json_file(bridge_dir / _CONFIG_FILE)
     if not isinstance(config, dict):
@@ -2178,7 +2177,7 @@ def read_model_env(bridge_dir: Path) -> dict[str, str]:
     :param bridge_dir: Bridge directory path.
     :returns: ``{env var: model id}`` for the pinned aliases and custom
         model option; empty when the session predates the record or ran
-        without a ucode profile.
+        without a model pin.
     """
     config = _read_json_file(bridge_dir / _CONFIG_FILE)
     if not isinstance(config, dict):
@@ -2198,7 +2197,7 @@ def read_model_picker_values(bridge_dir: Path) -> list[str]:
     Read the ``/model`` spellings this session's picker offers.
 
     :param bridge_dir: Bridge directory path.
-    :returns: Picker values, e.g. ``["system.ai.glm-5-3"]``; empty when the
+    :returns: Picker values, e.g. ``["glm-5-3"]``; empty when the
         launch recorded no catalog (an older session, or a failed probe).
     """
     config = _read_json_file(bridge_dir / _CONFIG_FILE)
@@ -2360,7 +2359,12 @@ def update_permission_hook_auth_headers(
     return True
 
 
-def build_mcp_config(bridge_dir: Path, *, python_executable: str | None = None) -> _JsonObject:
+_BEDROCK_BEARER_NAMES = ("AWS_BEARER_TOKEN_BEDROCK", "TRIUNE_AWS_BEARER_TOKEN_BEDROCK")
+
+
+def build_mcp_config(
+    bridge_dir: Path, *, python_executable: str | None = None, bedrock: bool = False
+) -> _JsonObject:
     """
     Build the Claude Code MCP config for the Triune bridge server.
 
@@ -2368,14 +2372,19 @@ def build_mcp_config(bridge_dir: Path, *, python_executable: str | None = None) 
     :param python_executable: Python executable to run, e.g.
         ``"/path/to/.venv/bin/python"``. ``None`` uses
         :data:`sys.executable`.
+    :param bedrock: Remove CLI bearer variables before starting the bridge.
     :returns: JSON-serializable Claude MCP config.
     """
     python = python_executable or sys.executable
+    launch = [python]
+    if bedrock:
+        launch = ["env", *(arg for name in _BEDROCK_BEARER_NAMES for arg in ("-u", name)), python]
     return {
         "mcpServers": {
             _MCP_SERVER_NAME: {
-                "command": python,
+                "command": launch[0],
                 "args": [
+                    *launch[1:],
                     "-I",
                     "-m",
                     "triune.harnesses.claude_native.bridge",
@@ -2405,13 +2414,48 @@ def _python_hook_command(parts: list[str]) -> str:
     return _pin_runner_tmpdir(shlex.join(parts))
 
 
+@dataclass(frozen=True)
+class ClaudeStaticKey:
+    """A credential for Claude's helper, kept separate from shell commands."""
+
+    value: str = field(repr=False)
+    source_names: tuple[str, ...] = field(default=(), repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if not self.value.strip() or any(char in self.value for char in "\x00\r\n"):
+            raise ValueError("Claude Code requires a nonempty single-line API key.")
+
+
+def materialize_claude_api_key_helper(directory: Path, helper: str | ClaudeStaticKey) -> str:
+    """Bind the helper to a private invocation directory for the child's lifetime."""
+    if isinstance(helper, str):
+        if not helper.strip():
+            raise ValueError("Claude Code requires a nonempty credential command.")
+        return helper
+    # Each launch gets a fresh path. An older process must never read a new
+    # provider's credential when a session reuses the same bridge directory.
+    path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=directory, prefix=".claude-key-", delete=False
+        ) as stream:
+            path = Path(stream.name)
+            stream.write(helper.value.encode("utf-8"))
+    except (OSError, UnicodeError):
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise RuntimeError("Could not prepare the private Claude credential.") from None
+    return shlex.join(["/bin/cat", str(path)])
+
+
 def build_hook_settings(
     bridge_dir: Path,
     *,
     python_executable: str | None = None,
     ap_server_url: str | None = None,
     ap_auth_headers: dict[str, str] | None = None,
-    api_key_helper: str | None = None,
+    api_key_helper: str | ClaudeStaticKey | None = None,
+    bedrock: bool = False,
     model_overrides: Mapping[str, str] | None = None,
     launch_model: str | None = None,
     launch_permission_mode: str | None = None,
@@ -2441,12 +2485,11 @@ def build_hook_settings(
         ``PermissionRequest`` command hook, e.g.
         ``{"Authorization": "Bearer <token>"}``. Stored in the
         owner-only bridge directory instead of in hook argv.
-    :param api_key_helper: Optional Claude Code ``apiKeyHelper``
-        command from ucode state, e.g. ``"databricks auth token
-        --host https://example.databricks.com ..."``.
+    :param api_key_helper: Dynamic Claude Code command or a private static credential.
+    :param bedrock: Clear the CLI bearer before invoking hook tools.
     :param model_overrides: Canonical-to-served model id rewrites for
         Claude Code's ``modelOverrides`` setting, e.g.
-        ``{"claude-opus-4-8": "databricks-claude-opus-4-8"}``. Empty or
+        ``{"claude-opus-4-8": "proxy-claude-opus-4-8"}``. Empty or
         ``None`` writes no ``modelOverrides`` (the endpoint already
         speaks canonical ids, or the catalog was not enumerated).
     :param launch_model: Effective launch model from ``--model``. Mirrored
@@ -2729,7 +2772,9 @@ def build_hook_settings(
     if launch_effort:
         settings["effortLevel"] = validate_effort_id(launch_effort)
     if api_key_helper:
-        settings["apiKeyHelper"] = api_key_helper
+        if isinstance(api_key_helper, ClaudeStaticKey):
+            _ensure_secure_dir(bridge_dir)
+        settings["apiKeyHelper"] = materialize_claude_api_key_helper(bridge_dir, api_key_helper)
     if model_overrides:
         settings["modelOverrides"] = dict(model_overrides)
     # Override Claude Code's statusLine so we receive its stdin (the
@@ -2746,6 +2791,17 @@ def build_hook_settings(
     chain_command = read_user_status_line_command()
     if chain_command is not None:
         status_command += f"; printf '%s' \"$p\" | ( {chain_command} )"
+    if bedrock:
+        # Clear the CLI-only bearer before any generated shell command runs,
+        # including the chained status line. Several events share a hook.
+        prefix = f"unset {' '.join(_BEDROCK_BEARER_NAMES)} || exit 1; "
+        status_command = prefix + status_command
+        for groups in hooks.values():
+            for group in groups:
+                for action in cast(list[_JsonObject], group["hooks"]):
+                    command = cast(str, action["command"])
+                    if not command.startswith(prefix):
+                        action["command"] = prefix + command
     settings["statusLine"] = {"type": "command", "command": status_command}
     return settings
 
@@ -2819,7 +2875,8 @@ def augment_claude_args(
     python_executable: str | None = None,
     ap_server_url: str | None = None,
     ap_auth_headers: dict[str, str] | None = None,
-    api_key_helper: str | None = None,
+    api_key_helper: str | ClaudeStaticKey | None = None,
+    bedrock: bool = False,
     model_overrides: Mapping[str, str] | None = None,
     bundle_dir: Path | None = None,
     workspace: Path | None = None,
@@ -2848,9 +2905,8 @@ def augment_claude_args(
     :param ap_auth_headers: Auth headers for the
         ``PermissionRequest`` command hook. Passed through to
         :func:`build_hook_settings`.
-    :param api_key_helper: Optional Claude Code ``apiKeyHelper``
-        command from ucode state, e.g. ``"databricks auth token
-        --host https://example.databricks.com ..."``.
+    :param api_key_helper: Dynamic Claude Code command or a private static credential.
+    :param bedrock: The launch supplies a Bedrock bearer directly to Claude.
     :param model_overrides: Canonical-to-served model id rewrites
         threaded to :func:`build_hook_settings` so the sidecar carries
         Claude Code's ``modelOverrides`` map. ``None`` or empty omits
@@ -2883,9 +2939,12 @@ def augment_claude_args(
         ``False`` keeps every prompt off the routing round trip.
     :returns: Augmented argument list for the terminal resource.
     """
-    mcp_config = build_mcp_config(bridge_dir, python_executable=python_executable)
+    # A CLI-managed login may also bring a bearer from the shell.
+    bedrock = bedrock or any(name in os.environ for name in _BEDROCK_BEARER_NAMES)
+    mcp_config = build_mcp_config(bridge_dir, python_executable=python_executable, bedrock=bedrock)
     hook_settings = build_hook_settings(
         bridge_dir,
+        bedrock=bedrock,
         python_executable=python_executable,
         ap_server_url=ap_server_url,
         ap_auth_headers=ap_auth_headers,
@@ -3902,7 +3961,7 @@ def _transcript_model_pricing(
     claude-native sessions using self-hosted endpoints.
 
     :param model: API model id from a transcript ``message.model``,
-        e.g. ``"claude-opus-4-8"`` or ``"databricks-claude-sonnet-4-6"``.
+        e.g. ``"claude-opus-4-8"`` or ``"claude-sonnet-4-6"``.
     :param provider_config: Parsed provider configuration for this transcript
         scan.
     :param provider_config_fingerprint: Digest used to invalidate pricing when
@@ -5860,9 +5919,7 @@ def display_cost_approval_popup(
         e.g. ``30.0``.
     :param config_file: AP-routing config the popup reads (base URL + auth
         headers). ``None`` falls back to this bridge's ``permission_hook.json``
-        — but that carries the one-shot launch token, which dies with the ~1h
-        Databricks OAuth lifetime, so callers should pass a freshly-minted
-        snapshot to keep a late-firing verdict POST from 401-ing.
+        which carries a launch token that may expire before the verdict POST.
     :returns: None.
     :raises RuntimeError: If the tmux target is not advertised within
         *timeout_s* (the pane isn't up yet); the caller treats this as a
@@ -7261,7 +7318,7 @@ def _wait_for_claude_prompt_ready(
             raise ClaudeSignInPending(
                 "Claude Code is waiting for a sign-in in this session's terminal, "
                 "so the message was not delivered.",
-                title="Claude Code can't start until you sign in to Databricks",
+                title="Claude Code can't start until you sign in",
                 remediation=sign_in_next_step("Claude Code"),
             )
         sign_in_url = sign_in.url if sign_in is not None else None
@@ -7272,7 +7329,7 @@ def _wait_for_claude_prompt_ready(
             raise ClaudeSignInPending(
                 "Claude Code is waiting for a sign-in that another session started, "
                 "so the message was not delivered.",
-                title="Claude Code can't start until you sign in to Databricks",
+                title="Claude Code can't start until you sign in",
                 remediation=(
                     "Finish the sign-in that another session opened, in your browser or in "
                     "that session's terminal. Claude Code continues on its own once it "
@@ -8129,7 +8186,7 @@ def _tool_relay_handler_factory(
             The default ``send_error`` writes a generic ``http.server`` HTML
             page; the policy hook truncates that body into its fail-closed
             ``Detail:``, so a bare page reads as an opaque gateway blip. Most
-            failures here are a Databricks token-refresh lapse the
+            failures here are a token-refresh lapse the
             refresh-capable client surfaces as ``httpx.RequestError`` — lead the
             body with that cause so the blocked-turn message is actionable.
 

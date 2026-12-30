@@ -572,7 +572,7 @@ async def _publish_and_wait_for_harness_elicitation(
     # result for this gated tool, or Codex app-server's exact
     # ``serverRequest/resolved`` notification. Raced below so the wait
     # ends promptly without relying on the web verdict or on disconnect
-    # detection (unreliable behind the Databricks Apps proxy).
+    # detection behind a proxy.
     request_fingerprint = _harness_elicitation_request_fingerprint(params)
     parked = _ParkedHarnessElicitation(
         session_id=session_id,
@@ -2063,7 +2063,7 @@ def _persist_native_cumulative_usage(
       so :func:`compute_llm_cost` prices it at the cache-read rate rather
       than the full input rate. Absent for harnesses that don't report it;
       a token report that omits it keeps the persisted cached count.
-    - ``model`` — LLM model id to price with (e.g. ``"databricks-gpt-5-5"``);
+    - ``model`` — LLM model id to price with (e.g. ``"gpt-5.5"``);
       falls back to the agent spec's model when absent.
 
     The ``total_cost_usd`` key is written only on the priced branches
@@ -2201,8 +2201,7 @@ def _persist_native_cumulative_usage(
                 # ``current`` carries the cache-read split when the harness
                 # reports it (codex-native does), so compute_llm_cost prices
                 # cache reads at their own rate; it falls back to the input
-                # rate for cache tokens when the catalog omits a cache price
-                # (e.g. ``databricks-*`` entries today).
+                # rate for cache tokens when the catalog omits a cache price.
                 # Monotonic, like the explicit-cost branch: token totals are
                 # also client-SET, so a lowered token report can't drop the
                 # priced cost below the persisted figure.
@@ -2471,7 +2470,7 @@ async def _persist_model_change_note(
     :param session_id: Session/conversation identifier, e.g.
         ``"conv_abc123"``.
     :param model_override: The new model id, e.g.
-        ``"databricks-gpt-5-4"``, or ``None`` when the override was
+        ``"gpt-5.4"``, or ``None`` when the override was
         cleared back to the agent default.
     :param conversation_store: Store used to append the note item.
     :returns: None.
@@ -7285,7 +7284,7 @@ def _build_native_terminal_message_event(
         ``{"type": "message", "data": {"role": "user",
         "content": [{"type": "input_text", "text": "Hi"}]}}``.
     :param model_override: Routed model to apply for THIS turn, e.g.
-        ``"databricks-claude-sonnet-5"``. Carried in-band on the message
+        ``"claude-sonnet-5"``. Carried in-band on the message
         so the claude-native executor applies ``/model`` and injects the
         message under one lock (no separate racing ``model_change``
         event). ``None`` when routing did not pick a model.
@@ -7694,7 +7693,7 @@ async def _native_turn_catalog(
         ``None`` serves whatever is cached.
     A pi-native pane is the same story: ``setModel`` resolves only its own
     registry's ``provider/id`` spellings (what the extension pushed as
-    ``external_model_options``), never the runner's ``databricks-*`` catalog.
+    ``external_model_options``).
 
     :returns: Model ids, or ``None`` when the session is not a native
         terminal with a known vocabulary (the caller keeps its own
@@ -7742,7 +7741,7 @@ def _routed_turn_model_spelling(
 
     :param session_id: Session/conversation identifier, e.g. ``"conv_abc"``.
     :param conv: Conversation row, read for the wrapper label.
-    :param model: The routed model id, e.g. ``"databricks-claude-opus-4-8"``.
+    :param model: The routed model id, e.g. ``"claude-opus-4-8"``.
     :returns: The picker-vocabulary spelling to apply (``model`` itself
         when no translation applies), or ``None`` when the pane has no
         spelling for it.
@@ -7966,7 +7965,7 @@ def _publish_routed_model(session_id: str, model: str) -> None:
         ``"opus"`` (see :func:`_routed_turn_model_spelling`); for a
         session pinned before its harness starts (a routed child) it is
         the catalog id the picker lists, e.g.
-        ``"databricks-claude-opus-4-8"``. Either way it must be the value
+        ``"claude-opus-4-8"``. Either way it must be the value
         the picker can select, since the client sets its selection from it.
     :returns: None.
     """
@@ -8053,7 +8052,6 @@ async def _forward_event_to_runner(
     artifact_store: ArtifactStore | None = None,
     has_mcp_servers: bool = False,
     created_by: str | None = None,
-    host_store: HostStore | None = None,
     agent_revision: str | None = None,
     startup_input: StartupInputContext | None = None,
     expected_queue_binding: str | None = None,
@@ -8085,9 +8083,6 @@ async def _forward_event_to_runner(
         this turn. ``False`` by default (agents without MCP servers).
     :param created_by: Authenticated identity of the posting actor,
         recorded on the persisted item for attribution.
-    :param host_store: Host registrations, read only to learn whether this
-        session's harness is AI-Gateway-backed (which router may route it).
-        ``None`` reads as unknown, which counts as backed.
     :param agent_revision: The agent's effective bundle and selection revision; the
         runner rebuilds the session's spec when it changes.
     :returns: The store-assigned id of the persisted item.
@@ -8307,20 +8302,11 @@ async def _forward_event_to_runner(
     # The resolved harness, read back at card-emission time below.
     _auto_harness: str | None = None
     if conv.harness_override == "auto" and body.type == "message":
-        from triune.server.smart_routing import (
-            _AUTO_ROUTING_HARNESSES,
-            route_session_harness,
-        )
+        from triune.server.smart_routing import route_session_harness
 
         _auto_text = _extract_user_text_for_routing(body)
         if _auto_text:
             _auto_resolved_this_turn = True
-            # The router may land this session on any auto-routing harness, so
-            # every one of them must be gateway-backed for the workspace router
-            # to serve the pick; otherwise the built-in judge does.
-            _auto_backed = _gateway_backed(
-                await _session_routing_host(conv, host_store), _AUTO_ROUTING_HARNESSES
-            )
             # For a forced-auto child, route against the parent's catalog (full
             # spawnable-worker map) rather than the child's leaf "self" catalog.
             _auto_harness, _auto_model, _auto_verdict, _auto_error = await route_session_harness(
@@ -8328,8 +8314,6 @@ async def _forward_event_to_runner(
                 session_id=session_id,
                 catalog_session_id=conv.parent_conversation_id,
                 runner_client=runner_client,
-                gateway_backed=_auto_backed,
-                allow_static_fallback=_auto_backed,
             )
             try:
                 # Always clear the "auto" sentinel even when routing
@@ -8433,10 +8417,7 @@ async def _forward_event_to_runner(
                 # Child sessions: use route_session_harness to pick both harness
                 # and model, overriding whatever the orchestrator specified in
                 # sys_session_send.
-                from triune.server.smart_routing import (
-                    AUTO_NATIVE_ROUTING_HARNESSES,
-                    route_session_harness,
-                )
+                from triune.server.smart_routing import route_session_harness
 
                 # Confine the pick to the harness this CHILD runs. A child that
                 # reaches here has one: either its sub-agent spec declares it
@@ -8456,16 +8437,6 @@ async def _forward_event_to_runner(
                 # offered SDK ``codex``), and it cannot narrow a harness whose
                 # family is unknown at all.
                 _child_candidates = (_child_harness,) if _child_pinned else None
-                # Which harnesses the pick may land on decides whose gateway
-                # backing must hold: a cross-harness child can go either way, a
-                # pinned one only where it already runs.
-                _child_gateway_harnesses = (
-                    (_child_harness or "",) if _child_pinned else AUTO_NATIVE_ROUTING_HARNESSES
-                )
-                _child_host = await _session_routing_host(conv, host_store)
-                if _child_host is None and _parent_conv is not None:
-                    _child_host = await _session_routing_host(_parent_conv, host_store)
-                _child_backed = _gateway_backed(_child_host, _child_gateway_harnesses)
                 # Route against the PARENT's catalog: it enumerates the
                 # spawnable workers (claude_code/codex/pi) with full model
                 # lists, whereas this child's own leaf catalog is "self"-only
@@ -8477,8 +8448,6 @@ async def _forward_event_to_runner(
                     runner_client=runner_client,
                     allowed_family=_child_family,
                     harness_candidates=_child_candidates,
-                    gateway_backed=_child_backed,
-                    allow_static_fallback=_child_backed,
                 )
                 if _routed_model is not None:
                     effective_runner_override = _routed_model
@@ -8520,11 +8489,6 @@ async def _forward_event_to_runner(
                 from triune.server.smart_routing import route_turn_or_decline
 
                 _harness = _resolve_harness(conv)
-                # A turn cannot change harness, so only this session's own
-                # family has to be gateway-backed for the workspace router.
-                _turn_backed = _gateway_backed(
-                    await _session_routing_host(conv, host_store), (_harness or "",)
-                )
                 # ``_or_decline``: a routing outage returns an error string
                 # rather than raising. Raised here it became a 500 on the
                 # events POST, so a router that was merely down cost the user
@@ -8535,8 +8499,6 @@ async def _forward_event_to_runner(
                     session_id=session_id,
                     runner_client=runner_client,
                     catalog=await _native_turn_catalog(session_id, conv, runner_client),
-                    gateway_backed=_turn_backed,
-                    allow_static_fallback=_turn_backed,
                 )
                 if _turn_route_err is not None:
                     # Not routed, and visibly so — the turn runs on the
@@ -8819,18 +8781,12 @@ async def _forward_event_to_runner(
             _decision_scope = "child_session" if _parent_routing_on else "turn"
             if _turn_unapplied:
                 _verdict = _unapplied_routed_verdict(_routed_model, _verdict)
-            # The router wins over the orchestrator's own pick; the attempt is
-            # recorded so the UI can show what it overrode. Compared on the bare
-            # arm, so another spelling of the same model (a spawn's
-            # ``system.ai.glm-5-2`` against the router's ``databricks-glm-5-2``)
-            # is not reported as an override.
-            from triune.server.smart_routing import _bare_id as _bare_model_id
-
+            # Record an override only when the chosen model ID changed.
             _overridden = (
                 _attempted_override
                 if _attempted_override is not None
                 and not _route_failed
-                and _bare_model_id(_attempted_override) != _bare_model_id(_routed_model)
+                and _attempted_override != _routed_model
                 else None
             )
             _decision_id = await _emit_server_routing_decision(
@@ -9359,7 +9315,6 @@ async def _dispatch_session_event_to_runner_impl(
     created_by: str | None = None,
     runner_router: RunnerRouter | None = None,
     native_terminal_ready: bool = False,
-    host_store: HostStore | None = None,
     host_registry: HostRegistry | None = None,
     background_titles_enabled: bool = True,
     agent_revision: str | None = None,
@@ -9429,10 +9384,6 @@ async def _dispatch_session_event_to_runner_impl(
     :param native_terminal_ready: A current initialization response already
         proved the terminal and forwarder ready, so the immediate duplicate
         ensure can be skipped.
-    :param host_store: Host registrations, read only to learn whether this
-        session's harness is AI-Gateway-backed (which router may route it).
-        ``None`` reads as unknown, which counts as backed — the same posture
-        an older host row gets.
     :param agent_revision: The agent's effective bundle and selection revision, stamped on
         both native and non-native forwards to invalidate runner caches.
     :returns: A :class:`_SessionEventDispatchResult` carrying the
@@ -9626,12 +9577,6 @@ async def _dispatch_session_event_to_runner_impl(
                 _native_route_failed = True
             elif _user_text:
                 _native_runner_client = await _get_runner_client(session_id, runner_router)
-                # This pane's own family decides which router can serve it: off
-                # the gateway the built-in judge routes off the pane's picker
-                # vocabulary, which is the only reachable candidate set anyway.
-                _native_backed = _gateway_backed(
-                    await _session_routing_host(conv, host_store), (_harness or "",)
-                )
                 # ``_or_decline``: a routing outage must not 500 the message
                 # POST. The pane keeps its own model and the card says why.
                 (
@@ -9644,8 +9589,6 @@ async def _dispatch_session_event_to_runner_impl(
                     session_id=session_id,
                     runner_client=_native_runner_client,
                     catalog=await _native_turn_catalog(session_id, conv, _native_runner_client),
-                    gateway_backed=_native_backed,
-                    allow_static_fallback=_native_backed,
                 )
                 if _native_route_err is not None:
                     _native_routed_model, _native_verdict = _unavailable_routing_card(
@@ -9879,7 +9822,6 @@ async def _dispatch_session_event_to_runner_impl(
         artifact_store=artifact_store,
         has_mcp_servers=has_mcp_servers,
         created_by=created_by,
-        host_store=host_store,
         agent_revision=agent_revision,
         startup_input=startup_input,
         expected_queue_binding=expected_queue_binding,
@@ -12239,62 +12181,12 @@ def _installed_native_harnesses(host: Host | None) -> list[str]:
     ]
 
 
-def _ungatewayed_native_harnesses(host: Host | None, harnesses: Sequence[str]) -> list[str]:
-    """Which of *harnesses* this host does not back with the workspace Unity Gateway.
-
-    The external router's picks are gateway catalog ids, so a CLI pointed at
-    Bedrock, a personal subscription, or any other provider cannot run one even
-    with the binary installed — those harnesses are served by the built-in judge
-    instead. Reads the map the host reported on its connect handshake; unknown
-    (nothing reported to this replica yet, or no host bound) counts as backed.
-
-    :param host: The session's target host, or ``None`` (e.g. a sandbox).
-    :param harnesses: Harness ids to check, e.g. ``("claude-native",)``.
-    :returns: The not-backed ids, in the order given.
-    """
-    from triune.gateway_inference import not_gateway_backed
-    from triune.server.routing_backend import reported_gateway_inference
-
-    return not_gateway_backed(reported_gateway_inference(host), harnesses)
-
-
-def _gateway_backed(host: Host | None, harnesses: Sequence[str]) -> bool:
-    """Whether the external router can serve a call over *harnesses* on *host*.
-
-    :param host: The session's target host, or ``None``.
-    :param harnesses: Every harness family the call may land on.
-    :returns: ``True`` unless the host explicitly reports one as not backed.
-    """
-    return not _ungatewayed_native_harnesses(host, harnesses)
-
-
-def _oss_routing_available(caps: Any = None) -> bool:  # type: ignore[explicit-any]
-    """Whether the built-in judge can answer for a harness off the gateway.
-
-    The fallback source: with it configured, an ungatewayed pane still routes
-    (with a smaller candidate set), so the refusals below only fire when this
-    is unavailable too.
-
-    :param caps: A ``RuntimeCaps``-shaped object. ``None`` reads the globals.
-    :returns: ``True`` when a built-in routing client is configured.
-    """
-    from triune.server.routing_backend import backends_from_caps
-
-    if caps is None:
-        try:
-            from triune.runtime._globals import _caps
-        except ImportError:
-            return False
-        caps = _caps
-    return backends_from_caps(caps).local is not None
-
-
 def _external_router_usable(caps: Any = None) -> bool:  # type: ignore[explicit-any]
     """Whether the external ``routes:select`` router can still answer here.
 
     False for a deployment that configures none, and for one whose router has
-    latched a permanent failure (its workspace has no routing API) — the
-    surfaces that need a task_v1 menu then take their judge-only shape.
+    latched a permanent failure (its endpoint has no routing API) — the
+    surfaces that need an external menu then take their judge-only shape.
 
     :param caps: A ``RuntimeCaps``-shaped object. ``None`` reads the globals.
     :returns: ``True`` when an external routing client can serve a call.
@@ -12319,163 +12211,15 @@ def _judge_only_harness_note(harness: str, verdict: dict[str, Any]) -> str:
     """
     rationale = str(verdict.get("rationale") or "").strip()
     note = (
-        f"Harness routing needs the workspace router, which is unavailable here; "
+        f"Harness routing needs the external router, which is unavailable here; "
         f"kept {harness} and routed the model with the built-in judge."
     )
     return f"{rationale} {note}".strip()
 
 
-async def _session_routing_host(
-    conv: Conversation,
-    host_store: HostStore | None,
-) -> Host | None:
-    """Read the host a live session is bound to, for the gateway-backing check.
-
-    Never raises and never blocks the turn: no host store, no ``host_id``, or a
-    store error all read as "unknown", which counts as gateway-backed.
-
-    :param conv: The session row.
-    :param host_store: Persistent host registrations, or ``None``.
-    :returns: The host row, or ``None`` when it cannot be read.
-    """
-    if host_store is None or conv.host_id is None:
-        return None
-    try:
-        return await asyncio.to_thread(host_store.get_host, conv.host_id)
-    except Exception:  # noqa: BLE001 — an unreadable host row is just unknown
-        _logger.debug(
-            "routing: could not read host %r for session=%s",
-            conv.host_id,
-            conv.id,
-            exc_info=True,
-            extra={"session_id": conv.id},
-        )
-        return None
-
-
-async def _spawn_gateway_backed(
-    request: Request,
-    conv: Conversation,
-    harnesses: Sequence[str],
-) -> bool:
-    """Whether the workspace router can serve a spawn over *harnesses*.
-
-    :param request: Used to reach the app's host store.
-    :param conv: The parent session row.
-    :param harnesses: Every harness family the spawn may land on.
-    :returns: ``True`` unless the host explicitly reports one as not backed.
-    """
-    host_store = getattr(request.app.state, "host_store", None)
-    return _gateway_backed(await _session_routing_host(conv, host_store), harnesses)
-
-
-def _harness_labels(harnesses: Sequence[str]) -> str:
-    """Join *harnesses* into user-facing prose, e.g. ``"Claude Code and Codex"``.
-
-    :param harnesses: Harness ids, e.g. ``("claude-native", "codex-native")``.
-    :returns: The display names, comma-joined with a trailing "and".
-    """
-    labels = []
-    for harness in harnesses:
-        native = native_coding_agent_for_harness(harness)
-        labels.append(native.display_name if native is not None else harness)
-    if len(labels) <= 1:
-        return labels[0] if labels else ""
-    return f"{', '.join(labels[:-1])} and {labels[-1]}"
-
-
-def _ungatewayed_auto_routing_error(ungatewayed: Sequence[str]) -> str:
-    """Message for a top-level Smart Routing create no router can serve.
-
-    Both arms are on the menu, so one arm off the gateway takes the Unity Gateway's
-    router off the table for the whole pick. That is only fatal when the server
-    has no built-in router either — otherwise the built-in one answers.
-
-    :param ungatewayed: The arms the host does not back, e.g.
-        ``["codex-native"]``.
-    :returns: One sentence naming the arms and the way out.
-    """
-    verb = "is" if len(ungatewayed) == 1 else "are"
-    return (
-        f"Smart Routing has no router available on this host: {_harness_labels(ungatewayed)} "
-        f"{verb} not AI-Gateway-backed, so the workspace router's picks would not be "
-        "reachable, and this server has no built-in routing model to fall back on. Pick a "
-        "harness directly, configure a server `llm:` block, or point the harness at the "
-        f"workspace Unity Gateway (`{cli_invocation()} configure harnesses`)."
-    )
-
-
-def _ungatewayed_model_routing_error(harness: str) -> str:
-    """Message for a routing-on create no router can serve.
-
-    Only reached when the harness is off the Unity Gateway AND the server has no
-    built-in routing model — either one alone still routes.
-
-    :param harness: The session's native harness, e.g. ``"codex-native"``.
-    :returns: One sentence naming the harness and the way out.
-    """
-    return (
-        f"Smart Routing has no router available for {harness} on this host: "
-        f"{_harness_labels([harness])} is not AI-Gateway-backed, so the workspace router's "
-        "picks would not be reachable from the pane, and this server has no built-in routing "
-        'model to fall back on. Create the session without cost_control_mode_override="on", '
-        "configure a server `llm:` block, or point the harness at the workspace Unity Gateway "
-        f"(`{cli_invocation()} configure harnesses`)."
-    )
-
-
-async def _reject_ungatewayed_model_routing(
-    body: SessionCreateInput,
-    request: Request,
-    user_id: str | None,
-    agent: Agent,
-    agent_cache: AgentCache | None,
-) -> None:
-    """Reject a routing-on create no router can serve.
-
-    A pane off the Unity Gateway cannot run the workspace router's picks, but the
-    built-in judge names models from the pane's own catalog, so it can. This
-    only refuses when neither source is available — otherwise the create
-    proceeds and the built-in judge answers.
-
-    Children and sub-agent sessions are routed by the spawn/turn paths in their
-    parent's family, so they are left to those gates.
-
-    :param body: The validated create request.
-    :param request: Used to reach the app's host store.
-    :param user_id: Authenticated caller, or ``None`` when auth is disabled.
-    :param agent: The bound agent row.
-    :param agent_cache: Cache for loading the agent's parsed spec.
-    :returns: None when the create may proceed.
-    :raises TriuneError: 400 when the harness is not AI-Gateway-backed AND
-        the server has no built-in routing model to fall back on.
-    :raises HTTPException: 404/403 from resolving ``body.host_id``.
-    """
-    from triune.server.smart_routing import AUTO_NATIVE_ROUTING_HARNESSES
-
-    if body.cost_control_mode_override != "on":
-        return
-    if body.parent_session_id is not None or body.sub_agent_name is not None:
-        return
-    harness = await asyncio.to_thread(
-        _create_resolved_harness, agent, body.harness_override, agent_cache
-    )
-    if harness not in AUTO_NATIVE_ROUTING_HARNESSES:
-        return
-    # The built-in judge routes off the pane's own catalog, so it reaches an
-    # ungatewayed harness the workspace router cannot. Check it before refusing.
-    if _oss_routing_available():
-        return
-    host = await _routing_host_for_create(body, request, user_id)
-    if not _ungatewayed_native_harnesses(host, (harness,)):
-        return
-    raise TriuneError(_ungatewayed_model_routing_error(harness), code=ErrorCode.INVALID_INPUT)
-
-
 # Per-harness budget for the pre-session host model-options round-trip. This
 # sits on the session-create path, so it stays well under the picker's own
-# 15s ceiling: a slow or silent host degrades to the static table rather than
-# stalling the create.
+# 15s ceiling: a slow host leaves only explicitly configured candidates.
 _PRE_SESSION_MODEL_OPTIONS_TIMEOUT_S = 5.0
 
 
@@ -12541,7 +12285,7 @@ async def _pre_session_model_catalog(
     A create routes with no session, so the live runner catalog
     (``fetch_runner_models``) is out of reach. The host is: it holds the CLIs and
     already resolves their pre-launch model options for the picker. Harnesses it
-    cannot answer for are simply absent, and the static table covers them.
+    cannot answer for are simply absent, leaving only configured candidates.
 
     :param request: Used to reach the app's host registry.
     :param host: The session's target host, or ``None`` (e.g. a sandbox).
@@ -12771,16 +12515,10 @@ async def _resolve_fixed_native_model_routing(
     from triune.server.smart_routing import models_in_family, route_session_harness
 
     host = await _routing_host_for_create(body, request, user_id)
-    # Off the gateway the built-in judge answers, and the static table's
-    # ``databricks-*`` ids are unreachable — the host's pre-launch catalog is the
-    # only provider-accurate candidate source.
-    backed = _gateway_backed(host, (harness,))
     _harness, model, verdict, error = await route_session_harness(
         body.smart_routing_message or "",
         harness_candidates=(harness,),
         catalog=await _pre_session_model_catalog(request, host, (harness,)),
-        gateway_backed=backed,
-        allow_static_fallback=backed,
     )
     if model is None or verdict is None:
         return None, None, error or "Routing unavailable; using the harness default model."
@@ -12815,14 +12553,14 @@ async def _resolve_native_smart_routing(
     Falls back to the first installed candidate when routing is unavailable, so
     the session still lands on a terminal (with the CLI's own default model).
     Same candidate when only the built-in judge is configured: choosing between
-    two panes is the workspace router's job, so a judge-only deployment routes
+    two panes is the external router's job, so a judge-only deployment routes
     the default pane's MODEL and says so on the chip.
 
     :param body: The create request; ``smart_routing_message`` carries the
         routing text and ``host_id`` selects whose CLIs are on offer.
     Candidate models come from the host's pre-launch catalog
     (:func:`_pre_session_model_catalog`) — no runner exists yet, so the live
-    per-session catalog is out of reach and the static table is last resort.
+    per-session catalog is out of reach and only configured fallbacks apply.
 
     :param request: Used to reach the app's host store for readiness and the
         host registry for the pre-session model catalog.
@@ -12836,26 +12574,16 @@ async def _resolve_native_smart_routing(
         to another user.
     """
     from triune.server.smart_routing import (
-        AUTO_NATIVE_ROUTING_HARNESSES,
         models_in_family,
         route_session_harness,
     )
 
     host = await _routing_host_for_create(body, request, user_id)
-    # Both arms must be gateway-backed before the WORKSPACE router may choose
-    # between them: an arm off the gateway cannot run its picks, and the pick is
-    # made after the create commits, so there is no safe half-menu. That only
-    # ends the create when the built-in judge is unavailable too — it names
-    # models from each arm's own pre-launch catalog, which every arm can run.
-    ungatewayed = _ungatewayed_native_harnesses(host, AUTO_NATIVE_ROUTING_HARNESSES)
-    if ungatewayed and not _oss_routing_available():
-        return None, None, None, _ungatewayed_auto_routing_error(ungatewayed)
-    backed = not ungatewayed
     installed = _installed_native_harnesses(host)
     if not installed:
         return None, None, None, "No native CLI is installed on this host."
 
-    # Choosing BETWEEN native panes belongs to the workspace router: its menu is
+    # Choosing BETWEEN native panes belongs to the external router: its menu is
     # what ranks two CLIs against one task, and the pick is baked into the
     # terminal launch. With no external router usable, this create keeps the
     # default pane and routes only its model with the built-in judge — a normal
@@ -12866,8 +12594,6 @@ async def _resolve_native_smart_routing(
         body.smart_routing_message or "",
         harness_candidates=candidates,
         catalog=await _pre_session_model_catalog(request, host, candidates),
-        gateway_backed=backed,
-        allow_static_fallback=backed,
     )
     if judge_only:
         kept = native_coding_agent_for_harness(candidates[0])
@@ -13055,12 +12781,6 @@ async def _create_session_from_existing_agent(
             permission_store=permission_store,
             conversation_store=conversation_store,
         )
-
-    # Routing on a native pane whose CLI is not AI-Gateway-backed can never
-    # apply, so an explicit request for it is an error rather than a session
-    # that silently ignores it. (The auto path checks both arms itself, above.)
-    if not _native_smart_routing:
-        await _reject_ungatewayed_model_routing(body, request, user_id, agent, agent_cache)
 
     # Fixed native harness + Smart Routing on: the harness is the caller's own
     # choice, so only the MODEL is routed — and it has to happen here, since the
@@ -13897,7 +13617,6 @@ async def _create_session_from_existing_agent(
                     artifact_store=artifact_store,
                     created_by=_attribution_user(user_id),
                     runner_router=runner_router,
-                    host_store=getattr(request.app.state, "host_store", None),
                     background_titles_enabled=background_session_titles_enabled(request.headers),
                     agent_revision=mcp_selection_revision(agent.bundle_location, conv.labels),
                 )
@@ -14756,7 +14475,7 @@ async def _fetch_model_options(
       serving, and a stale-marked entry serves while a live re-fetch replaces
       it.
     * **claude-native** — the provider-neutral aliases from the exact launch
-      config, refreshed from Databricks before each new terminal starts.
+      config used to start the terminal.
       With no runner bound and a cold cache (server restart while the
       session slept), the session's host resolves a pre-launch preview
       instead — the same source the new-session picker uses.
@@ -15653,7 +15372,6 @@ __all__ = [
     "_forward_event_to_runner",
     "_forward_native_subagent_terminal_failure",
     "_forward_native_terminal_message",
-    "_gateway_backed",
     "_get_session_snapshot",
     "_handle_mcp_tools_call",
     "_heal_subagent_runner_binding_via_parent",
@@ -15690,7 +15408,6 @@ __all__ = [
     "_runner_reject_detail",
     "_schedule_deferred_elicitation_clear",
     "_spawn_archive_stop",
-    "_spawn_gateway_backed",
     "_spawn_native_approval_popup_forward",
     "_spawn_native_blocked_notice_forward",
     "_stop_host_runner_intentionally",

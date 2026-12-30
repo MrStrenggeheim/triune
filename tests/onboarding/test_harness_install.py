@@ -70,7 +70,7 @@ def _stub_cli_fallback_dirs(monkeypatch: pytest.MonkeyPatch) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-27935ef70cdb24"
 )
 def test_install_spec_and_command(key: str, binary: str, package: str) -> None:
-    """Each npm-installed harness maps to the ucode-matching binary + package.
+    """Each npm-installed harness maps to its binary and package.
 
     A drift in binary/package (e.g. a wrong npm name) would install the wrong
     thing or check the wrong PATH entry — caught here.

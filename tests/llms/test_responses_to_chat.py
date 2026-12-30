@@ -35,7 +35,7 @@ def test_instructions_become_system_message() -> None:
     assert messages == [{"role": "system", "content": "Be helpful."}]
 
 
-@pytest.mark.parametrize("provider", ["anthropic", "bedrock", "gemini", "databricks"])
+@pytest.mark.parametrize("provider", ["anthropic", "bedrock", "gemini", "openai-compatible"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bba303c04f3685"
 )
@@ -44,8 +44,8 @@ def test_resize_notice_stays_system_context_across_providers(provider: str) -> N
     from triune.inner.native_attachments import framework_notice_block, resize_notice
     from triune.llms.adapters.anthropic import _chat_to_anthropic
     from triune.llms.adapters.bedrock import _messages_to_converse
-    from triune.llms.adapters.databricks import DatabricksAdapter
     from triune.llms.adapters.gemini import _chat_to_gemini
+    from triune.llms.adapters.openai import OpenAICompatibleAdapter
     from triune.runtime.prompt import history_to_input_items
 
     dimensions = {"width": 6000, "height": 4000}
@@ -76,7 +76,7 @@ def test_resize_notice_stays_system_context_across_providers(provider: str) -> N
         }
         assert payload["contents"] == [{"role": "user", "parts": [{"text": "inspect this"}]}]
     else:
-        payload = DatabricksAdapter()._build_payload(messages, "test-model", None, False, {})
+        payload = OpenAICompatibleAdapter()._build_payload(messages, "test-model", None, False, {})
         assert payload["messages"] == messages
 
 
@@ -457,12 +457,12 @@ def test_chat_text_response_to_response() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ff9a8b3d271179"
 )
 def test_chat_list_content_flattened_to_string() -> None:
-    # Claude via Databricks (and Kimi, etc.) return non-streaming
+    # Some Chat Completions providers return non-streaming
     # message.content as a list of typed blocks rather than a plain
     # string. It must be flattened so downstream consumers get a str.
     chat_dict = {
         "id": "chatcmpl-list",
-        "model": "databricks-claude-sonnet-4",
+        "model": "claude-sonnet-4",
         "choices": [
             {
                 "index": 0,
@@ -490,7 +490,7 @@ def test_chat_list_content_reasoning_and_text_flattened() -> None:
     # text; reasoning blocks are not folded into the message text.
     chat_dict = {
         "id": "chatcmpl-mixed",
-        "model": "databricks-claude-sonnet-4",
+        "model": "claude-sonnet-4",
         "choices": [
             {
                 "index": 0,

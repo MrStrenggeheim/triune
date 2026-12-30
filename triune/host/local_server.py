@@ -165,6 +165,74 @@ def _resolve_effective_base_path() -> str:
     return _read_local_server_base_path()
 
 
+def managed_server_auth() -> tuple[str, bool]:
+    """Resolve the managed loopback server's auth source and local identity fallback."""
+    from triune.server.auth import AuthConfigurationError, resolve_auth_source
+
+    try:
+        source = resolve_auth_source()
+    except AuthConfigurationError as exc:
+        raise LocalServerStartupError(str(exc)) from None
+    marker = os.environ.get("TRIUNE_LOCAL_SINGLE_USER", "1").strip().lower()
+    if marker not in ("1", "true", "yes", "0", "false", "no"):
+        raise LocalServerStartupError(
+            "TRIUNE_LOCAL_SINGLE_USER must be 1, true, yes, 0, false or no."
+        )
+    # The marker also permits host ownership changes. An inherited marker
+    # must never override a trusted proxy or an authenticated deployment.
+    implicit_header = source == "header" and not os.environ.get("TRIUNE_AUTH_PROVIDER", "").strip()
+    return source, implicit_header and marker in ("1", "true", "yes")
+
+
+def _managed_server_config() -> tuple[Path | None, dict[str, object]]:
+    """Use one validated operator file for signature checks and child startup."""
+    from triune.server.server_config import ServerConfigError, load_server_config
+
+    explicit = os.environ.get("TRIUNE_CONFIG")
+    if explicit is not None and not explicit.strip():
+        raise LocalServerStartupError("TRIUNE_CONFIG must specify a path or be unset.")
+    path = Path(explicit.strip()) if explicit is not None else global_config_path()
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        if explicit is None:
+            return None, {}
+        raise LocalServerStartupError(f"Cannot read server config {path}.") from None
+    except OSError:
+        raise LocalServerStartupError(f"Cannot inspect server config {path}.") from None
+    try:
+        return path.absolute(), load_server_config(path)
+    except ServerConfigError as exc:
+        raise LocalServerStartupError(str(exc)) from None
+
+
+def _access_settings(source: str) -> dict[str, str]:
+    """Include nonsecret identity and admission settings in the reuse decision."""
+    keys = ["ADMIN_LIST_PATH", "ADMIN_CREDENTIALS_PATH"]
+    if source == "header":
+        keys += ["AUTH_HEADER", "AUTH_HEADER_STRIP_PREFIX"]
+    elif source == "oidc":
+        keys += [
+            "OIDC_ISSUER",
+            "OIDC_CLIENT_ID",
+            "OIDC_ALLOWED_DOMAINS",
+            "OIDC_ALLOWED_DOMAINS_PATH",
+            "OIDC_ALLOW_INVITES",
+            "OIDC_EMAIL_CLAIM",
+            "OIDC_SKIP_EMAIL_VERIFICATION",
+            "OIDC_AUTHORIZATION_ENDPOINT",
+            "OIDC_TOKEN_ENDPOINT",
+            "OIDC_JWKS_URI",
+            "OIDC_TOKEN_ENDPOINT_AUTH_METHOD",
+            "OIDC_REDIRECT_URI",
+            "DOMAIN",
+        ]
+    return {key: os.environ.get(f"TRIUNE_{key}", "").strip() for key in keys}
+
+
+_LOCAL_IDENTITY_PREFIX = "local:"
+
+
 def server_config_signature(*, include_features: bool = True) -> str:
     """
     Compute a signature of the server-affecting config for one invocation.
@@ -178,8 +246,7 @@ def server_config_signature(*, include_features: bool = True) -> str:
 
     Covers the inputs that change server behavior at spawn time:
 
-    * the resolved auth source — auth mode is baked at boot and cannot be
-      reconfigured in place;
+    * the resolved auth source, local identity fallback and access policy;
     * the enabled release-feature set — features are snapshotted at boot; and
     * custom session-title instructions — title metadata is configured at boot;
       and
@@ -205,20 +272,30 @@ def server_config_signature(*, include_features: bool = True) -> str:
     :param include_features: Include server release features. Remote host
         daemons connect to a separately managed server, so their signatures
         exclude local server features.
-    :returns: A short hex digest, e.g. ``"3f9a1c2b4d5e6f70"``.
+    :returns: A short digest, prefixed with ``local:`` only for local identity servers.
     """
     import hashlib
 
-    from triune.server.auth import resolve_auth_source
     from triune.server.feature_flags import resolve_feature_flags
     from triune.server.server_config import session_title_instructions
     from triune.version import installed_version
 
-    title_instructions = None
+    local_settings: dict[str, object] = {}
+    prefix = ""
     if include_features:
-        from triune.config import load_global_config
-
-        title_instructions = session_title_instructions(load_global_config())
+        source, single_user = managed_server_auth()
+        if single_user:
+            prefix = _LOCAL_IDENTITY_PREFIX
+        path, config = _managed_server_config()
+        local_settings = {
+            "auth": source,
+            "single_user": single_user,
+            "access": _access_settings(source),
+            "operator_file": str(path) if "TRIUNE_CONFIG" in os.environ else None,
+            "admins": config.get("admins"),
+            "allowed_domains": config.get("allowed_domains"),
+            "session_title_instructions": session_title_instructions(config),
+        }
 
     version = installed_version()
 
@@ -226,15 +303,25 @@ def server_config_signature(*, include_features: bool = True) -> str:
 
     payload = json.dumps(
         {
-            "auth": resolve_auth_source(),
+            **local_settings,
             "base_path": base_path,
             "features": (resolve_feature_flags().enabled_names() if include_features else ()),
-            "session_title_instructions": title_instructions,
             "version": version,
         },
         sort_keys=True,
     )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    return prefix + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def check_local_server_replacement() -> None:
+    """Do not restart a protected or unclassified live server with a shared local identity."""
+    _, single_user = managed_server_auth()
+    if single_user and not (_read_local_server_sig() or "").startswith(_LOCAL_IDENTITY_PREFIX):
+        raise LocalServerStartupError(
+            "The running server is not marked for local single-user access. "
+            "Keep its authentication settings or stop it explicitly with triune server stop "
+            "before switching to a shared local identity."
+        )
 
 
 def _pid_alive(pid: int) -> bool:
@@ -616,9 +703,8 @@ def ensure_local_triune_server() -> LocalServerStartup:
     Reuses a healthy server recorded in the pidfile; otherwise spawns a
     detached ``triune server`` on a free loopback port, backed by the
     persistent ``~/.triune`` data store so conversations survive across
-    invocations (designs/RUN_TRIUNE_SESSION_RESUMPTION.md). The server runs
-    accounts mode (the default) so the daemon and CLI
-    both authenticate via built-in accounts and runner launches authorize.
+    invocations (designs/RUN_TRIUNE_SESSION_RESUMPTION.md). Only the implicit
+    loopback header mode defaults to a local user.
 
     The server runs without a pre-bound tunnel token: runners are launched
     on demand by the connect daemon and authenticate as token-bound
@@ -645,6 +731,7 @@ def ensure_local_triune_server() -> LocalServerStartup:
         # auth source and cannot be reconfigured in place (auth
         # mode, cookie secret, etc. are baked at boot). Stop it and spawn
         # a fresh one below so the invocation's intent takes effect.
+        check_local_server_replacement()
         stop_local_triune_server()
 
     # Prefer the stable :6767 so the daemon-spawned server lands on the
@@ -777,6 +864,8 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
     :returns: The spawned subprocess plus its log path and base URL; the
         caller awaits readiness via :func:`_wait_for_local_triune_server`.
     """
+    source, single_user = managed_server_auth()
+    config_path, _ = _managed_server_config()
     data_dir = _local_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "artifacts").mkdir(exist_ok=True)
@@ -794,11 +883,7 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
 
         db_uri = normalize_database_url(db_uri)
 
-    log_path, log_fh = open_process_log_file("server", root=data_dir / "logs")
-
-    # Pass the full parent env: this server IS the local runtime —
-    # loopback-only, same single user, and it needs the LLM creds to
-    # function.
+    # Preserve the local runtime's provider credentials and privacy controls.
     #
     # Accounts mode: when the parent env selects accounts mode
     # (TRIUNE_AUTH_ENABLED=1 without OIDC config, or an explicit
@@ -811,24 +896,10 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
     # the spawned server's bootstrap fires.
     child_env = {
         **os.environ,
-        PROCESS_LOG_FILE_ENV_VAR: str(log_path),
+        "TRIUNE_LOCAL_SINGLE_USER": "1" if single_user else "0",
         "TRIUNE_WEB_BASE_PATH": base_path,
     }
-    # Mirror create_auth_provider's resolution via the shared helper so the
-    # daemon-owned server agrees with the server's own auth wiring: header is
-    # the env-unset default; TRIUNE_AUTH_ENABLED=1 opts into accounts (or
-    # oidc when TRIUNE_OIDC_* is set). In header/oidc mode we must NOT mint
-    # an accounts cookie secret (those modes never read it, and writing the
-    # secret file is pointless churn for a local-dev session).
-    from triune.server.auth import resolve_auth_source
-
-    # This server is the user's single-user loopback runtime. Mark it so the
-    # host tunnel may re-own this machine's host_id across an auth-mode flip
-    # (header↔accounts changes the owner). Deployed multi-user servers never
-    # set this, preserving the W2-class host-hijack boundary.
-    child_env["TRIUNE_LOCAL_SINGLE_USER"] = "1"
-    _accounts_mode = resolve_auth_source() == "accounts"
-    if _accounts_mode:
+    if source == "accounts":
         if "TRIUNE_ACCOUNTS_COOKIE_SECRET" not in os.environ:
             from triune.server.accounts_secret import (
                 load_or_generate_cookie_secret,
@@ -840,6 +911,8 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
         # freshly picked one.
         child_env["TRIUNE_ACCOUNTS_BASE_URL"] = f"http://127.0.0.1:{port}"
 
+    log_path, log_fh = open_process_log_file("server", root=data_dir / "logs")
+    child_env[PROCESS_LOG_FILE_ENV_VAR] = str(log_path)
     try:
         with child_logging_popen_kwargs(child_env) as logging_kwargs:
             proc: subprocess.Popen[bytes] = subprocess.Popen(
@@ -859,7 +932,7 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
                     db_uri,
                     "--artifact-location",
                     str(artifact_path),
-                    *(["--config", str(p)] if (p := global_config_path()).exists() else []),
+                    *(["--config", str(config_path)] if config_path is not None else []),
                 ],
                 env=child_env,
                 stdout=log_fh,
@@ -888,7 +961,7 @@ def _find_free_local_port() -> int:
 # Deliberately uncommon: 8000 is the default for FastAPI/uvicorn (and many
 # other dev servers), so it was frequently already taken and the local server
 # kept landing on a random fallback port — breaking bookmarked URLs.
-# Deployments (Databricks Apps, Docker) pin their own port (typically 8000,
+# Deployments such as Docker pin their own port (typically 8000,
 # the platform convention) and do NOT read this constant.
 _DEFAULT_LOCAL_PORT = 6767
 

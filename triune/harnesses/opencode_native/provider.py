@@ -2,21 +2,12 @@
 
 """Synthesize OpenCode provider config for the native-server harness.
 
-Unlike codex/claude/pi — which consume ``HARNESS_*_GATEWAY_*`` env vars that
-their CLIs translate into provider config — OpenCode reads its provider/auth
-from its own config file under the per-session ``XDG_CONFIG_HOME``. So routing
-opencode-native through the Databricks Unity Gateway (or any OpenAI-compatible
-endpoint) means writing an ``opencode.json`` into the runner-owned
-``opencode serve``'s config dir at spawn, declaring a custom
-``@ai-sdk/openai-compatible`` provider pointed at ``{host}/serving-endpoints``.
+OpenCode reads provider credentials from the per-session XDG config.
+Explicit bindings use a custom OpenAI-compatible provider and a qualified
+model ID. Otherwise OpenCode uses its own providers and login.
 
-The model is then referenced as ``<provider_id>/<endpoint>`` per prompt.
-
-Security: the file carries a bearer token, so it is written ``0600`` into the
-per-session XDG dir (never the user's global ``~/.config/opencode``). The token
-is resolved at spawn; a resumed session re-spawns the server and re-resolves, so
-short-lived gateway tokens refresh on resume (documented limitation: a token
-that expires mid-session is not refreshed in place).
+The private config file is refreshed at spawn and resume. Credentials from
+auth commands are resolved at that time, not during a running turn.
 """
 
 from __future__ import annotations
@@ -24,61 +15,31 @@ from __future__ import annotations
 import json
 import logging
 import os
-import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from triune.databricks_ai_gateway import (
-    OPENCODE_AGENT,
-    is_databricks_ai_gateway_url,
-    with_gateway_attribution,
-)
+from triune.llms.routing import validate_model_route
 from triune.models import model_catalog
 
 if TYPE_CHECKING:
-    from databricks.sdk.core import Config
-
     from triune.spec.types import MCPServerConfig
 
 _logger = logging.getLogger(__name__)
 
-# Provider id used in the synthesized opencode.json for the Databricks gateway.
-# The per-prompt model is pinned as ``{DATABRICKS_GATEWAY_PROVIDER_ID}/<endpoint>``.
-DATABRICKS_GATEWAY_PROVIDER_ID = "databricks-gateway"
-DATABRICKS_GATEWAY_PROVIDER_NAME = "Databricks Unity Gateway"
-# Endpoint that exposes the workspace's OpenAI-compatible chat completions.
-_SERVING_ENDPOINTS_PATH = "serving-endpoints"
-# Optional deployment default: a ``databricks-*`` serving-endpoint id used when a
-# session pins no compatible model. Unset falls back to the Databricks Claude
-# catalog. Set it in the runner env to steer every session at one endpoint
-# (e.g. ``databricks-kimi-k3``).
-DATABRICKS_GATEWAY_DEFAULT_MODEL_ENV_VAR = "TRIUNE_DATABRICKS_GATEWAY_MODEL"
-
 
 @dataclass(frozen=True)
 class OpenCodeGatewayResolution:
-    """A resolved OpenAI-compatible gateway for the opencode-native harness.
-
-    :param base_url: OpenAI-compatible base URL, e.g.
-        ``"https://ws.cloud.databricks.com/serving-endpoints"``.
-    :param api_key: Bearer token / API key for the gateway.
-    :param model_id: The endpoint/model id, e.g. ``"databricks-claude-sonnet-4-6"``.
-    :param model_ids: Every serving-endpoint the gateway can route to, so opencode's
-        in-session model picker lists them all. ``model_id`` stays the pinned launch
-        default. Empty falls back to just ``model_id``.
-    :param provider_id: opencode provider id, e.g. ``"databricks-gateway"``.
-    :param provider_name: Human label for the opencode provider block.
-    """
+    """An explicitly selected provider, credential and model list."""
 
     base_url: str
-    api_key: str
+    api_key: str = field(repr=False)
     model_id: str
     model_ids: tuple[str, ...] = ()
-    provider_id: str = DATABRICKS_GATEWAY_PROVIDER_ID
-    provider_name: str = DATABRICKS_GATEWAY_PROVIDER_NAME
+    provider_id: str = "triune"
+    provider_name: str = "Triune"
 
     @property
     def qualified_model(self) -> str:
@@ -89,7 +50,7 @@ class OpenCodeGatewayResolution:
 def resolve_bound_opencode_gateway(
     *, model: str | None = None, auth: object = None
 ) -> OpenCodeGatewayResolution | None:
-    """Resolve an explicit session binding without consulting Connect fallbacks."""
+    """Resolve the selected binding, leaving unbound sessions to OpenCode."""
     from triune.inference_config import (
         binding_for_harness,
         load_runtime_inference_config,
@@ -108,18 +69,21 @@ def resolve_bound_opencode_gateway(
         raise ValueError("OpenCode requires an OpenAI-compatible provider and a default model.")
     if family.wire_api == "responses":
         raise ValueError("OpenCode's configured gateway must support the chat wire API.")
+    validate_model_route(selected)
+    binding = binding_for_harness(config, "opencode-native")
+    model_ids = (binding.model_allowlist or ()) if binding is not None else ()
+    for model_id in model_ids:
+        validate_model_route(model_id)
     token = model_catalog._resolve_bearer_token(
         model_catalog.ResolvedModelProvider(
             kind=entry.kind, api_key=family.api_key, auth_command=family.auth_command
         )
     )
-    binding = binding_for_harness(config, "opencode-native")
     return OpenCodeGatewayResolution(
         base_url=family.base_url,
         api_key=token,
         model_id=selected,
-        model_ids=binding.model_allowlist or () if binding is not None else (),
-        provider_id="triune",
+        model_ids=model_ids,
         provider_name=entry.name,
     )
 
@@ -139,6 +103,7 @@ def build_opencode_model_default_config(model: str) -> dict[str, object]:
     :param model: A ``provider/model`` id, e.g. ``"anthropic/claude-sonnet-4-5"``.
     :returns: A config dict ready to serialize to ``opencode.json``.
     """
+    validate_model_route(model)
     return {"$schema": "https://opencode.ai/config.json", "model": model}
 
 
@@ -167,53 +132,9 @@ def build_opencode_provider_config(resolution: OpenCodeGatewayResolution) -> dic
     }
 
 
-def _with_gateway_attribution(config: Mapping[str, object]) -> Mapping[str, object]:
-    """
-    Add usage-attribution headers to each model of a Unity Gateway provider.
-
-    Per-model ``headers`` are where ug puts its own: OpenCode merges them
-    last, after its built-in ``User-Agent``.
-
-    :param config: An ``opencode.json`` dict; it is not modified.
-    :returns: *config*, with gateway providers' model entries copied and stamped.
-    """
-    providers = config.get("provider")
-    if not isinstance(providers, Mapping):
-        return config
-    stamped: dict[str, object] = {}
-    for provider_id, provider in providers.items():
-        stamped[provider_id] = provider
-        if not isinstance(provider, Mapping):
-            continue
-        options = provider.get("options")
-        base_url = options.get("baseURL") if isinstance(options, Mapping) else None
-        models = provider.get("models")
-        if not isinstance(base_url, str) or not is_databricks_ai_gateway_url(base_url):
-            continue
-        if not isinstance(models, Mapping):
-            continue
-        stamped_models: dict[str, object] = {}
-        for model_id, model in models.items():
-            stamped_models[model_id] = model
-            if isinstance(model, Mapping):
-                headers = model.get("headers")
-                stamped_models[model_id] = {
-                    **model,
-                    "headers": with_gateway_attribution(
-                        headers if isinstance(headers, Mapping) else None,
-                        OPENCODE_AGENT,
-                        base_url,
-                    ),
-                }
-        stamped[provider_id] = {**provider, "models": stamped_models}
-    return {**config, "provider": stamped}
-
-
 def write_opencode_provider_config(xdg_config_home: Path, config: Mapping[str, object]) -> Path:
     """
     Atomically write ``<xdg_config_home>/opencode/opencode.json`` (``0600``).
-
-    Unity Gateway providers get usage-attribution headers on the way out.
 
     :param xdg_config_home: The per-session ``XDG_CONFIG_HOME`` the server uses.
     :param config: The provider config dict (see
@@ -223,7 +144,7 @@ def write_opencode_provider_config(xdg_config_home: Path, config: Mapping[str, o
     cfg_dir = xdg_config_home / "opencode"
     cfg_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = cfg_dir / "opencode.json"
-    payload = json.dumps(_with_gateway_attribution(config), indent=2, sort_keys=True) + "\n"
+    payload = json.dumps(config, indent=2, sort_keys=True) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix="opencode.json.", dir=str(cfg_dir))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -245,10 +166,8 @@ def build_opencode_mcp_block(
     Mirrors how codex/claude expose the agent's MCP servers, but via opencode's
     own config (no relay): ``stdio`` → ``{type:"local", command:[cmd, *args],
     environment, enabled}``; ``http`` → ``{type:"remote", url, headers,
-    enabled}``. A ``databricks_profile`` resolves a bearer token into the
-    ``Authorization`` header at spawn (re-resolved on resume, like the gateway
-    provider). Entries opencode can't represent (missing command / url) are
-    skipped.
+    enabled}``. Remote servers receive only their declared headers.
+    Entries without a command or URL are skipped.
 
     :param servers: The agent spec's ``mcp_servers``.
     :returns: An opencode ``mcp`` block keyed by server name (empty when none
@@ -276,11 +195,6 @@ def build_opencode_mcp_block(
             if not url:
                 continue
             headers = dict(getattr(server, "headers", {}) or {})
-            profile = getattr(server, "databricks_profile", None)
-            if profile and "Authorization" not in headers:
-                token = _databricks_bearer_token(profile)
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
             entry = {"type": "remote", "url": url, "enabled": True}
             if headers:
                 entry["headers"] = headers
@@ -362,127 +276,6 @@ def build_opencode_triune_mcp_server(
     if env:
         entry["environment"] = env
     return {str(name): entry}
-
-
-def _databricks_bearer_token(profile: str) -> str | None:
-    """Resolve a bearer token for a ``~/.databrickscfg`` profile (best-effort)."""
-    try:
-        from databricks.sdk.core import Config
-
-        headers = Config(profile=profile).authenticate() or {}
-        authz = headers.get("Authorization", "")
-        return authz.split(" ", 1)[1] if authz.lower().startswith("bearer ") else None
-    except Exception as exc:  # noqa: BLE001 - SDK absent / bad profile / auth failure.
-        _logger.info("opencode MCP databricks token resolve failed for %r: %r", profile, exc)
-        return None
-
-
-def resolve_databricks_gateway(
-    profile: str | None,
-    *,
-    model_id: str | None = None,
-) -> OpenCodeGatewayResolution | None:
-    """
-    Resolve a Databricks Unity Gateway for opencode from a ``~/.databrickscfg`` profile.
-
-    Uses ``databricks-sdk`` (the ``databricks`` extra) to obtain the workspace
-    host + a bearer token for *profile*, then targets the workspace's
-    OpenAI-compatible ``/serving-endpoints``. Best-effort: returns ``None`` when
-    the SDK is absent, the profile is unknown, or auth fails — the caller then
-    leaves opencode on its ambient provider config.
-
-    :param profile: A ``~/.databrickscfg`` profile name, e.g. ``"oss"``;
-        ``None`` short-circuits.
-    :param model_id: Endpoint/model id to pin. When omitted or incompatible,
-        the Databricks Claude catalog supplies the endpoint.
-    :returns: A resolution, or ``None`` when the gateway can't be resolved.
-    """
-    if not profile:
-        return None
-    try:
-        from databricks.sdk.core import Config
-
-        config = Config(profile=profile)
-        host = (config.host or "").rstrip("/")
-        if not host:
-            return None
-        headers = config.authenticate() or {}
-        authz = headers.get("Authorization", "")
-        token = authz.split(" ", 1)[1] if authz.lower().startswith("bearer ") else ""
-        if not token:
-            return None
-    except Exception as exc:  # noqa: BLE001 - SDK absent / auth failure / bad profile.
-        _logger.info("opencode Databricks gateway resolve failed for %r: %r", profile, exc)
-        return None
-
-    resolved_model = _gateway_endpoint_for_model(model_id)
-    if resolved_model is None:
-        resolved_model = _gateway_endpoint_for_model(
-            os.environ.get(DATABRICKS_GATEWAY_DEFAULT_MODEL_ENV_VAR)
-        )
-    if resolved_model is None:
-        resolved_model = model_catalog.resolve_catalog_model(
-            "databricks", family="claude"
-        ).model_id
-    # List every chat serving-endpoint so opencode's picker offers them all,
-    # with the pinned default first. Best-effort: a failure leaves just the
-    # default (dict.fromkeys de-dupes if the default is also discovered).
-    model_ids = tuple(dict.fromkeys((resolved_model, *_list_gateway_models(config))))
-    return OpenCodeGatewayResolution(
-        base_url=f"{host}/{_SERVING_ENDPOINTS_PATH}",
-        api_key=token,
-        model_id=resolved_model,
-        model_ids=model_ids,
-    )
-
-
-def _list_gateway_models(config: Config) -> tuple[str, ...]:
-    """
-    List the workspace's chat-capable ``databricks-*`` serving endpoints.
-
-    Reuses the already-authenticated SDK *config* so it shares the gateway's
-    auth. Best-effort: any failure (SDK absent, list denied) returns ``()`` and
-    the caller falls back to the single pinned model. Embedding/rerank endpoints
-    are dropped so the model picker only lists chat models.
-
-    :param config: A ``databricks.sdk.core.Config`` for the gateway workspace.
-    :returns: Endpoint names, e.g. ``("databricks-kimi-k3", ...)``.
-    """
-    try:
-        from databricks.sdk import WorkspaceClient
-
-        client = WorkspaceClient(config=config)
-        ids: list[str] = []
-        for endpoint in client.serving_endpoints.list():
-            name = getattr(endpoint, "name", "") or ""
-            if not name.startswith("databricks-"):
-                continue
-            task = (getattr(endpoint, "task", "") or "").lower()
-            if "embed" in task or "rerank" in task:
-                continue
-            ids.append(name)
-        return tuple(ids)
-    except Exception as exc:  # noqa: BLE001 - SDK absent / list denied / bad shape.
-        _logger.info("opencode Databricks gateway model list failed: %r", exc)
-        return ()
-
-
-def _gateway_endpoint_for_model(model_id: str | None) -> str | None:
-    """
-    Normalize a spec model id to a Databricks serving-endpoint name.
-
-    Accepts ``"databricks-claude-..."`` and ``"databricks/claude-..."`` spellings
-    and strips a leading ``databricks/`` provider prefix; anything that does not
-    look like a ``databricks-*`` endpoint is ignored (the gateway only routes
-    its own endpoint names), so the default applies.
-
-    :param model_id: The spec/override model id, or ``None``.
-    :returns: A bare endpoint name, or ``None``.
-    """
-    if not model_id:
-        return None
-    candidate = model_id.split("/", 1)[1] if model_id.startswith("databricks/") else model_id
-    return candidate if candidate.startswith("databricks-") else None
 
 
 def _strip_jsonc_comments(text: str) -> str:
@@ -660,8 +453,7 @@ def maybe_merge_user_provider_config(config: dict[str, object]) -> dict[str, obj
     custom provider definitions there (e.g. OpenAI-compatible endpoints with
     custom base URLs). The per-session ``XDG_CONFIG_HOME`` override hides that
     config, so this resolves it the same way and merges any ``provider`` block
-    into *config*, next to Triune-synthesized providers (e.g. Databricks
-    gateway).
+    into *config*, alongside explicitly bound providers.
 
     ``provider`` entries are merged, and the user's top-level ``plugin``
     entries are appended after any synthesized ones (synthesized policy
@@ -732,9 +524,7 @@ def maybe_merge_user_provider_config(config: dict[str, object]) -> dict[str, obj
     result = dict(config)
     existing = result.get("provider")
     if isinstance(existing, dict):
-        # Merge user's providers alongside existing ones; don't clobber
-        # synthesized providers (Triune's keys like "databricks-gateway"
-        # take priority).
+        # Keep each bound provider’s endpoint and credentials together.
         merged = dict(existing)
         for key, value in user_providers.items():
             if key not in merged:
@@ -748,149 +538,3 @@ def maybe_merge_user_provider_config(config: dict[str, object]) -> dict[str, obj
     result.setdefault("$schema", "https://opencode.ai/config.json")
 
     return result
-
-
-def _configure_opencode_on_demand() -> None:
-    """Run ``ucode configure --agents opencode`` for the connect profile, minting
-    via the broker. Used when the background boot configure has not yet written
-    opencode's config at launch time. Best-effort and quiet."""
-    from triune.host.databricks_credential import HOST_DATABRICKS_PROFILE, broker_token_command
-    from triune.inner.databricks_executor import _read_databrickscfg_host
-    from triune.onboarding.ucode_setup import (
-        build_ucode_configure_command_for_profile,
-        find_ucode_command,
-        ucode_configure_lock,
-    )
-
-    host = _read_databrickscfg_host(HOST_DATABRICKS_PROFILE)
-    bearer_command = broker_token_command(host.rstrip("/")) if host else None
-    if not bearer_command:
-        return
-    ucode_config = Path.home() / ".ucode" / "opencode-xdg" / "opencode" / "opencode.json"
-    try:
-        with ucode_configure_lock():
-            # The boot-time all-agent configure may have written opencode's config
-            # while we waited for the lock — skip a redundant run if so.
-            if ucode_config.exists():
-                return
-            argv = build_ucode_configure_command_for_profile(
-                find_ucode_command(), profile=HOST_DATABRICKS_PROFILE, agents=["opencode"]
-            )
-            configure_env = {
-                **os.environ,
-                "DATABRICKS_BEARER_COMMAND": bearer_command,
-                "DATABRICKS_CONFIG_PROFILE": HOST_DATABRICKS_PROFILE,
-            }
-            # ucode has no use for the host's launch token; don't hand it over.
-            configure_env.pop("TRIUNE_HOST_TOKEN", None)
-            subprocess.run(argv, capture_output=True, timeout=120, env=configure_env)
-    except Exception:  # best-effort; the caller declines if config is still absent.
-        _logger.info("opencode on-demand ucode configure failed", exc_info=True)
-
-
-def _provider_base_urls_match_host(config: Mapping[str, object], workspace_host: str) -> bool:
-    """True when every opencode provider base URL is HTTPS and shares
-    *workspace_host*'s network location.
-
-    Guards the managed-connect path: a broker bearer is forwarded to whatever
-    ``provider.<id>.options.baseURL`` the on-disk config names, so a stale/other
-    origin must not be trusted. Requires at least one base URL (a provider block
-    with none is not a usable gateway target).
-    """
-    from triune.host.databricks_credential import https_url_on_workspace_host
-
-    providers = config.get("provider")
-    if not isinstance(providers, Mapping):
-        return False
-    saw_url = False
-    for provider in providers.values():
-        options = provider.get("options") if isinstance(provider, Mapping) else None
-        base_url = options.get("baseURL") if isinstance(options, Mapping) else None
-        if not isinstance(base_url, str) or not base_url:
-            continue
-        saw_url = True
-        if not https_url_on_workspace_host(base_url, workspace_host):
-            return False
-    return saw_url
-
-
-def managed_connect_opencode_config(xdg_config_home: Path) -> dict[str, object] | None:
-    """Consume ucode's generated opencode config on a managed connect host.
-
-    The opencode counterpart to Claude reading ``read_ucode_state``: on a managed
-    connect host, ``ucode configure --agents opencode`` (run at host boot) writes
-    ``~/.config/opencode/opencode.json`` (provider block + served-model selectors)
-    and a ``plugin/ucode-auth.js`` that mints a fresh Databricks token per request
-    via ``ucode auth-token`` (→ the broker). triune isolates opencode to a
-    per-session ``XDG_CONFIG_HOME``, so this reuses ucode's output: it returns
-    ucode's config (to seed the session ``opencode.json``) after copying the auth
-    plugin into the session plugin dir and pointing ``plugin`` at the copy.
-
-    The same ucode plugin refreshes credentials for managed and local sessions.
-
-    Returns ``None`` off a managed connect host (no broker sidecar) or when ucode
-    did not generate an opencode config — so laptop and non-connect launches are
-    untouched. The caller must also forward ``DATABRICKS_BEARER_COMMAND`` into the
-    opencode process env so the plugin's ``ucode auth-token`` can mint.
-    """
-    from triune.host.databricks_credential import _read_sidecar, _sidecar_path
-
-    sidecar = _read_sidecar(_sidecar_path())
-    if sidecar is None:
-        return None  # not a managed connect host
-    workspace_host = sidecar["workspace_host"].rstrip("/")
-
-    # ucode writes opencode's config into its own XDG root, not ~/.config/opencode.
-    ucode_config_dir = Path.home() / ".ucode" / "opencode-xdg" / "opencode"
-    ucode_config = ucode_config_dir / "opencode.json"
-    if not ucode_config.exists():
-        # The boot-time configure_ucode_for_sandbox runs in the background and may
-        # not have written opencode's config yet when this launch resolves. Unlike
-        # claude/codex/pi, opencode has no working hand-built fallback on the
-        # connect path, so configure it on demand here (a few seconds, off the
-        # runner's dial-back path). Best-effort; a failure just declines below.
-        _configure_opencode_on_demand()
-    try:
-        config = json.loads(ucode_config.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        _logger.info("opencode managed config: unreadable ucode config %s: %r", ucode_config, exc)
-        return None
-    if not isinstance(config, dict) or "provider" not in config:
-        _logger.info(
-            "opencode managed config: ucode did not configure opencode (no provider block in %s); "
-            "opencode falls back to its own login.",
-            ucode_config,
-        )
-        return None  # ucode did not configure opencode (e.g. not in --agents)
-    # Security: the config on disk carries the provider base URL, and we forward a
-    # freshly-minted broker bearer to it. A stale config (left from a previous
-    # workspace connection) or a locally-modified file could aim that bearer at a
-    # different origin. Only trust it when every provider base URL is HTTPS and
-    # targets the sidecar's current workspace host.
-    if not _provider_base_urls_match_host(config, workspace_host):
-        _logger.warning(
-            "opencode managed config: provider base URL is not HTTPS on the connected "
-            "workspace host %r — declining so the broker bearer is not forwarded to an "
-            "unverified origin.",
-            workspace_host,
-        )
-        return None
-
-    ucode_plugin = ucode_config_dir / "plugin" / "ucode-auth.js"
-    try:
-        plugin_src = ucode_plugin.read_text(encoding="utf-8")
-    except OSError as exc:
-        _logger.info(
-            "opencode managed config: provider block present but the refresh plugin %s is "
-            "unreadable (%r); declining so no static bearer is used.",
-            ucode_plugin,
-            exc,
-        )
-        return None  # provider block without the refresh plugin is not usable
-    session_plugin_dir = xdg_config_home / "opencode" / "plugin"
-    session_plugin_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    session_plugin = session_plugin_dir / "ucode-auth.js"
-    session_plugin.write_text(plugin_src, encoding="utf-8")
-    # Point at the session copy; the caller appends its own policy plugin.
-    config["plugin"] = [str(session_plugin)]
-    return config

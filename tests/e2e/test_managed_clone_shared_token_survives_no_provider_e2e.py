@@ -106,7 +106,7 @@ def _spawn_server(
     """Start a real ``triune server`` subprocess wired to the stub SDK."""
     stub_root = _write_stub_sdk(tmp_path)
     # Keep the developer's sign-in and connection providers out of this server.
-    excluded = ("TRIUNE_AUTH_", "TRIUNE_OIDC_", "TRIUNE_GITHUB_APP_", "TRIUNE_DATABRICKS_")
+    excluded = ("TRIUNE_AUTH_", "TRIUNE_OIDC_", "TRIUNE_GITHUB_APP_")
     env = {
         **{key: value for key, value in os.environ.items() if not key.startswith(excluded)},
         "TRIUNE_AUTH_ENABLED": "0",

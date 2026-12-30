@@ -92,13 +92,19 @@ class Activation:
         generation = _string(value, "generation")
         if not _GENERATION_RE.fullmatch(generation):
             raise BootstrapError("Invalid activation generation.")
+        from triune.util.server_url import ServerUrl
+
+        try:
+            server_url = ServerUrl(api_base=_string(value, "server_url")).api_base
+        except ValueError:
+            raise BootstrapError("Invalid activation server URL.") from None
         return cls(
             version=1,
             pod_uid=_string(value, "pod_uid"),
             host_id=_string(value, "host_id"),
             host_name=_string(value, "host_name"),
             token=_string(value, "token"),
-            server_url=_string(value, "server_url"),
+            server_url=server_url,
             prepare_command=tuple(command),
             generation=generation,
         )

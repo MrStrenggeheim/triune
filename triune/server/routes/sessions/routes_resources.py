@@ -1164,7 +1164,7 @@ def register_resources_routes(
         Naming the base in the query — rather than marking absolute paths with
         a leading ``%2F`` in the segment — is what makes browsing outside the
         workspace survive a reverse proxy. A leading ``%2F`` decodes to a
-        boundary ``//`` that proxies such as the Databricks Apps front door
+        boundary ``//`` that some proxies
         merge back to a single ``/`` (``//x`` 301-redirects to ``/x``), which
         silently turns ``/Users/me`` into a workspace-relative ``Users/me`` and
         lists a nonexistent path. A query value rides through that merge

@@ -20,7 +20,6 @@ from ._subprocess_lifecycle import close_subprocess_transport, terminate_subproc
 from .model_auth import (
     PROVIDER_AUTH_REQUIRED,
     ProviderAuthRequired,
-    _validated_authority,
 )
 from .model_egress import (
     FrozenModelRoute,
@@ -54,7 +53,6 @@ class SignerLaunchConfig:
     binding_id: str
     endpoint: str
     routes: tuple[FrozenModelRoute, ...]
-    auth_profile: str | None = None
 
     def __post_init__(self) -> None:
         endpoint = urlsplit(self.endpoint)
@@ -74,12 +72,6 @@ class SignerLaunchConfig:
             or self.routes[0].path != f"{endpoint_prefix}/responses"
         ):
             raise ValueError("signer authority must be exact POST trusted /responses")
-        if self.binding_id == "databricks-ucode-v1":
-            if self.auth_profile is None:
-                raise ValueError("ucode signer requires trusted host and profile")
-            _validated_authority(f"https://{endpoint.hostname}", self.auth_profile)
-        elif self.auth_profile is not None:
-            raise ValueError("test signer must not carry an authentication profile")
 
     @classmethod
     def from_trusted_authority(
@@ -89,7 +81,6 @@ class SignerLaunchConfig:
         provider: ProviderModelBinding,
         trusted_session_endpoint: str,
         operator_model_egress: Sequence[str],
-        auth_profile: str | None = None,
     ) -> SignerLaunchConfig:
         """Build a signer launch from the explicit three-way authority intersection."""
         return cls(
@@ -100,12 +91,11 @@ class SignerLaunchConfig:
                 trusted_session_endpoint=trusted_session_endpoint,
                 operator_model_egress=operator_model_egress,
             ),
-            auth_profile=auth_profile,
         )
 
     def to_jsonable(self) -> dict[str, object]:
         """Return the strict non-secret child configuration."""
-        payload: dict[str, object] = {
+        return {
             "binding_id": self.binding_id,
             "endpoint": self.endpoint,
             "routes": [
@@ -113,9 +103,6 @@ class SignerLaunchConfig:
                 for route in self.routes
             ],
         }
-        if self.auth_profile is not None:
-            payload["auth_profile"] = self.auth_profile
-        return payload
 
 
 @dataclass(frozen=True)
@@ -207,7 +194,7 @@ class SubprocessModelSigner:
                 raise SignerStartError("model signer exited before readiness")
             if len(line) > 16_384:
                 raise SignerStartError("model signer returned oversized readiness")
-            readiness = _parse_readiness(line, self._config)
+            readiness = _parse_readiness(line)
         except BaseException:
             await self._abort()
             raise
@@ -273,7 +260,7 @@ class SubprocessModelSigner:
             close_subprocess_transport(proc)
 
 
-def _parse_readiness(line: bytes, config: SignerLaunchConfig) -> SignerReadiness:
+def _parse_readiness(line: bytes) -> SignerReadiness:
     try:
         payload = json.loads(line)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -283,13 +270,8 @@ def _parse_readiness(line: bytes, config: SignerLaunchConfig) -> SignerReadiness
         and set(payload) == _AUTH_ERROR_KEYS
         and payload.get("status") == "error"
         and payload.get("code") == PROVIDER_AUTH_REQUIRED
-        and config.auth_profile is not None
     ):
-        endpoint = urlsplit(config.endpoint)
-        assert endpoint.hostname is not None
-        raise ProviderAuthRequired.for_authority(
-            f"https://{endpoint.hostname}", config.auth_profile
-        )
+        raise ProviderAuthRequired(ProviderAuthRequired.cause)
     if not isinstance(payload, dict) or set(payload) != _READINESS_KEYS:
         raise SignerStartError("model signer returned invalid readiness fields")
     if payload.get("status") != "ready":

@@ -667,7 +667,7 @@ describe("response.output_item.done (routing_decision)", () => {
         type: "routing_decision",
         status: "completed",
         response_id: "routing_1",
-        model: "databricks-claude-opus-4-8",
+        model: "claude-opus-4-8",
         applied: true,
         rationale: "multi-file refactor needs deep reasoning",
       },
@@ -675,7 +675,7 @@ describe("response.output_item.done (routing_decision)", () => {
     expect(out).toHaveLength(1);
     const ev = out[0] as RoutingDecision;
     expect(ev.type).toBe("routing_decision");
-    expect(ev.model).toBe("databricks-claude-opus-4-8");
+    expect(ev.model).toBe("claude-opus-4-8");
     expect(ev.applied).toBe(true);
     expect(ev.rationale).toBe("multi-file refactor needs deep reasoning");
     // The id (server re-publishes the persisted id) threads onto the event
@@ -693,7 +693,7 @@ describe("response.output_item.done (routing_decision)", () => {
         type: "routing_decision",
         status: "completed",
         response_id: "routing_2",
-        model: "databricks-claude-haiku-4-5",
+        model: "claude-haiku-4-5",
         applied: false,
         rationale: "trivial",
       },

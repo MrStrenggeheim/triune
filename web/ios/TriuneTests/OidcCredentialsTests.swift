@@ -559,6 +559,25 @@ final class OidcCredentialsTests: XCTestCase {
 
   // MARK: Session verification
 
+  func testUnsupportedServerCannotUseOrClearAnExistingGrant() async throws {
+    let harness = try OidcHarness()
+    let grant = OidcRefreshGrant(refreshToken: "saved", userID: "test")
+    harness.store.set(grant, for: harness.origin)
+    for suffix in ["?o=123", "#selector", "%2e%2e/other"] {
+      let server = try XCTUnwrap(URL(string: harness.serverURL.absoluteString + suffix))
+      XCTAssertFalse(harness.credentials.hasStoredGrant(serverURL: server))
+      do {
+        _ = try await harness.credentials.refresh(serverURL: server)
+        XCTFail("Unexpected renewal")
+      } catch {
+        XCTAssertEqual(error as? OidcSignInError, .invalidServerURL)
+      }
+      XCTAssertThrowsError(try harness.credentials.signOut(serverURL: server))
+      XCTAssertEqual(harness.store.grant(for: harness.origin), grant)
+    }
+    XCTAssertTrue(harness.server.requests.isEmpty)
+  }
+
   func testIsAcceptedMapsMeStatus() async throws {
     let harness = try OidcHarness()
     for (status, accepted) in [(200, true), (401, false), (403, false), (302, false)] {

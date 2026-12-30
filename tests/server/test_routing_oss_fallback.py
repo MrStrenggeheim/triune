@@ -1,17 +1,6 @@
 # Modified for Triune.
 """The built-in judge answers when the external router cannot.
 
-The deployment under test is the fully-OSS one: a ``llm:`` block for the judge,
-a ``kind: databricks`` provider for inference, and no ``routing:`` block — so
-the bootstrap points an external client at a workspace whose account never had
-the routing API enabled. Every ``routes:select`` there is a 404, and before
-this the whole session declined with "Routing unavailable" while the configured
-judge was never asked.
-
-The external router is still preferred wherever it can serve (the Databricks
-posture), so these tests pin both halves: the fallback, and that a healthy
-router keeps the call.
-
 Runs against the deterministic ``routes:select`` mock the e2e routing CUJs use,
 over loopback — a real HTTP 404 with the real body, no gateway dependency.
 """
@@ -37,8 +26,8 @@ from triune.server.smart_routing import (
     route_turn,
 )
 
-OPUS = "databricks-claude-opus-4-8"
-SONNET = "databricks-claude-sonnet-5"
+OPUS = "claude-opus-4-8"
+SONNET = "claude-sonnet-5"
 #: A claude-sdk pane's own catalog: both task_v1 claude arms are servable, so
 #: the mock's ``cc`` menu is complete and its pick maps back to a catalog id.
 CLAUDE_CATALOG = [OPUS, SONNET]
@@ -61,9 +50,6 @@ def _external(router: MockRouter) -> ExternalRoutingClient:
     return ExternalRoutingClient(
         base_url=router.base_url,
         router_name="task_v1",
-        # The sole authority once set, so nothing probes the developer's own
-        # Databricks environment for a token.
-        auth_provider=dict,
     )
 
 
@@ -129,9 +115,7 @@ async def test_the_not_enabled_404_is_asked_once_per_process(router: MockRouter)
         # The condition is account-level, so the report stops advertising a
         # router that can only decline — without persisting anything.
         assert routing_sources(caps) == {"external": False, "oss": True}
-        choice = select_router(
-            RoutingBackends(external=external, local=judge), gateway_backed=True
-        )
+        choice = select_router(RoutingBackends(external=external, local=judge))
         assert choice is not None
         assert choice.source == "oss-llm"
     assert first[0] == second[0] == OPUS
@@ -151,7 +135,7 @@ async def test_a_healthy_router_still_answers_the_turn(router: MockRouter) -> No
     # Rule 0's cheapest arm on the claude-only menu.
     assert model == SONNET
     assert verdict is not None
-    assert verdict["router_source"] == "databricks-aigw"
+    assert verdict["router_source"] == "external"
     assert judge.calls == []
     assert router.count() == 1
 
@@ -220,15 +204,15 @@ async def test_polly_smart_routing_gets_a_judge_decision(router: MockRouter) -> 
 
 async def test_the_judge_may_move_a_session_to_another_harness() -> None:
     """Judge-only is still harness + model: it is offered the whole menu."""
-    judge = _judge(model="databricks-gpt-5-5", harness="codex")
+    judge = _judge(model="gpt-5-5", harness="codex")
     with _deployment(local=judge):
         harness, model, verdict, error = await route_session_harness(
             TRIVIAL,
             session_id="conv_polly",
-            catalog={"claude-sdk": CLAUDE_CATALOG, "codex": ["databricks-gpt-5-5"]},
+            catalog={"claude-sdk": CLAUDE_CATALOG, "codex": ["gpt-5-5"]},
         )
     assert error is None
-    assert (harness, model) == ("codex", "databricks-gpt-5-5")
+    assert (harness, model) == ("codex", "gpt-5-5")
     assert verdict is not None
     assert verdict["router_source"] == "oss-llm"
     # Every candidate harness reached the judge, not just the session's own.
@@ -242,22 +226,11 @@ async def test_the_judge_may_move_a_session_to_another_harness() -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f074abf7071753"
 )
 async def test_the_oss_config_routes_with_its_judge(router: MockRouter) -> None:
-    """``llm:`` + a databricks provider + no ``routing:`` block.
-
-    The bootstrap still auto-builds the workspace router — that is the right
-    default for a workspace that HAS the API — and the judge covers the one
-    that does not.
-    """
+    """An inference provider alone cannot enable external routing."""
     from triune.cli import _build_routing_backends
 
-    router.disabled = True
-    host = router.base_url[: -len("/ai-gateway/routing/v1")]
-    cfg = {"providers": {"ws": {"kind": "databricks", "profile": "ws", "default": True}}}
+    cfg = {"providers": {"local": {"kind": "local"}}}
     with (
-        patch(
-            "triune.runtime.credentials.databricks.resolve_databricks_workspace",
-            return_value=MagicMock(host=host),
-        ),
         patch(
             "triune.runtime.policies.builder._resolve_server_llm_connection",
             return_value=None,
@@ -266,18 +239,18 @@ async def test_the_oss_config_routes_with_its_judge(router: MockRouter) -> None:
             "triune.runtime.policies.builder._build_policy_llm_client",
             return_value=MagicMock(),
         ),
-        patch.object(ExternalRoutingClient, "_resolve_credentials", return_value=(None, {})),
     ):
         from triune.spec import parse_server_llm
 
         backends = _build_routing_backends(
             cfg, parse_server_llm({"model": OPUS}), RoutingSettings()
         )
-        assert isinstance(backends.external, ExternalRoutingClient)
+        assert backends.external is None
+        assert backends.local is not None
         judge = _judge()
         with _deployment(external=backends.external, local=judge):
             model, verdict = await route_turn("claude-sdk", TRIVIAL, catalog=CLAUDE_CATALOG)
     assert model == OPUS
     assert verdict is not None
     assert verdict["router_source"] == "oss-llm"
-    assert router.count() == 1
+    assert router.count() == 0

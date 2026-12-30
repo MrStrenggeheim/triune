@@ -146,7 +146,7 @@ def test_resolve_elicitation_nests_id_in_data() -> None:
     class _Shared:
         client = _Client()
 
-    driver = FullServerDriver(_PROFILE, databricks_profile=None, shared=_Shared())
+    driver = FullServerDriver(_PROFILE, shared=_Shared())
     driver._resolve_elicitation("sess-1", "elicit_abc")
 
     body = posted["json"]

@@ -70,10 +70,10 @@ def test_reported_model_highlights_only_an_exact_catalog_match(
     chat.set_catalog(
         harness="claude-native",
         models=[
-            model_option("sonnet", model="system.ai.claude-sonnet-5", display_name="Sonnet 5"),
-            model_option("opus", model="system.ai.claude-opus-4-10", display_name="Opus 4.10"),
+            model_option("sonnet", model="claude-sonnet-5", display_name="Sonnet 5"),
+            model_option("opus", model="claude-opus-4-10", display_name="Opus 4.10"),
         ],
-        selected_model="system.ai.claude-sonnet-5",
+        selected_model="claude-sonnet-5",
     )
     page.goto(chat.url)
     _open_models(page)

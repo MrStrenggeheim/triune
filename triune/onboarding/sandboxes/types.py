@@ -69,7 +69,7 @@ class SandboxCapabilities:
         ``host_type="managed"`` sessions (``prepare`` / ``provision`` /
         ``start_host``).
     :param local_port_forward: Provider can bridge a local port into the
-        sandbox for the App OAuth callback flow.
+        sandbox.
     :param resume_stopped: Provider can resume a stopped sandbox in place
         with its persistent volume.
     :param programmatic_terminate: Provider can terminate a sandbox

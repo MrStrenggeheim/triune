@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, TypeAlias, runtime_checkable
 
+from triune.llms.routing import validate_model_route
 from triune.runtime.mcp_tool_result import decode_mcp_image_result
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ class ExecutorConfig:
     """Per-turn configuration handed to an :class:`Executor`.
 
     :param model: The backend-specific model identifier (e.g.
-        ``"databricks-claude-sonnet-4"`` or ``"gpt-5.3-codex"``), or
+        ``"claude-sonnet-4"`` or ``"gpt-5.3-codex"``), or
         ``None`` when no model has been pinned by the agent spec — each
         executor picks its own default in that case.
     :param temperature: Sampling temperature forwarded to the LLM.
@@ -107,6 +108,11 @@ class ExecutorConfig:
     temperature: float = 0.0
     max_tokens: int = 100000
     extra: ExecutorExtra = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Validate turn overrides before a native harness can use its current model."""
+        if self.model:
+            validate_model_route(self.model)
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +382,7 @@ class ExecutorError(ExecutorEvent):
         failure. Set only when no prompt or tool work remains in progress.
         Defaults to ``False`` so failed turns receive normal teardown.
     :param code: Semantic failure code the turn error should carry, e.g.
-        ``"databricks_sign_in_pending"``. ``None`` lets the harness adapter
+        ``"sign_in_pending"``. ``None`` lets the harness adapter
         fall back to its generic classification of the failure.
     :param title: Short headline for the error card, e.g. ``"Codex is waiting
         for a sign-in"``, or ``None``.

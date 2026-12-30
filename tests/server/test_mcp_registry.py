@@ -209,6 +209,7 @@ async def test_oauth_exchange_requests_json(registry, monkeypatch, grant_type):
         {"url": "http://example.test/mcp"},
         {"tools": []},
         {"auth": "oauth"},
+        {"auth": "retired"},
         {"unknown": "typo"},
         {"id": "ambiguous__namespace"},
     ],

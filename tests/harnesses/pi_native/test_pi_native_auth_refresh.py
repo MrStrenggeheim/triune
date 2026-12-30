@@ -16,13 +16,13 @@ from triune import cli_auth
 from triune.harnesses.pi_native import auth_refresh
 from triune.runner import _entry as runner_entry
 
-_URL = "https://example.cloud.databricks.com/api/2.0/triune"
+_URL = "https://server.example.test/team/triune"
 
 
 def _config(bridge_dir: Path) -> Path:
     path = bridge_dir / "config.json"
     headers = {"Authorization": "Bearer stale", "X-Triune-Runner-Tunnel-Token": "keep"}
-    path.write_text(json.dumps({"authHeaders": headers}))
+    path.write_text(json.dumps({"serverUrl": _URL, "authHeaders": headers}))
     return path
 
 
@@ -34,6 +34,48 @@ async def _cancel(task: asyncio.Task[None]) -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", [_URL, "https://server.example.test/team/other"])
+async def test_proxy_refresh_stays_on_the_pinned_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """A bridge reused for a different mount cannot receive a late proxy bearer."""
+    path = _config(tmp_path)
+    payload = json.loads(path.read_text())
+    payload["serverUrl"] = target
+    payload["authHeaders"]["X-Triune-Slice-Key"] = "previous"
+    payload["authHeaders"]["X-Triune-Installation-Id"] = "previous"
+    path.write_text(json.dumps(payload))
+    proxy = tmp_path / "synthetic-proxy"
+    proxy.write_text("first")
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_FILE", str(proxy))
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_SERVER_URL", _URL)
+    monkeypatch.setenv("TRIUNE_DISABLE_TELEMETRY", "1")
+    monkeypatch.delenv("TRIUNE_HOST_SLICE_KEY_ENABLED", raising=False)
+
+    async def advance(_interval: float) -> None:
+        if proxy.read_text() == "first":
+            proxy.write_text("second")
+            return
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(
+        auth_refresh,
+        "asyncio",
+        SimpleNamespace(to_thread=asyncio.to_thread, wait_for=asyncio.wait_for, sleep=advance),
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await auth_refresh.supervise_pi_auth_refresh(tmp_path, _URL + "/")
+    headers = json.loads(path.read_text())["authHeaders"]
+    if target == _URL:
+        assert headers == {
+            "Authorization": "Bearer second",
+            "X-Triune-Runner-Tunnel-Token": "keep",
+        }
+    else:
+        assert headers == payload["authHeaders"]
 
 
 @pytest.mark.asyncio

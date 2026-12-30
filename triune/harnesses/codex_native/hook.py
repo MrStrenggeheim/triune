@@ -170,6 +170,11 @@ def _main_evaluate_policy(argv: list[str]) -> int:
         headers = {}
         if isinstance(raw_headers, dict):
             headers = {str(k): str(v) for k, v in raw_headers.items()}
+        from triune.native.native_policy_hook import server_hook_headers
+        from triune.util.server_url import ServerUrl
+
+        ap_server_url = ServerUrl(api_base=ap_server_url).api_base
+        headers = server_hook_headers(headers)
         session_component = urllib.parse.quote(session_id, safe="")
         url = f"{ap_server_url.rstrip('/')}/v1/sessions/{session_component}/policies/evaluate"
         reauth = policy_hook_reauth(ap_server_url, headers)
@@ -461,7 +466,7 @@ def _apply_thread_model(bridge_dir: Path, model: str) -> str | None:
     running on its own model.
 
     :param bridge_dir: Native Codex bridge directory.
-    :param model: Routed model id, e.g. ``"databricks-gpt-5-6-luna"``.
+    :param model: Routed model id, e.g. ``"gpt-5.5"``.
     :returns: ``None`` when Codex accepted the switch, else a short reason
         the switch was declined, for the caller's trace and stderr note.
     """

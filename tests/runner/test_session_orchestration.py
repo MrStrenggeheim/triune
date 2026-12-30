@@ -412,7 +412,7 @@ async def test_independent_initial_message_is_validated_before_creation(placemen
 @pytest.mark.parametrize("supported", [False, True])
 async def test_managed_create_routes_to_reserved_host_through_auth_retry(monkeypatch, supported):
     from triune.cli_auth import TRIUNE_SLICE_KEY_HEADER, open_server_client
-    from triune.runner._entry import _RunnerDatabricksAuth
+    from triune.runner._entry import _RunnerAuth
 
     monkeypatch.setenv("TRIUNE_HOST_SLICE_KEY_ENABLED", "1")
     monkeypatch.setenv("TRIUNE_RUNNER_SLICE_KEY", "sender-host")
@@ -428,7 +428,7 @@ async def test_managed_create_routes_to_reserved_host_through_auth_retry(monkeyp
 
     async with open_server_client(
         "http://sharded",
-        auth=_RunnerDatabricksAuth(lambda: "test-token", "http://sharded"),
+        auth=_RunnerAuth(lambda: "renewed" if requests else "expired", "http://sharded"),
         transport=httpx.MockTransport(respond),
     ) as client:
         result = json.loads(
@@ -442,6 +442,8 @@ async def test_managed_create_routes_to_reserved_host_through_auth_retry(monkeyp
         assert client.headers[TRIUNE_SLICE_KEY_HEADER] == "sender-host"
     assert "error" not in result, result
     assert len(requests) == 2
+    assert requests[0][0].pop("authorization") == "Bearer expired"
+    assert requests[1][0].pop("authorization") == "Bearer renewed"
     assert requests[0] == requests[1]
     headers, body = requests[-1]
     assert headers.get(TRIUNE_SLICE_KEY_HEADER.lower()) == body.get("host_id")

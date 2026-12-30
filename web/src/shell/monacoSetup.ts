@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Monaco wiring shared by every Monaco surface in the file viewer.
 //
 // Two jobs:
@@ -44,9 +45,9 @@ const DARK_THEME = "github-dark";
 // handles diff computation and links; tokenization is Shiki's job.
 //
 // `new Worker(new URL(..., import.meta.url))` is the build-tool-agnostic worker
-// idiom: both Vite (standalone) and the universe monolith's rspack emit the
+// idiom: both Vite (standalone) and the embedding application's bundler emit the
 // worker as a content-hashed asset served from their own CDN/output — no
-// hardcoded path, no manual copy. This matches the monolith's convention for
+// hardcoded path, no manual copy. This matches the host application's convention for
 // worker/wasm assets (see ruff/pdf workers in webapp/web). The worker is an ESM
 // module (it lives under monaco's `esm/` tree), hence `type: "module"`.
 self.MonacoEnvironment = {

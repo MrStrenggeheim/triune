@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from triune.errors import TriuneError
 from triune.policies.function import FunctionPolicy, _build_event
 from triune.policies.types import EvaluationContext, PolicyLLMClient
 from triune.runtime.caps import RuntimeCaps
@@ -200,13 +201,13 @@ def test_parse_server_llm_parses_fallback_models() -> None:
     leaks into SDK kwargs, so hosted never picks up fallback.
     """
     raw = {
-        "model": "databricks-claude-sonnet-4",
-        "fallback_models": ["databricks-claude-3-5-haiku", "openai/gpt-4o-mini"],
+        "model": "claude-sonnet-4",
+        "fallback_models": ["claude-3-5-haiku", "openai/gpt-4o-mini"],
     }
     result = parse_server_llm(raw, expand_env=False)
     assert result is not None
     assert result.fallback_models == [
-        "databricks-claude-3-5-haiku",
+        "claude-3-5-haiku",
         "openai/gpt-4o-mini",
     ]
     assert "fallback_models" not in result.extra
@@ -332,6 +333,10 @@ async def test_policy_llm_client_create_allows_overrides() -> None:
     assert call_kwargs["connection_params"] == {"api_key": "sk-override"}
     assert call_kwargs["timeout"] == 120
 
+    with pytest.raises(TriuneError, match="separate connection"):
+        await policy_client.create(input=[], model="anthropic/other")
+    assert fake_client.responses.create.await_count == 1
+
 
 @pytest.mark.asyncio
 async def test_policy_llm_client_no_fallback_propagates_error() -> None:
@@ -377,10 +382,10 @@ async def test_policy_llm_client_falls_back_on_primary_failure(
     fake_client.responses.create = AsyncMock(side_effect=[RuntimeError("primary down"), good])
     policy_client = PolicyLLMClient(
         _client=fake_client,
-        _model="databricks/primary",
+        _model="anthropic/primary",
         _connection={"api_key": "k"},
         _request_timeout=60,
-        _fallback_models=["databricks/backup"],
+        _fallback_models=["anthropic/backup"],
     )
 
     with caplog.at_level("WARNING"):
@@ -392,7 +397,7 @@ async def test_policy_llm_client_falls_back_on_primary_failure(
     assert any("recovered on fallback model" in r.message for r in caplog.records)
     # Primary tried first, backup second — in order.
     models = [c.kwargs["model"] for c in fake_client.responses.create.await_args_list]
-    assert models == ["databricks/primary", "databricks/backup"]
+    assert models == ["anthropic/primary", "anthropic/backup"]
     # The shared connection/timeout are reused across candidates.
     for call in fake_client.responses.create.await_args_list:
         assert call.kwargs["connection_params"] == {"api_key": "k"}
@@ -656,28 +661,13 @@ def test_build_policy_llm_client_constructs_from_config() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-68dc31a04dfc5f"
 )
-def test_build_policy_llm_client_normalizes_databricks_prefix() -> None:
-    """
-    Bare ``databricks-`` model names get the ``databricks/``
-    provider prefix, on both the primary model and every fallback.
-
-    What breaks if this fails: hosted fallback calls route to
-    ``/responses`` on the Databricks gateway and 400 (the exact
-    bug the primary-model fixup already guards against).
-    """
-    llm_config = LLMConfig(
-        model="databricks-claude-sonnet-4",
-        fallback_models=["databricks-claude-3-5-haiku", "openai/gpt-4o-mini"],
-    )
-    result = _build_policy_llm_client(llm_config, None)
+def test_build_policy_llm_client_preserves_model_identifiers() -> None:
+    config = LLMConfig(model="private-model", fallback_models=["username/model", "backup"])
+    result = _build_policy_llm_client(config, None)
 
     assert result is not None
-    assert result._model == "databricks/databricks-claude-sonnet-4"
-    # Fallbacks get the same fixup; already-prefixed ids pass through.
-    assert result._fallback_models == [
-        "databricks/databricks-claude-3-5-haiku",
-        "openai/gpt-4o-mini",
-    ]
+    assert result._model == "private-model"
+    assert result._fallback_models == ["username/model", "backup"]
 
 
 @pytest.mark.skipif(
@@ -701,29 +691,11 @@ def test_build_policy_llm_client_empty_fallbacks_default() -> None:
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-a2aebd169c3c6f"
 )
-def test_build_policy_llm_client_warns_on_cross_provider_fallback_with_connection(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """
-    A fallback on a different provider than the primary, combined
-    with a resolved connection, warns at build time.
-
-    What breaks if this fails: the shared connection is silently
-    handed to a fallback on another provider, so the fallback
-    request fails to authenticate mid-policy-evaluation with no
-    hint at startup.
-    """
-    llm_config = LLMConfig(
-        model="databricks/primary",
-        fallback_models=["openai/gpt-4o-mini"],
-    )
-    with caplog.at_level("WARNING"):
-        result = _build_policy_llm_client(llm_config, {"api_key": "k"})
-
-    assert result is not None
-    assert any(
-        "fallback_models target" in r.message and "openai" in r.message for r in caplog.records
-    )
+def test_build_policy_llm_client_rejects_reusing_credentials_across_providers() -> None:
+    config = LLMConfig(model="anthropic/primary", fallback_models=["openai/gpt-4o-mini"])
+    with pytest.raises(TriuneError, match="separate connection"):
+        _build_policy_llm_client(config, {"api_key": "test-key"})
+    assert _build_policy_llm_client(config, None) is not None
 
 
 @pytest.mark.skipif(
@@ -740,8 +712,8 @@ def test_build_policy_llm_client_no_warn_same_provider_fallback(
     warnings, training operators to ignore the real ones.
     """
     llm_config = LLMConfig(
-        model="databricks/primary",
-        fallback_models=["databricks/backup"],
+        model="anthropic/primary",
+        fallback_models=["anthropic/backup"],
     )
     with caplog.at_level("WARNING"):
         result = _build_policy_llm_client(llm_config, {"api_key": "k"})
@@ -866,113 +838,21 @@ async def test_build_policy_engine_llm_client_reaches_callable(
     assert captured._request_timeout == 60
 
 
-# ── Databricks profile support ──────────────────────────────────────────────
-
-
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c5dfcd36707638"
 )
-def test_parse_server_llm_with_profile() -> None:
-    """
-    ``parse_server_llm`` parses the ``profile:`` field into
-    ``LLMConfig.profile``.
-
-    What breaks if this fails: the parser drops the profile
-    field, so Databricks profile auth is silently ignored.
-    """
-    raw = {
-        "model": "databricks-claude-sonnet-4-6",
-        "profile": "my-workspace",
-        "request_timeout": 30,
-    }
-    result = parse_server_llm(raw, expand_env=False)
-    assert result is not None
-    assert result.model == "databricks-claude-sonnet-4-6"
-    assert result.profile == "my-workspace"
-    assert result.connection is None
-    # profile should NOT leak into extra
-    assert "profile" not in result.extra
+def test_parse_server_llm_rejects_profile() -> None:
+    with pytest.raises(TriuneError, match="profile"):
+        parse_server_llm({"model": "private-model", "profile": "old"}, expand_env=False)
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-18da7d18b15bce"
 )
-def test_parse_server_llm_profile_not_in_extra() -> None:
-    """
-    ``profile:`` is a reserved key — it must not appear in
-    ``extra`` alongside model kwargs.
-
-    What breaks if this fails: ``profile`` is passed through to
-    the LLM SDK as a kwarg, which would cause an unexpected
-    parameter error.
-    """
-    raw = {
-        "model": "databricks-gpt-5-4-mini",
-        "profile": "dev",
-        "temperature": 0.5,
-    }
-    result = parse_server_llm(raw, expand_env=False)
-    assert result is not None
-    assert result.profile == "dev"
-    assert result.extra == {"temperature": 0.5}
-
-
-def test_resolve_server_llm_connection_resolves_databricks_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    ``_resolve_server_llm_connection`` resolves a Databricks profile
-    to connection params when ``connection`` is absent.
-
-    What breaks if this fails: specifying ``profile:`` in the
-    server config has no effect — the classifier and PolicyLLMClient
-    get ``connection=None`` and fall back to env var / OpenAI
-    defaults instead of the gateway.
-    """
-    from triune.runtime.credentials.databricks import WorkspaceCreds
-
-    monkeypatch.setattr(
-        "triune.runtime.policies.builder.resolve_databricks_workspace",
-        lambda profile: WorkspaceCreds(
-            host="https://example.cloud.databricks.com",
-            token="dapi-test-token",
-        ),
-    )
-
-    llm_config = LLMConfig(
-        model="databricks-claude-sonnet-4-6",
-        profile="my-workspace",
-    )
-    connection = _resolve_server_llm_connection(llm_config)
-
-    # Profile resolved to serving-endpoints URL + bearer token.
-    assert connection == {
-        "base_url": "https://example.cloud.databricks.com/serving-endpoints",
-        "api_key": "dapi-test-token",
-    }
-
-
-def test_resolve_server_llm_connection_connection_wins_over_profile() -> None:
-    """
-    When both ``connection`` and ``profile`` are set, ``connection``
-    wins — the profile is not resolved.
-
-    What breaks if this fails: explicit connection params are
-    overwritten by the profile, causing auth to go to the wrong
-    endpoint.
-    """
-    llm_config = LLMConfig(
-        model="databricks-gpt-5-4-mini",
-        connection={"api_key": "explicit-key", "base_url": "https://explicit.com"},
-        profile="should-be-ignored",
-    )
-    connection = _resolve_server_llm_connection(llm_config)
-
-    # Explicit connection is used as-is; profile is not resolved.
-    assert connection == {
-        "api_key": "explicit-key",
-        "base_url": "https://explicit.com",
-    }
+def test_profile_cannot_be_ignored_when_a_connection_is_also_set() -> None:
+    raw = {"model": "private-model", "profile": "old", "connection": {"api_key": "test-key"}}
+    with pytest.raises(TriuneError, match="profile"):
+        parse_server_llm(raw, expand_env=False)
 
 
 @pytest.mark.skipif(
@@ -981,7 +861,7 @@ def test_resolve_server_llm_connection_connection_wins_over_profile() -> None:
 def test_resolve_server_llm_connection_none_returns_none() -> None:
     """
     ``_resolve_server_llm_connection(None)`` returns ``None`` and a
-    config with neither connection nor profile also resolves to
+    config with no connection also resolves to
     ``None``.
 
     What breaks if this fails: an absent server LLM would yield a

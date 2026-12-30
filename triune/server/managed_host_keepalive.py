@@ -208,7 +208,7 @@ def _keep_alive_for_runner(runner_id: str) -> None:
                 host.sandbox_provider
             )
             try:
-                # Owner-identity launchers (e.g. Databricks) refresh with the
+                # Owner-identity launchers refresh with the
                 # host owner's own credential, never a server identity.
                 from triune.server.managed_hosts import build_owner_launcher
 

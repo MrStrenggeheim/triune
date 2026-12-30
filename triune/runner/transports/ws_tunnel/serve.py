@@ -29,10 +29,10 @@ from typing import TypeAlias
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from starlette.types import ASGIApp, Message, Scope
+from websockets.asyncio.client import connect
 from websockets.exceptions import (
     ConnectionClosed,
     ConnectionClosedOK,
-    InvalidURI,
     WebSocketException,
 )
 
@@ -123,13 +123,7 @@ _REFRESHABLE_HTTP_STATUSES = {401, 403}
 # it reaches the server) and exiting would kill every conversation on the
 # runner. Mirrors the host tunnel's status classification.
 _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS = 3
-# Routine server-initiated recycles, NOT errors: 1012 "service restart" and
-# 1001 "going away" (and a 502 upgrade rejection) are how the Databricks Apps
-# ingress cycles long-lived WebSockets out from under a healthy app. The
-# server *wants* a prompt reconnect, so we reset the backoff to its minimum
-# instead of escalating toward the cap — escalating would leave the runner
-# unregistered (and messages undeliverable) for seconds on every recycle,
-# which is the dominant on-app reliability failure.
+# Reconnect promptly when a proxy or server recycles healthy connections.
 _TUNNEL_RECYCLE_CLOSE_CODES = {1001, 1012}
 _TUNNEL_RECYCLE_HTTP_STATUSES = {502}
 # Uniform spread (not the ±50% jitter above) for a server-initiated recycle
@@ -164,17 +158,9 @@ RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX = "runner tunnel has no credential available 
 
 
 def _reauth_hint(server_url: str | None) -> str:
-    """Build the re-authentication hint for a fatal tunnel auth failure.
-
-    :param server_url: The runner's server URL, e.g.
-        ``"https://ws.databricks.com/api/2.0/triune"``, or ``None``.
-    :returns: e.g. ``"run `triune login https://ws.databricks.com/triune`
-        to re-authenticate"``.
-    """
+    """Suggest login at the configured server mount."""
     if not server_url:
         return "check remote server authentication"
-    # `triune login` detects the fronting workspace itself; the display
-    # form keeps ``?o=``, which selects the workspace on multi-workspace hosts.
     from triune.util.server_url import display_server_url
 
     return f"run `{cli_invocation()} login {display_server_url(server_url)}` to re-authenticate"
@@ -184,28 +170,14 @@ class RunnerTunnelAuthRejectedError(RuntimeError):
     """The tunnel's credential was refused or is unavailable."""
 
 
-# Schemes that, when surfaced through ``InvalidURI.uri``, indicate
-# the WebSocket upgrade request was redirected somewhere the
-# websockets library cannot follow. The common case on Databricks
-# Apps is an unauthenticated request being redirected to the OAuth
-# login page (``https://<workspace>/oidc/oauth2/v2.0/authorize?…``).
-# A runner that has already served this tunnel retries these with
-# refreshed credentials (an expired bearer surfaces as this redirect,
-# not a 401); a runner that never connected exits fatally after
-# ``_LOGIN_REDIRECT_FATAL_ATTEMPTS`` instead of looping forever
-# against an endpoint it can never upgrade.
-_AUTH_REDIRECT_SCHEMES = {"http", "https"}
+class _RunnerTunnelConnect(connect):
+    """Refuse redirects before the library can replay handshake credentials."""
 
-# Consecutive login-page redirects tolerated on a runner that has NEVER
-# completed a WS upgrade in this process. A single redirect can be a
-# server mid-restart (the Apps OAuth proxy answers before the app is
-# ready), so a couple of retries rule out a blip; past that, a runner
-# with no prior successful upgrade is almost certainly unauthenticated
-# and must fail loud. A runner that HAS connected keeps retrying with
-# refreshed credentials, so an expired bearer (e.g. after the machine
-# slept through a token's lifetime) never kills a live session — this
-# mirrors the host tunnel's ``_LOGIN_REDIRECT_FATAL_ATTEMPTS`` posture.
-_LOGIN_REDIRECT_FATAL_ATTEMPTS = 3
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
+_REDIRECT_FATAL_ATTEMPTS = 3
 
 # A never-connected runner with a pending host sign-in polls before upgrading.
 # Keep this wait below the host connect watchdog's deadline so a runner waiting
@@ -396,8 +368,7 @@ async def serve_tunnel(
         WebSocket tunnel to *runner_id*.
     :param auth_token_factory: Optional sync callable that returns
         a fresh bearer token string (or ``None``). Called via
-        ``asyncio.to_thread`` before each reconnect. Typical
-        implementation: ``lambda: _read_databrickscfg(profile).token``.
+        asyncio.to_thread before each reconnect.
     :param on_reconnect: Optional async callback fired after a
         successful reconnect (not on the initial connect). Used
         by the runner to do a catch-up scan for missed messages
@@ -422,14 +393,10 @@ async def serve_tunnel(
     """
     delay_s = _INITIAL_RECONNECT_DELAY_S
     tunnel_url = _tunnel_url(server_url, runner_id)
-    # Set on the first accepted WS upgrade. Distinguishes a runner that
-    # never authenticated (login redirects turn fatal after a short
-    # streak; no catch-up scan) from a live runner whose bearer expired
-    # mid-session (login redirects retry with refreshed credentials
-    # forever).
+    # An established tunnel keeps reconnecting through longer outages.
     ever_connected = False
-    # Consecutive login-page redirects; reset by a successful upgrade.
-    login_redirect_streak = 0
+    redirect_streak = 0
+    missing_token_streak = 0
     # Consecutive HTTP 401/403 rejections; reset by a successful upgrade.
     http_auth_rejection_streak = 0
     connected_this_attempt = False
@@ -448,7 +415,7 @@ async def serve_tunnel(
     def _mark_connected() -> None:
         nonlocal connected_this_attempt
         nonlocal ever_connected
-        nonlocal login_redirect_streak
+        nonlocal redirect_streak
         nonlocal http_auth_rejection_streak
         nonlocal connect_monotonic
         record_websocket_connected("runner", reconnect=ever_connected)
@@ -456,7 +423,7 @@ async def serve_tunnel(
         touch_connect_marker()
         connected_this_attempt = True
         ever_connected = True
-        login_redirect_streak = 0
+        redirect_streak = 0
         http_auth_rejection_streak = 0
         connect_monotonic = time.monotonic()
 
@@ -543,6 +510,21 @@ async def serve_tunnel(
                         waited_s=round(waited_s, 1),
                     ),
                 )
+        if (
+            auth_token_factory is not None
+            and not auth_token
+            and not await asyncio.to_thread(getattr, auth_token_factory, "declined", False)
+        ):
+            missing_token_streak += 1
+            if not ever_connected and missing_token_streak >= _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS:
+                raise RunnerTunnelAuthRejectedError(
+                    f"{RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX}"
+                    f"after {missing_token_streak} attempts. {_reauth_hint(server_url)}"
+                )
+            await asyncio.sleep(delay_s)
+            delay_s = min(delay_s * 2, _MAX_RECONNECT_DELAY_S)
+            continue
+        missing_token_streak = 0
         reconnecting = ever_connected
         retry_reason = "connection closed cleanly"
         recycle = False
@@ -588,57 +570,20 @@ async def serve_tunnel(
             raise
         except WebSocketException as exc:
             disconnect_error = exc
-            redirect_url = _websocket_auth_redirect_url(exc)
-            if redirect_url is not None:
-                login_redirect_streak += 1
-                await asyncio.to_thread(_prepare_auth_retry, auth_token_factory)
-                # The websockets library auto-followed a redirect away
-                # from our ws:// endpoint to an http(s):// URL —
-                # typically the Databricks App login page. On a runner
-                # that never authenticated this is a credentials
-                # problem retrying can't fix, so after a short streak
-                # (allowing for a server mid-restart) fail loud with
-                # the actual URL. On a runner that HAS served this
-                # tunnel it usually means the bearer expired
-                # mid-session (Apps signals that as this redirect, not
-                # a 401) — keep retrying: the loop-top refresh mints a
-                # fresh token each attempt, so the session survives
-                # once credentials become valid again.
-                if not ever_connected and login_redirect_streak >= _LOGIN_REDIRECT_FATAL_ATTEMPTS:
+            http_status = _websocket_http_status(exc)
+            if http_status is not None and 300 <= http_status < 400:
+                redirect_streak += 1
+                if not ever_connected and redirect_streak >= _REDIRECT_FATAL_ATTEMPTS:
                     raise RunnerTunnelAuthRejectedError(
                         f"{RUNNER_TUNNEL_REJECTION_PREFIX}"
-                        f"(redirect to non-WebSocket URL {redirect_url} "
-                        f"persisted across {login_redirect_streak} attempts); "
-                        "the server likely requires auth — "
-                        f"{_reauth_hint(server_url)}, or "
-                        f"run `{cli_invocation()} setup` to configure credentials"
+                        f"(HTTP {http_status} redirect refused). "
+                        f"Check the configured server URL or {_reauth_hint(server_url)}"
                     ) from exc
-                retry_reason = (
-                    f"login-page redirect during upgrade ({redirect_url}); "
-                    "retrying with refreshed credentials"
-                )
+                retry_reason = f"HTTP {http_status} redirect refused"
             else:
-                http_status = _websocket_http_status(exc)
+                redirect_streak = 0
                 if http_status is not None and http_status in _REFRESHABLE_HTTP_STATUSES:
                     http_auth_rejection_streak += 1
-                    if (
-                        not ever_connected
-                        and auth_token is None
-                        and auth_token_factory is not None
-                        and not getattr(auth_token_factory, "declined", False)
-                        and http_auth_rejection_streak >= _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
-                    ):
-                        # Same streak as the rejection below: a transient mint
-                        # failure (factory returned None) still gets the loop-top
-                        # re-mint; only the message names the local cause.
-                        raise RunnerTunnelAuthRejectedError(
-                            f"{RUNNER_TUNNEL_NO_CREDENTIAL_PREFIX}"
-                            f"(HTTP {http_status} persisted across "
-                            f"{http_auth_rejection_streak} unauthenticated attempts; the "
-                            "credential source returned no token, e.g. the host "
-                            "credential service's grant expired or was rejected); "
-                            f"{_reauth_hint(server_url)}"
-                        ) from exc
                     if (
                         not ever_connected
                         and http_auth_rejection_streak >= _HTTP_AUTH_REJECTION_FATAL_ATTEMPTS
@@ -649,12 +594,7 @@ async def serve_tunnel(
                             f"{http_auth_rejection_streak} attempts); "
                             f"{_reauth_hint(server_url)}"
                         ) from exc
-                    # Invalidate the cached token so the loop-top _refresh_auth_token
-                    # fetches a fresh one on the next attempt. The loop-top call is
-                    # already guarded against transient factory errors (OSError etc.),
-                    # so we don't call the factory directly here. Also clear a
-                    # 5xx-latched mint decline: the rejection proves the server
-                    # requires auth, so the next refresh must re-mint.
+                    # Refresh against the original server before retrying.
                     await asyncio.to_thread(_prepare_auth_retry, auth_token_factory)
                     retry_reason = f"HTTP {http_status}; retrying with refreshed token"
                     if ever_connected:
@@ -865,7 +805,6 @@ async def _sign_in_pending(factory: Callable[[], str | None] | None) -> bool:
 def _prepare_auth_retry(factory: Callable[[], str | None] | None) -> None:
     """Reset rejected credentials without making transient failures fatal."""
     try:
-        _reset_server_error_decline(factory)
         _invalidate_auth_token_factory(factory)
     except (ValueError, OSError, ImportError):
         _logger.warning(
@@ -885,24 +824,6 @@ def _invalidate_auth_token_factory(factory: Callable[[], str | None] | None) -> 
     if not callable(invalidate):
         return False
     return bool(invalidate())
-
-
-def _reset_server_error_decline(factory: Callable[[], str | None] | None) -> None:
-    """Clear a mint decline latched by an intermediary 5xx.
-
-    The tunnel upgrade was rejected with a re-auth signal, so the server
-    DOES require auth and a decline latched while it was unreachable (a
-    5xx answered for the mint endpoint) is wrong. Clearing it lets the
-    loop-top refresh re-mint on the next attempt. A genuine no-auth
-    refusal (HTTP 400/404) stays latched.
-
-    :param factory: Runner token factory, or ``None``.
-    """
-    if not getattr(factory, "declined_by_server_error", False):
-        return
-    reset = getattr(factory, "reset_decline", None)
-    if callable(reset):
-        reset()
 
 
 async def _refresh_auth_token(
@@ -995,41 +916,6 @@ def _websocket_http_status(exc: BaseException) -> int | None:
     return status_code if isinstance(status_code, int) else None
 
 
-def _websocket_auth_redirect_url(exc: BaseException) -> str | None:
-    """Return the redirect target when the WebSocket upgrade bounced
-    to an HTTP(S) URL the library cannot follow.
-
-    The ``websockets`` library raises
-    :class:`websockets.exceptions.InvalidURI` when it follows a
-    redirect to a URL whose scheme is not ``ws`` / ``wss``. The most
-    common cause in this project is an unauthenticated request to a
-    Databricks App: the platform redirects to an OAuth login page
-    (``https://<workspace>/oidc/oauth2/v2.0/authorize?…``) and the
-    library bails out. The originating URL is preserved on the
-    exception's ``uri`` attribute.
-
-    Other ``InvalidURI`` cases (a literal ``ws://`` with a bad host,
-    say) are intentionally NOT classified as auth redirects — we
-    only fire on the redirect-into-http(s) pattern because it is
-    the one users keep hitting and the one that benefits from a
-    targeted hint instead of a generic retry.
-
-    :param exc: Exception raised while opening the WebSocket.
-    :returns: The HTTP(S) URL we were redirected to, e.g.
-        ``"https://example.databricks.com/oidc/oauth2/v2.0/authorize?…"``,
-        or ``None`` when *exc* is not an auth-style redirect.
-    """
-    if not isinstance(exc, InvalidURI):
-        return None
-    uri = getattr(exc, "uri", None)
-    if not isinstance(uri, str):
-        return None
-    scheme = urlsplit(uri).scheme.lower()
-    if scheme in _AUTH_REDIRECT_SCHEMES:
-        return uri
-    return None
-
-
 async def _serve_tunnel_once(
     app: _ASGIApp,
     *,
@@ -1059,10 +945,7 @@ async def _serve_tunnel_once(
     :param app: Runner ASGI application.
     :param tunnel_url: WebSocket URL to connect to, e.g.
         ``"ws://127.0.0.1:6767/v1/runners/runner_abc/tunnel"``.
-    :param server_url: HTTP(S) server base URL the tunnel belongs to,
-        e.g. ``"https://example.databricks.com/api/2.0/triune"``. Used
-        to look up the workspace-routing header (keyed by server URL, not
-        the ws tunnel URL).
+    :param server_url: HTTP(S) server mount for this tunnel.
     :param runner_id: Stable runner id, e.g. ``"runner_abc"``.
     :param runner_version: Runner version string for the hello
         frame, e.g. ``"0.1.0"``.
@@ -1099,8 +982,8 @@ async def _serve_tunnel_once(
     :param diagnostics: This attempt's observations, retained for disconnect logging.
     :returns: The close details the connection retained once it ended.
     """
-    import websockets
-
+    if (auth_token or tunnel_token) and tunnel_url != _tunnel_url(server_url, runner_id):
+        raise ValueError("Tunnel credentials require the configured server endpoint")
     dispatch_tasks: dict[str, asyncio.Task[None]] = {}
     passive_dispatch_tasks: set[asyncio.Task[None]] = set()
     ws_channels: dict[str, _RunnerWSChannel] = {}
@@ -1108,19 +991,14 @@ async def _serve_tunnel_once(
     # guard (CSWSH protection) allows the handshake — this runner is not a
     # browser and would otherwise rely on the permissive missing-origin
     # branch.
-    # Pair the bearer with the workspace-routing header: the handshake must
-    # name the workspace or it routes to the account. Both empty for
-    # single-workspace hosts / local unauthenticated runs.
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
 
     headers: dict[str, str] = {"Origin": TRIUNE_INTERNAL_WS_ORIGIN}
     # Co-locate this runner's tunnel with its host's on one server replica: the
     # host injects its id at launch. Absent for CLI-local runners (no host), and
     # the builder only emits the routing header on a host-sharded deployment.
     host_id = os.environ.get(RUNNER_SLICE_KEY_ENV_VAR)
-    headers.update(
-        databricks_request_headers(server_url, bearer_token=auth_token, host_id=host_id)
-    )
+    headers.update(server_request_headers(bearer_token=auth_token, host_id=host_id))
     if tunnel_token:
         headers[RUNNER_TUNNEL_TOKEN_HEADER] = tunnel_token
     # Verifying SSL context from a real CA bundle for wss:// — a bare default
@@ -1156,7 +1034,7 @@ async def _serve_tunnel_once(
         )
 
     async with (
-        websockets.connect(
+        _RunnerTunnelConnect(
             tunnel_url,
             additional_headers=headers,
             open_timeout=_RUNNER_TUNNEL_OPEN_TIMEOUT_S,
@@ -1899,9 +1777,9 @@ def _tunnel_url(server_url: str, runner_id: str) -> str:
     :returns: WebSocket URL for the tunnel endpoint.
     :raises ValueError: If *server_url* is not HTTP(S).
     """
-    parsed = urlsplit(server_url)
-    if parsed.scheme not in {"http", "https"}:
-        raise ValueError(f"server_url must use http or https, got {parsed.scheme!r}")
+    from triune.util.server_url import ServerUrl
+
+    parsed = urlsplit(ServerUrl(api_base=server_url).api_base)
     scheme = "wss" if parsed.scheme == "https" else "ws"
     base_path = parsed.path.rstrip("/")
     path = f"{base_path}/v1/runners/{quote(runner_id, safe='')}/tunnel"

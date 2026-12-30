@@ -18,8 +18,8 @@ Two backends, picked transparently:
   ``{name: secret}`` mapping). Used when the user forces it via
   ``TRIUNE_DISABLE_KEYRING`` or a keyring call raises
   :class:`keyring.errors.KeyringError` (e.g. a headless box with no
-  unlocked keyring backend). The file is created with — and re-chmod'd
-  to — mode ``0600`` so other users on a shared host cannot read it.
+  unlocked keyring backend). Writers lock the entire update and atomically
+  replace the file with a private ``0600`` copy.
 
 ``keyring`` is a dependency, but it has no usable backend on every host
 (headless Linux without a Secret Service, locked keyrings, CI); the file
@@ -37,9 +37,12 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+from pathlib import Path
 
 import keyring
 import keyring.errors
+from filelock import FileLock
 
 from triune.errors import ErrorCode, TriuneError
 
@@ -129,7 +132,17 @@ def _secrets_path() -> str:
     return os.path.join(_config_home(), "secrets.json")
 
 
-def _read_secrets_file() -> dict[str, str]:
+def _secret_mapping(pairs: list[tuple[str, object]]) -> dict[str, str]:
+    """Reject duplicate or non-string values before a rewrite can lose data."""
+    data: dict[str, str] = {}
+    for name, value in pairs:
+        if name in data or not isinstance(value, str):
+            raise ValueError("Invalid secrets.json entry.")
+        data[name] = value
+    return data
+
+
+def _read_secrets_file(path: Path | None = None) -> dict[str, str]:
     """Read the file-backend secrets mapping.
 
     :returns: The ``{name: secret}`` mapping, e.g.
@@ -138,34 +151,51 @@ def _read_secrets_file() -> dict[str, str]:
     :raises json.JSONDecodeError: If the file exists but is not valid JSON
         (we fail loud rather than silently discarding stored secrets).
     """
-    path = _secrets_path()
-    if not os.path.exists(path):
+    path = path or Path(_secrets_path())
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f, object_pairs_hook=_secret_mapping)
+    except FileNotFoundError:
         return {}
-    with open(path, encoding="utf-8") as f:
-        data: dict[str, str] = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a mapping in secrets.json.")
     return data
 
 
-def _write_secrets_file(secrets: dict[str, str]) -> None:
-    """Write the file-backend secrets mapping with ``0600`` permissions.
+def _write_secrets_file(path: Path, secrets: dict[str, str]) -> None:
+    """Publish a complete private file while holding the sidecar lock."""
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            json.dump(secrets, handle, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.chmod(0o600)
+        os.replace(temporary, path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
-    Creates the config home directory if absent, writes the JSON mapping,
-    and (re-)applies mode ``0600`` to the file so that on a shared host no
-    other user can read stored API keys.
 
-    :param secrets: The full ``{name: secret}`` mapping to persist, e.g.
-        ``{"anthropic": "sk-ant-...", "openrouter": "sk-or-..."}``.
-    """
-    path = _secrets_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    # Create the file 0600 from the start via os.open(O_CREAT, 0o600) rather than
-    # a plain open()+chmod-after: the latter briefly leaves a freshly-created
-    # secrets file group/world-readable until the chmod lands. The trailing chmod
-    # still tightens an already-existing file a prior run may have created wider.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(secrets, f, indent=2)
-    os.chmod(path, 0o600)
+def _update_secrets_file(name: str, value: str | None) -> None:
+    """Serialize stores and deletions across CLI and host processes."""
+    source = Path(_secrets_path())
+    path = source.resolve(strict=source.is_symlink())
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Lock a stable sibling because replacing the JSON changes its inode.
+    with FileLock(str(path) + ".lock", timeout=5, mode=0o600):
+        secrets = _read_secrets_file(path)
+        if value is None:
+            if name not in secrets:
+                return
+            del secrets[name]
+        else:
+            secrets[name] = value
+        _write_secrets_file(path, secrets)
 
 
 def store_secret(name: str, value: str) -> None:
@@ -187,9 +217,7 @@ def store_secret(name: str, value: str) -> None:
             # Keyring is importable but the backend can't store right now
             # (locked, headless, no backend) — fall through to the file.
             pass
-    secrets = _read_secrets_file()
-    secrets[name] = value
-    _write_secrets_file(secrets)
+    _update_secrets_file(name, value)
 
 
 def load_secret(name: str) -> str | None:
@@ -240,7 +268,4 @@ def delete_secret(name: str) -> None:
             return
         except _KEYRING_ERRORS:
             pass
-    secrets = _read_secrets_file()
-    if name in secrets:
-        del secrets[name]
-        _write_secrets_file(secrets)
+    _update_secrets_file(name, None)

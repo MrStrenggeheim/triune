@@ -113,10 +113,10 @@ async def codex_launch_harness(
         terminal_launch_args: Sequence[str] = (),
     ) -> codex_app.NativeCodexLaunch:
         del terminal_launch_args
+        provider = "session-provider" if spec is not None else "ambient-provider"
         return codex_app.NativeCodexLaunch(
-            config_overrides=[],
+            config_overrides=[f'model_provider="{provider}"'],
             model=model or _PROVIDER_DEFAULT,
-            profile="session-provider" if spec is not None else "ambient-provider",
         )
 
     monkeypatch.setattr(codex_app, "resolve_native_codex_launch", resolve_launch)
@@ -228,14 +228,13 @@ async def codex_launch_harness(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pick", ["databricks-gpt-5-6-sol", "system.ai.gpt-5-6-sol"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b1f43a3c014b91"
 )
-async def test_equivalent_gateway_pick_launches_without_reset(
-    pick: str, codex_launch_harness: _LaunchHarness
+async def test_exact_catalog_pick_launches_without_reset(
+    codex_launch_harness: _LaunchHarness,
 ) -> None:
-    """Gateway prefixes and endpoint punctuation do not make a pick unavailable."""
+    pick = "gpt-5.6-sol"
     harness = codex_launch_harness
     harness.snapshot["model_override"] = pick
     harness.seed_catalog([{"id": "gpt-5.6-sol", "model": "gpt-5.6-sol", "isDefault": True}])
@@ -344,7 +343,7 @@ async def test_stale_miss_awaits_reprobe_before_deciding_fallback(
 ) -> None:
     """Only fresh contrary evidence resets a pick; failed refreshes preserve it."""
     harness = codex_launch_harness
-    pick = "databricks-gpt-5-6-sol"
+    pick = "gpt-5.6-sol"
     harness.snapshot["model_override"] = pick
     stale_rows = [{"id": "gpt-5.4-yesterday", "isDefault": True}]
     fingerprint = harness.seed_catalog(stale_rows, stale=True)
@@ -485,7 +484,7 @@ async def test_spec_catalog_is_not_replaced_by_ambient_provider_catalog(
     await harness.launch()
 
     assert harness.builds[0]["model"] == (pick if spec_serves_pick else _PROVIDER_DEFAULT)
-    assert harness.builds[0]["profile"] == "session-provider"
+    assert 'model_provider="session-provider"' in harness.builds[0]["extra_config_overrides"]
     assert harness.resets == ([] if spec_serves_pick else [{"expected_model_override": pick}])
     if stale:
         task = model_catalog_store._inflight.get(("codex-native", fingerprint))
@@ -524,7 +523,6 @@ async def test_generic_provider_fallback_rebuilds_model_config_overrides(
                 f"model={json.dumps(model)}",
             ],
             model=model,
-            profile=None,
         )
 
     monkeypatch.setattr(codex_app, "resolve_native_codex_launch", resolve_launch)
@@ -635,7 +633,7 @@ async def test_subscription_fallback_pins_only_fresh_account_default(
     ) -> codex_app.NativeCodexLaunch:
         del spec, terminal_launch_args
         return codex_app.NativeCodexLaunch(
-            config_overrides=['model_provider="openai"'], model=model, profile=None
+            config_overrides=['model_provider="openai"'], model=model
         )
 
     monkeypatch.setattr(codex_app, "resolve_native_codex_launch", resolve_launch)
@@ -645,7 +643,6 @@ async def test_subscription_fallback_pins_only_fresh_account_default(
     await harness.launch()
 
     assert harness.builds[0]["model"] == (None if stale else "gpt-5.6-sol")
-    assert harness.builds[0]["profile"] is None
     assert 'model_provider="openai"' in harness.builds[0]["extra_config_overrides"]
     assert harness.resets == ([] if stale else [{"expected_model_override": _RETIRED_PICK}])
 
@@ -684,7 +681,7 @@ async def test_resumed_fallback_resets_pick_only_if_preload_and_terminal_succeed
     )
 
 
-_FORK_PICK = "system.ai.gpt-6-1-sol"
+_FORK_PICK = "gpt-6-1-sol"
 
 
 def _seed_fork_source(harness: _LaunchHarness, *, source_model: str, carry_history: bool) -> None:
@@ -716,10 +713,10 @@ def _seed_fork_source(harness: _LaunchHarness, *, source_model: str, carry_histo
 @pytest.mark.parametrize(
     ("source_model", "carry_history"),
     [
-        ("system.ai.gpt-6-astra", True),
+        ("gpt-6-astra", True),
         ("gpt-6.1-sol", True),
         # A source thread alone requires rebuilding even without the carry-history label.
-        ("system.ai.gpt-6-astra", False),
+        ("gpt-6-astra", False),
     ],
     ids=["source-on-other-model", "source-on-fork-model", "no-history-rebuild"],
 )
@@ -764,7 +761,7 @@ async def test_fork_onto_another_model_fails_when_its_history_cannot_be_rebuilt(
     from triune.harnesses.codex_native.main import _CodexResumeHistoryUnavailableError
 
     harness = codex_launch_harness
-    _seed_fork_source(harness, source_model="system.ai.gpt-6-astra", carry_history=True)
+    _seed_fork_source(harness, source_model="gpt-6-astra", carry_history=True)
     monkeypatch.setattr(
         "triune.harnesses.codex_native.main._ensure_local_codex_resume_rollout",
         AsyncMock(side_effect=_CodexResumeHistoryUnavailableError("history returned 503")),

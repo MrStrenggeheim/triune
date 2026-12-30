@@ -1,7 +1,7 @@
 # Modified for Triune.
 """A deterministic in-test ``routes:select`` service.
 
-Replaces the Databricks AI-Gateway ``task_v1`` router for the e2e routing CUJs.
+Implements the routing scenarios over the external client's HTTP protocol.
 It speaks the exact wire contract :class:`~triune.server.smart_routing.ExternalRoutingClient`
 speaks — the ``triune.api.routing.v1`` protos, snake_case JSON, one
 ``route_selection`` entry plus a ``rationale`` — and reproduces the observed
@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-# ── The frozen task_v1 arms (mirrors smart_routing._TASK_V1_*_ARMS) ─────────
+# Explicit menus shared by the test server and mock router.
 
 CLAUDE_ARMS: tuple[str, ...] = ("claude-opus-4-8", "claude-sonnet-5")
 CODEX_ARMS: tuple[str, ...] = ("glm-5-2", "gpt-5-6-sol", "gpt-5-6-luna")
@@ -65,9 +65,8 @@ PROMPT_SHORT_MAX_CHARS = 1200
 #: The path the client appends to ``routing.base_url``.
 ROUTES_SELECT_PATH = "/routes:select"
 
-#: Base path the mock serves under, so the configured ``base_url`` looks like
-#: the gateway's (``.../ai-gateway/routing/v1``) rather than a bare host.
-BASE_PATH = "/ai-gateway/routing/v1"
+#: Exercise an endpoint mounted below a reverse proxy path.
+BASE_PATH = "/routing/v1"
 
 #: What a workspace without the routing API answers, verbatim. The condition is
 #: account-level, so it never clears on retry.

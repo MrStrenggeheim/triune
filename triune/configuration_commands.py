@@ -10,7 +10,6 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import click
 import httpx
@@ -64,18 +63,19 @@ def _local(plugin_path: Path | None) -> PortableConfiguration:
 async def _request(
     server: str, operation: ConfigurationSave | None = None
 ) -> ConfigurationSnapshot:
-    from triune.cli_auth import pin_databricks_org_id
     from triune.runner._entry import _make_auth_token_factory
 
-    resolved = ServerUrl.from_api_base(server)
-    if resolved.is_workspace_hosted and resolved.org_id is not None:
-        pin_databricks_org_id(resolved.api_base, resolved.org_id)
-    server = resolved.api_base
+    server = ServerUrl.from_api_base(server).api_base
 
-    factory = _make_auth_token_factory(
-        server_url=server, _allow_initial_token=False, _allow_delegated_mint=False
+    factory = await asyncio.to_thread(
+        _make_auth_token_factory,
+        server_url=server,
+        _allow_initial_token=False,
+        _allow_delegated_mint=False,
     )
     bearer = await asyncio.to_thread(factory) if factory is not None else None
+    if factory is not None and not bearer:
+        raise ValueError(f"Could not renew your session. Run `triune login {server}`.")
     async with open_server_client(server, bearer_token=bearer, timeout=10) as client:
         response = (
             await client.get(_ROUTE)
@@ -114,24 +114,13 @@ def cloud(ctx: click.Context, server: str | None, plugin_opt_outs: Path | None) 
     selected = server or os.environ.get("TRIUNE_SERVER") or config.get("server")
     if not isinstance(selected, str):
         raise ValueError("Set --server or configure a server first")
-    parsed = urlsplit(selected)
-    if (
-        parsed.scheme not in ("http", "https")
-        or not parsed.netloc
-        or parsed.username is not None
-        or parsed.fragment
-    ):
-        raise ValueError("Use the server API URL without credentials or fragment")
-    query = parse_qs(parsed.query, keep_blank_values=True)
-    if query and (
-        set(query) != {"o"}
-        or len(query["o"]) != 1
-        or not query["o"][0].isascii()
-        or not query["o"][0].isdecimal()
-        or not ServerUrl(selected).is_workspace_hosted
-    ):
-        raise ValueError("Only the numeric ?o= workspace selector is supported")
-    ctx.obj = (selected.rstrip("/"), plugin_opt_outs)
+    if "?" in selected or "#" in selected:
+        raise ValueError("Use the server API URL without a query or fragment")
+    try:
+        base_url = ServerUrl(api_base=selected).api_base
+    except ValueError as exc:
+        raise ValueError("Use an HTTP(S) server API URL without credentials") from exc
+    ctx.obj = (base_url, plugin_opt_outs)
 
 
 def _preview(before: PortableConfiguration | None, after: PortableConfiguration | None) -> None:
@@ -257,25 +246,11 @@ def onboarding_marker(server: str) -> Path:
     """Locate this login's prompt receipt without contacting the server."""
     from triune.cli_auth import _load_entry
 
-    resolved = ServerUrl.from_api_base(server)
-    server = resolved.api_base
+    server = ServerUrl.from_api_base(server).api_base
     entry = _load_entry(server) or {}
-    account = {key: entry.get(key) for key in ("user_id", "auth_type", "workspace_host", "org_id")}
-    if not entry.get("user_id"):
-        account["token"] = entry.get("token")
-    account.update(
-        {
-            key: os.environ.get(key)
-            for key in (
-                "DATABRICKS_TOKEN",
-                "DATABRICKS_HOST",
-                "DATABRICKS_CONFIG_PROFILE",
-                "TRIUNE_API_KEY",
-            )
-        }
-    )
+    identity = entry.get("user_id") or entry.get("token")
     digest = hashlib.sha256(
-        json.dumps([server, resolved.org_id, account], sort_keys=True).encode()
+        json.dumps([server, identity, os.environ.get("TRIUNE_API_KEY")]).encode()
     ).hexdigest()
     return global_config_path().parent / "configuration-import-prompts" / (digest + ".json")
 

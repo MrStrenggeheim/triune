@@ -16,6 +16,7 @@ import os
 
 import pytest
 
+from triune.errors import TriuneError
 from triune.runtime.workflow import _apply_request_model_override
 from triune.spec.types import LLMConfig
 
@@ -31,12 +32,12 @@ def test_apply_request_model_override_none_returns_input_unchanged() -> None:
     would silently swap models on every request.
     """
     original = LLMConfig(
-        model="databricks-gpt-5-4",
+        model="openai/gpt-5.4",
         extra={"temperature": 0.5},
     )
     result = _apply_request_model_override(original, None)
     # The returned value is functionally identical to the input.
-    assert result.model == "databricks-gpt-5-4"
+    assert result.model == "openai/gpt-5.4"
     assert result.extra == {"temperature": 0.5}
     # ``extra["model_override"]`` is absent — downstream harness
     # propagation must distinguish "no override" from "override
@@ -55,7 +56,7 @@ def test_apply_request_model_override_substitutes_model_field() -> None:
     actually take effect on the wire.
     """
     original = LLMConfig(
-        model="databricks-gpt-5-4",
+        model="openai/gpt-5.4",
         extra={"temperature": 0.5},
     )
     result = _apply_request_model_override(original, "openai/gpt-5.4-mini")
@@ -74,7 +75,7 @@ def test_apply_request_model_override_stashes_override_in_extra() -> None:
     the unambiguous signal that ``the harness HTTP client`` reads to
     decide whether to emit ``body["model_override"]`` on the wire.
     """
-    original = LLMConfig(model="databricks-gpt-5-4", extra={})
+    original = LLMConfig(model="openai/gpt-5.4", extra={})
     result = _apply_request_model_override(original, "openai/gpt-5.4-mini")
     assert result.extra["model_override"] == "openai/gpt-5.4-mini"
 
@@ -92,7 +93,7 @@ def test_apply_request_model_override_preserves_other_extra_keys() -> None:
     silently fight when used together.
     """
     original = LLMConfig(
-        model="databricks-gpt-5-4",
+        model="openai/gpt-5.4",
         extra={"temperature": 0.5, "reasoning_effort": "high"},
     )
     result = _apply_request_model_override(original, "openai/gpt-5.4-mini")
@@ -101,6 +102,14 @@ def test_apply_request_model_override_preserves_other_extra_keys() -> None:
     assert result.extra["reasoning_effort"] == "high"
     # New key added on top.
     assert result.extra["model_override"] == "openai/gpt-5.4-mini"
+
+
+@pytest.mark.parametrize("model", ["databricks-old", "databricks/old", "system.ai.old"])
+def test_retired_request_model_does_not_reuse_configured_connection(model: str) -> None:
+    config = LLMConfig(model="openai/gpt-5.4", connection={"base_url": "https://custom.example"})
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        _apply_request_model_override(config, model)
+    assert config.model == "openai/gpt-5.4"
 
 
 def test_apply_request_model_override_does_not_mutate_input() -> None:
@@ -113,10 +122,10 @@ def test_apply_request_model_override_does_not_mutate_input() -> None:
     exists to prevent.
     """
     original = LLMConfig(
-        model="databricks-gpt-5-4",
+        model="openai/gpt-5.4",
         extra={"temperature": 0.5},
     )
     _apply_request_model_override(original, "openai/gpt-5.4-mini")
     # Original is unchanged after the call.
-    assert original.model == "databricks-gpt-5-4"
+    assert original.model == "openai/gpt-5.4"
     assert original.extra == {"temperature": 0.5}

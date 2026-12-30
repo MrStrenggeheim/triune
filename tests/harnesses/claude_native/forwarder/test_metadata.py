@@ -46,7 +46,7 @@ async def test_forward_model_from_status_posts_the_status_model_verbatim(
     monkeypatch.setattr(
         forwarder,
         "read_claude_context_state",
-        lambda _bridge_dir: {"model": "databricks-claude-opus-4-9", "context_window_size": 200000},
+        lambda _bridge_dir: {"model": "proxy-claude-opus-4-9", "context_window_size": 200000},
     )
     requests: list[dict[str, Any]] = []
 
@@ -66,9 +66,9 @@ async def test_forward_model_from_status_posts_the_status_model_verbatim(
 
     model_posts = [r for r in requests if r["type"] == "external_model_change"]
     assert model_posts == [
-        {"type": "external_model_change", "data": {"model": "databricks-claude-opus-4-9"}}
+        {"type": "external_model_change", "data": {"model": "proxy-claude-opus-4-9"}}
     ]
-    assert dedupe.posted_model == "databricks-claude-opus-4-9"
+    assert dedupe.posted_model == "proxy-claude-opus-4-9"
 
 
 @pytest.mark.asyncio
@@ -95,10 +95,10 @@ async def test_model_reports_keep_generation_and_context_marker(tmp_path: Path) 
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         for model in (
             "<synthetic>",
-            "databricks-claude-opus-4-8",
+            "proxy-claude-opus-4-8",
             "<synthetic>",
-            "databricks-claude-opus-4-9",
-            "databricks-claude-opus-4-9[1m]",
+            "proxy-claude-opus-4-9",
+            "proxy-claude-opus-4-9[1m]",
             " <synthetic> ",
         ):
             await forwarder._post_model_change_if_new(
@@ -106,15 +106,15 @@ async def test_model_reports_keep_generation_and_context_marker(tmp_path: Path) 
             )
 
     assert [r["data"]["model"] for r in requests] == [
-        "databricks-claude-opus-4-8",
-        "databricks-claude-opus-4-9",
-        "databricks-claude-opus-4-9[1m]",
+        "proxy-claude-opus-4-8",
+        "proxy-claude-opus-4-9",
+        "proxy-claude-opus-4-9[1m]",
     ]
-    assert dedupe.observed_model == "databricks-claude-opus-4-9[1m]"
+    assert dedupe.observed_model == "proxy-claude-opus-4-9[1m]"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_model", [None, "system.ai.claude-opus-4-8[1m]"])
+@pytest.mark.parametrize("status_model", [None, "proxy.claude-opus-4-8[1m]"])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-9831f1d124e06f"
 )

@@ -885,7 +885,7 @@ async def test_relay_policy_evaluate_surfaces_upstream_error_in_502_body(
 ) -> None:
     """Relay /policies/evaluate returns a 502 whose body names the upstream failure.
 
-    When the refresh-capable server_client raises (e.g. the Databricks token
+    When the refresh-capable server_client raises (e.g. the runner token
     could not be refreshed), the relay must surface that reason instead of the
     generic http.server 502 page, so the hook's fail-closed ``Detail:`` is
     actionable rather than an opaque gateway error.
@@ -904,7 +904,7 @@ async def test_relay_policy_evaluate_surfaces_upstream_error_in_502_body(
         """Fake server_client whose policy POST fails like a lapsed token."""
 
         async def post(self, *a: object, **kw: object) -> object:
-            raise httpx.RequestError("Databricks token refresh returned no token")
+            raise httpx.RequestError("Runner token refresh returned no token")
 
     loop = asyncio.get_running_loop()
     relay = start_tool_relay(
@@ -931,7 +931,7 @@ async def test_relay_policy_evaluate_surfaces_upstream_error_in_502_body(
         assert resp.status_code == 502
         # The body must name the upstream cause, not the generic HTML page, so
         # the hook's fail-closed reason is actionable.
-        assert "Databricks token refresh returned no token" in resp.text
+        assert "Runner token refresh returned no token" in resp.text
         assert "<html" not in resp.text.lower()
     finally:
         relay.close()

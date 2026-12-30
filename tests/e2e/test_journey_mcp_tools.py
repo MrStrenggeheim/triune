@@ -92,7 +92,6 @@ def _register_mcp_echo_agent(
         "executor": {
             "harness": "openai-agents",
             "model": model,
-            "profile": "",
             "auth": {
                 "type": "api_key",
                 "api_key": "mock-key",

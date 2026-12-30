@@ -291,7 +291,6 @@ async def test_connect_blip_during_stream_reconnect_stays_within_budget(
         name=f"slack-blip-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a helpful assistant. Answer concisely.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

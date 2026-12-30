@@ -3,15 +3,12 @@
 
 Covers :func:`triune.inner.codex_executor._provider_codex_config_overrides`
 and :func:`triune.harnesses.codex_native.app_server.resolve_native_codex_launch` —
-the path that makes a native Codex terminal route through a ``configure
-harness`` provider just like the in-process codex harness, instead of only
-the Databricks ucode profile. Providers are constructed via the real config
-parser; config + ambient are isolated so resolution is deterministic.
+Native launches use the same credentials as the configured Codex provider.
+The tests isolate configuration and ambient detection.
 """
 
 from __future__ import annotations
 
-import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -37,7 +34,6 @@ def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path))
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "CODEX_HOME"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
     return tmp_path
 
@@ -108,11 +104,11 @@ def test_native_codex_inline_api_key_routes_to_declared_endpoint(
     assert provider["base_url"] == (endpoint_url or "https://api.openai.com/v1")
     assert provider["wire_api"] == "responses"
     assert launch.model == "test-model"
-    assert launch.profile is None
     assert not launch.login_required
     assert api_key not in launch.summary
-    assert provider["auth"]["command"] == "sh"
-    assert shlex.split(provider["auth"]["args"][-1]) == ["printf", "%s", api_key]
+    assert provider["experimental_bearer_token"] == api_key
+    assert "auth" not in provider
+    assert api_key not in repr(launch)
 
 
 @pytest.mark.parametrize("fragment", [None, "wrong-key"])
@@ -137,8 +133,33 @@ def test_native_codex_resolved_api_key_preserves_literal_dollars(
 
     config = tomllib.loads("\n".join(launch.config_overrides))
     provider = config["model_providers"][config["model_provider"]]
-    assert shlex.split(provider["auth"]["args"][-1]) == ["printf", "%s", api_key]
+    assert provider["experimental_bearer_token"] == api_key
+    assert "auth" not in provider
+    assert "KEY_FRAGMENT" not in repr(launch)
     assert not launch.login_required
+
+
+def test_native_codex_command_keeps_provider_and_model_together(_isolated: Path) -> None:
+    _seed(
+        _isolated,
+        {
+            "team": {
+                "kind": "gateway",
+                "default": True,
+                "openai": {
+                    "base_url": "https://team.example.test/openai/v1",
+                    "auth_command": "test-helper --team",
+                    "models": {"default": "team/default"},
+                },
+            }
+        },
+    )
+    launch = resolve_native_codex_launch(model="team/Model-B")
+    config = tomllib.loads("\n".join(launch.config_overrides))
+    provider = config["model_providers"][config["model_provider"]]
+    assert config["model"] == launch.model == "team/Model-B"
+    assert provider["base_url"] == "https://team.example.test/openai/v1"
+    assert provider["auth"]["args"] == ["-c", "test-helper --team"]
 
 
 def test_provider_codex_overrides_coerce_chat_wire_to_responses() -> None:
@@ -195,11 +216,7 @@ def test_provider_codex_overrides_omit_model_line_when_none() -> None:
 def test_resolve_native_codex_launch_key_default_routes_via_overrides(
     _isolated: Path,
 ) -> None:
-    """An openai key default → provider overrides, profile None.
-
-    The P0 parity: native Codex honors `configure harnesses`. Failure means
-    the native launch ignored the configured provider.
-    """
+    """A configured OpenAI default supplies both the route and the credential."""
     _seed(
         _isolated,
         {
@@ -216,11 +233,10 @@ def test_resolve_native_codex_launch_key_default_routes_via_overrides(
     )
 
     launch = resolve_native_codex_launch(model=None)
-    assert launch.profile is None  # a provider routes via overrides, not a profile
     assert launch.model == "gpt-5.5"
     joined = "\n".join(launch.config_overrides)
     assert 'base_url="https://api.openai.com/v1"' in joined
-    assert "printf %s sk-oai-default" in joined
+    assert 'experimental_bearer_token="sk-oai-default"' in joined
 
 
 def test_resolve_native_codex_launch_openrouter_coerces_chat_wire(_isolated: Path) -> None:
@@ -262,7 +278,7 @@ def test_resolve_native_codex_launch_subscription_logged_in_uses_cli_login(
     When Codex actually has a stored login, deferring to its own auth is
     correct — the bridged ``auth.json`` authenticates it. The launch still
     pins the built-in ``openai`` provider: the bridged config.toml may set a
-    custom default ``model_provider`` (e.g. isaac's Databricks Unity Gateway),
+    custom default ``model_provider``,
     which would otherwise silently hijack the Subscription selection. Failure
     with extra overrides means we synthesized a provider route over a working
     subscription; failure with NO overrides means the pin regressed and a
@@ -277,7 +293,6 @@ def test_resolve_native_codex_launch_subscription_logged_in_uses_cli_login(
     launch = resolve_native_codex_launch(model=None)
     # Exactly the openai pin — no base_url/auth overrides (the login carries auth).
     assert launch.config_overrides == ['model_provider="openai"']
-    assert launch.profile is None
 
 
 def test_resolve_native_codex_launch_subscription_ignores_private_inherited_home(
@@ -289,7 +304,7 @@ def test_resolve_native_codex_launch_subscription_ignores_private_inherited_home
     Nested Triune runs can inherit a per-session private Codex home from
     the parent native terminal. Subscription routing must check the same real
     ``~/.codex`` source that the app-server launch will bridge from; otherwise
-    it falls through to a key provider even though the Codex CLI is logged in.
+    the CLI can look logged out even with a usable subscription.
 
     :param _isolated: Isolated HOME/config directory.
     :param monkeypatch: Pytest fixture used to set inherited ``CODEX_HOME``.
@@ -319,24 +334,10 @@ def test_resolve_native_codex_launch_subscription_ignores_private_inherited_home
     # The openai pin (see the logged-in test); the point here is that no
     # key-provider overrides were synthesized despite the private CODEX_HOME.
     assert launch.config_overrides == ['model_provider="openai"']
-    assert launch.profile is None
 
 
-def test_resolve_native_codex_launch_subscription_no_login_falls_through_to_key(
-    _isolated: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Subscription default but Codex NOT logged in → falls through to a real key.
-
-    This is the core fix for the reported bug: a stale/dead subscription default
-    must not strand the user at Codex's login screen when they have a real
-    credential configured. The key is NOT the persisted default (the
-    subscription is), so this proves the runtime fall-through, not a default
-    change. Failure means the dead subscription shadows the key → empty
-    overrides → Codex login prompt.
-    """
-    # No ambient providers, so the fall-through target is unambiguously the
-    # explicitly-configured key (not a detected env key / Ollama).
-    monkeypatch.setattr("triune.onboarding.ambient._ollama_reachable", lambda: False)
+def test_signed_out_subscription_does_not_substitute_another_key(_isolated: Path) -> None:
+    """Keep the selected subscription pinned even if another key is available."""
     _seed(
         _isolated,
         {
@@ -354,12 +355,9 @@ def test_resolve_native_codex_launch_subscription_no_login_falls_through_to_key(
     _write_codex_login(_isolated, logged_in=False)
 
     launch = resolve_native_codex_launch(model=None)
-    # Routed through the real key, not Codex's login.
-    assert launch.profile is None
-    assert launch.model == "gpt-5.5"
-    joined = "\n".join(launch.config_overrides)
-    assert 'base_url="https://api.openai.com/v1"' in joined
-    assert "printf %s sk-oai-real" in joined
+    assert launch.config_overrides == ['model_provider="openai"']
+    assert launch.login_required
+    assert launch.model is None
 
 
 def test_resolve_native_codex_launch_subscription_no_login_no_alternative_uses_login(
@@ -382,38 +380,6 @@ def test_resolve_native_codex_launch_subscription_no_login_no_alternative_uses_l
 
     launch = resolve_native_codex_launch(model=None)
     assert launch.config_overrides == ['model_provider="openai"']
-    assert launch.profile is None
-
-
-def test_resolve_native_codex_launch_databricks_provider_uses_profile(_isolated: Path) -> None:
-    """A databricks provider default → the ucode profile path (its profile)."""
-    _seed(
-        _isolated,
-        {"databricks": {"kind": "databricks", "default": True, "profile": "oss"}},
-    )
-
-    launch = resolve_native_codex_launch(model=None)
-    assert launch.config_overrides == []
-    # Routes via the Databricks profile path, not provider overrides.
-    assert launch.profile == "oss"
-
-
-def test_resolve_native_codex_launch_global_auth_when_no_provider(_isolated: Path) -> None:
-    """No provider configured + a global Databricks ``auth:`` block → ucode.
-
-    With the ``--profile`` flag removed, the global ``auth:`` block in
-    ``config.yaml`` is the only spec-less way to route native Codex through a
-    Databricks profile. Failure means the global auth fallback was skipped and
-    the launch dropped to ambient detection / Codex's own login.
-    """
-    (_isolated / "config.yaml").write_text(
-        yaml.safe_dump({"auth": {"type": "databricks", "profile": "oss"}})
-    )
-
-    launch = resolve_native_codex_launch(model=None)
-    # Routes via the Databricks ucode profile path, not provider overrides.
-    assert launch.config_overrides == []
-    assert launch.profile == "oss"
 
 
 def test_resolve_native_codex_launch_ambient_key_routes(
@@ -427,10 +393,9 @@ def test_resolve_native_codex_launch_ambient_key_routes(
     monkeypatch.setenv("OPENAI_API_KEY", "sk-oai-ambient")
 
     launch = resolve_native_codex_launch(model=None)
-    assert launch.profile is None
     joined = "\n".join(launch.config_overrides)
     assert 'base_url="https://api.openai.com/v1"' in joined
-    assert "printf %s sk-oai-ambient" in joined
+    assert 'experimental_bearer_token="sk-oai-ambient"' in joined
 
 
 def test_resolve_native_codex_launch_cli_config_default_pins_provider(
@@ -440,19 +405,19 @@ def test_resolve_native_codex_launch_cli_config_default_pins_provider(
 
     The provider table + credential live in ~/.codex/config.toml (bridged
     into the session CODEX_HOME), so the launch must carry exactly the pin —
-    no synthesized base_url/auth overrides, no profile, no forced model.
-    Failure on the pin means an adopted isaac-style provider launches the
+    no synthesized base_url/auth overrides and no forced model.
+    Failure on the pin means an adopted provider launches the
     native terminal on codex's built-in (unauthenticated) path; extra
     overrides mean we fabricated a transport over the config.toml one.
     """
     _seed(
         _isolated,
         {
-            "codex-databricks": {
+            "codex-proxy": {
                 "kind": "cli-config",
                 "cli": "codex",
-                "model_provider": "Databricks",
-                "display_name": "Databricks Unity Gateway",
+                "model_provider": "Proxy",
+                "display_name": "Custom Proxy",
                 "default": True,
             }
         },
@@ -460,19 +425,18 @@ def test_resolve_native_codex_launch_cli_config_default_pins_provider(
 
     launch = resolve_native_codex_launch(model=None)
 
-    assert launch.config_overrides == ['model_provider="Databricks"']
-    assert launch.profile is None
+    assert launch.config_overrides == ['model_provider="Proxy"']
     assert launch.model is None
 
 
 _DISMISSIBLE_CODEX_CONFIG = """
-model_provider = "Databricks"
+model_provider = "Proxy"
 
-[model_providers.Databricks]
-name = "Databricks Unity Gateway"
-base_url = "https://example.ai-gateway.cloud.databricks.com/codex/v1"
+[model_providers.Proxy]
+name = "Custom Proxy"
+base_url = "https://proxy.example.test/codex/v1"
 
-[model_providers.Databricks.auth]
+[model_providers.Proxy.auth]
 command = "jq"
 """
 
@@ -484,7 +448,7 @@ def test_resolve_native_codex_launch_dismissed_config_provider_pins_openai(
 
     With the detection dismissed and nothing else configured, the launch
     resolves NO provider — but the bridged ~/.codex/config.toml still sets
-    ``model_provider = "Databricks"``, so an unpinned launch would silently
+    ``model_provider = "Proxy"``, so an unpinned launch would silently
     route through the very credential the user removed (the reported bug:
     codex kept answering through the gateway after Remove). The launch must
     pin codex's built-in ``openai`` provider instead.
@@ -494,13 +458,12 @@ def test_resolve_native_codex_launch_dismissed_config_provider_pins_openai(
     codex_dir.mkdir()
     (codex_dir / "config.toml").write_text(_DISMISSIBLE_CODEX_CONFIG)
     (_isolated / "config.yaml").write_text(
-        yaml.safe_dump({"dismissed_detections": ["codex-databricks"]})
+        yaml.safe_dump({"dismissed_detections": ["codex-proxy"]})
     )
 
     launch = resolve_native_codex_launch(model=None)
 
     assert launch.config_overrides == ['model_provider="openai"']
-    assert launch.profile is None
 
 
 def test_resolve_native_codex_launch_undismissed_config_provider_routes_via_pin(
@@ -508,7 +471,7 @@ def test_resolve_native_codex_launch_undismissed_config_provider_routes_via_pin(
 ) -> None:
     """The same config WITHOUT a dismissal routes through the detected provider.
 
-    Counterpart to the dismissal test above: an isaac-configured machine
+    Counterpart to the dismissal test above: a configured machine
     that never Removed anything must keep routing through the gateway (via
     the detected cli-config provider's pin), not get force-pinned to
     ``openai``. Failure here means the no-provider neutralization fires too
@@ -521,8 +484,7 @@ def test_resolve_native_codex_launch_undismissed_config_provider_routes_via_pin(
 
     launch = resolve_native_codex_launch(model=None)
 
-    assert launch.config_overrides == ['model_provider="Databricks"']
-    assert launch.profile is None
+    assert launch.config_overrides == ['model_provider="Proxy"']
 
 
 def test_config_provider_shadowed_by_nondefault_explicit_entry_still_pins(
@@ -541,20 +503,19 @@ def test_config_provider_shadowed_by_nondefault_explicit_entry_still_pins(
     _seed(
         _isolated,
         {
-            "codex-databricks": {
+            "codex-proxy": {
                 "kind": "cli-config",
                 "cli": "codex",
-                "model_provider": "Databricks",
-                "display_name": "Databricks Unity Gateway",
+                "model_provider": "Proxy",
+                "display_name": "Custom Proxy",
             }
         },
     )
 
     launch = resolve_native_codex_launch(model="test-model")
 
-    assert launch.config_overrides == ['model_provider="Databricks"']
+    assert launch.config_overrides == ['model_provider="Proxy"']
     assert launch.model == "test-model"
-    assert launch.profile is None
 
 
 def test_shadowed_config_detection_uses_active_profile_provider(
@@ -568,39 +529,36 @@ def test_shadowed_config_detection_uses_active_profile_provider(
         'profile = "work"\n'
         'model_provider = "UnusedTopLevel"\n'
         "[profiles.work]\n"
-        'model_provider = "Databricks"\n'
-        "[model_providers.Databricks]\n"
-        'name = "Databricks Unity Gateway"\n'
-        'base_url = "https://example.ai-gateway.cloud.databricks.com/codex/v1"\n'
-        "[model_providers.Databricks.auth]\n"
+        'model_provider = "Proxy"\n'
+        "[model_providers.Proxy]\n"
+        'name = "Custom Proxy"\n'
+        'base_url = "https://proxy.example.test/codex/v1"\n'
+        "[model_providers.Proxy.auth]\n"
         'command = "jq"\n'
     )
     _seed(
         _isolated,
         {
-            "codex-databricks": {
+            "codex-proxy": {
                 "kind": "cli-config",
                 "cli": "codex",
-                "model_provider": "Databricks",
-                "display_name": "Databricks Unity Gateway",
+                "model_provider": "Proxy",
+                "display_name": "Custom Proxy",
             }
         },
     )
 
     launch = resolve_native_codex_launch(model=None)
 
-    assert launch.config_overrides == ['model_provider="Databricks"']
-    assert launch.profile is None
+    assert launch.config_overrides == ['model_provider="Proxy"']
 
 
 # ── Spec-level credentials (issue #2744) ────────────────────────────────────
 
 
-def _spec(*, auth: ProviderAuth | None = None, profile: str | None = None) -> AgentSpec:
+def _spec(*, auth: ProviderAuth | None = None) -> AgentSpec:
     """Build a minimal codex-native agent spec carrying spec-level credentials."""
     config: dict[str, object] = {"harness": "codex-native"}
-    if profile is not None:
-        config["profile"] = profile
     return AgentSpec(
         spec_version=1,
         name="test-codex-native",
@@ -638,7 +596,7 @@ def test_spec_provider_auth_routes_when_machine_has_nothing(_isolated: Path) -> 
 
     joined = "\n".join(launch.config_overrides)
     assert 'base_url="https://spec.example.com/v1"' in joined
-    assert "printf %s sk-spec" in joined
+    assert 'experimental_bearer_token="sk-spec"' in joined
     assert launch.model == "spec-model"
     assert "Codex CLI login" not in launch.summary
 
@@ -673,13 +631,6 @@ def test_spec_provider_auth_beats_machine_default(_isolated: Path) -> None:
     joined = "\n".join(launch.config_overrides)
     assert 'base_url="https://spec.example.com/v1"' in joined
     assert "default.example.com" not in joined
-
-
-def test_spec_legacy_profile_routes_ucode(_isolated: Path) -> None:
-    """A legacy ``executor.config.profile`` resolves to the ucode profile path."""
-    launch = resolve_native_codex_launch(model=None, spec=_spec(profile="spec-prof"))
-
-    assert launch.profile == "spec-prof"
 
 
 def test_spec_without_auth_keeps_machine_resolution(_isolated: Path) -> None:
@@ -727,11 +678,7 @@ def test_spec_subscription_logged_out_does_not_substitute(
 ) -> None:
     """A spec-named subscription never silently routes a different provider.
 
-    The machine-DEFAULT subscription path falls through to the first other
-    routable provider when Codex is logged out (a safety net for defaults).
-    For an explicit spec declaration that substitution would run the agent
-    against a credential its author never named, so the launch must surface
-    Codex's own login instead.
+    Keep the chosen login even if another provider has a usable key.
     """
     monkeypatch.setenv("CODEX_HOME", str(_write_codex_home_login(_isolated, logged_in=False)))
     _seed(
@@ -769,7 +716,6 @@ def test_spec_subscription_logged_in_uses_cli_login(
     )
 
     assert launch.config_overrides == ['model_provider="openai"']
-    assert launch.profile is None
     assert "codex-sub" in launch.summary
     assert "Codex is logged in" in launch.summary
 
@@ -786,7 +732,6 @@ def test_no_provider_and_no_codex_login_marks_login_required(_isolated: Path) ->
     """
     launch = resolve_native_codex_launch(model=None)
 
-    assert launch.profile is None
     assert "no provider configured" in launch.summary
     assert launch.login_required is True
 
@@ -834,7 +779,7 @@ def test_subscription_default_logged_out_no_fallback_marks_login_required(
 
     launch = resolve_native_codex_launch(model=None)
 
-    assert "has no usable Codex login" in launch.summary
+    assert "sign-in required" in launch.summary
     assert launch.login_required is True
 
 
@@ -879,10 +824,10 @@ def test_spec_subscription_logged_in_is_not_login_required(
     assert launch.login_required is False
 
 
-def test_default_provider_without_credential_logged_out_marks_login_required(
+def test_missing_default_provider_secret_fails_closed(
     _isolated: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A default provider with no usable openai credential falls to a doomed login."""
+    """A missing explicit secret must not select an unrelated account."""
     monkeypatch.setenv("CODEX_HOME", str(_write_codex_home_login(_isolated, logged_in=False)))
     monkeypatch.delenv("MISSING_CODEX_TEST_KEY", raising=False)
     _seed(
@@ -901,10 +846,8 @@ def test_default_provider_without_credential_logged_out_marks_login_required(
         },
     )
 
-    launch = resolve_native_codex_launch(model=None)
-
-    assert "no usable openai credential" in launch.summary
-    assert launch.login_required is True
+    with pytest.raises(TriuneError, match="MISSING_CODEX_TEST_KEY"):
+        resolve_native_codex_launch(model=None)
 
 
 # ── ambient built-in provider: config.toml routes without any login ─────────
@@ -942,7 +885,6 @@ def test_ambient_builtin_provider_routes_without_login(_isolated: Path, provider
     launch = resolve_native_codex_launch(model=None)
 
     assert launch.config_overrides == [f'model_provider="{provider_id}"']
-    assert launch.profile is None
     assert launch.login_required is False
     assert provider_id in launch.summary
     assert "no provider configured" not in launch.summary
@@ -1062,7 +1004,6 @@ def test_malformed_profile_selector_defers_to_launch_arg_validation(
             codex_home=_isolated / "private-codex-home",
             cwd=_isolated,
             model=launch.model,
-            profile=launch.profile,
             bridge_dir=_isolated / "bridge",
             codex_path=sys.executable,
             extra_config_overrides=launch.config_overrides,

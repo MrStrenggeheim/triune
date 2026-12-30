@@ -113,7 +113,6 @@ def test_output_policy_deny_is_enforced_on_claude_sdk(
         name=f"outpol-{uuid.uuid4().hex[:8]}",
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt="Answer exactly what you are asked, in one line.",
         mock_llm_base_url=mock_llm_server_url,
         extra_config={

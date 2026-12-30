@@ -64,7 +64,7 @@ def _detect_context_overflow(body: str) -> _OverflowTokens | None:
       ``"prompt is too long: {actual} tokens > {limit} maximum"``
     - **Gemini**: ``"input token count ({actual}) exceeds the
       maximum number of tokens allowed ({limit})"``
-    - **Databricks front door**: ``"exceeds maximum allowed content
+    - **Request size limit**: ``"exceeds maximum allowed content
       length. RequestSize(bytes): {actual}, Limit(bytes): {limit}"``
       (byte sizes, reported as approximate token counts)
 
@@ -121,9 +121,7 @@ def _detect_context_overflow(body: str) -> _OverflowTokens | None:
             actual_tokens=int(gemini_match.group(1)),
         )
 
-    # Deployment byte cap (e.g. the Databricks Apps front door) rejected the
-    # request before the model saw it. Sizes are bytes, not tokens — carried
-    # as approximate tokens; the raw body stays in the error detail.
+    # A deployment may reject oversized requests before inference.
     size_overflow = detect_request_size_overflow(body)
     if size_overflow is not None:
         return _OverflowTokens(

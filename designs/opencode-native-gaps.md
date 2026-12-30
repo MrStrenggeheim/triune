@@ -156,7 +156,7 @@ All land in `opencode_native_forwarder.py` / `opencode_native_provider.py` /
 
 ### 2. MCP
 - **Current:** none; agent MCP tools absent in opencode.
-- **Approach:** in `opencode_native_provider.py`, add `build_opencode_mcp_block(spec.mcp_servers)`: stdio → `{type:"local", command:[cmd,*args], environment:env}`; http → `{type:"remote", url, headers}` (+ resolve `databricks_profile` → `Authorization: Bearer` header, reusing `resolve_databricks_gateway`'s pattern). Merge into the synthesized `opencode.json` alongside `provider`/`model` in the `runner/app.py` spawn flow. Set `permission: "ask"` so MCP tool calls route through the policy engine (clarification 2). Secrets ride the existing atomic-0600 writer.
+- **Approach:** in `opencode_native_provider.py`, add `build_opencode_mcp_block(spec.mcp_servers)`: stdio → `{type:"local", command:[cmd,*args], environment:env}`; http → `{type:"remote", url, headers}`. Merge into the synthesized `opencode.json` alongside `provider`/`model` in the `runner/app.py` spawn flow. Set `permission: "ask"` so MCP tool calls route through the policy engine (clarification 2). Secrets ride the existing atomic-0600 writer.
 - **Effort:** S–M · **Risk:** low (gated on `spec.mcp_servers`; reuses the 0600 writer + spawn chokepoint).
 
 ### 3. Resume — **high**

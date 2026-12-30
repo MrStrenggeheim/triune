@@ -327,6 +327,26 @@ class _EnsureCodexTerminalCase:
             expect_name="auto-created",
         ),
         _EnsureCodexTerminalCase(
+            case_id="ensure_ignores_client_terminal_environment",
+            body={
+                "terminal": "codex",
+                "session_key": "main",
+                "ensure_native_terminal": True,
+                "spec": {
+                    "command": "ignored-wrapper",
+                    "inherit_env": True,
+                    "env": {"CODEX_HOME": "/ignored", "OPENAI_API_KEY": "synthetic-key"},
+                    "env_passthrough": ["ANTHROPIC_AUTH_TOKEN"],
+                },
+            },
+            existing=False,
+            existing_native=False,
+            expect_auto_create=True,
+            expect_launch=False,
+            expect_close=False,
+            expect_name="auto-created",
+        ),
+        _EnsureCodexTerminalCase(
             case_id="ensure_existing_returns_live",
             body={"terminal": "codex", "session_key": "main", "ensure_native_terminal": True},
             existing=True,
@@ -544,6 +564,8 @@ async def test_create_session_terminal_ensure_routes_codex_native(
     if case.expect_auto_create:
         assert auto_create_kwargs[0]["server_client"] is not None
         assert "agent_spec" in auto_create_kwargs[0]
+        assert {"spec", "env", "inherit_env", "env_passthrough"}.isdisjoint(auto_create_kwargs[0])
+        assert "synthetic-key" not in repr(auto_create_kwargs[0])
     else:
         assert auto_create_kwargs == []
     assert (launch_calls == ["codex:main"]) == case.expect_launch

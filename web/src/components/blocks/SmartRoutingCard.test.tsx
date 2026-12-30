@@ -23,13 +23,13 @@ const TWO_TASK_OUTPUT = JSON.stringify({
     {
       title: "review-security",
       agent: "codex",
-      model: "databricks-claude-haiku-4-5",
+      model: "claude-haiku-4-5",
       rationale: "Mechanical diff scan — cheap suffices.",
     },
     {
       title: "refactor-auth",
       agent: "claude_code",
-      model: "databricks-claude-opus-4-8",
+      model: "claude-opus-4-8",
       rationale: "Multi-file refactor needs deep reasoning.",
     },
   ],
@@ -69,7 +69,7 @@ describe("parseRecommendations", () => {
     const recs = parseRecommendations(TWO_TASK_OUTPUT);
     expect(recs).not.toBeNull();
     expect(recs!.get("refactor-auth")).toEqual({
-      model: "databricks-claude-opus-4-8",
+      model: "claude-opus-4-8",
       title: "refactor-auth",
       rationale: "Multi-file refactor needs deep reasoning.",
       agent: "claude_code",
@@ -85,7 +85,7 @@ describe("parseRecommendations", () => {
     const recs = parseRecommendations(wrapped);
     expect(recs).not.toBeNull();
     expect(recs!.size).toBe(2);
-    expect(recs!.get("refactor-auth")?.model).toBe("databricks-claude-opus-4-8");
+    expect(recs!.get("refactor-auth")?.model).toBe("claude-opus-4-8");
   });
 
   // TRIUNE-FULL-AUDIT-e6c8bbeacaf94b

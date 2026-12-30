@@ -2,9 +2,8 @@
 <!-- Modified for Triune. -->
 
 Operators can bind each harness to a named provider and expose a short model
-list in both session composers. For example, Claude Code can use Databricks
-Unity Gateway while Codex and Pi continue using Bifrost. This configuration is
-shared by the `kubernetes` and `agent_sandbox` providers.
+list in both session composers.
+The `kubernetes` and `agent_sandbox` providers support separate Anthropic and OpenAI endpoints.
 
 Provider and model-policy edits apply to **new sessions**. Existing sessions
 keep their accepted configuration across model changes, runner restarts,
@@ -88,16 +87,13 @@ sandbox:
           base_url: https://bifrost.example.com/v1
           api_key_ref: env:BIFROST_INFERENCE_KEY
           wire_api: responses
-      unity:
-        kind: databricks
-        connection: databricks
 
     inference:
       harnesses:
         claude-native:
-          provider: unity
-          default_model: workspace-claude-primary
-          model_allowlist: [workspace-claude-primary, workspace-claude-fast]
+          provider: bifrost
+          default_model: claude-primary
+          model_allowlist: [claude-primary, claude-fast]
         claude-sdk:
           provider: bifrost
           default_model: claude-primary
@@ -120,14 +116,6 @@ Use `api_key_ref` (`env:VAR`, `$VAR`, `${VAR}`, or `keychain:name`) or an
 literal HTTP(S) URLs without embedded credentials, query strings, fragments, or
 environment substitutions, so the accepted endpoint can be saved reliably.
 
-`connection: databricks` uses the session owner's existing Databricks connection
-and credential broker. It is mutually exclusive with the existing local
-`profile:` selector. Connect the account before choosing its Unity harness.
-The workspace identity is pinned: disconnecting or reconnecting to a different
-workspace makes the old session unavailable until its original access is
-restored. Other harnesses' Bifrost routes continue to work without a Databricks
-connection.
-
 With multiple sandbox providers, shared configuration and per-provider overrides
 follow the existing `sandbox.providers` merge behavior. Each selected provider
 has its own target identity and configuration revision.
@@ -144,8 +132,7 @@ Gateway catalogs have three modes:
 
 Without discovery, Triune enforces the saved allowlist but cannot confirm
 availability or model capabilities in advance; errors surface when the harness
-uses the model. A gateway with neither setting is rejected. Connected Unity
-always uses its owner's live catalog, independently of `model_discovery`.
+uses the model. A gateway with neither setting is rejected.
 With discovery, the visible catalog intersects gateway availability, supported
 protocol/capabilities, and the allowlist when present.
 
@@ -160,9 +147,8 @@ protocol/capabilities, and the allowlist when present.
   rejected as ambiguous. Use exact IDs to disambiguate.
 - Discovery failure and a successful empty intersection have distinct error
   states. Neither falls back to public models or the server's ambient providers.
-- An explicit binding is authoritative. Conflicting agent authentication or a
-  legacy executor Databricks profile is rejected. Smart Routing cannot replace
-  the bound provider.
+- An explicit binding rejects conflicting agent authentication.
+  Smart Routing cannot replace the bound provider.
 - Unconfigured targets and harnesses retain existing behavior. These settings
   govern Triune model selection; they are not a network boundary for arbitrary
   code running in a sandbox.
@@ -182,15 +168,9 @@ binding does not configure authentication for arbitrary ACP programs; retain
 the program's existing login/configuration. A namespace in a model ID does not
 select another provider.
 
-Connected Unity providers materialize Anthropic and Responses endpoints.
-Qwen, OpenCode, and Jcode therefore need a separate named Chat-compatible gateway
-entry rather than this connection shorthand. OpenCode and Jcode resolve their
-auth commands on process launch; restart/resume obtains a fresh token. They do
-not gain continuous credential refresh from this feature. Pi SDK uses one
-credential across both families; configure both gateway endpoints to accept
-that same credential. When both families are configured, Pi identifies Anthropic
-models by `claude` in the model ID; opaque Anthropic IDs can be excluded even
-when the gateway advertises their wire protocol.
+Qwen, OpenCode and Jcode need a Chat-compatible gateway.
+OpenCode and Jcode resolve their auth commands at launch and get a new token on restart or resume.
+For Pi SDK, pair each endpoint with its own family’s credentials and select a model that the chosen endpoint serves.
 
 ## Configuration lifetime
 
@@ -218,7 +198,7 @@ artifacts are created. The composer refreshes choices and retains the draft;
 it requires the user to submit again.
 
 Creation saves the actual harness identity, target/revision, provider settings,
-model policy, credential references, and workspace identity as compressed JSON in
+model policy and credential references as compressed JSON in
 Triune's conversation metadata. Server-only discovery settings are also saved
 there. The nullable `inference_snapshot` column uses `BLOB` on MySQL, with a
 65,535-byte limit including compression framing. Reads accept legacy uncompressed
@@ -323,8 +303,4 @@ To verify with a configured OSS deployment:
    composer should show an availability error and sending a new prompt should
    fail without rerouting.
 
-Synthetic gateways verify routing and lifecycle behavior. Additional live
-validation on this PR used Unity OAuth for Claude native and OpenRouter for Pi
-and OpenCode in an Agent Sandbox lab, across the three catalog modes. Validate
-customer-specific Bifrost entitlements and arbitrary ACP CLI authentication in
-the operator's deployment.
+Verify gateway entitlements and ACP CLI sign-in separately in your deployment.

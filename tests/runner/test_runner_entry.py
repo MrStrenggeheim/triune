@@ -53,7 +53,7 @@ from triune.runner._entry import (
     _runner_threadpool_max_workers,
     _runner_tunnel_binding_token_from_env,
     _runner_workspace_from_env,
-    _RunnerDatabricksAuth,
+    _RunnerAuth,
     _server_url_from_env,
     main,
 )
@@ -206,137 +206,57 @@ def test_server_url_from_env_strips_configured_value(
     assert _server_url_from_env() == "http://127.0.0.1:8123"
 
 
-def test_make_auth_token_factory_returns_factory_when_databricks_creds_available(
-    monkeypatch: pytest.MonkeyPatch,
+def test_account_factory_renews_a_login_on_the_same_mount(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = "https://server.example/prefix"
+    calls = []
+
+    def refresh(url: str) -> str:
+        calls.append(url)
+        return "renewed"
+
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_a, **_kw: None)
+    monkeypatch.setattr("triune.cli_auth.refresh_stored_token", refresh)
+    factory = _make_auth_token_factory(server_url=base + "/")
+    assert factory and factory() == "renewed"
+    assert calls == [base, base]
+
+
+def test_proxy_bearer_is_rotated_and_scoped_to_its_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The factory is created when Databricks SDK credentials exist.
-
-    The runner uses this factory to refresh tokens on each WebSocket
-    reconnect and each httpx callback. Without it, tokens expire
-    after 1 hour and long-running sessions break.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-    from triune.inner.databricks_executor import _DatabricksBearerAuth
-
-    class _Cfg:
-        """Config double whose authenticate() yields a Bearer header."""
-
-        def authenticate(self) -> dict[str, str]:
-            return {"Authorization": "Bearer fresh-token"}
-
-    # The factory resolves SDK auth via _resolve_databricks_auth (reused
-    # once) and reads tokens through _DatabricksBearerAuth.current_token().
-    monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        lambda profile=None: (_DatabricksBearerAuth(_Cfg(), profile_name=None), "https://ex.test"),
-    )
-
-    factory = _make_auth_token_factory()
-
-    # Factory must be created so the runner can refresh tokens.
-    # If None, the runner has no way to mint fresh tokens on reconnect.
-    assert factory is not None, (
-        "_make_auth_token_factory returned None despite Databricks credentials being available."
-    )
-    assert factory() == "fresh-token"
-
-
-def test_make_auth_token_factory_returns_none_without_databricks_creds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without Databricks credentials the factory is ``None``.
-
-    Local unauthenticated servers don't need auth — the runner
-    connects over loopback without a bearer token.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_creds(profile: str | None = None) -> tuple[Any, str]:
-        """Stand in for _resolve_databricks_auth with no credentials."""
-        raise DatabricksAuthError("no Databricks credentials configured")
-
-    # No stored OIDC token and SDK resolution fails → factory is None, so the
-    # runner connects to a local unauthenticated server without a bearer.
-    monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        _no_creds,
-    )
-
-    assert _make_auth_token_factory() is None
-
-
-def test_make_auth_token_factory_re_resolves_when_reused_sdk_auth_goes_stale(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The factory replaces stale SDK auth before retrying a mint."""
-    from triune.inner.databricks_executor import _DatabricksBearerAuth
-
-    class _Cfg:
-        def __init__(self, token: str) -> None:
-            self.token = token
-            self.stale = False
-
-        def authenticate(self) -> dict[str, str]:
-            if self.stale:
-                raise FileNotFoundError("baked CLI binary path was deleted")
-            return {"Authorization": f"Bearer {self.token}"}
-
-    cfgs: list[_Cfg] = []
-
-    def _resolve(profile: str | None = None) -> tuple[_DatabricksBearerAuth, str]:
-        cfgs.append(_Cfg(f"cli-token-{len(cfgs) + 1}"))
-        return _DatabricksBearerAuth(cfgs[-1], profile_name=None), "https://ex.test"
-
-    monkeypatch.delenv("RUNNER_SERVER_URL", raising=False)  # skip OIDC branch
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        _resolve,
-    )
-
-    factory = _make_auth_token_factory()
-    assert factory is not None
-    assert factory() == "cli-token-1"
-
-    cfgs[0].stale = True
-
-    assert factory() == "cli-token-2", (
-        "the factory kept the stale SDK auth instead of re-resolving, so a "
-        "live session stays fail-closed after a CLI upgrade"
-    )
-    assert len(cfgs) == 2
+    path = tmp_path / "bearer"
+    base = "https://example.invalid/proxy"
+    path.write_text("first")
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_FILE", str(path))
+    monkeypatch.setenv("TRIUNE_PROXY_BEARER_SERVER_URL", base)
+    monkeypatch.setenv("RUNNER_SERVER_URL", base)
+    monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "bootstrap")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "binding")
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_a, **_kw: "account")
+    other = _make_auth_token_factory(server_url=base + "-other")
+    assert other and other() == "account"
+    assert RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR in os.environ
+    factory = _make_auth_token_factory(server_url=base + "/")
+    assert factory and factory() == "first"
+    assert RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR not in os.environ
+    path.write_text("second")
+    assert factory() == "second"
+    auth = _RunnerAuth(factory, base)
+    for url in ("https://other.invalid/proxy", base + "-other", base + "/%2e%2e/other"):
+        with pytest.raises(httpx.RequestError, match="outside"):
+            next(auth.auth_flow(httpx.Request("GET", url)))
+    path.write_text("")
+    with pytest.raises(httpx.RequestError, match="no token"):
+        next(auth.auth_flow(httpx.Request("GET", base + "/v1/info")))
 
 
 def test_make_auth_token_factory_uses_managed_mint_when_only_binding_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A managed sandbox runner (binding token, no user creds) gets a factory.
-
-    With no stored OIDC token and no Databricks credentials, the factory
-    would be ``None`` for a laptop runner — but a managed sandbox still
-    holds its tunnel binding token, so the factory falls back to minting a
-    short-lived owner JWT against it. This is what lets a managed runner's
-    HTTP callbacks authenticate under OIDC/accounts auth.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
-        """Stand in for _resolve_databricks_auth with no credentials."""
-        raise DatabricksAuthError("no Databricks credentials configured")
-
+    """A managed runner can mint with only its binding token."""
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
     monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "managed-binding-token")
     monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
     monkeypatch.setattr(
         "triune.runner._entry._mint_managed_owner_token",
         lambda mint_url, server_url, binding_token, **_kw: ("managed-jwt", time.time() + 1800),
@@ -354,18 +274,14 @@ def test_make_auth_token_factory_prefers_host_delegation_over_user_credentials(
     """Host-launched runners mint a scoped bearer without resolving user auth."""
     resolve_calls: list[int] = []
 
-    def _unexpected_sdk_auth(*args: Any, **kwargs: Any) -> tuple[Any, str]:
-        del args, kwargs
+    def _unexpected_account(*args: Any, **kwargs: Any) -> None:
         resolve_calls.append(1)
-        raise AssertionError("delegated runners must not resolve host Databricks auth")
+        raise AssertionError("Delegation must precede account lookup")
 
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
     monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
     monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        _unexpected_sdk_auth,
-    )
+    monkeypatch.setattr("triune.cli_auth.load_token", _unexpected_account)
     monkeypatch.setattr(
         "triune.runner._entry._mint_managed_owner_token",
         lambda mint_url, server_url, binding_token, **_kw: ("delegated-jwt", time.time() + 1800),
@@ -385,30 +301,21 @@ def test_initial_host_token_defers_local_auth_until_rejected(
     resolve_calls: list[int] = []
     mint_calls: list[int] = []
 
-    class _SdkAuth:
-        """Refreshable runner-local auth stand-in."""
-
-        def current_token(self) -> str:
-            return "runner-refreshed-token"
-
-    def _resolve(*args: Any, **kwargs: Any) -> tuple[_SdkAuth, str]:
-        del args, kwargs
+    def _resolve(*args: Any, **kwargs: Any) -> str:
         resolve_calls.append(1)
-        return _SdkAuth(), "https://workspace.cloud.databricks.com"
+        return "runner-refreshed-token"
 
     def _unexpected_mint(*args: Any, **kwargs: Any) -> tuple[str, float]:
         del args, kwargs
         mint_calls.append(1)
-        raise AssertionError("SDK auth available — fallback must prefer it over managed mint")
+        raise AssertionError("Account configured without delegation")
 
-    # A host-launched runner: has an initial bearer and SDK auth, but no
     # managed-sandbox delegation — TRIUNE_RUNNER_DELEGATED_AUTH is absent.
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://server.example")
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "host-bootstrap-token")
     monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
     monkeypatch.delenv("TRIUNE_RUNNER_DELEGATED_AUTH", raising=False)
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
+    monkeypatch.setattr("triune.cli_auth.load_token", _resolve)
     monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _unexpected_mint)
 
     factory = _make_auth_token_factory()
@@ -420,15 +327,14 @@ def test_initial_host_token_defers_local_auth_until_rejected(
     assert resolve_calls == []
     assert mint_calls == []
 
-    request = httpx.Request("GET", "https://app.databricksapps.com/api/version")
-    redirect = httpx.Response(302, headers={"Location": "/oidc/oauth2/v2.0/authorize"})
-    captured = _drive_auth_flow(_RunnerDatabricksAuth(factory), request, redirect)
+    request = httpx.Request("GET", "https://server.example/api/version")
+    captured = _drive_auth_flow(_RunnerAuth(factory), request, httpx.Response(401))
 
     assert captured == [
         "Bearer host-bootstrap-token",
         "Bearer runner-refreshed-token",
     ]
-    assert resolve_calls == [1]
+    assert resolve_calls == [1, 1]
     assert mint_calls == []
 
 
@@ -446,7 +352,7 @@ def test_initial_token_factory_reports_a_fallback_sign_in_pending(
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory", lambda *_a, **_k: _PendingFallback()
     )
-    factory = _InitialAuthTokenFactory("host-bootstrap-token", "https://app.databricksapps.com")
+    factory = _InitialAuthTokenFactory("host-bootstrap-token", "https://server.example")
 
     assert factory() == "host-bootstrap-token"
     assert factory.sign_in_pending is False
@@ -455,32 +361,20 @@ def test_initial_token_factory_reports_a_fallback_sign_in_pending(
     assert factory.sign_in_pending is True
 
 
-def test_initial_host_token_falls_back_to_managed_mint_when_no_sdk_auth(
+def test_initial_host_token_falls_back_to_managed_mint_after_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """After the host bearer is rejected, a managed runner falls back to managed mint.
-
-    When no SDK/OIDC credential is available (managed sandbox with no user
-    credential), the fallback must reach the managed-mint path rather than
-    returning None and bricking all HTTP callbacks.
-    """
+    """After bootstrap rejection the delegated host can mint a bearer."""
     mint_calls: list[int] = []
-
-    def _no_sdk_auth(*args: Any, **kwargs: Any) -> tuple[None, None]:
-        from triune.inner.databricks_executor import DatabricksAuthError
-
-        raise DatabricksAuthError("no credential configured")
 
     def _mint(*args: Any, **kwargs: Any) -> tuple[str, float]:
         mint_calls.append(1)
         return "managed-minted-token", time.time() + 3600
 
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://server.example")
     monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "host-bootstrap-token")
     monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
     monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk_auth)
     monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint)
 
     factory = _make_auth_token_factory()
@@ -489,9 +383,8 @@ def test_initial_host_token_falls_back_to_managed_mint_when_no_sdk_auth(
     assert factory() == "host-bootstrap-token"
     assert mint_calls == []
 
-    request = httpx.Request("GET", "https://app.databricksapps.com/api/version")
-    redirect = httpx.Response(302, headers={"Location": "/oidc/oauth2/v2.0/authorize"})
-    captured = _drive_auth_flow(_RunnerDatabricksAuth(factory), request, redirect)
+    request = httpx.Request("GET", "https://server.example/api/version")
+    captured = _drive_auth_flow(_RunnerAuth(factory), request, httpx.Response(401))
 
     # After the initial bearer is rejected, the fallback must mint via the
     # managed-mint path rather than returning None and bricking callbacks.
@@ -502,62 +395,11 @@ def test_initial_host_token_falls_back_to_managed_mint_when_no_sdk_auth(
     assert len(mint_calls) >= 1
 
 
-def test_delegated_factory_falls_back_when_apps_proxy_redirects_mint(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An Apps OAuth redirect makes delegation fall back to refreshable auth."""
-    mint_calls: list[int] = []
+def _refuse_mint(calls: list[str]) -> Any:
+    """Reject delegated minting on a trusted-header server."""
 
-    class _SdkAuth:
-        """Refreshable Databricks auth stand-in."""
-
-        def current_token(self) -> str:
-            return "workspace-token"
-
-    def _apps_redirect(
-        mint_url: str, server_url: str, binding_token: str, **_kw: object
-    ) -> tuple[str, float]:
-        """Model the Apps edge intercepting the mint request before Triune."""
-        del server_url, binding_token
-        mint_calls.append(1)
-        request = httpx.Request("POST", mint_url)
-        response = httpx.Response(
-            302,
-            headers={
-                "Location": (
-                    "https://workspace.cloud.databricks.com/oidc/oauth2/v2.0/authorize"
-                    "?redirect_uri=https%3A%2F%2Fapp.databricksapps.com%2F.auth%2Fcallback"
-                )
-            },
-            request=request,
-        )
-        raise httpx.HTTPStatusError("redirected to login", request=request, response=response)
-
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "host-binding-token")
-    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        lambda *args, **kwargs: (_SdkAuth(), "https://workspace.cloud.databricks.com"),
-    )
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _apps_redirect)
-
-    factory = _make_auth_token_factory()
-
-    assert factory is not None
-    assert factory() == "workspace-token"
-    assert mint_calls == [1]
-
-
-def _refuse_mint(calls: list[str | None]) -> Any:
-    """Build a mint stand-in that records its proxy bearer and answers HTTP 400."""
-
-    def _mint(
-        mint_url: str, server_url: str, binding_token: str, *, proxy_bearer: str | None = None
-    ) -> tuple[str, float]:
-        del server_url, binding_token
-        calls.append(proxy_bearer)
+    def _mint(mint_url: str, server_url: str, binding_token: str) -> tuple[str, float]:
+        calls.append(binding_token)
         request = httpx.Request("POST", mint_url)
         raise httpx.HTTPStatusError(
             "400", request=request, response=httpx.Response(400, request=request)
@@ -574,46 +416,16 @@ def test_delegated_refusal_is_not_reprobed_by_the_managed_fallback(
     No-auth and header-mode servers answer the mint with a definitive 400. The
     managed-sandbox fallback would resend the identical bare request.
     """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
-        raise DatabricksAuthError("no Databricks credentials configured")
-
-    calls: list[str | None] = []
+    calls: list[str] = []
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://localhost:6767")
     monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
     monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
     monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
     monkeypatch.setattr("triune.cli_auth.refresh_stored_token", lambda _url: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
     monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
 
     assert _make_auth_token_factory() is None
-    assert calls == [None]
-
-
-def test_managed_fallback_still_probes_after_a_proxy_bearer_attempt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The bare fallback is a different request when the delegated probe carried a bearer."""
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
-        raise DatabricksAuthError("no Databricks credentials configured")
-
-    calls: list[str | None] = []
-    monkeypatch.setenv("RUNNER_SERVER_URL", "http://localhost:6767")
-    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.cli_auth.refresh_stored_token", lambda _url: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _refuse_mint(calls))
-
-    factory = _make_auth_token_factory(_allow_initial_token=False, _proxy_bearer="host-bearer")
-
-    assert factory is None
-    assert calls == ["host-bearer", None]
+    assert calls == ["bind-tok"]
 
 
 @pytest.mark.parametrize(("auth_resolved", "expected_resolutions"), [(True, 0), (False, 1)])
@@ -622,8 +434,7 @@ def test_create_app_reuses_a_resolved_no_credential_result(
 ) -> None:
     """Boot hands its finished resolution to create_app, which must not redo it.
 
-    Re-resolving right after boot repeats the managed-mint probes and SDK
-    discovery for the same answer.
+    Re-resolving would repeat managed mint probes and account lookup.
     """
     import triune.runner._entry as entry_mod
 
@@ -700,16 +511,9 @@ def test_make_auth_token_factory_none_without_creds_or_binding_token(
     :param monkeypatch: Pytest environment patch fixture.
     :returns: None.
     """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_sdk(profile: str | None = None) -> tuple[Any, str]:
-        """Stand in for _resolve_databricks_auth with no credentials."""
-        raise DatabricksAuthError("no Databricks credentials configured")
-
     monkeypatch.setenv("RUNNER_SERVER_URL", "https://triune.example.com")
     monkeypatch.delenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", raising=False)
     monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _no_sdk)
 
     assert _make_auth_token_factory() is None
 
@@ -878,7 +682,7 @@ def test_managed_mint_factory_declines_at_request_time_and_auth_sends_bare(
     listens, so the construction probe hits a connection error (transient →
     factory installs), then every request-time mint gets the definitive
     HTTP 400 of a no-auth server. Without the latch, the factory returns
-    ``None`` forever and ``_RunnerDatabricksAuth`` fails closed — bricking
+    ``None`` forever and ``_RunnerAuth`` fails closed — bricking
     every runner→server callback (``spec_resolver_failed``). With it, the
     first 400 flips the factory to declined and callbacks go out bare,
     exactly as if no factory had been installed.
@@ -905,7 +709,7 @@ def test_managed_mint_factory_declines_at_request_time_and_auth_sends_bare(
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert factory is not None  # boot blip is transient → installed
 
-    auth = _RunnerDatabricksAuth(factory)
+    auth = _RunnerAuth(factory)
     request = httpx.Request("GET", "http://server/v1/agents/ag_1/download")
     sent = next(auth.auth_flow(request))  # must NOT raise (fail closed)
     assert "Authorization" not in sent.headers  # bare request, like no factory
@@ -917,24 +721,12 @@ def test_managed_mint_factory_declines_at_request_time_and_auth_sends_bare(
     assert len(calls) == 2  # probe blip + the single definitive 400
 
 
-@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
-def test_managed_mint_factory_latches_declined_on_5xx_with_no_cache(
+@pytest.mark.parametrize("status_code", [301, 302, 307, 308, 500, 502, 503, 504])
+def test_managed_mint_failure_never_authorizes_bare_callbacks(
     monkeypatch: pytest.MonkeyPatch,
     status_code: int,
 ) -> None:
-    """A 5xx before any successful mint latches ``declined`` → bare requests.
-
-    An intermediary (e.g. a Databricks Apps relay answering 502 Bad Gateway)
-    can respond for the mint endpoint so the request never reaches the
-    server. With no cached token, treating that as transient means the
-    factory returns ``None`` forever and ``auth_flow`` raises on every
-    callback — bricking the session at spec resolve. The 5xx must latch
-    ``declined`` so callbacks fall back to bare requests.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :param status_code: The 5xx status the intermediary answers with.
-    :returns: None.
-    """
+    """A redirect or a transient error must leave the runner able to retry."""
     calls: list[int] = []
 
     def _bad_gateway(
@@ -957,34 +749,16 @@ def test_managed_mint_factory_latches_declined_on_5xx_with_no_cache(
         "btok",
     )
     assert factory() is None
-    assert factory.declined is True
-    assert factory.proxy_auth_failed is False
-
-    auth = _RunnerDatabricksAuth(factory)
-    request = httpx.Request("GET", "http://server/v1/sessions/conv_1/agent/contents")
-    sent = next(auth.auth_flow(request))  # must NOT raise (fail closed)
-    assert "Authorization" not in sent.headers
-
-    # The latch short-circuits: later calls never re-hit the endpoint.
-    assert factory() is None
-    assert len(calls) == 1
+    assert not factory.declined
+    with pytest.raises(httpx.RequestError, match="no token"):
+        next(_RunnerAuth(factory).auth_flow(httpx.Request("GET", "http://server/v1/info")))
+    assert len(calls) == 2
 
 
-def test_declined_latch_recovers_when_bare_request_is_rejected(
+def test_callback_recovers_after_a_mint_outage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rejected bare request clears the 5xx decline and re-mints.
-
-    The decline latched by an intermediary 5xx is a guess that the server
-    doesn't need auth. When a bare callback then gets a re-auth signal
-    (401/403/OIDC redirect), the guess was wrong — the server was merely
-    down. The auth flow must clear the latch, mint a fresh token from the
-    recovered server, and retry the request authenticated, so the runner
-    heals without a process restart.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
+    """Retry the mint before sending any callback."""
     calls: list[int] = []
 
     def _5xx_then_mint(
@@ -1009,69 +783,11 @@ def test_declined_latch_recovers_when_bare_request_is_rejected(
         "btok",
     )
     assert factory() is None
-    assert factory.declined is True
-
-    auth = _RunnerDatabricksAuth(factory)
-    request = httpx.Request("GET", "http://server/v1/sessions/conv_1/agent/contents")
-    gen = auth.auth_flow(request)
-    bare = next(gen)
-    assert "Authorization" not in bare.headers
-
-    # The authenticated server rejects the bare request → the flow clears
-    # the latch, re-mints, and retries with the fresh bearer.
-    retried = gen.send(httpx.Response(401))
-    assert retried.headers.get("Authorization") == "Bearer jwt-recovered"
-    assert factory.declined is False
-    with pytest.raises(StopIteration):
-        gen.send(httpx.Response(200))
-
-
-def test_declined_latch_stays_bare_when_bare_request_succeeds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A successful bare request keeps the decline latched (no-auth server).
-
-    On a genuine no-auth/header-mode server, bare requests succeed; the
-    auth flow must not clear the latch or re-hit the mint endpoint on
-    every callback.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-    calls: list[int] = []
-
-    def _bad_gateway(
-        mint_url: str, server_url: str, binding_token: str, **_kw: object
-    ) -> tuple[str, float]:
-        """Answer every mint with 502."""
-        calls.append(1)
-        request = httpx.Request("POST", mint_url)
-        raise httpx.HTTPStatusError(
-            "bad gateway",
-            request=request,
-            response=httpx.Response(502, request=request),
-        )
-
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _bad_gateway)
-
-    factory = _ManagedMintTokenFactory(
-        "https://s.example.com/v1/runners/r/token",
-        "https://s.example.com",
-        "btok",
-    )
-    assert factory() is None
-    assert factory.declined is True
-
-    auth = _RunnerDatabricksAuth(factory)
-    request = httpx.Request("GET", "http://server/v1/sessions/conv_1/agent/contents")
-    gen = auth.auth_flow(request)
-    bare = next(gen)
-    assert "Authorization" not in bare.headers
-
-    with pytest.raises(StopIteration):
-        gen.send(httpx.Response(200))
-    assert factory.declined is True
-    assert len(calls) == 1  # the latch kept later calls off the endpoint
+    assert not factory.declined
+    request = httpx.Request("GET", "http://server/v1/info")
+    sent = next(_RunnerAuth(factory).auth_flow(request))
+    assert sent.headers["Authorization"] == "Bearer jwt-recovered"
+    assert len(calls) == 2
 
 
 def test_managed_mint_factory_5xx_after_prior_mint_keeps_cached_token(
@@ -1113,23 +829,13 @@ def test_managed_mint_factory_5xx_after_prior_mint_keeps_cached_token(
     # Refresh attempt gets the 502; the still-valid cached token is served.
     assert factory() == "jwt-1"
     assert factory.declined is False
-    assert factory.proxy_auth_failed is False
     assert len(calls) == 2
 
 
-def test_managed_mint_factory_probe_5xx_installs_declined_factory_that_recovers(
+def test_managed_mint_factory_recovers_from_a_probe_outage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A construction-probe 5xx installs the factory with declined latched.
-
-    Callbacks then go out bare (non-blocking), and once the intermediary
-    stops answering for the server a rejected bare request can clear the
-    latch and re-mint — dropping the factory at boot would lose that
-    recovery path permanently.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
+    """A construction probe outage is transient."""
     calls: list[int] = []
 
     def _5xx_then_mint(
@@ -1150,13 +856,7 @@ def test_managed_mint_factory_probe_5xx_installs_declined_factory_that_recovers(
 
     factory = _make_managed_mint_factory("https://s.example.com", "btok")
     assert isinstance(factory, _ManagedMintTokenFactory)
-    assert factory.declined is True
-    assert factory.declined_by_server_error is True
-    # Declined: calls return None without touching the network.
-    assert factory() is None
-    assert len(calls) == 1
-    # A rejected bare request clears the latch; the next call re-mints.
-    factory.reset_decline()
+    assert not factory.declined
     assert factory() == "jwt-recovered"
     assert factory.declined is False
 
@@ -1164,16 +864,7 @@ def test_managed_mint_factory_probe_5xx_installs_declined_factory_that_recovers(
 def test_managed_mint_factory_snapshot_pairs_token_with_declined(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """call_with_declined returns a consistent (token, declined) pair.
-
-    auth_flow decides raise-vs-bare from this snapshot; taking both values
-    under one lock acquisition means a concurrent decline-reset+mint can
-    never make a callback observe no-token alongside a stale declined=False
-    and raise spuriously.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
+    """A failed mint and a later successful mint both report consistent snapshots."""
     calls: list[int] = []
 
     def _5xx_then_mint(
@@ -1197,26 +888,14 @@ def test_managed_mint_factory_snapshot_pairs_token_with_declined(
         "https://s.example.com",
         "btok",
     )
-    # 5xx latches declined; the snapshot reports both halves consistently.
-    assert factory.call_with_declined() == (None, True)
-    factory.reset_decline()
+    assert factory.call_with_declined() == (None, False)
     assert factory.call_with_declined() == ("jwt-snap", False)
 
 
 def test_declined_latch_from_definitive_refusal_is_not_reset_on_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A genuine 400/404 decline stays latched when a bare request is rejected.
-
-    Only a 5xx-latched decline (``declined_by_server_error``) is a guess
-    worth retracting. A no-auth/header-mode server that answered 400/404
-    definitively refused to mint; a later rejected bare request (e.g. an
-    unrelated 403) must not make ``auth_flow`` re-probe the mint endpoint
-    on every callback.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
+    """A definitive no-auth refusal stays latched across a callback rejection."""
     calls: list[int] = []
 
     def _refuse(
@@ -1238,9 +917,8 @@ def test_declined_latch_from_definitive_refusal_is_not_reset_on_rejection(
     )
     assert factory() is None
     assert factory.declined is True
-    assert factory.declined_by_server_error is False
 
-    auth = _RunnerDatabricksAuth(factory)
+    auth = _RunnerAuth(factory)
     request = httpx.Request("GET", "http://server/v1/sessions/conv_1/agent/contents")
     gen = auth.auth_flow(request)
     bare = next(gen)
@@ -1253,192 +931,39 @@ def test_declined_latch_from_definitive_refusal_is_not_reset_on_rejection(
     assert len(calls) == 1
 
 
-def test_managed_mint_factory_proxy_auth_failure_falls_through_to_sdk(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("status", [401, 403])
+def test_expired_delegated_token_recovers_with_account(
+    monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    """A 403 on the proxy bearer sets proxy_auth_failed → factory not installed."""
-    calls: list[int] = []
+    base = "https://example.invalid/mount"
+    calls = []
 
-    def _proxy_rejects(*args: Any, **kwargs: Any) -> tuple[str, float]:
-        calls.append(1)
-        request = httpx.Request("POST", "https://s.example.com/v1/runners/r/token")
-        raise httpx.HTTPStatusError(
-            "403",
-            request=request,
-            response=httpx.Response(403, request=request),
-        )
-
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://s.example.com")
-    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _proxy_rejects)
-
-    factory = _ManagedMintTokenFactory(
-        "https://s.example.com/v1/runners/r/token",
-        "https://s.example.com",
-        "bind-tok",
-        proxy_bearer="expired-bearer",
-    )
-    result = factory()
-
-    assert result is None
-    assert factory.proxy_auth_failed is True
-    assert factory.declined is False
-
-    # _make_managed_mint_factory must not install the factory when the
-    # construction probe gets a proxy auth failure.
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url: None)
-    installed = _make_managed_mint_factory(
-        "https://s.example.com", "bind-tok", proxy_bearer="expired-bearer"
-    )
-    assert installed is None
-
-
-def test_initial_host_token_re_resolves_to_sdk_when_proxy_auth_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When managed mint proxy_auth_fails, _InitialAuthTokenFactory falls back to SDK/OIDC."""
-
-    class _SdkAuth:
-        def current_token(self) -> str:
-            return "sdk-token"
-
-    def _resolve(*args: Any, **kwargs: Any) -> tuple[_SdkAuth, str]:
-        return _SdkAuth(), "https://workspace.cloud.databricks.com"
-
-    def _proxy_rejects(*args: Any, **kwargs: Any) -> tuple[str, float]:
-        request = httpx.Request("POST", "https://app.databricksapps.com/v1/runners/r/token")
-        raise httpx.HTTPStatusError(
-            "403", request=request, response=httpx.Response(403, request=request)
-        )
-
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("TRIUNE_RUNNER_INITIAL_AUTH_TOKEN", "expired-host-bearer")
-    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
-    monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _proxy_rejects)
-
-    factory = _make_auth_token_factory()
-
-    assert isinstance(factory, _InitialAuthTokenFactory)
-    # Simulate the initial bearer expiring and being invalidated.
-    factory.invalidate()
-
-    # The fallback tries managed mint first (proxy bearer = expired-host-bearer).
-    # That 403s → proxy_auth_failed → re-resolves to SDK/OIDC.
-    token = factory()
-    assert token == "sdk-token"
-
-
-def test_managed_mint_403_after_prior_mint_latches_proxy_auth_failed_at_expiry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A re-mint 403 latches ``proxy_auth_failed`` once the cache fully expires.
-
-    The OMNI-2529 deadlock: an idle session crosses the owner JWT's 60-minute
-    lifetime, so the re-mint presents the already-expired JWT as its own proxy
-    bearer and the Apps edge answers 403. The old 401/403 branch only latched
-    when no mint had *ever* succeeded, so this state set neither latch and
-    ``auth_flow`` raised ``httpx.RequestError`` forever. Walks the full
-    timeline: mint OK → 403 inside the refresh-skew window (cache still
-    served, no latch) → 403 after full expiry (latch).
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-    calls: list[int] = []
-
-    def _mint_ok_then_403(
-        mint_url: str, server_url: str, binding_token: str, **_kw: object
-    ) -> tuple[str, float]:
-        """Mint once, then 403 every re-mint like an Apps edge on a dead bearer."""
-        calls.append(1)
+    def mint(mint_url: str, server_url: str, binding_token: str) -> tuple[str, float]:
+        assert mint_url.startswith(base + "/v1/runners/")
+        assert server_url == base and binding_token == "binding"
+        calls.append(mint_url)
         if len(calls) == 1:
-            return ("minted-jwt", time.time() + 3600)
+            return "owner", time.time() + 30
         request = httpx.Request("POST", mint_url)
         raise httpx.HTTPStatusError(
-            "Invalid Token", request=request, response=httpx.Response(403, request=request)
+            "denied", request=request, response=httpx.Response(status, request=request)
         )
 
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
-
-    factory = _make_managed_mint_factory(
-        "https://s.example.com", "btok", proxy_bearer="host-bearer"
-    )
-    assert factory is not None
-    assert factory() == "minted-jwt"  # served from the probe's cache
-
-    # 403 inside the refresh-skew window: the cached JWT is still valid, so it
-    # keeps being served and nothing latches (the next attempt may succeed).
-    factory._cached_expires_at = time.time() + 60.0
-    assert factory() == "minted-jwt"
-    assert factory.proxy_auth_failed is False
-    assert factory.declined is False
-
-    # 403 after full expiry: no still-valid cache remains, so the mint loop
-    # cannot renew itself — proxy_auth_failed must latch so callers re-resolve
-    # SDK/OIDC instead of failing closed on every callback.
-    factory._cached_expires_at = time.time() - 1.0
-    assert factory() is None
-    assert factory.proxy_auth_failed is True
-    assert factory.declined is False  # bare requests would be wrong here
-
-
-def test_initial_host_token_re_resolves_to_sdk_when_remint_403s_after_expiry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A post-install mint 403 at full expiry re-resolves SDK/OIDC in the same call.
-
-    Extends the construction-time fallback above to the mid-session case: the
-    managed mint worked (the runner ran on minted JWTs), then the session
-    outlived the JWT and the re-mint 403s. The factory chain must hand the
-    *current* request an SDK/OIDC token rather than returning ``None`` — one
-    ``None`` here means a raised callback, and before the fix it was ``None``
-    forever.
-
-    :param monkeypatch: Pytest environment patch fixture.
-    :returns: None.
-    """
-
-    class _SdkAuth:
-        def current_token(self) -> str:
-            return "sdk-token"
-
-    def _resolve(*args: Any, **kwargs: Any) -> tuple[_SdkAuth, str]:
-        return _SdkAuth(), "https://workspace.cloud.databricks.com"
-
-    calls: list[int] = []
-
-    def _mint_ok_then_403(*args: Any, **kwargs: Any) -> tuple[str, float]:
-        calls.append(1)
-        if len(calls) == 1:
-            return ("minted-jwt", time.time() + 3600)
-        request = httpx.Request("POST", "https://app.databricksapps.com/v1/runners/r/token")
-        raise httpx.HTTPStatusError(
-            "403", request=request, response=httpx.Response(403, request=request)
-        )
-
-    monkeypatch.setenv("RUNNER_SERVER_URL", "https://app.databricksapps.com")
-    monkeypatch.setenv("TRIUNE_RUNNER_INITIAL_AUTH_TOKEN", "host-bearer")
-    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "bind-tok")
+    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", mint)
+    monkeypatch.setattr("triune.cli_auth.load_token", lambda *_a, **_kw: "account")
+    monkeypatch.setenv("RUNNER_SERVER_URL", base)
+    monkeypatch.setenv(RUNNER_INITIAL_AUTH_TOKEN_ENV_VAR, "bootstrap")
+    monkeypatch.setenv("TRIUNE_RUNNER_TUNNEL_BINDING_TOKEN", "binding")
     monkeypatch.setenv("TRIUNE_RUNNER_DELEGATED_AUTH", "1")
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr("triune.inner.databricks_executor._resolve_databricks_auth", _resolve)
-    monkeypatch.setattr("triune.runner._entry._mint_managed_owner_token", _mint_ok_then_403)
-
     factory = _make_auth_token_factory()
     assert isinstance(factory, _InitialAuthTokenFactory)
-    factory.invalidate()
-    assert factory() == "minted-jwt"  # managed mint installed and serving
-
-    mint_factory = factory._fallback_factory
-    assert isinstance(mint_factory, _ManagedMintTokenFactory)
-    # The session outlives the minted JWT, and the edge 403s the re-mint.
-    mint_factory._cached_expires_at = time.time() - 1.0
-
-    assert factory() == "sdk-token"
+    assert factory.invalidate()
+    assert factory() == "owner"
+    delegated = factory._fallback_factory
+    assert isinstance(delegated, _ManagedMintTokenFactory)
+    delegated._cached_expires_at = time.time() - 1
+    assert factory() == "account"
+    assert not delegated.declined
 
 
 def test_mint_managed_owner_token_posts_binding_token_and_parses_response(
@@ -1459,6 +984,7 @@ def test_mint_managed_owner_token_posts_binding_token_and_parses_response(
         """Capture the outgoing mint request and return a canned token."""
         captured["url"] = str(request.url)
         captured["method"] = request.method
+        assert "Authorization" not in request.headers
         captured["binding_token"] = request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER, "")
         return httpx.Response(200, json={"token": "owner-jwt", "expires_at": 1234567890})
 
@@ -1483,70 +1009,8 @@ def test_mint_managed_owner_token_posts_binding_token_and_parses_response(
     assert captured["url"].endswith("/v1/runners/runner_token_abc/token")
 
 
-def test_mint_managed_owner_token_includes_proxy_bearer_when_provided(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """proxy_bearer is forwarded as Authorization so an Apps proxy lets the request through."""
-    captured: dict[str, str] = {}
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        captured["authorization"] = request.headers.get("authorization", "")
-        captured["binding_token"] = request.headers.get(RUNNER_TUNNEL_TOKEN_HEADER, "")
-        return httpx.Response(200, json={"token": "owner-jwt", "expires_at": 1234567890})
-
-    real_client = httpx.Client
-
-    def _fake_client(**kwargs: Any) -> httpx.Client:
-        return real_client(transport=httpx.MockTransport(_handler), **kwargs)
-
-    monkeypatch.setattr("triune.runner._entry.httpx.Client", _fake_client)
-
-    _mint_managed_owner_token(
-        "https://s.example.com/v1/runners/runner_token_abc/token",
-        "https://s.example.com",
-        "the-binding-token",
-        proxy_bearer="host-initial-bearer",
-    )
-
-    assert captured["authorization"] == "Bearer host-initial-bearer"
-    assert captured["binding_token"] == "the-binding-token"
-
-
-def test_managed_mint_factory_promotes_minted_jwt_to_proxy_bearer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """After the first mint, the factory uses the minted JWT as proxy bearer on re-mints."""
-    mint_call_bearers: list[str | None] = []
-
-    def _handler(request: httpx.Request) -> httpx.Response:
-        mint_call_bearers.append(request.headers.get("authorization"))
-        return httpx.Response(200, json={"token": "minted-jwt", "expires_at": time.time() + 1800})
-
-    real_client = httpx.Client
-
-    def _fake_client(**kwargs: Any) -> httpx.Client:
-        return real_client(transport=httpx.MockTransport(_handler), **kwargs)
-
-    monkeypatch.setattr("triune.runner._entry.httpx.Client", _fake_client)
-
-    factory = _ManagedMintTokenFactory(
-        "https://s.example.com/v1/runners/runner_token_abc/token",
-        "https://s.example.com",
-        "binding-token",
-        proxy_bearer="seed-bearer",
-    )
-
-    # Force two mints by expiring the cache between calls.
-    factory()
-    factory._cached_expires_at = 0.0  # expire
-    factory()
-
-    assert mint_call_bearers[0] == "Bearer seed-bearer"
-    assert mint_call_bearers[1] == "Bearer minted-jwt"
-
-
-def test_runner_databricks_auth_injects_fresh_token_per_request() -> None:
-    """``_RunnerDatabricksAuth`` calls the factory on every request.
+def test_runner_auth_injects_fresh_token_per_request() -> None:
+    """``_RunnerAuth`` calls the factory on every request.
 
     This is the mechanism that keeps the runner's httpx client
     authenticated after the initial OAuth token expires. If the
@@ -1566,7 +1030,7 @@ def test_runner_databricks_auth_injects_fresh_token_per_request() -> None:
         call_count += 1
         return f"tok-{call_count}"
 
-    auth = _RunnerDatabricksAuth(_counting_factory)
+    auth = _RunnerAuth(_counting_factory)
     request = httpx.Request("GET", "http://server/v1/agents")
 
     # First request gets tok-1.
@@ -1589,12 +1053,12 @@ def test_runner_databricks_auth_injects_fresh_token_per_request() -> None:
     )
 
 
-def test_runner_databricks_auth_noop_without_factory() -> None:
+def test_runner_auth_noop_without_factory() -> None:
     """No factory means no auth header — local unauthenticated servers.
 
     :returns: None.
     """
-    auth = _RunnerDatabricksAuth(None)
+    auth = _RunnerAuth(None)
     request = httpx.Request("GET", "http://localhost:8000/health")
     gen = auth.auth_flow(request)
     sent = next(gen)
@@ -1602,7 +1066,7 @@ def test_runner_databricks_auth_noop_without_factory() -> None:
 
 
 def _drive_auth_flow(
-    auth: _RunnerDatabricksAuth,
+    auth: _RunnerAuth,
     request: httpx.Request,
     response: httpx.Response,
 ) -> list[str]:
@@ -1617,7 +1081,7 @@ def _drive_auth_flow(
     :param auth: The auth object under test.
     :param request: The outgoing request.
     :param response: The response to feed back into the auth flow on
-        the second yield, e.g. a 302 to ``/oidc/...``.
+        the second yield, e.g. a 401.
     :returns: List of bearer header values, length 1 (no retry) or 2
         (retry).
     """
@@ -1639,72 +1103,6 @@ def _drive_auth_flow(
 @pytest.mark.parametrize(
     "location",
     [
-        # Real-world shape captured from the Triune HTTP path: the Apps
-        # front door redirects directly to ``/oidc/...authorize``
-        # with a ``redirect_uri`` of ``.../.auth/callback``.
-        (
-            "https://example.cloud.databricks.com/oidc/oauth2/v2.0/"
-            "authorize?redirect_uri="
-            "https%3A%2F%2Fapp.databricksapps.com%2F.auth%2Fcallback"
-        ),
-        # Path-only form (some Apps deployments).
-        "/oidc/oauth2/v2.0/authorize",
-        # Apps callback path, on the off chance it surfaces directly.
-        "/.auth/callback?code=abc",
-    ],
-)
-def test_runner_databricks_auth_remints_on_login_redirect(location: str) -> None:
-    """A 302→login redirect re-mints the bearer and retries.
-
-    This is the ``ness-tool-spin`` regression: the Databricks Apps
-    front door bounces an expired bearer with a 302 to
-    ``/oidc/...`` (or to a login HTML page whose ``next_url`` is
-    the OIDC authorize endpoint) instead of returning 401, so a
-    handler that only re-mints on 401 silently fails. Without the
-    retry, ``ProxyMcpManager.call_tool`` raises and tool spinners
-    in the UI never resolve.
-
-    :param location: Redirect ``Location`` header value to test.
-    :returns: None.
-    """
-    minted_tokens: list[str] = []
-
-    def _factory() -> str:
-        """Mint sequential tokens so the test can tell first vs retry apart.
-
-        :returns: A unique token string per call.
-        """
-        token = f"tok-{len(minted_tokens) + 1}"
-        minted_tokens.append(token)
-        return token
-
-    auth = _RunnerDatabricksAuth(_factory)
-    request = httpx.Request("POST", "http://server/v1/sessions/conv_x/mcp")
-    redirect = httpx.Response(302, headers={"Location": location})
-
-    captured = _drive_auth_flow(auth, request, redirect)
-
-    # First yield carries the original (now-stale) token; second yield
-    # carries the freshly-minted token. Two yields means the retry
-    # happened — without the fix this collapses to one yield and the
-    # caller surfaces the 302 as a hard error.
-    assert len(captured) == 2, (
-        f"Expected one retry on login-redirect, got {len(captured)} yield(s). "
-        f"If 1, the auth flow stopped after the redirect instead of "
-        f"re-minting; this is the bug ProxyMcpManager hits as "
-        f"\"MCP proxy call failed ... Redirect response '302 Found'\"."
-    )
-    assert captured[0] == "Bearer tok-1"
-    assert captured[1] == "Bearer tok-2"
-    # Two factory calls means a fresh token was minted for the retry,
-    # not the cached stale one. If 1, the retry replayed the same
-    # bearer and the Apps proxy would 302 again in production.
-    assert minted_tokens == ["tok-1", "tok-2"]
-
-
-@pytest.mark.parametrize(
-    "location",
-    [
         # Unrelated app-level redirect — must NOT trigger a re-mint.
         "/v1/agents/agent_abc",
         "https://other.example.com/some/path",
@@ -1712,18 +1110,10 @@ def test_runner_databricks_auth_remints_on_login_redirect(location: str) -> None
         "",
     ],
 )
-def test_runner_databricks_auth_does_not_remint_on_unrelated_redirect(
+def test_runner_auth_does_not_remint_on_unrelated_redirect(
     location: str,
 ) -> None:
-    """A 3xx that isn't an Apps login bounce must NOT re-mint.
-
-    Re-minting on every redirect would hide real application bugs and
-    waste an OAuth token round-trip per follow. Only ``/oidc/`` and
-    ``/.auth/`` redirects are treated as auth signals.
-
-    :param location: Non-login redirect ``Location`` value.
-    :returns: None.
-    """
+    """A redirect cannot authorize replay."""
     factory_calls = 0
 
     def _factory() -> str:
@@ -1735,30 +1125,19 @@ def test_runner_databricks_auth_does_not_remint_on_unrelated_redirect(
         factory_calls += 1
         return "tok"
 
-    auth = _RunnerDatabricksAuth(_factory)
+    auth = _RunnerAuth(_factory)
     request = httpx.Request("GET", "http://server/v1/agents/agent_abc")
     redirect = httpx.Response(302, headers={"Location": location} if location else {})
 
     captured = _drive_auth_flow(auth, request, redirect)
 
-    # Only the initial request was sent — no retry. If 2, the auth
-    # flow is treating non-login redirects as re-auth signals,
-    # which would cause spurious token churn.
     assert len(captured) == 1
     # Factory was invoked exactly once for the initial request.
-    # If 2, a retry was attempted despite the redirect not being
-    # an Apps login bounce.
     assert factory_calls == 1
 
 
-def test_runner_databricks_auth_remints_on_401() -> None:
-    """The classic 401 path still re-mints (regression guard).
-
-    The login-redirect fix added a parallel branch alongside the 401
-    check; this test pins that the 401 path didn't regress.
-
-    :returns: None.
-    """
+def test_runner_auth_remints_on_401() -> None:
+    """An explicit 401 permits one retry with a new bearer."""
     minted_tokens: list[str] = []
 
     def _factory() -> str:
@@ -1770,7 +1149,7 @@ def test_runner_databricks_auth_remints_on_401() -> None:
         minted_tokens.append(token)
         return token
 
-    auth = _RunnerDatabricksAuth(_factory)
+    auth = _RunnerAuth(_factory)
     request = httpx.Request("GET", "http://server/v1/agents")
     unauthorized = httpx.Response(401)
 
@@ -1781,24 +1160,8 @@ def test_runner_databricks_auth_remints_on_401() -> None:
 
 
 @pytest.mark.asyncio
-async def test_runner_databricks_auth_end_to_end_through_mock_transport() -> None:
-    """End-to-end: a 302→/oidc/ becomes a 200 after the bearer refresh.
-
-    This is the integration-shaped variant of the unit tests above.
-    It exercises the actual ``httpx.AsyncClient`` send pipeline (auth
-    flow → transport → auth flow → transport) so a regression in how
-    the Auth class plugs into httpx is caught here, not just in
-    isolation. Mirrors the production flow:
-
-    1. Runner posts to ``/v1/sessions/{id}/mcp`` with stale bearer.
-    2. Triune front door bounces with ``302 → /oidc/...authorize``.
-    3. Runner re-mints, retries with fresh bearer, server returns 200.
-
-    Without the login-redirect branch in ``auth_flow``, step 3 never
-    happens and the call surfaces as a hard 302 to ``ProxyMcpManager``.
-
-    :returns: None.
-    """
+async def test_runner_auth_end_to_end_through_mock_transport() -> None:
+    """A buffered HTTP callback succeeds after a 401 and bearer renewal."""
     minted_tokens: list[str] = []
     seen_authz: list[str] = []
 
@@ -1812,27 +1175,16 @@ async def test_runner_databricks_auth_end_to_end_through_mock_transport() -> Non
         return token
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        """Reject the first bearer with a 302→OIDC; accept the second.
-
-        :param request: Incoming httpx request from the client.
-        :returns: 302 on the first call, 200 on the second.
-        """
+        """Reject the first bearer and accept the second."""
         seen_authz.append(request.headers.get("authorization", ""))
         if len(seen_authz) == 1:
-            return httpx.Response(
-                302,
-                headers={
-                    "Location": (
-                        "https://workspace.example.com/oidc/oauth2/v2.0/authorize?state=abc"
-                    ),
-                },
-            )
+            return httpx.Response(401)
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}})
 
     transport = httpx.MockTransport(_handler)
     async with httpx.AsyncClient(
         base_url="http://ap.example.com",
-        auth=_RunnerDatabricksAuth(_factory),
+        auth=_RunnerAuth(_factory),
         transport=transport,
     ) as client:
         resp = await client.post(
@@ -1840,10 +1192,6 @@ async def test_runner_databricks_auth_end_to_end_through_mock_transport() -> Non
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         )
 
-    # 200 means the retry happened, the fresh bearer was accepted, and
-    # the caller (ProxyMcpManager in production) sees a normal success.
-    # If this assertion fails with status_code == 302, the auth flow
-    # is not re-minting on the login-redirect path — the original bug.
     assert resp.status_code == 200
     # The server saw two distinct bearers: the stale one, then the
     # fresh one. Equal tokens here would mean the retry replayed the
@@ -3535,74 +2883,6 @@ def test_main_preserves_unexpected_runtime_errors(
         main()
 
     assert capsys.readouterr().err == ""
-
-
-def test_make_auth_token_factory_resolves_sdk_auth_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    The token factory resolves Databricks SDK auth ONCE and reuses it across
-    every token fetch, instead of rebuilding ``Config`` per call.
-
-    This is the regression guard for the per-request Databricks CLI auth tax
-    (~0.5s/call) that dominated runner establish and per-turn latency on App
-    backends: each token fetch used to build a fresh ``Config`` and shell out
-    to ``databricks auth token``. If the factory regresses to per-call
-    resolution, ``resolve_calls`` jumps from 1 to the number of invocations
-    and this test fails.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: None.
-    """
-    import triune.inner.databricks_executor as dbx
-
-    class _CountingConfig:
-        """Config double whose authenticate() counts calls."""
-
-        def __init__(self) -> None:
-            self.authenticate_calls = 0
-
-        def authenticate(self) -> dict[str, str]:
-            self.authenticate_calls += 1
-            return {"Authorization": "Bearer tok-abc"}
-
-    cfg = _CountingConfig()
-    resolve_calls = {"n": 0}
-
-    def _fake_resolve(profile: str | None = None) -> tuple[Any, str]:
-        """Stand in for _resolve_databricks_auth; counts resolutions."""
-        resolve_calls["n"] += 1
-        return (
-            dbx._DatabricksBearerAuth(cfg, profile_name="oss"),
-            "https://ex.databricks.com",
-        )
-
-    monkeypatch.setattr(dbx, "_resolve_databricks_auth", _fake_resolve)
-    # No stored OIDC token → the factory falls through to the SDK path.
-    monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-
-    factory = _make_auth_token_factory(server_url="https://ex.databricks.com")
-    assert factory is not None
-
-    tokens = [factory() for _ in range(5)]
-
-    # Bare bearer returned on every call (current_token strips the prefix).
-    # A failure means the SDK path didn't supply the token through reuse.
-    assert tokens == ["tok-abc"] * 5
-    # THE FIX: SDK auth resolved exactly once for the probe + 5 calls. A
-    # value > 1 means per-call resolution (the old _read_databrickscfg
-    # behavior, i.e. the per-request CLI auth tax) has regressed.
-    assert resolve_calls["n"] == 1, (
-        f"_resolve_databricks_auth called {resolve_calls['n']}x; expected 1 "
-        f"(resolve-once-and-cache). >1 means the per-request auth tax "
-        f"regressed."
-    )
-    # authenticate() runs once per token fetch: the factory's own probe (1)
-    # plus the 5 explicit calls = 6. These are cheap in-memory SDK cache
-    # hits, NOT CLI shell-outs — that's the behavior the fix preserves.
-    assert cfg.authenticate_calls == 6, (
-        f"Expected 6 authenticate() calls (probe + 5), got {cfg.authenticate_calls}."
-    )
 
 
 @pytest.mark.parametrize(

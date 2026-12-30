@@ -30,11 +30,11 @@ fn lock_env() -> MutexGuard<'static, ()> {
 
 #[test]
 #[ignore = "TRIUNE-FULL-AUDIT-6ec314928efdb7"]
-fn spec_default_has_databricks_extra_and_main() {
+fn spec_default_installs_main_without_extras() {
     let c = InstallConfig::default();
     assert_eq!(
         c.spec(),
-        "triune[databricks] @ git+https://github.com/MrStrenggeheim/triune.git@main"
+        "git+https://github.com/MrStrenggeheim/triune.git@main"
     );
 }
 
@@ -43,12 +43,12 @@ fn spec_default_has_databricks_extra_and_main() {
 fn spec_no_extras_is_bare_git_url() {
     let c = InstallConfig {
         repo: "https://github.com/MrStrenggeheim/triune.git".into(),
-        git_ref: "main".into(),
+        git_ref: "dev".into(),
         extras: vec![],
     };
     assert_eq!(
         c.spec(),
-        "git+https://github.com/MrStrenggeheim/triune.git@main"
+        "git+https://github.com/MrStrenggeheim/triune.git@dev"
     );
 }
 
@@ -58,11 +58,11 @@ fn spec_reflects_custom_ref_and_extras() {
     let c = InstallConfig {
         repo: "https://example.com/x.git".into(),
         git_ref: "dev".into(),
-        extras: vec!["databricks".into(), "kubernetes".into()],
+        extras: vec!["postgres".into(), "kubernetes".into()],
     };
     assert_eq!(
         c.spec(),
-        "triune[databricks,kubernetes] @ git+https://example.com/x.git@dev"
+        "triune[postgres,kubernetes] @ git+https://example.com/x.git@dev"
     );
 }
 
@@ -76,7 +76,7 @@ fn config_round_trips_through_disk() {
     let c = InstallConfig {
         repo: "https://github.com/MrStrenggeheim/triune.git".into(),
         git_ref: "main".into(),
-        extras: vec!["databricks".into()],
+        extras: vec!["postgres".into()],
     };
     c.save().unwrap();
     let loaded = InstallConfig::load().unwrap().expect("config present");
@@ -156,4 +156,37 @@ fn tempdir() -> std::path::PathBuf {
     let dir = base.join(unique);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+#[test]
+fn installer_pins_both_sdks_to_the_requested_ref() {
+    let c = InstallConfig {
+        repo: "https://example.test/triune.git".into(),
+        git_ref: "fix-42".into(),
+        extras: vec!["postgres".into()],
+    };
+    for update in [false, true] {
+        let cmd = c.install_command(update).unwrap();
+        let args: Vec<_> = cmd.get_args().map(|arg| arg.to_str().unwrap()).collect();
+        assert_eq!(args.contains(&"--reinstall"), update);
+        for spec in [
+            "triune-client @ git+https://example.test/triune.git@fix-42#subdirectory=sdks/python-client",
+            "triune-ui-sdk @ git+https://example.test/triune.git@fix-42#subdirectory=sdks/ui",
+        ] {
+            assert!(args.windows(2).any(|pair| pair == ["--with", spec]));
+        }
+        assert_eq!(
+            args.last(),
+            Some(&"triune[postgres] @ git+https://example.test/triune.git@fix-42")
+        );
+    }
+}
+
+#[test]
+fn retired_saved_extra_stops_before_updating() {
+    let c = InstallConfig {
+        extras: vec!["postgres,Databricks".into()],
+        ..Default::default()
+    };
+    assert!(c.install_command(true).is_err());
 }

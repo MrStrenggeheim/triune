@@ -1772,7 +1772,7 @@ async def test_session_snapshot_includes_model_options_from_runner(
                         "models": [
                             {
                                 "id": "gpt-5.5",
-                                "model": "databricks-gpt-5-5",
+                                "model": "gpt-5.5",
                                 "displayName": "GPT-5.5",
                                 "defaultReasoningEffort": "high",
                                 "supportedReasoningEfforts": [
@@ -1956,13 +1956,13 @@ async def test_claude_session_snapshot_loads_launch_time_model_aliases(
                         "models": [
                             {
                                 "id": "opus",
-                                "model": "system.ai.claude-opus-4-10",
+                                "model": "claude-opus-4-10",
                                 "displayName": "Opus 4.10",
                                 "isDefault": True,
                             },
                             {
                                 "id": "haiku",
-                                "model": "system.ai.claude-haiku-4-5",
+                                "model": "claude-haiku-4-5",
                                 "displayName": "Haiku 4.5",
                                 "isDefault": False,
                             },
@@ -2075,7 +2075,7 @@ async def test_session_snapshot_serves_pi_model_options_from_extension_push(
             type="external_model_options",
             data={
                 "models": [
-                    {"id": "databricks-claude-sonnet-4-6", "displayName": "Sonnet 4.6"},
+                    {"id": "claude-sonnet-4-6", "displayName": "Sonnet 4.6"},
                     {"id": "anthropic-claude-opus-4-1", "displayName": "Opus 4.1"},
                 ]
             },
@@ -2090,7 +2090,7 @@ async def test_session_snapshot_serves_pi_model_options_from_extension_push(
     # Served straight from the pushed cache — no runner model-options fetch.
     assert not any("model-options" in url for url in fake_client.get_calls)
     assert [m.id for m in snapshot.model_options] == [
-        "databricks-claude-sonnet-4-6",
+        "claude-sonnet-4-6",
         "anthropic-claude-opus-4-1",
     ]
     assert snapshot.model_options[0].displayName == "Sonnet 4.6"
@@ -2550,7 +2550,7 @@ async def test_session_snapshot_retries_empty_model_options(
                     "models": [
                         {
                             "id": "gpt-5.5",
-                            "model": "databricks-gpt-5-5",
+                            "model": "gpt-5.5",
                             "displayName": "GPT-5.5",
                             "defaultReasoningEffort": "xhigh",
                             "supportedReasoningEfforts": [
@@ -2660,7 +2660,7 @@ async def test_session_snapshot_retries_503_model_options(
                         "models": [
                             {
                                 "id": "gpt-5.4",
-                                "model": "databricks-gpt-5-4",
+                                "model": "gpt-5.4",
                                 "displayName": "GPT-5.4",
                                 "defaultReasoningEffort": "medium",
                                 "supportedReasoningEfforts": [

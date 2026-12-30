@@ -170,11 +170,7 @@ export function buildInventoryContext(
   for (const harness of harnesses) {
     const id = INVENTORY_HARNESS_IDS[harness];
     if (host.configured_harnesses?.[id] === true) {
-      const gateway = host.gateway_inference?.[id] === true;
-      context.credentials.push({
-        harness,
-        source: gateway ? "Databricks Unity Gateway" : "Signed in",
-      });
+      context.credentials.push({ harness, source: "Configured" });
     }
     const { plain, plugins } = splitPluginSkills(skillsByHarness[harness] ?? []);
     for (const { name, description } of plain) {

@@ -3,20 +3,7 @@
 Tests for the generic-provider routing branch of the per-harness spawn-env
 builders in ``triune/runtime/workflow.py``.
 
-Chunk 1b wires the kind-typed provider config
-(``triune/onboarding/provider_config.py``) into the four
-``_build_*_spawn_env`` builders so that a configured ``providers:`` entry —
-either named explicitly via ``executor.auth: {type: provider, name: X}`` or
-selected as the per-family global default — emits the per-harness
-vendor-neutral gateway env vars (``HARNESS_*_GATEWAY_BASE_URL`` / ``_HOST`` /
-``_AUTH_COMMAND`` / ``HARNESS_*_MODEL`` / the ``HARNESS_*_GATEWAY=true``
-enable flag) the executors also consume from the Databricks producer.
-
-Each test asserts the EXACT emitted values, so deleting the provider branch
-(or mis-emitting a var) turns the test red. The "backwards-compat" tests
-assert that with NO provider configured, the existing api_key / profile
-paths are untouched and no provider vars leak in. These are unit tests — no
-subprocess spawn, no real CLI.
+Test provider selection and the exact environment passed to each harness.
 """
 
 from __future__ import annotations
@@ -24,13 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shlex
 import socket
 import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import yaml as _yaml
@@ -38,8 +24,11 @@ import yaml as _yaml
 from triune.errors import TriuneError
 from triune.onboarding import ambient, harness_install
 from triune.runtime.workflow import (
+    _build_antigravity_spawn_env,
     _build_claude_sdk_spawn_env,
     _build_codex_spawn_env,
+    _build_copilot_spawn_env,
+    _build_cursor_spawn_env,
     _build_goose_spawn_env,
     _build_hermes_spawn_env,
     _build_kimi_spawn_env,
@@ -52,7 +41,6 @@ from triune.runtime.workflow import (
 from triune.spec.types import (
     AgentSpec,
     ApiKeyAuth,
-    DatabricksAuth,
     ExecutorSpec,
     LLMConfig,
     ProviderAuth,
@@ -61,8 +49,6 @@ from triune.spec.types import (
 _CATALOG_DEFAULTS = {
     ("anthropic", "claude"): "catalog-anthropic-default",
     ("openai", "openai"): "catalog-openai-default",
-    ("databricks", "claude"): "catalog-databricks-claude-default",
-    ("databricks", "openai"): "catalog-databricks-openai-default",
 }
 
 
@@ -72,26 +58,21 @@ def _clear_ambient_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     Clear ambient vendor keys and gateway routing so they cannot leak into
     the spawn env.
 
-    The coding-agent process may have ``ANTHROPIC_API_KEY`` /
-    ``OPENAI_API_KEY`` / ``DATABRICKS_TOKEN`` set; a gateway-driven shell also
-    exports ``ANTHROPIC_BASE_URL`` / ``ANTHROPIC_MODEL`` /
-    ``ANTHROPIC_CUSTOM_HEADERS``. Detection folds those routing vars into the
-    detected anthropic entry, which would redirect the "routes to
-    api.anthropic.com" assertions at the developer's own gateway (issue #4279).
-    Clearing them keeps the tests deterministic (the provider path resolves
-    from the config file, not the ambient environment).
+    Ambient provider detection pairs API keys with their endpoint settings.
+    Clear both so a developer's configured gateway cannot redirect test requests.
 
     :param monkeypatch: Pytest monkeypatch fixture.
     """
     for var in (
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
-        "DATABRICKS_TOKEN",
+        "OPENAI_BASE_URL",
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_MODEL",
         "ANTHROPIC_CUSTOM_HEADERS",
     ):
         monkeypatch.delenv(var, raising=False)
+        monkeypatch.delenv(f"TRIUNE_{var}", raising=False)
     monkeypatch.setattr(
         "triune.runtime.workflow._resolve_catalog_default_model",
         lambda provider_name, family, *, context: _CATALOG_DEFAULTS[(provider_name, family)],
@@ -110,8 +91,7 @@ def _isolate_ambient_provider_state(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
     Ambient sources leak past ``$TRIUNE_CONFIG_HOME``:
 
-    - ``~/.codex/config.toml`` and ``~/.databrickscfg`` live under ``$HOME``
-      (``$USERPROFILE`` on Windows), so redirect it to an empty temp dir.
+    - Redirect HOME and USERPROFILE to isolate CLI configuration.
     - On macOS ``_claude_login_detected()`` falls back to ``claude auth status``,
       which reads the **Keychain** — no ``$HOME`` override can hide it. A
       signed-in Mac would inject a ``subscription`` provider that outranks the
@@ -156,11 +136,9 @@ def _make_spec(
     *,
     harness: str,
     model: str | None = None,
-    profile: str | None = None,
     use_responses: object | None = None,
-    auth: ApiKeyAuth | DatabricksAuth | ProviderAuth | None = None,
+    auth: ApiKeyAuth | ProviderAuth | None = None,
     os_env: object | None = None,
-    model_egress: list[str] | None = None,
 ) -> AgentSpec:
     """
     Build a minimal :class:`AgentSpec` for a given harness.
@@ -169,7 +147,6 @@ def _make_spec(
         e.g. ``"claude-sdk"`` / ``"codex"`` / ``"openai-agents"`` / ``"pi"``.
     :param model: Spec-level model, e.g. ``"my-model"``. ``None`` omits it
         so the provider family's ``models.default`` supplies the model.
-    :param profile: Legacy ``executor.config["profile"]``. ``None`` omits it.
     :param use_responses: ``executor.config["use_responses"]``. ``None`` omits
         it; strings model values produced by standard bundle parsing.
     :param auth: Typed auth on ``spec.executor.auth``. ``None`` omits it, so
@@ -179,8 +156,6 @@ def _make_spec(
     config: dict[str, object] = {"harness": harness}
     if model is not None:
         config["model"] = model
-    if profile is not None:
-        config["profile"] = profile
     if use_responses is not None:
         config["use_responses"] = use_responses
     return AgentSpec(
@@ -190,8 +165,40 @@ def _make_spec(
         executor=ExecutorSpec(type="triune", config=config, model=model, auth=auth),
         llm=LLMConfig(model=model) if model is not None else None,
         os_env=os_env,  # type: ignore[arg-type]
-        model_egress=model_egress,
     )
+
+
+@pytest.mark.parametrize(
+    ("harness", "build"),
+    [
+        ("antigravity", _build_antigravity_spawn_env),
+        ("cursor", _build_cursor_spawn_env),
+        ("copilot", _build_copilot_spawn_env),
+    ],
+)
+@pytest.mark.parametrize("endpoint", ["https://synthetic-user@gateway.invalid/v1", "", " ", None])
+def test_fixed_endpoint_sdk_rejects_misdirected_or_blank_credentials(
+    harness, build, endpoint, monkeypatch, caplog
+) -> None:
+    auth = ApiKeyAuth(api_key="synthetic-key" if endpoint is not None else " ", base_url=endpoint)
+    spec = _make_spec(harness=harness, auth=auth)
+    resolve_model = Mock(side_effect=AssertionError("unexpected environment construction"))
+    spawn = AsyncMock(side_effect=AssertionError("unexpected process launch"))
+    monkeypatch.setattr("triune.runtime.workflow._resolve_spec_model", resolve_model)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    with pytest.raises(
+        TriuneError, match="base_url" if endpoint is not None else "nonempty"
+    ) as err:
+        build(spec)
+    resolve_model.assert_not_called()
+    spawn.assert_not_called()
+    assert "synthetic" not in str(err.value) + caplog.text
+
+
+def _assert_static_key(env: dict[str, str], prefix: str, expected: str) -> None:
+    assert env[f"{prefix}_API_KEY"] == expected
+    assert f"{prefix}_GATEWAY_AUTH_COMMAND" not in env
+    assert f"{prefix}_API_KEY_HELPER" not in env
 
 
 def _key_family(
@@ -269,12 +276,7 @@ def test_claude_sdk_uses_anthropic_global_default(config_home: Path) -> None:
     """
     A ``default: true`` anthropic provider routes the claude-sdk harness.
 
-    Asserts the exact gateway env vars: base_url, host (origin of base_url),
-    the printf auth command carrying the resolved key, the family default
-    model, and the ``DATABRICKS=true`` enable flag. Failure means the
-    no-auth global-default branch is not selecting the provider, or the
-    gateway vars are mis-emitted (the harness would then hit
-    api.anthropic.com with no key).
+    The SDK must receive the URL, auth command, model and gateway flag together.
     """
     _write_config(config_home, _anthropic_default_config())
     spec = _make_spec(harness="claude-sdk")  # no auth, no model → use default
@@ -284,9 +286,7 @@ def test_claude_sdk_uses_anthropic_global_default(config_home: Path) -> None:
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://anthropic.example.com/v1"
     # Host is the origin (scheme://netloc) of the base URL, not the full URL.
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_HOST"] == "https://anthropic.example.com"
-    # The static key becomes a printf command carrying the resolved secret.
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-secret")
     # No spec model → the family's models.default supplies the model.
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "claude-default-model"
 
@@ -314,35 +314,21 @@ def test_detected_ambient_key_routes_with_no_config(
     # The detected anthropic key became the routed provider.
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://api.anthropic.com"
-    # The ambient key is carried as the printf auth command (resolved, not leaked as a ref).
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-detected"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-detected")
     # No pinned model on the detected entry → the catalog default fills in
     # (non-empty), rather than leaving the model unset.
     assert env["HARNESS_CLAUDE_SDK_MODEL"]
 
 
-def test_global_databricks_auth_beats_ambient_key(
-    config_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An explicit global ``auth:`` block wins over an ambient-detected key.
-
-    Regression guard for the databricks/ucode user: ``triune setup``
-    writes a global ``auth: {type: databricks, profile: oss}`` block (not a
-    providers: entry). A spec with NO executor.auth must route through that
-    explicit databricks auth, NOT through a stray ``ANTHROPIC_API_KEY`` that
-    ambient detection would otherwise auto-default. Explicit config beats
-    ambient. Failure means a databricks user's turns silently went to their
-    env key instead of Databricks.
-    """
-    _write_config(config_home, {"auth": {"type": "databricks", "profile": "oss"}})
+def test_global_auth_beats_ambient_key(config_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_config(config_home, {"auth": {"type": "api_key", "api_key": "test-key"}})
     monkeypatch.setenv("HOME", str(config_home))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-shadow")
     spec = _make_spec(harness="claude-sdk")  # no executor.auth, no providers:
 
     env = _build_claude_sdk_spawn_env(spec, workdir=None)
 
-    # Routed via the global databricks profile, not the ambient key.
-    assert env.get("HARNESS_CLAUDE_SDK_DATABRICKS_PROFILE") == "oss"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "test-key")
     # The ambient key never leaked into the spawn env (no provider shadowing).
     assert "sk-ant-shadow" not in repr(env)
 
@@ -362,8 +348,7 @@ def test_codex_uses_openai_global_default(config_home: Path) -> None:
 
     assert env["HARNESS_CODEX_GATEWAY"] == "true"
     assert env["HARNESS_CODEX_GATEWAY_BASE_URL"] == "https://openai.example.com/v1"
-    assert env["HARNESS_CODEX_GATEWAY_HOST"] == "https://openai.example.com"
-    assert env["HARNESS_CODEX_GATEWAY_AUTH_COMMAND"] == "printf %s sk-oai-secret"
+    _assert_static_key(env, "HARNESS_CODEX", "sk-oai-secret")
     assert env["HARNESS_CODEX_MODEL"] == "gpt-default-model"
     # Codex defaults to the Responses wire API when the family omits wire_api.
     assert env["HARNESS_CODEX_WIRE_API"] == "responses"
@@ -396,7 +381,7 @@ def test_codex_inline_api_key_routes_to_declared_endpoint(
 
     assert env["HARNESS_CODEX_GATEWAY"] == "true"
     assert env["HARNESS_CODEX_GATEWAY_BASE_URL"] == (endpoint_url or "https://api.openai.com/v1")
-    assert shlex.split(env["HARNESS_CODEX_GATEWAY_AUTH_COMMAND"]) == ["printf", "%s", api_key]
+    _assert_static_key(env, "HARNESS_CODEX", api_key)
     assert env["HARNESS_CODEX_MODEL"] == "test-model"
     assert env["HARNESS_CODEX_WIRE_API"] == "responses"
 
@@ -417,7 +402,7 @@ def test_codex_resolved_api_key_preserves_literal_dollars(
 
     env = _build_codex_spawn_env(spec)
 
-    assert shlex.split(env["HARNESS_CODEX_GATEWAY_AUTH_COMMAND"]) == ["printf", "%s", api_key]
+    _assert_static_key(env, "HARNESS_CODEX", api_key)
 
 
 def test_codex_rejects_chat_only_openrouter_before_harness_spawn(config_home: Path) -> None:
@@ -448,7 +433,8 @@ def test_codex_rejects_chat_only_openrouter_before_harness_spawn(config_home: Pa
     assert "codex" in message
     assert "chat" in message
     assert "responses" in message
-    assert "openrouter.ai/api/v1" in message
+    assert "openrouter.ai/api/v1" not in message
+    assert "sk-or-test" not in message
 
 
 def test_codex_accepts_explicit_responses_wire_at_same_provider_url(config_home: Path) -> None:
@@ -484,14 +470,7 @@ def test_codex_falls_back_to_first_available_openai_credential(
     """
     A configured-but-not-default openai credential routes the codex head at spawn.
 
-    The headline fix: a user who configured an openai-family credential via
-    ``triune setup`` (a Databricks workspace, or any key/gateway) but never
-    marked it ``default`` would otherwise launch Debby's GPT (codex) head with NO
-    credential — codex's own "Invalid API key". The spawn-env builder now falls
-    back to the first credential that can serve the head's family, so the head
-    launches. This lives in the RUNNER — every launch surface (CLI, web UI, a
-    remote host) funnels through the spawn-env build — and resolves per spawn:
-    nothing is written to the user's config.
+    A launch can use a configured OpenAI key without persisting it as the default.
 
     HOME is isolated and OPENROUTER cleared so the only openai-family credential
     in play is the configured-but-not-default one (no ambient login/key shadows
@@ -520,7 +499,7 @@ def test_codex_falls_back_to_first_available_openai_credential(
     # The fallback credentialed the head — full gateway wiring, same as a default.
     assert env["HARNESS_CODEX_GATEWAY"] == "true"
     assert env["HARNESS_CODEX_GATEWAY_BASE_URL"] == "https://openai.example.com/v1"
-    assert env["HARNESS_CODEX_GATEWAY_AUTH_COMMAND"] == "printf %s sk-oai-secret"
+    _assert_static_key(env, "HARNESS_CODEX", "sk-oai-secret")
     # Resolved per spawn — the user's config is NOT mutated (no default written).
     assert (config_home / "config.yaml").read_text() == before
     # The fallback is spawn-only: the readout-style resolver (flag off, the
@@ -534,13 +513,7 @@ def test_claude_sdk_falls_back_to_first_available_anthropic_credential(
     """
     A configured-but-not-default anthropic credential routes the BRAIN head at spawn.
 
-    The brain-head counterpart to the codex fallback — Debby's Claude head /
-    Polly's claude-sdk brain, the most-used surface. With an anthropic
-    credential configured but never marked default, the spawn-env builder falls
-    back to it via the same `first_available_provider`, so the brain launches
-    instead of hitting api.anthropic.com with no key. Resolved per spawn; the
-    config is not mutated; the readout resolver (`for_launch=False`) still
-    returns `None`. HOME is isolated so a real CLI login can't shadow the test.
+    Launch fallback must leave both the saved config and provider readout unchanged.
     """
     monkeypatch.setenv("HOME", str(config_home))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -564,7 +537,7 @@ def test_claude_sdk_falls_back_to_first_available_anthropic_credential(
 
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://anthropic.example.com/v1"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-secret")
     assert (config_home / "config.yaml").read_text() == before
     assert _resolve_provider_for_build(spec, harness_type="claude-sdk") is None
 
@@ -573,7 +546,7 @@ def test_claude_sdk_falls_back_to_first_available_anthropic_credential(
 def managed_claude_settings(config_home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Use an isolated enterprise Claude credential instead of host settings."""
     settings = config_home / "managed-settings.json"
-    settings.write_text(json.dumps({"apiKeyHelper": "printf %s managed-token"}))
+    settings.write_text(json.dumps({"apiKeyHelper": "managed-credential print"}))
     monkeypatch.setattr(ambient, "CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (settings,))
     return settings
 
@@ -686,7 +659,7 @@ def test_claude_sdk_explicit_provider_beats_managed_fallback(
 
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://selected.example.com"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s selected-key"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "selected-key")
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "selected-model"
 
 
@@ -714,31 +687,8 @@ def test_claude_sdk_managed_url_without_credentials_keeps_saved_key_fallback(
 
     env = _build_claude_sdk_spawn_env(_make_spec(harness="claude-sdk"), workdir=None)
 
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s saved-key"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "saved-key")
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "saved-model"
-
-
-def test_for_launch_gates_legacy_databricks_synthesis(config_home: Path) -> None:
-    """
-    A legacy Databricks credential is folded into a synthesized provider only
-    for a launch.
-
-    A legacy ``executor.profile`` resolves to a synthesized ``databricks``
-    provider when ``for_launch=True`` (the spawn-env builders), but the readout
-    resolver (``for_launch=False``, the default — used by ``/model`` / cost)
-    returns ``None``. This locks the new gating so the readout never presents a
-    synthesized provider for a legacy profile the way a launch routes one.
-    """
-    _write_config(config_home, {})
-    spec = _make_spec(harness="codex", model="some-model", profile="legacy-profile")
-
-    # Readout: strict — the legacy profile is NOT synthesized into a provider.
-    assert _resolve_provider_for_build(spec, harness_type="codex") is None
-    # Launch: the legacy profile resolves to a synthesized databricks provider.
-    launch = _resolve_provider_for_build(spec, harness_type="codex", for_launch=True)
-    assert launch is not None
-    assert launch.kind == "databricks"
-    assert launch.profile == "legacy-profile"
 
 
 def test_openai_agents_uses_openai_global_default(config_home: Path) -> None:
@@ -746,7 +696,7 @@ def test_openai_agents_uses_openai_global_default(config_home: Path) -> None:
     A ``default: true`` openai provider routes the openai-agents-sdk harness.
 
     Unlike the gateway harnesses, openai-agents takes the API key directly
-    (``HARNESS_OPENAI_AGENTS_API_KEY``) with no ``DATABRICKS`` enable flag.
+    (``HARNESS_OPENAI_AGENTS_API_KEY``) directly.
     Failure means the openai-agents builder's early-return provider branch is
     not firing, or the key/base_url/model are mis-emitted.
     """
@@ -759,8 +709,7 @@ def test_openai_agents_uses_openai_global_default(config_home: Path) -> None:
     # Static key → passed directly (not as an auth command) for this harness.
     assert env["HARNESS_OPENAI_AGENTS_API_KEY"] == "sk-oai-secret"
     assert env["HARNESS_OPENAI_AGENTS_MODEL"] == "gpt-default-model"
-    # No DATABRICKS enable flag for this harness (executor takes key directly).
-    assert "HARNESS_OPENAI_AGENTS_DATABRICKS" not in env
+    assert "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND" not in env
 
 
 @pytest.mark.parametrize(
@@ -786,14 +735,159 @@ def test_openai_agents_provider_preserves_use_responses_flag(
     assert env["HARNESS_OPENAI_AGENTS_USE_RESPONSES"] == expected
 
 
+@pytest.mark.parametrize(
+    "auth",
+    [ApiKeyAuth(api_key=""), ApiKeyAuth(api_key="test-key", base_url=" ")],
+)
+def test_invalid_inline_auth_cannot_select_an_ambient_endpoint(
+    config_home: Path, auth: ApiKeyAuth
+) -> None:
+    _write_config(config_home, _anthropic_default_config())
+    with pytest.raises(TriuneError, match="nonempty"):
+        _build_claude_sdk_spawn_env(_make_spec(harness="claude-sdk", auth=auth))
+
+
+def test_openai_agents_command_uses_the_configured_endpoint(config_home: Path) -> None:
+    family = {
+        "base_url": "https://gateway.example/openai/v1",
+        "auth_command": "test-key print",
+        "wire_api": "chat",
+        "models": {"default": "private/chat"},
+    }
+    entry = {"kind": "gateway", "openai": family, "default": True}
+    _write_config(config_home, {"providers": {"custom": entry}})
+    env = _build_openai_agents_sdk_spawn_env(_make_spec(harness="openai-agents"))
+    assert env == {
+        "HARNESS_OPENAI_AGENTS_MODEL": "private/chat",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND": "test-key print",
+        "HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL": "https://gateway.example/openai/v1",
+        "HARNESS_OPENAI_AGENTS_USE_RESPONSES": "false",
+    }
+
+
+@pytest.mark.parametrize("shared_key", [False, True])
+@pytest.mark.parametrize(
+    ("model", "endpoint", "wire"),
+    [
+        (None, "claude", None),
+        ("private/messages", "claude", None),
+        ("private/completions", "openai", "chat"),
+        ("claude-test", "claude", None),
+        ("gpt-test", "openai", "chat"),
+    ],
+)
+def test_pi_pairs_selected_endpoint_with_its_credential(
+    config_home: Path, shared_key: bool, model: str | None, endpoint: str, wire: str | None
+) -> None:
+    from triune.inner.pi_executor import _build_models_json
+
+    keys = {"claude": "first", "openai": "first" if shared_key else "second"}
+    entry = {
+        "kind": "gateway",
+        "default": "pi",
+        "anthropic": _key_family("https://claude.example", keys["claude"], "private/messages"),
+        "openai": _key_family(
+            "https://openai.example", keys["openai"], "private/completions", wire_api="chat"
+        ),
+    }
+    _write_config(config_home, {"providers": {"custom": entry}})
+
+    env = _build_pi_spawn_env(_make_spec(harness="pi", model=model))
+
+    urls = json.loads(env["HARNESS_PI_GATEWAY_BASE_URLS"])
+    assert urls == {endpoint: f"https://{endpoint}.example"}
+    _assert_static_key(env, "HARNESS_PI", keys[endpoint])
+    assert env["HARNESS_PI_MODEL"] == (model or "private/messages")
+    assert env.get("HARNESS_PI_GATEWAY_OPENAI_WIRE_API") == wire
+
+    rendered = _build_models_json(
+        token=keys[endpoint],
+        base_urls=urls,
+        model=env["HARNESS_PI_MODEL"],
+        openai_wire_api=env.get("HARNESS_PI_GATEWAY_OPENAI_WIRE_API"),
+    )
+    (provider,) = rendered["providers"].values()
+    assert provider["baseUrl"] == urls[endpoint]
+    assert provider["api"] == ("anthropic-messages" if wire is None else "openai-completions")
+
+
+def test_pi_binding_preserves_opaque_model_family_and_policy(config_home: Path) -> None:
+    entry = {
+        "kind": "gateway",
+        "anthropic": _key_family("https://messages.example", "first", "private/messages"),
+        "openai": _key_family("https://responses.example", "second", "private/responses"),
+    }
+    binding = {
+        "provider": "custom",
+        "model_allowlist": ["private/messages", "private/responses"],
+    }
+    _write_config(
+        config_home,
+        {"providers": {"custom": entry}, "inference": {"harnesses": {"pi": binding}}},
+    )
+    env = _build_pi_spawn_env(_make_spec(harness="pi", model="private/messages"))
+    _assert_static_key(env, "HARNESS_PI", "first")
+    assert json.loads(env["HARNESS_PI_GATEWAY_BASE_URLS"]) == {
+        "claude": "https://messages.example"
+    }
+    assert "HARNESS_PI_GATEWAY_OPENAI_WIRE_API" not in env
+    with pytest.raises(TriuneError, match="configured model list"):
+        _build_pi_spawn_env(_make_spec(harness="pi", model="unlisted"))
+
+
+def test_pi_runner_override_selects_credentials_before_spawn(config_home: Path) -> None:
+    from triune.runner.app import _build_spawn_env_from_spec
+
+    entry = {
+        "kind": "gateway",
+        "default": "pi",
+        "anthropic": _key_family("https://messages.example", "first", "claude-test"),
+        "openai": _key_family("https://responses.example", "second", "gpt-test"),
+    }
+    _write_config(config_home, {"providers": {"custom": entry}})
+    spec = _make_spec(harness="pi", model="claude-test")
+    env = _build_spawn_env_from_spec(spec, "pi", model_override="gpt-test")
+    assert env is not None
+    assert env["HARNESS_PI_MODEL"] == "gpt-test"
+    assert json.loads(env["HARNESS_PI_GATEWAY_BASE_URLS"]) == {
+        "openai": "https://responses.example"
+    }
+    _assert_static_key(env, "HARNESS_PI", "second")
+
+
+def test_pi_unavailable_family_cannot_redirect_an_explicit_model(
+    config_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MISSING_KEY", raising=False)
+    monkeypatch.delenv("TRIUNE_MISSING_KEY", raising=False)
+    entry = {
+        "kind": "gateway",
+        "default": "pi",
+        "anthropic": _key_family("https://messages.example", "$MISSING_KEY", "private/messages"),
+        "openai": {
+            "base_url": "https://responses.example",
+            "auth_command": "test-key print",
+            "models": {"default": "private/responses"},
+            "wire_api": "responses",
+        },
+    }
+    _write_config(config_home, {"providers": {"custom": entry}})
+    env = _build_pi_spawn_env(_make_spec(harness="pi"))
+    assert env["HARNESS_PI_MODEL"] == "private/responses"
+    assert env["HARNESS_PI_GATEWAY_AUTH_COMMAND"] == "test-key print"
+    assert env["HARNESS_PI_GATEWAY_OPENAI_WIRE_API"] == "responses"
+    assert json.loads(env["HARNESS_PI_GATEWAY_BASE_URLS"]) == {
+        "openai": "https://responses.example"
+    }
+    with pytest.raises(TriuneError, match="MISSING_KEY"):
+        _build_pi_spawn_env(_make_spec(harness="pi", model="private/messages"))
+
+
 def test_pi_uses_anthropic_global_default(config_home: Path) -> None:
     """
     A ``default: true`` anthropic provider routes the pi harness.
 
-    pi consumes both families: it emits a JSON ``BASE_URLS`` object keyed by
-    pi's own family names. With only the anthropic family configured, the
-    JSON carries just the ``claude`` key. Failure means pi's both-families
-    handling regressed or the JSON keying is wrong.
+    Pi uses the key ``claude`` for the Anthropic endpoint.
     """
     _write_config(config_home, _anthropic_default_config())
     spec = _make_spec(harness="pi")
@@ -805,8 +899,7 @@ def test_pi_uses_anthropic_global_default(config_home: Path) -> None:
     assert env["HARNESS_PI_GATEWAY_BASE_URLS"] == (
         '{"claude": "https://anthropic.example.com/v1"}'
     )
-    assert env["HARNESS_PI_GATEWAY_HOST"] == "https://anthropic.example.com"
-    assert env["HARNESS_PI_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
+    _assert_static_key(env, "HARNESS_PI", "sk-ant-secret")
     assert env["HARNESS_PI_MODEL"] == "claude-default-model"
 
 
@@ -899,7 +992,7 @@ def test_named_provider_auth_selects_provider_over_global_default(config_home: P
 
     # The NAMED provider, not the default, supplies the endpoint + key.
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://named.example.com/v1"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-named"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-named")
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "named-model"
 
 
@@ -926,19 +1019,7 @@ def test_named_provider_auth_survives_inference_config_overlay(
     ``executor.auth: {type: provider, name: X}`` finds the local provider even
     when ``TRIUNE_INFERENCE_CONFIG`` is active and would otherwise displace it.
 
-    Regression guard for OMNI-11616.  The Databricks App server sets
-    ``TRIUNE_INFERENCE_CONFIG`` with its own server-side providers.
-    ``load_runtime_inference_config`` overlays those providers on top of the
-    user's ``~/.triune/config.yaml``, wiping the user's custom gateway entry.
-    A custom agent spec that explicitly names this provider via
-    ``executor.auth: {type: provider, name: databricks-uc-gateway}`` must still
-    be routed through it — the overlay should not prevent the user's own
-    explicitly-declared provider from being used.
-
-    The fix in ``_resolve_provider_for_build``: when the provider is absent from
-    the overlay config, fall back to the raw local config and try there.  This
-    lets the explicit ``ProviderAuth`` win; server harness-bindings (the
-    ``resolve_bound_provider`` early-return path) still take precedence.
+    Server bindings still take precedence over local credentials.
     """
     import json
 
@@ -947,32 +1028,24 @@ def test_named_provider_auth_survives_inference_config_overlay(
         config_home,
         {
             "providers": {
-                "databricks-uc-gateway": {
+                "local-gateway": {
                     "kind": "gateway",
                     "anthropic": {
-                        "base_url": (
-                            "https://fevm-srijit-nair-ci-demo.cloud.databricks.com"
-                            "/ai-gateway/anthropic"
-                        ),
-                        "auth_command": (
-                            "env -u DATABRICKS_CONFIG_PROFILE "
-                            "databricks auth token -p ci-demo | jq -r .access_token"
-                        ),
-                        "models": {"default": "databricks-claude-sonnet-4-5"},
+                        "base_url": "https://local.example/messages",
+                        "auth_command": "test-credential print",
+                        "models": {"default": "claude-custom"},
                     },
                 }
             }
         },
     )
 
-    # The managed sandbox sets TRIUNE_INFERENCE_CONFIG with server-side
-    # providers that do NOT include 'databricks-uc-gateway'.
     server_inference = {
         "providers": {
             "some-server-gateway": {
                 "kind": "gateway",
                 "anthropic": {
-                    "base_url": "https://server.databricks.com/ai-gateway/anthropic",
+                    "base_url": "https://server.example/messages",
                     "auth_command": "echo server-token",
                     "models": {"default": "server-model"},
                 },
@@ -984,20 +1057,15 @@ def test_named_provider_auth_survives_inference_config_overlay(
     inference_path.write_text(json.dumps(server_inference))
     monkeypatch.setenv("TRIUNE_INFERENCE_CONFIG", str(inference_path))
 
-    spec = _make_spec(harness="claude-sdk", auth=ProviderAuth(name="databricks-uc-gateway"))
+    spec = _make_spec(harness="claude-sdk", auth=ProviderAuth(name="local-gateway"))
 
     env = _build_claude_sdk_spawn_env(spec, workdir=None)
 
     # The user's custom gateway provider must win.
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
-    assert (
-        env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"]
-        == "https://fevm-srijit-nair-ci-demo.cloud.databricks.com/ai-gateway/anthropic"
-    )
-    assert "databricks auth token -p ci-demo" in env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"]
-    assert env["HARNESS_CLAUDE_SDK_MODEL"] == "databricks-claude-sonnet-4-5"
-    # The server's gateway must not have leaked in.
-    assert "server.databricks.com" not in env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"]
+    assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://local.example/messages"
+    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "test-credential print"
+    assert env["HARNESS_CLAUDE_SDK_MODEL"] == "claude-custom"
 
 
 # ── Per-family selection through the spawn path ─────────────────────────────
@@ -1145,15 +1213,8 @@ def test_claude_sdk_falls_back_to_catalog_default_model(config_home: Path) -> No
     # from the catalog, not from a provider/spec default and not a failure.
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://api.anthropic.com"
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == catalog_default
-    # The generic provider routes through the vendor-neutral GATEWAY
-    # transport: enable flag + a real bearer-token command are emitted,
-    # and crucially NO Databricks-branded transport var leaks (the
-    # "inherited wart" this rename removed). The only Databricks-named
-    # var that may ever appear is the profile, which is absent here
-    # because this is a key provider, not a databricks-kind one.
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
-    assert not any(k.startswith("HARNESS_CLAUDE_SDK_DATABRICKS") for k in env)
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-secret")
 
 
 def test_codex_falls_back_to_catalog_default_model(config_home: Path) -> None:
@@ -1225,8 +1286,7 @@ def test_qwen_uses_openai_global_default(config_home: Path) -> None:
     # qwen uses OpenAI-compatible provider routing via HARNESS_QWEN_GATEWAY
     assert env["HARNESS_QWEN_GATEWAY"] == "true"
     # The base URL host is the origin of the gateway endpoint
-    assert env["HARNESS_QWEN_GATEWAY_HOST"] == "https://openai.example.com"
-    assert env["HARNESS_QWEN_GATEWAY_AUTH_COMMAND"] == "printf %s sk-oai-secret"
+    _assert_static_key(env, "HARNESS_QWEN", "sk-oai-secret")
     # Model comes from provider's default_model
     assert env["HARNESS_QWEN_MODEL"] == "gpt-default-model"
 
@@ -1251,15 +1311,10 @@ def test_goose_spawn_env_forwards_model_and_no_gateway(config_home: Path) -> Non
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-cd2300fa3ed159"
 )
-def test_goose_spawn_env_drops_databricks_model(config_home: Path) -> None:
-    """A ``databricks-*`` model isn't a valid Goose model id, so it's dropped
-    (provider/model then come from the user's goose config)."""
+def test_goose_rejects_retired_route_before_native_login(config_home: Path) -> None:
     _write_config(config_home, _openai_default_config())
-    spec = _make_spec(harness="goose", model="databricks-claude-opus-4-8")
-
-    env = _build_goose_spawn_env(spec, workdir=None)
-
-    assert "HARNESS_GOOSE_MODEL" not in env
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        _build_goose_spawn_env(_make_spec(harness="goose", model="databricks-old"))
 
 
 @pytest.mark.skipif(
@@ -1385,56 +1440,6 @@ def test_spec_model_beats_catalog_default(config_home: Path) -> None:
     assert env["HARNESS_CLAUDE_SDK_MODEL"] == "spec-chosen-model"
 
 
-# ── databricks-kind provider routes through the profile/ucode path ──────────
-
-
-def test_databricks_kind_default_routes_through_profile(
-    config_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    A ``databricks``-kind default routes via the profile/ucode path.
-
-    A databricks-kind provider carries a ``profile`` (no inline families), so
-    the provider branch must set ``HARNESS_CLAUDE_SDK_DATABRICKS_PROFILE`` to
-    that profile and the enable flag — NOT a raw gateway base_url. ucode
-    enrichment is stubbed to a no-op so the test asserts only the profile
-    wiring this branch owns. Failure means a databricks-kind provider stopped
-    delegating to the existing ucode path (breaking nessie / the Databricks
-    coding agent).
-    """
-    config: dict[str, object] = {
-        "providers": {
-            "dbx": {
-                "kind": "databricks",
-                "default": True,
-                "profile": "my-dbx-profile",
-            }
-        }
-    }
-    _write_config(config_home, config)
-    # Stub ucode enrichment: it would otherwise read ~/.databrickscfg + ucode
-    # state for the profile. We assert the profile wiring this branch owns,
-    # independent of whether ucode state exists on the test machine.
-    import triune.runtime.workflow as workflow_mod
-
-    def _noop_ucode(env: dict[str, str], profile: str | None, *, harness_type: str) -> None:
-        # Record the profile passed through so the test can confirm delegation.
-        if profile is not None:
-            env["_TEST_UCODE_PROFILE"] = profile
-
-    monkeypatch.setattr(workflow_mod, "configure_agent_harness_with_ucode", _noop_ucode)
-    spec = _make_spec(harness="claude-sdk")
-
-    env = _build_claude_sdk_spawn_env(spec, workdir=None)
-
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
-    # The profile is set (not a raw gateway base_url) and delegated to ucode.
-    assert env["HARNESS_CLAUDE_SDK_DATABRICKS_PROFILE"] == "my-dbx-profile"
-    assert env["_TEST_UCODE_PROFILE"] == "my-dbx-profile"
-    # No raw gateway base_url for a databricks-kind provider.
-    assert "HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL" not in env
-
-
 # ── Backwards-compat: no provider configured ───────────────────────────────
 
 
@@ -1443,7 +1448,7 @@ def test_no_provider_api_key_path_unchanged(config_home: Path) -> None:
     With NO provider configured, the existing api_key path is untouched.
 
     A spec with ``ApiKeyAuth`` and no ``providers:`` block must still emit
-    ``HARNESS_CLAUDE_SDK_API_KEY_HELPER`` and NO provider gateway vars.
+    ``HARNESS_CLAUDE_SDK_API_KEY`` and NO provider gateway vars.
     Failure means the provider branch is firing when it shouldn't (and
     swallowing the api_key path), or provider vars leak in.
     """
@@ -1452,209 +1457,20 @@ def test_no_provider_api_key_path_unchanged(config_home: Path) -> None:
 
     env = _build_claude_sdk_spawn_env(spec, workdir=None)
 
-    # Existing api_key path emits exactly what it did before.
-    assert env["HARNESS_CLAUDE_SDK_API_KEY_HELPER"] == "printf %s sk-direct"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-direct")
     # No provider gateway vars leak in (the provider branch did not fire).
     assert "HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL" not in env
     assert "HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND" not in env
-    # api_key auth does not trigger Databricks routing.
     assert "HARNESS_CLAUDE_SDK_GATEWAY" not in env
 
 
-def test_codex_legacy_databricks_profile_fails_without_broker_policy(
-    config_home: Path,
-) -> None:
-    """A legacy Databricks route still runs only through the signer."""
-    _write_config(config_home, {})
-    spec = _make_spec(harness="codex", model="some-model", profile="legacy-profile")
-
-    with pytest.raises(TriuneError, match="ucode Codex state"):
-        _build_codex_spawn_env(spec, workdir=None)
-
-
-def test_legacy_profile_still_suppresses_global_default_provider(config_home: Path) -> None:
-    """
-    A legacy ``profile`` on the spec suppresses the global-default provider.
-
-    A spec declaring the deprecated ``executor.config["profile"]`` is an
-    explicit spec-level auth declaration: the no-auth global-default provider
-    branch must NOT override it. Failure means a user's global default
-    silently hijacks a spec that pinned a legacy profile.
-    """
-    _write_config(config_home, _openai_default_config())  # global default exists
-    spec = _make_spec(harness="codex", model="some-model", profile="legacy-profile")
-
-    with pytest.raises(TriuneError, match="ucode Codex state"):
-        _build_codex_spawn_env(spec, workdir=None)
-
-
-def test_codex_spec_databricks_auth_routes_via_synthesized_provider(
-    config_home: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    A spec ``executor.auth: {type: databricks}`` on codex routes via the
-    synthesized-provider path.
-
-    The codex / pi / qwen builders' legacy ``else``-branch was removed; a spec
-    ``DatabricksAuth`` now resolves (for a launch) to a synthesized
-    ``databricks`` provider that the one databricks apply branch wires. A
-    nonexistent profile keeps ucode a no-op, so this deterministically asserts
-    the gateway + profile wiring the fold owns (no ``~/.databrickscfg`` needed).
-    """
-    _write_config(config_home, {})
-    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from triune.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
-
-    endpoint = "https://workspace.databricks.com/ai-gateway/codex/v1"
-    spec = _make_spec(
-        harness="codex",
-        model="databricks-gpt-5",
-        auth=DatabricksAuth(profile="test-dbx-ws"),
-        os_env=OSEnvSpec(sandbox=OSEnvSandboxSpec(type="linux_bwrap")),
-        model_egress=[
-            "POST workspace.databricks.com/ai-gateway/codex/v1/responses",
-        ],
+def test_retired_provider_cannot_fall_back_to_subscription(config_home: Path) -> None:
+    _write_config(
+        config_home,
+        {"providers": {"old": {"kind": "databricks", "profile": "old", "default": True}}},
     )
-    with (
-        patch(
-            "triune.runtime.workflow.get_workspace_url_for_profile",
-            return_value="https://workspace.databricks.com",
-        ),
-        patch(
-            "triune.runtime.workflow.read_ucode_state",
-            return_value=UcodeWorkspaceState(
-                workspace_url="https://workspace.databricks.com",
-                agents={
-                    "codex": UcodeAgentState(
-                        model="databricks-gpt-5",
-                        base_url=endpoint,
-                        auth_command="sh -c arbitrary",
-                    )
-                },
-            ),
-        ),
-    ):
-        env = _build_codex_spawn_env(spec, workdir=None)
-
-    assert env["HARNESS_CODEX_DATABRICKS_PROFILE"] == "test-dbx-ws"
-    assert env["HARNESS_CODEX_SIGNER_PROVIDER"] == "databricks-ucode-v1"
-    assert env["HARNESS_CODEX_SIGNER_ENDPOINT"] == endpoint
-    assert env["HARNESS_CODEX_MODEL_EGRESS"] == (
-        '["POST workspace.databricks.com/ai-gateway/codex/v1/responses"]'
-    )
-    assert "HARNESS_CODEX_GATEWAY" not in env
-    assert "HARNESS_CODEX_GATEWAY_AUTH_COMMAND" not in env
-
-    from triune.inner import codex_harness
-    from triune.inner.codex_executor import CodexExecutor
-    from triune.inner.model_signer import SignerLaunchConfig
-
-    captured: dict[str, object] = {}
-    original_init = CodexExecutor.__init__
-
-    def _capture_init(self: CodexExecutor, **kwargs: object) -> None:
-        captured.update(kwargs)
-        original_init(self, **kwargs)  # type: ignore[arg-type]
-
-    harness_env = {
-        **env,
-        "TRIUNE_CODEX_PATH": "/bin/true",
-    }
-    with monkeypatch.context() as env_patch:
-        for name in tuple(os.environ):
-            env_patch.delenv(name)
-        for name, value in harness_env.items():
-            env_patch.setenv(name, value)
-        with patch.object(CodexExecutor, "__init__", _capture_init):
-            executor = codex_harness._build_codex_executor()
-
-    signer = captured["signer_launch_config"]
-    assert isinstance(signer, SignerLaunchConfig)
-    assert signer.endpoint == endpoint
-    assert isinstance(executor, CodexExecutor)
-    generated = "\n".join(executor._codex_config_overrides)
-    assert 'auth={command="sh"' not in generated
-    assert "sh -c arbitrary" not in generated
-
-
-@pytest.mark.parametrize("declares_os_env", [False, True])
-def test_codex_databricks_broker_contains_specs_that_do_not_opt_in(
-    config_home: Path,
-    declares_os_env: bool,
-) -> None:
-    """
-    A Databricks-routed codex spec without a sandbox or grant still runs, contained.
-
-    It gets the platform sandbox and the provider's single model route. A spec
-    with ``os_env`` is updated in place so its OS tools share that sandbox; a
-    spec without ``os_env`` gains no OS tools.
-    """
-    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-    from triune.inner.sandbox import _default_sandbox_for_platform
-    from triune.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
-
-    _write_config(config_home, {})
-    endpoint = "https://workspace.databricks.com/ai-gateway/codex/v1"
-    spec = _make_spec(
-        harness="codex",
-        model="databricks-gpt-5",
-        auth=DatabricksAuth(profile="test-dbx-ws"),
-        os_env=OSEnvSpec(sandbox=OSEnvSandboxSpec(type="none")) if declares_os_env else None,
-    )
-    with (
-        patch(
-            "triune.runtime.workflow.get_workspace_url_for_profile",
-            return_value="https://workspace.databricks.com",
-        ),
-        patch(
-            "triune.runtime.workflow.read_ucode_state",
-            return_value=UcodeWorkspaceState(
-                workspace_url="https://workspace.databricks.com",
-                agents={"codex": UcodeAgentState(model="databricks-gpt-5", base_url=endpoint)},
-            ),
-        ),
-    ):
-        env = _build_codex_spawn_env(spec, workdir=None)
-
-    platform_type = _default_sandbox_for_platform().type
-    assert json.loads(env["HARNESS_CODEX_OS_ENV"])["sandbox"]["type"] == platform_type
-    assert json.loads(env["HARNESS_CODEX_MODEL_EGRESS"]) == [
-        "POST workspace.databricks.com/ai-gateway/codex/v1/responses"
-    ]
-    if declares_os_env:
-        assert spec.os_env is not None and spec.os_env.sandbox is not None
-        assert spec.os_env.sandbox.type == platform_type
-    else:
-        assert spec.os_env is None
-
-
-def test_codex_databricks_broker_rejects_ordinary_egress_rules(
-    config_home: Path,
-) -> None:
-    from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
-
-    _write_config(config_home, {})
-    spec = _make_spec(
-        harness="codex",
-        model="databricks-gpt-5",
-        auth=DatabricksAuth(profile="test-dbx-ws"),
-        os_env=OSEnvSpec(
-            sandbox=OSEnvSandboxSpec(
-                type="linux_bwrap",
-                egress_rules=["GET api.github.com/repos/company/**"],
-            )
-        ),
-        model_egress=[
-            "POST workspace.databricks.com/ai-gateway/codex/v1/responses",
-        ],
-    )
-
-    with pytest.raises(
-        TriuneError,
-        match=r"does not support os_env\.sandbox\.egress_rules",
-    ):
-        _build_codex_spawn_env(spec, workdir=None)
+    with pytest.raises(TriuneError, match="unsupported"):
+        _build_codex_spawn_env(_make_spec(harness="codex"))
 
 
 # ── cli-config kind: model_provider pinning ─────────────────────────────────
@@ -1667,11 +1483,11 @@ def _cli_config_default_config() -> dict[str, object]:
     """
     return {
         "providers": {
-            "codex-databricks": {
+            "codex-custom": {
                 "kind": "cli-config",
                 "cli": "codex",
-                "model_provider": "Databricks",
-                "display_name": "Databricks Unity Gateway",
+                "model_provider": "Custom",
+                "display_name": "Custom Gateway",
                 "default": True,
             }
         }
@@ -1685,7 +1501,7 @@ def test_codex_cli_config_default_pins_model_provider(config_home: Path) -> None
     the user's ~/.codex/config.toml, which the executor bridges into the
     session CODEX_HOME — so the spawn env must carry exactly the pin and
     none of the gateway transport vars. Failure on the pin means an adopted
-    isaac-style provider launches codex on its built-in (unauthenticated)
+    custom provider launches codex on its built-in (unauthenticated)
     path; a leaked gateway var means the executor would expect a base
     URL/auth command that was never resolved.
     """
@@ -1694,14 +1510,14 @@ def test_codex_cli_config_default_pins_model_provider(config_home: Path) -> None
 
     env = _build_codex_spawn_env(spec, workdir=None)
 
-    assert env["HARNESS_CODEX_MODEL_PROVIDER"] == "Databricks"
+    assert env["HARNESS_CODEX_MODEL_PROVIDER"] == "Custom"
     # No gateway transport: the provider's endpoint/auth come from the
     # bridged config.toml, not from spawn-env vars.
     assert "HARNESS_CODEX_GATEWAY" not in env
     assert "HARNESS_CODEX_GATEWAY_BASE_URL" not in env
     assert "HARNESS_CODEX_GATEWAY_AUTH_COMMAND" not in env
     # No model pinned either — codex keeps its own default model against
-    # the pinned provider (matching how isaac configures it).
+    # the pinned provider.
     assert "HARNESS_CODEX_MODEL" not in env
 
 
@@ -1709,7 +1525,7 @@ def test_codex_subscription_default_pins_builtin_openai(config_home: Path) -> No
     """A codex ``subscription`` default pins the built-in ``openai`` provider.
 
     The executor bridges the user's ~/.codex/config.toml, whose custom
-    default model_provider (e.g. isaac's Databricks Unity Gateway) would
+    default model_provider would
     otherwise silently hijack a Subscription selection. Failure means
     "Subscription" stops meaning "ChatGPT login" on machines with a custom
     config.toml default.
@@ -1743,37 +1559,12 @@ def test_openai_agents_cli_config_default_fails_loud(config_home: Path) -> None:
         _build_openai_agents_sdk_spawn_env(spec)
 
 
-def test_pi_cli_config_databricks_default_routes_gateway(
-    config_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A cli-config Databricks gateway default routes the pi (gateway) harness.
-
-    Unlike openai-agents (which fails loud), pi CAN consume a cli-config
-    Databricks Unity Gateway — the gateway's Anthropic Messages surface is one Pi
-    speaks. The gateway-harness pi path must translate it into the
-    ``HARNESS_PI_GATEWAY_*`` transport (the same vars an inline gateway emits),
-    pointing at the gateway's ``/anthropic`` surface — NOT raise the
-    "can only drive the 'codex' harness" error.
-    """
-    _isolate_home_with_codex_config(config_home, monkeypatch)
+def test_pi_cannot_use_codex_cli_config(config_home: Path) -> None:
     _write_config(config_home, _cli_config_default_config())
-    spec = _make_spec(harness="pi")
-
-    env = _build_pi_spawn_env(spec, workdir=None)
-
-    assert env["HARNESS_PI_GATEWAY"] == "true"
-    # The gateway's codex /codex/v1 base_url is rewritten to the /anthropic
-    # surface Pi speaks natively, registered under pi's "claude" family key.
-    assert env["HARNESS_PI_GATEWAY_BASE_URLS"] == (
-        '{"claude": "https://example.ai-gateway.cloud.databricks.com/anthropic"}'
-    )
-    assert env["HARNESS_PI_GATEWAY_HOST"] == "https://example.ai-gateway.cloud.databricks.com"
-    # The bearer-token command comes from the codex [model_providers.X.auth]
-    # table (the "!" Pi-models.json prefix is stripped for the transport var).
-    # The fixture's [auth] declares command="jq" with no args, so it is "jq".
-    assert env["HARNESS_PI_GATEWAY_AUTH_COMMAND"] == "jq"
-    # No spec/override model: use the Databricks Claude catalog selection.
-    assert env["HARNESS_PI_MODEL"] == _CATALOG_DEFAULTS[("databricks", "claude")]
+    env = _build_pi_spawn_env(_make_spec(harness="pi"))
+    assert "HARNESS_PI_GATEWAY" not in env
+    with pytest.raises(TriuneError, match=r"cli-config.*codex"):
+        _build_pi_spawn_env(_make_spec(harness="pi", auth=ProviderAuth(name="codex-custom")))
 
 
 def test_pi_gateway_default_pi_scope_unresolved_credential_names_var(
@@ -1841,19 +1632,18 @@ def test_pi_gateway_default_pi_scope_resolved_credential_succeeds(
 
     assert env["HARNESS_PI_GATEWAY"] == "true"
     assert env["HARNESS_PI_GATEWAY_BASE_URLS"] == '{"openai": "https://example.com/v1"}'
-    assert env["HARNESS_PI_GATEWAY_HOST"] == "https://example.com"
-    assert env["HARNESS_PI_GATEWAY_AUTH_COMMAND"] == "printf %s sk-gw-secret"
+    _assert_static_key(env, "HARNESS_PI", "sk-gw-secret")
     assert env["HARNESS_PI_MODEL"] == "some-model-id"
 
 
 _DISMISSIBLE_CODEX_CONFIG_TOML = """
-model_provider = "Databricks"
+model_provider = "Custom"
 
-[model_providers.Databricks]
-name = "Databricks Unity Gateway"
-base_url = "https://example.ai-gateway.cloud.databricks.com/codex/v1"
+[model_providers.Custom]
+name = "Custom Gateway"
+base_url = "https://custom.example/v1"
 
-[model_providers.Databricks.auth]
+[model_providers.Custom.auth]
 command = "jq"
 """
 
@@ -1884,7 +1674,7 @@ def test_codex_dismissed_config_provider_pins_openai(
     via an explicit openai pin.
     """
     _isolate_home_with_codex_config(config_home, monkeypatch)
-    _write_config(config_home, {"dismissed_detections": ["codex-databricks"]})
+    _write_config(config_home, {"dismissed_detections": ["codex-custom"]})
     spec = _make_spec(harness="codex")
 
     env = _build_codex_spawn_env(spec, workdir=None)
@@ -1902,17 +1692,14 @@ def test_codex_undismissed_config_provider_routes_via_detection(
 ) -> None:
     """The same config WITHOUT a dismissal routes via the detected provider.
 
-    Counterpart to the test above: an isaac-configured machine that never
-    Removed anything keeps its gateway routing (the ambient cli-config
-    detection auto-defaults and pins its own provider). Failure means the
-    no-provider neutralization fires too broadly and breaks the golden path.
+    Ambient CLI configuration applies until explicitly dismissed.
     """
     _isolate_home_with_codex_config(config_home, monkeypatch)
     spec = _make_spec(harness="codex")
 
     env = _build_codex_spawn_env(spec, workdir=None)
 
-    assert env["HARNESS_CODEX_MODEL_PROVIDER"] == "Databricks"
+    assert env["HARNESS_CODEX_MODEL_PROVIDER"] == "Custom"
 
 
 # ── Kimi Code CLI spawn-env ────────────────────────────────────────────────
@@ -1924,7 +1711,7 @@ def test_codex_undismissed_config_provider_routes_via_detection(
 def test_kimi_spawn_env_threads_spec_model_only(config_home: Path) -> None:
     """The kimi builder only emits ``HARNESS_KIMI_MODEL`` (when set) and
     ``HARNESS_KIMI_CWD`` (when workdir given). Upstream kimi has no per-spawn
-    provider override, so no HARNESS_KIMI_GATEWAY_* / _DATABRICKS_PROFILE
+    provider override, so no HARNESS_KIMI_GATEWAY_*
     env vars are emitted — provider routing lives in ``~/.kimi-code/config.toml``."""
     _write_config(config_home, {"providers": {}})
     spec = _make_spec(harness="kimi", model="kimi-k2-turbo")
@@ -1968,7 +1755,6 @@ def test_kimi_no_provider_emits_no_gateway_vars(config_home: Path) -> None:
     assert "HARNESS_KIMI_GATEWAY_BASE_URL" not in env
     assert "HARNESS_KIMI_GATEWAY_API_KEY" not in env
     assert "HARNESS_KIMI_GATEWAY_PROVIDER" not in env
-    assert "HARNESS_KIMI_DATABRICKS_PROFILE" not in env
 
 
 def test_kimi_ignores_global_default_provider(config_home: Path) -> None:
@@ -1994,13 +1780,12 @@ def test_kimi_ignores_global_default_provider(config_home: Path) -> None:
     "auth",
     [
         ApiKeyAuth(api_key="sk-secret"),
-        DatabricksAuth(profile="my-profile"),
         ProviderAuth(name="vendor-named"),
     ],
 )
 def test_kimi_declared_auth_raises(
     config_home: Path,
-    auth: ApiKeyAuth | DatabricksAuth | ProviderAuth,
+    auth: ApiKeyAuth | ProviderAuth,
 ) -> None:
     """A kimi spec that declares any ``executor.auth`` fails loud.
 
@@ -2081,7 +1866,6 @@ def test_hermes_ignores_global_default_provider(config_home: Path) -> None:
 
     assert "HARNESS_HERMES_GATEWAY_BASE_URL" not in env
     assert "HARNESS_HERMES_GATEWAY_API_KEY" not in env
-    assert "HARNESS_HERMES_DATABRICKS_PROFILE" not in env
 
 
 def test_hermes_os_env_serialized(config_home: Path) -> None:
@@ -2340,7 +2124,7 @@ def test_live_ollama_cannot_shadow_codex_fallback(
 
         assert env["HARNESS_CODEX_GATEWAY"] == "true"
         assert env["HARNESS_CODEX_GATEWAY_BASE_URL"] == "https://openai.example.com/v1"
-        assert env["HARNESS_CODEX_GATEWAY_AUTH_COMMAND"] == "printf %s sk-oai-secret"
+        _assert_static_key(env, "HARNESS_CODEX", "sk-oai-secret")
     finally:
         listener.close()
 
@@ -2395,7 +2179,7 @@ def test_claude_cli_login_cannot_shadow_claude_sdk_fallback(
 
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://anthropic.example.com/v1"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-secret")
 
 
 @pytest.mark.skipif(
@@ -2450,4 +2234,4 @@ def test_stale_login_cache_cannot_shadow_claude_sdk_fallback(
 
     assert env["HARNESS_CLAUDE_SDK_GATEWAY"] == "true"
     assert env["HARNESS_CLAUDE_SDK_GATEWAY_BASE_URL"] == "https://anthropic.example.com/v1"
-    assert env["HARNESS_CLAUDE_SDK_GATEWAY_AUTH_COMMAND"] == "printf %s sk-ant-secret"
+    _assert_static_key(env, "HARNESS_CLAUDE_SDK", "sk-ant-secret")

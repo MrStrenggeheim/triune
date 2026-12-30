@@ -198,35 +198,16 @@ def _import_runner_graph() -> None:
     already holds, so this adds little resident cost).
     """
     from triune.runner import _entry, app, native  # noqa: F401
+    from triune.runtime.harnesses import _runner as _harness_runner  # noqa: F401
+
+
+def _import_deferred_graph() -> None:
+    """Preload title providers after any waiting cold-start fork has been served."""
     from triune.runner.background_titles import (  # noqa: F401
         claude_native,
         codex_native,
         sdk,
     )
-    from triune.runtime.harnesses import _runner as _harness_runner  # noqa: F401
-
-
-def _import_deferred_graph() -> None:
-    """Import what only some runner boots need, once the zygote is serving.
-
-    A runner whose server declines to mint its token (no auth provider,
-    header/proxy mode) falls through to Databricks credential discovery, which
-    imports the SDK (~0.45s) on every launch. Loading it once the zygote is
-    serving, after any request already waiting (a cold host's first fork),
-    keeps it out of each later fork. ``databricks-sdk`` is an optional
-    dependency.
-    """
-    try:
-        import databricks.sdk.config  # noqa: F401
-
-        from triune.inner import databricks_executor  # noqa: F401
-    except ImportError:
-        pass  # SDK not installed: runners never pay for it either.
-    except Exception as exc:  # noqa: BLE001 — an optional preload must not kill the forkserver
-        # The SDK can raise OSError probing credentials at import; forks then
-        # import it themselves.
-        sys.stderr.write(f"zygote: deferred Databricks SDK preload failed: {exc!r}\n")
-        sys.stderr.flush()
 
 
 def _exit_unless_single_threaded() -> None:

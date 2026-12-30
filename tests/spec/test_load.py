@@ -313,7 +313,7 @@ def test_materialize_bundle_then_load_roundtrip_yaml(tmp_path: Path) -> None:
                 "name": "hello-from-yaml",
                 "prompt": "hi",
                 "executor": {
-                    "model": "databricks-claude-sonnet-4",
+                    "model": "anthropic/claude-sonnet-4",
                     "harness": "claude-sdk",
                 },
             },
@@ -337,7 +337,7 @@ def test_load_triune_yaml_preserves_use_responses_bool(tmp_path: Path) -> None:
     config value with ``bool(use_responses)`` — but ``bool("false") is True``, so a
     string ``"false"`` inverts the flag and the executor is launched with
     ``HARNESS_OPENAI_AGENTS_USE_RESPONSES=true``, causing silent API failures for
-    models that require ``use_responses=False`` (e.g. Kimi K2 via Databricks).
+    models that require ``use_responses=False`` (e.g. Kimi K2).
 
     How it's guarded: ``_triune_compat.load_triune_yaml`` reads the raw YAML
     with ``_TriuneYamlLoader`` (not ``yaml.safe_load``) so this raw read resolves
@@ -350,7 +350,7 @@ def test_load_triune_yaml_preserves_use_responses_bool(tmp_path: Path) -> None:
 
         executor:
           harness: openai-agents
-          model: databricks-kimi-k2-6
+          model: kimi-k2-6
           use_responses: false
     """)
     (tmp_path / "kimi-test.yaml").write_text(yaml_text)
@@ -365,7 +365,7 @@ def test_load_triune_yaml_preserves_reasoning_item_id_policy(tmp_path: Path) -> 
 
         executor:
           harness: openai-agents
-          model: databricks-gpt-5-4-mini
+          model: openai/gpt-5.4-mini
           reasoning_item_id_policy: preserve
     """)
     (tmp_path / "reasoning-replay-test.yaml").write_text(yaml_text)
@@ -388,7 +388,7 @@ def test_load_triune_yaml_threads_executor_extra_max_tokens_to_llm_extra(
 
         executor:
           harness: openai-agents
-          model: databricks-kimi-k2-6
+          model: kimi-k2-6
           use_responses: false
           extra:
             max_tokens: 65536
@@ -416,7 +416,7 @@ def test_load_triune_yaml_unknown_harness_hints_at_version_skew(
 
         executor:
           harness: totally-made-up-harness
-          model: databricks-claude-sonnet-4
+          model: anthropic/claude-sonnet-4
     """)
     (tmp_path / "skew-test.yaml").write_text(yaml_text)
 

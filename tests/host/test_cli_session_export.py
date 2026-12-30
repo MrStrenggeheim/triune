@@ -16,8 +16,7 @@ from triune.cli import cli
 from triune.util.server_url import ServerUrl
 
 _BASE = "http://localhost:6767"
-_SPOG_DISPLAY = "https://example.databricks.com/triune?o=123"
-_SPOG_API = "https://example.databricks.com/api/2.0/triune"
+_MOUNT = "https://server.example/team"
 
 _SESSION_META = {
     "id": "conv_abc123",
@@ -100,18 +99,12 @@ def test_session_export_writes_jsonl(tmp_path: Path) -> None:
 
 
 @respx.mock
-def test_session_export_spog_url_sends_workspace_selector(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """A pasted SPOG URL keeps its ``?o=`` selector in request headers."""
-    monkeypatch.setattr(
-        "triune.cli._workspace_api_server_url",
-        lambda _server: _SPOG_API,
-    )
-    session_route = respx.get(f"{_SPOG_API}/v1/sessions/conv_abc123").mock(
+def test_session_export_preserves_server_mount(tmp_path: Path) -> None:
+    """A reverse proxy path belongs on both export requests."""
+    session_route = respx.get(f"{_MOUNT}/v1/sessions/conv_abc123").mock(
         return_value=httpx.Response(200, json=_SESSION_META)
     )
-    respx.get(f"{_SPOG_API}/v1/sessions/conv_abc123/items").mock(
+    respx.get(f"{_MOUNT}/v1/sessions/conv_abc123/items").mock(
         return_value=httpx.Response(200, json={**_ITEMS_PAGE, "data": []})
     )
 
@@ -125,12 +118,12 @@ def test_session_export_spog_url_sends_workspace_selector(
             "--output",
             str(tmp_path / "out.jsonl"),
             "--server",
-            _SPOG_DISPLAY,
+            _MOUNT,
         ],
     )
 
     assert result.exit_code == 0, result.output
-    assert session_route.calls[0].request.headers["X-Databricks-Org-Id"] == "123"
+    assert session_route.call_count == 1
 
 
 @respx.mock

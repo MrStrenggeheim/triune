@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from triune.errors import TriuneError
 from triune.onboarding import providers as _providers_mod
 from triune.onboarding.providers import (
     ModelInfo,
@@ -142,22 +143,6 @@ _FAKE_CATALOG: dict[str, dict] = {
             },
         },
     },
-    "databricks": {
-        "schema_version": "1.0",
-        "models": {
-            "databricks-kimi-k3": {
-                "mode": "chat",
-                "capabilities": {"function_calling": True},
-                "context_window": {"max_input": 1000000, "max_output": 1048576},
-                "pricing": {
-                    "input_per_million_tokens": 2.99999,
-                    "output_per_million_tokens": 15.00002,
-                    "cache_read_per_million_tokens": 0.30002,
-                    "cache_write_per_million_tokens": 2.99999,
-                },
-            },
-        },
-    },
 }
 
 _REAL_FETCH_PROVIDER_CATALOG = _providers_mod._fetch_provider_catalog
@@ -191,14 +176,29 @@ def real_catalog_loader(
 # ── get_all_providers ──────────────────────────────────────
 
 
+def test_retired_provider_cannot_supply_credentials_or_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert "databricks" not in get_all_providers()
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        get_provider_config("databricks")
+    assert find_catalog_models("databricks/claude-opus-4-8") == []
+    assert find_catalog_models("system.ai.kimi-k3") == []
+    models = {
+        "databricks-gpt-99": {"mode": "chat"},
+        "openai/system.ai.model": {"mode": "chat"},
+        "gpt-5.4": {"mode": "chat"},
+    }
+    monkeypatch.setattr(_providers_mod, "_fetch_provider_catalog", lambda _: {"models": models})
+    assert [model.name for model in get_models("openai")] == ["gpt-5.4"]
+
+
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-438021ffc8a0e7"
 )
 def test_get_all_providers_returns_nonempty_list() -> None:
     """Catalog must contain at least the major providers."""
     providers = get_all_providers()
-    # 68 JSON files in the catalog; after normalization and exclusion
-    # there should still be many providers.
     assert len(providers) > 40, (
         f"Expected at least 40 providers from the catalog, "
         f"got {len(providers)}. Catalog files may be missing."
@@ -307,9 +307,6 @@ def test_get_models_preserves_context_and_cache_pricing_metadata() -> None:
         ("claude-opus-4-8", "anthropic", "claude-opus-4-8"),
         ("qwen/qwen3-coder", "openrouter", "qwen/qwen3-coder"),
         ("qwen3-coder", "openrouter", "qwen/qwen3-coder"),
-        ("databricks-claude-opus-4-8", "anthropic", "claude-opus-4-8"),
-        ("databricks/databricks-claude-opus-4-8", "anthropic", "claude-opus-4-8"),
-        ("DATABRICKS-CLAUDE-OPUS-4-8", "anthropic", "claude-opus-4-8"),
         ("anthropic.claude-opus-4-8-v1:0", "anthropic", "claude-opus-4-8"),
         ("us.anthropic.claude-opus-4-8-v1:0", "anthropic", "claude-opus-4-8"),
         ("anthropic.claude-opus-4-8", "anthropic", "claude-opus-4-8"),
@@ -317,10 +314,7 @@ def test_get_models_preserves_context_and_cache_pricing_metadata() -> None:
         ("KIMI-K3", "moonshot", "kimi-k3"),
         ("kimi-k2.7-code", "moonshot", "kimi-k2.7-code"),
         ("moonshot/kimi-k3", "moonshot", "kimi-k3"),
-        ("system.ai.kimi-k3", "databricks", "databricks-kimi-k3"),
-        ("SYSTEM.AI.KIMI-K3", "databricks", "databricks-kimi-k3"),
-        ("system.ai.kimi-k2.7-code", "moonshot", "kimi-k2.7-code"),
-        ("kimi-k3-databricks", "moonshot", "kimi-k3"),
+        ("kimi-k3-custom", "moonshot", "kimi-k3"),
     ],
 )
 @pytest.mark.skipif(
@@ -341,31 +335,16 @@ def test_find_catalog_models_resolves_provider_and_vendor_namespaces(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-63e06446e783ca"
 )
 def test_kimi_native_forwarder_ids_price_and_size_from_the_catalog() -> None:
-    """The ids the kimi-native forwarder reports resolve through the catalog.
-
-    ``system.ai.kimi-k3`` (Databricks Unity Catalog system model) prices at
-    its ``databricks-kimi-k3`` serving row; a kimi CLI alias such as
-    ``kimi-k3-databricks`` resolves to the Moonshot family row.
-    """
+    """Kimi model variants use the Moonshot family row."""
     from triune.llms.context_window import fetch_model_pricing, find_model_context_window
 
-    databricks = fetch_model_pricing("system.ai.kimi-k3")
-    assert databricks is not None
-    assert databricks.input_per_token == pytest.approx(2.99999e-6)
-    assert databricks.output_per_token == pytest.approx(15.00002e-6)
-    assert databricks.cache_read_per_token == pytest.approx(0.30002e-6)
-    assert databricks.cache_write_per_token == pytest.approx(2.99999e-6)
-    assert find_model_context_window("system.ai.kimi-k3") == 1_000_000
-
-    moonshot = fetch_model_pricing("kimi-k3-databricks")
+    moonshot = fetch_model_pricing("kimi-k3-custom")
     assert moonshot is not None
     assert moonshot.input_per_token == pytest.approx(3.0e-6)
     assert moonshot.output_per_token == pytest.approx(15.0e-6)
     assert moonshot.cache_read_per_token == pytest.approx(0.3e-6)
     assert moonshot.cache_write_per_token is None
-    assert find_model_context_window("kimi-k3-databricks") == 262_144
-
-    assert fetch_model_pricing("system.ai.no-such-model") is None
+    assert find_model_context_window("kimi-k3-custom") == 262_144
 
 
 @pytest.mark.skipif(
@@ -996,7 +975,7 @@ def test_azure_requires_api_base_and_version() -> None:
 )
 def test_auth_fields_have_descriptions() -> None:
     """Every auth field must have a non-empty description."""
-    for provider_name in ["anthropic", "bedrock", "azure", "databricks"]:
+    for provider_name in ["anthropic", "bedrock", "azure"]:
         config = get_provider_config(provider_name)
         for mode in config.auth_modes:
             for field in mode.fields:

@@ -1,22 +1,14 @@
 # Triune on Cloudflare (Containers + D1 + R2)
 <!-- Modified for Triune. -->
 
-Run the Triune server on **Cloudflare Containers**, with **D1** as the
-database and **R2** as the durable artifact store. This is the serverless,
-scale-to-zero option: no VM or Postgres to manage, a public `*.workers.dev`
-URL (or your domain), and the container sleeps when idle.
+Cloudflare Containers runs the Triune server behind a Worker.
+D1 stores the database and R2 stores attachments.
+The container sleeps when idle and starts on demand.
 
 > [!NOTE]
-> This is **not** the same as [`deploy/trycloudflare/`](../trycloudflare/),
-> which is a quick tunnel that exposes a server running on **your laptop**.
-> Here the server itself runs **on Cloudflare**.
-
-> [!NOTE]
-> This path uses a small SQLAlchemy dialect shim (`sitecustomize.py`) because
-> Cloudflare D1 isn't yet first-class in Triune. It works end to end — it's how
-> this directory was validated — and the normal on-boot migrations run unmodified.
-> The R2 artifact store, by contrast, already uses a first-class backend
-> (`S3ArtifactStore`) added alongside this directory.
+> This deployment uses a third-party D1 dialect and a local SQLAlchemy shim (`sitecustomize.py`).
+> Verify migrations and R2 reads and writes in an isolated environment before relying on this setup.
+> The image build checks dialect registration only.
 
 ## How it works
 
@@ -110,29 +102,35 @@ cloudflare_d1://<ACCOUNT_ID>:<D1_API_TOKEN>@<DATABASE_ID>
 
 ### 4. R2 S3 credentials (for the artifact store)
 
-The artifact store uses R2's **S3 API**, which needs an Access Key ID + Secret
-Access Key. Create them at **dash.cloudflare.com → R2 → Manage R2 API Tokens →
-Create API Token → Object Read & Write**. It shows an **Access Key ID** and
-**Secret Access Key** once — save both.
-
-<details>
-<summary>Alternative: derive S3 keys from an existing API token</summary>
-
-Any API token with R2 permissions can be used as S3 credentials without minting
-a separate R2 token ([docs](https://developers.cloudflare.com/r2/api/tokens/)):
-**Access Key ID** = the token's *id*, **Secret Access Key** = `sha256(token value)`.
-
-```bash
-python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "<TOKEN_VALUE>"
-```
-</details>
+Create a dedicated [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with **Object Read & Write** access to the `triune-artifacts` bucket.
+Record the access key ID and secret access key in your secret manager when Cloudflare shows them.
+Keep the D1 token separate.
+Use the Wrangler prompts below to supply these values.
 
 ### 5. Configure and set secrets
 
-In `wrangler.jsonc`, set `AWS_ENDPOINT_URL_S3` to your account's R2 endpoint
-(`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`). Then set the four secrets:
+Set these non-secret values under `vars` in your deployment copy of `wrangler.jsonc`.
+
+| Variable | Value |
+|---|---|
+| `TRIUNE_ACCOUNTS_BASE_URL` | Add the public HTTPS URL, such as `https://triune.<your-subdomain>.workers.dev`, including on upgrades. |
+| `AWS_ENDPOINT_URL_S3` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `TRIUNE_ARTIFACT_URI` | `s3://triune-artifacts` or your bucket and optional prefix |
+
+The Worker requires the HTTPS URL because Docker cannot detect the public Worker origin.
+Docker reads `artifact_store_uri` from server configuration first, then `TRIUNE_ARTIFACT_URI`.
+Remove conflicting overrides and keep the S3 URI set to avoid ephemeral local storage.
+The derived image installs boto3 for the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/).
+
+**Before first exposure**, set a strong, unique initial password for a fresh D1 database.
+Anyone reaching setup without a password-bearing account can claim the installation.
+Keep access restricted while configuring secrets because [Wrangler secret changes deploy immediately](https://developers.cloudflare.com/workers/configuration/secrets/).
+Never put credentials in `vars` or source control.
 
 ```bash
+# Fresh database only. Enter the password at the prompt.
+npx wrangler secret put TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD
+
 # DATABASE_URL — the cloudflare_d1:// string from step 3
 npx wrangler secret put DATABASE_URL
 
@@ -157,15 +155,27 @@ The container cold-starts on the first request (~10s), then stays warm:
 curl https://triune.<your-subdomain>.workers.dev/health   # {"status":"ok"}
 ```
 
-On a brand-new D1, the **first** boot runs all migrations before the server
-starts listening (~1 minute against D1's REST API), so the first few requests
-may return a 5xx while it migrates — just retry. Later boots are fast.
+The first boot runs migrations before listening.
+Check startup logs if health checks fail.
 
 ### 7. First admin + connect a host
 
-Open the URL and the Setup screen claims the first admin (username + password).
-Then connect a machine to actually run agents (the server is just the control
-plane):
+Sign in as `admin` with the initial password.
+The Worker sets this username when the password secret is present.
+If you see setup, restrict access and check the secret and database before proceeding.
+After successful login, delete only the initial password binding.
+
+```bash
+npx wrangler secret delete TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD
+```
+
+Allow the existing container to stop and verify sign-in after a fresh start.
+Deleting a Worker binding does not scrub the environment of an already running process.
+Keep the same D1 database and cookie secret.
+The account password remains valid until you change it in Triune.
+If you switch to an empty database, repeat the initial password step before exposure.
+
+Then connect a host.
 
 ```bash
 triune login https://triune.<your-subdomain>.workers.dev
@@ -174,8 +184,8 @@ triune host  --server https://triune.<your-subdomain>.workers.dev
 
 ## Verifying durability
 
-The point of R2 is that state survives the ephemeral container. To prove it,
-note your data, force a fresh container (`npx wrangler deploy` again, or let it
-idle to sleep), and confirm it's still there — agents still load, sessions still
-exist. The database lives in D1 and the artifacts in R2; the container holds
-nothing durable.
+Upload a disposable artifact and confirm the object appears in your R2 bucket.
+After a cold start, verify you can sign in, reopen a session from D1 and download the same artifact from R2.
+
+For an offline check of Worker configuration and request forwarding, run `node --experimental-test-module-mocks --test worker.test.js` here with Node 24.
+This test simulates the container binding and does not contact Cloudflare.

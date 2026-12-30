@@ -10,9 +10,8 @@ creation and ``GET /v1/info`` read per request.
 
 Editing a setting is only possible when the server resolves it from its file
 (the OSS default — ``create_app(sharing_mode=None, public_sharing=None)``). A
-deployment that injects its own resolver — a static value or a callable such as
-a Databricks SAFE flag — reports that setting as not editable and rejects
-writes to it, since its policy is authoritative elsewhere.
+deployment that supplies a value or callable keeps control of the setting
+and rejects edits through this route.
 """
 
 from __future__ import annotations

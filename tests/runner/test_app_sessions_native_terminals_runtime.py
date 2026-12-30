@@ -194,9 +194,6 @@ async def test_create_session_threads_workspace_to_pi_cwd(
 ) -> None:
     """Pi pre-spawn receives the session workspace, not the bundle dir."""
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config-home"))
-    # Isolate $HOME too: ambient provider detection reads ~/.databrickscfg,
-    # which on a multi-profile Databricks dev box otherwise 400s the create
-    # with "match <host>; use --profile" (issue #4279).
     monkeypatch.setenv("HOME", str(tmp_path / "config-home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "config-home"))
     session_id = "18f39ab73f49285e4dab0c80ff7b8455"
@@ -270,9 +267,6 @@ async def test_create_session_threads_runner_workspace_to_pi_cwd_when_session_wo
 ) -> None:
     """Pi pre-spawn falls back to runner workspace when session workspace is empty."""
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config-home"))
-    # Isolate $HOME too: ambient provider detection reads ~/.databrickscfg,
-    # which on a multi-profile Databricks dev box otherwise 400s the create
-    # with "match <host>; use --profile" (issue #4279).
     monkeypatch.setenv("HOME", str(tmp_path / "config-home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "config-home"))
     session_id = "3f1d20a97a7d0ba93e02cf17aeb92367"
@@ -437,11 +431,9 @@ async def test_codex_native_launch_config_reads_the_bridge_id_label(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("dependency", ["launch-routing", "gateway-host"])
 async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credential_resolution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    dependency: str,
 ) -> None:
     """A blocking builder dependency must not stop the runner's event loop."""
     import triune.harnesses.codex_native.app_server as codex_app_mod
@@ -455,21 +447,11 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
         loop.call_soon_threadsafe(lookup_started.set)
         loop_progressed.append(lookup_release.wait(timeout=1.0))
 
-    def resolve_host(profile: str | None) -> None:
-        assert profile == "test-profile"
-        if dependency == "gateway-host":
-            wait_for_loop()
-
-    launch_resolutions = 0
-
     def resolve_launch(
         *, model: str | None, spec: Any = None, terminal_launch_args: Any = ()
     ) -> codex_app_mod.NativeCodexLaunch:
-        nonlocal launch_resolutions
-        launch_resolutions += 1
-        if dependency == "launch-routing" and launch_resolutions == 1:
-            wait_for_loop()
-        return codex_app_mod.NativeCodexLaunch([], model, "test-profile")
+        wait_for_loop()
+        raise OSError("provider lookup failed")
 
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path))
@@ -486,7 +468,6 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
     monkeypatch.setattr("triune.inner.codex_executor._find_codex_cli", lambda: "codex")
     monkeypatch.setattr(codex_app_mod, "_find_codex_cli", lambda: "codex")
     monkeypatch.setattr(codex_app_mod, "_clean_codex_env", dict)
-    monkeypatch.setattr(codex_app_mod, "_databricks_gateway_host", resolve_host)
     monkeypatch.setattr(codex_app_mod, "resolve_native_codex_launch", resolve_launch)
 
     task = asyncio.create_task(
@@ -500,13 +481,13 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
     try:
         await asyncio.wait_for(lookup_started.wait(), timeout=2.0)
         lookup_release.set()
-        with pytest.raises(OSError, match="profile 'test-profile'"):
+        with pytest.raises(OSError, match="provider lookup failed"):
             await task
     finally:
         lookup_release.set()
         await asyncio.gather(task, return_exceptions=True)
 
-    assert loop_progressed == [True], f"{dependency} resolution blocked the runner's event loop"
+    assert loop_progressed == [True]
 
 
 @pytest.mark.asyncio
@@ -517,7 +498,6 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
         "retain_subscription",
         "cancel_launch",
         "use_envelope",
-        "provider_profile",
     ),
     [
         pytest.param(
@@ -526,7 +506,6 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
             retain_subscription,
             cancel_launch,
             use_envelope,
-            None,
             id=f"{version}-{'cancel' if cancel_launch else 'launch'}-"
             f"{'envelope' if use_envelope else 'legacy'}",
         )
@@ -537,11 +516,6 @@ async def test_auto_create_codex_terminal_keeps_loop_responsive_during_credentia
         ]
         for cancel_launch in (False, True)
         for use_envelope in (False, True)
-    ]
-    + [
-        pytest.param(
-            (0, 154, 0), [], True, False, True, "configured-workspace", id="configured-provider"
-        )
     ],
 )
 @pytest.mark.parametrize("rotated", [False, True], ids=["session-dir", "label-dir"])
@@ -554,7 +528,6 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     cancel_launch: bool,
     use_envelope: bool,
     rotated: bool,
-    provider_profile: str | None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """
@@ -586,7 +559,6 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     session_reap_calls: list[Path] = []
     monkeypatch.setattr(
@@ -707,9 +679,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
 
     def _recording_resolve_launch(**kwargs: Any) -> codex_app_mod.NativeCodexLaunch:
         resolve_calls.append(kwargs)
-        return replace(
-            real_resolve_launch(**kwargs), profile=provider_profile, config_overrides=[]
-        )
+        return replace(real_resolve_launch(**kwargs), config_overrides=[])
 
     monkeypatch.setattr(codex_app_mod, "resolve_native_codex_launch", _recording_resolve_launch)
 
@@ -953,7 +923,10 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
     ]
     assert app_server.listen_url is not None
     assert app_server.listen_url.startswith("ws://127.0.0.1:")
-    assert launched.env["OPENAI_API_KEY"] == "sk-test"
+    # The remote resume attaches to an authenticated app-server.
+    assert app_server.env["OPENAI_API_KEY"] == "sk-test"
+    assert launched.inherit_env is False
+    assert "OPENAI_API_KEY" not in launched.env
     assert "IGNORED" not in launched.env
     assert launched.env["CODEX_HOME"] == str(app_server.codex_home)
     assert launched.tmux_start_on_attach is False
@@ -981,7 +954,7 @@ async def test_auto_create_codex_terminal_uses_persisted_resume_launch_config(
             app_server.listen_url,
             thread_id,
             ["--config", "approval_policy=on-request"],
-            "triune_databricks" if provider_profile else None,
+            None,
         )
     ]
     assert published_events[0]["type"] == "session.resource.created"
@@ -1064,7 +1037,6 @@ async def test_auto_create_codex_terminal_fork_uses_captured_history_despite_new
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     bridge_dir = bridge_dir_for_bridge_id(session_id)
     codex_native_bridge.write_bridge_state(
@@ -1417,7 +1389,6 @@ async def test_auto_create_codex_terminal_fork_builds_rollout_from_items_and_res
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     patched_external_ids: list[str] = []
@@ -1746,7 +1717,6 @@ async def test_auto_create_codex_terminal_uses_worktree_workspace_not_bundle_dir
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(runner_env))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     bridge_dir = codex_native_bridge.bridge_dir_for_bridge_id(session_id)
     codex_native_bridge.write_bridge_state(
@@ -2034,7 +2004,6 @@ async def test_auto_create_codex_terminal_fresh_launch_loads_relaunch_graph(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     class _FreshSnapshotClient:
@@ -2286,7 +2255,6 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
         "triune.harnesses.codex_native.process_registry.reap_codex_native_processes_for_state_dir",
@@ -2396,7 +2364,6 @@ async def test_auto_create_codex_terminal_starts_relay_at_session_creation(
         lambda **_kwargs: codex_app_mod.NativeCodexLaunch(
             config_overrides=[],
             model="gpt-5-default",
-            profile=None,
             summary="test route",
             login_required=login_required,
         ),
@@ -2663,7 +2630,6 @@ async def _run_antigravity_auto_create(
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr(
         "triune.runner._entry._make_auth_token_factory", lambda: auth_token_factory
     )
@@ -3479,7 +3445,6 @@ async def test_auto_create_antigravity_wires_reader_task_and_interaction_bridge(
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(
         launch_mod, "build_agy_launch", lambda **_kwargs: (("agy",), {"AGY_ENV": "1"})
@@ -3671,7 +3636,6 @@ async def test_auto_create_antigravity_wires_triune_mcp_relay(
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(bridge_mod, "ensure_agy_onboarding_complete", lambda: None)
     monkeypatch.setattr(runner_app_mod, "_terminal_tmux_pane", lambda *_a, **_k: (None, None))
@@ -3818,7 +3782,6 @@ async def test_auto_create_antigravity_prepends_gemini_dir_to_generated_flags(
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setattr(bridge_mod, "ensure_agy_onboarding_complete", lambda: None)
     monkeypatch.setattr(runner_app_mod, "_terminal_tmux_pane", lambda *_a, **_k: (None, None))
@@ -4480,10 +4443,10 @@ async def test_codex_discover_thread_and_forward_records_accurate_startup_error(
     ("screen", "expected_code", "expected_title"),
     [
         (
-            "dbexec: launcher 1.2.3\nSign in to continue:\n"
+            "launcher 1.2.3\nSign in to continue:\n"
             "  https://signin.example.com/device\n  code: HQ7M-2KPD\nwaiting for sign-in...\n",
-            "databricks_sign_in_pending",
-            "Codex can't start until you sign in to Databricks",
+            "sign_in_pending",
+            "Sign in to start Codex",
         ),
         ("Loading configuration...\n", "agent_startup_pending", "Codex is still starting"),
     ],
@@ -4581,7 +4544,7 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
             codex_home=tmp_path / "codex-home",
             workspace=str(tmp_path / "workspace"),
             event_client=_Client(),  # type: ignore[arg-type]
-            routing_summary="Databricks ucode profile 'oss'",
+            routing_summary="configured provider",
             app_server=app_server,  # type: ignore[arg-type]
             terminal_instance=terminal,  # type: ignore[arg-type]
             thread_start_timeout_seconds=120.0,
@@ -4601,7 +4564,7 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
     # The transcript never carries the one-time address or code; the card
     # fetches the live link from the host when clicked.
     assert "http" not in pending.remediation
-    if expected_code == "databricks_sign_in_pending":
+    if expected_code == "sign_in_pending":
         assert pending.remediation.startswith("Open the sign-in link and sign in. Codex continues")
     # The backend outlived the deadline and closed only after forwarding ended.
     assert timeline == ["thread_started", "app_server_closed"]
@@ -4616,9 +4579,8 @@ async def test_codex_discover_thread_and_forward_waits_while_terminal_alive(
     ("screen", "expect_early"),
     [
         (
-            "dbcert: Logging in via SSO...\n"
-            "dbcert: If the browser does not open automatically, please open the following URL:\n"
-            "https://example.okta.com/oauth2/v1/authorize?client_id=abc&state=xyz\n",
+            "Sign in to continue. Open the following URL in your browser.\n"
+            "https://login.example.invalid/oauth2/authorize?client_id=demo&state=xyz\n",
             True,
         ),
         ("Codex requirements updated at /etc/codex/requirements.toml\n", False),
@@ -4717,7 +4679,7 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
                 codex_home=tmp_path / "codex-home",
                 workspace=str(tmp_path / "workspace"),
                 event_client=_Client(),  # type: ignore[arg-type]
-                routing_summary="Databricks ucode profile 'oss'",
+                routing_summary="configured provider",
                 app_server=app_server,  # type: ignore[arg-type]
                 terminal_instance=terminal,  # type: ignore[arg-type]
                 thread_start_timeout_seconds=120.0,
@@ -4735,7 +4697,7 @@ async def test_codex_discover_thread_and_forward_records_a_sign_in_prompt_before
         # Two matching reads of the prompt, then the record's own read.
         assert terminal.reads >= 3
         assert at_deadline == []
-        assert pending.code == "databricks_sign_in_pending"
+        assert pending.code == "sign_in_pending"
     else:
         assert at_deadline == [None]
         assert pending.code == "agent_startup_pending"
@@ -5058,7 +5020,6 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     # A bare subscription default shape, with the real store-backed catalog
@@ -5067,7 +5028,7 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
         codex_app_mod,
         "resolve_native_codex_launch",
         lambda *, model, spec=None, terminal_launch_args=(): codex_app_mod.NativeCodexLaunch(
-            config_overrides=[], model=model, profile=None
+            config_overrides=[], model=model
         ),
     )
     monkeypatch.setattr(codex_app_mod, "codex_launch_catalog", REAL_CODEX_LAUNCH_CATALOG)
@@ -5291,18 +5252,11 @@ async def test_auto_create_codex_terminal_default_pin_requires_a_fresh_catalog(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-2425e8f1cff170"
 )
-async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
+async def test_auto_create_codex_terminal_accepts_exact_catalog_override(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    A persisted override in the gateway spelling still resolves the catalog.
-
-    The override is stored as the servable id ``databricks-gpt-5-6-sol`` while
-    the catalog lists codex's own slug ``gpt-5.6-sol``. The launch translates
-    between the two, so the pre-launch check must match by codex's vocabulary,
-    not string equality — a raw membership test refuses a model this host serves.
-    """
+    """A persisted exact catalog ID must reach a resumed terminal unchanged."""
     import triune.harnesses.codex_native.app_server as codex_app_mod
     from tests.runner.conftest import REAL_CODEX_LAUNCH_CATALOG
     from triune.models import model_catalog_store
@@ -5310,18 +5264,17 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
 
     session_id = "5b0c7e2a9d1f4c3b8e6a7d5f4c3b2a1e"
     thread_id = "019e96aa-0be2-7343-8d3b-6f914d60937f"
-    override = "databricks-gpt-5-6-sol"
+    override = "gpt-5.6-sol"
     monkeypatch.setattr(codex_native_bridge, "_BRIDGE_ROOT", tmp_path / "codex-bridge")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
 
     monkeypatch.setattr(
         codex_app_mod,
         "resolve_native_codex_launch",
         lambda *, model, spec=None, terminal_launch_args=(): codex_app_mod.NativeCodexLaunch(
-            config_overrides=[], model=model, profile=None
+            config_overrides=[], model=model
         ),
     )
     monkeypatch.setattr(codex_app_mod, "codex_launch_catalog", REAL_CODEX_LAUNCH_CATALOG)
@@ -5339,7 +5292,6 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     fingerprint = codex_app_mod.codex_catalog_fingerprint(
         codex_app_mod.resolve_native_codex_launch(model=None)
     )
-    # A fresh catalog carrying codex's own slug, not the gateway spelling.
     model_catalog_store.write_catalog(
         "codex-native",
         fingerprint,
@@ -5347,7 +5299,7 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     )
 
     class _SnapshotServerClient:
-        """Server client returning a resume snapshot with the gateway override."""
+        """Server client returning a resume snapshot with the saved override."""
 
         async def get(self, url: str, **kwargs: Any) -> httpx.Response:
             """
@@ -5497,8 +5449,6 @@ async def test_auto_create_codex_terminal_accepts_gateway_spelled_override(
     finally:
         runner_app_mod._AUTO_CODEX_APP_SERVERS.pop(session_id, None)
 
-    # The gateway-spelled override was accepted (not refused) and passed
-    # through to the launch, which translates it to codex's slug downstream.
     assert build_calls, "a servable override was refused as unknown"
     assert build_calls[0]["model"] == override
 

@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Pi skills e2e fixture — `skills: none`.
 #
 # Same bundle layout as `pi_skills_all` (two SKILL.md files under
@@ -16,4 +17,4 @@ prompt: |
 skills: none
 executor:
   harness: pi
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6

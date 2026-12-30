@@ -5,9 +5,6 @@
 threaded into ``resolve_pi_native_provider(model=...)`` — which renders it
 into the runner-owned Pi ``models.json`` (and the appended ``--model``).
 
-Unlike cursor-native, a gateway-routed id (``databricks-*``) is KEPT: the
-runner-owned Pi process routes through the Databricks Unity Gateway, whose
-``models.json`` selects the model by its gateway id.
 """
 
 # Modified for Triune.
@@ -29,7 +26,7 @@ from triune.runner.native.orchestration import (
     _auto_create_pi_terminal,
     _pi_native_model_from_spec,
 )
-from triune.spec.types import AgentSpec, ExecutorSpec
+from triune.spec.types import AgentSpec, ExecutorSpec, ProviderAuth
 
 
 def _spec(model: str | None) -> AgentSpec:
@@ -42,19 +39,13 @@ def _spec(model: str | None) -> AgentSpec:
 )
 def test_pi_native_model_passthrough() -> None:
     """A pinned model id is returned verbatim."""
-    assert _pi_native_model_from_spec(_spec("databricks-claude-opus-4-7")) == (
-        "databricks-claude-opus-4-7"
-    )
+    assert _pi_native_model_from_spec(_spec("claude-opus-4-7")) == ("claude-opus-4-7")
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-ec8bc41cbe101b"
 )
-def test_pi_native_model_keeps_gateway_id() -> None:
-    """Gateway-routed ids are usable here (Pi routes through the gateway)."""
-    assert _pi_native_model_from_spec(_spec("databricks-claude-sonnet-4-6")) == (
-        "databricks-claude-sonnet-4-6"
-    )
+def test_pi_native_model_keeps_qualified_id() -> None:
     assert _pi_native_model_from_spec(_spec("openai/gpt-4o")) == "openai/gpt-4o"
 
 
@@ -80,8 +71,8 @@ def test_pi_native_model_none_spec() -> None:
 )
 def test_pi_native_model_from_resolved_spec_wrapper() -> None:
     """The model is read through a ``ResolvedSpec`` wrapper too."""
-    wrapped = ResolvedSpec(spec=_spec("databricks-claude-opus-4-7"), workdir=Path("/tmp"))
-    assert _pi_native_model_from_spec(wrapped) == "databricks-claude-opus-4-7"
+    wrapped = ResolvedSpec(spec=_spec("claude-opus-4-7"), workdir=Path("/tmp"))
+    assert _pi_native_model_from_spec(wrapped) == "claude-opus-4-7"
 
 
 class _SnapshotClient:
@@ -169,9 +160,10 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
     real_resolve = creds.resolve_pi_native_provider
     captured: dict[str, Any] = {}
 
-    def _resolve_with_test_config(*, model: str | None = None, config_loader: Any = None):
+    def _resolve_with_test_config(*, model: str | None = None, auth: ProviderAuth | None = None):
         captured["model"] = model
-        return real_resolve(model=model, config_loader=_key_provider_config)
+        captured["auth"] = auth
+        return real_resolve(model=model, auth=auth, config_loader=_key_provider_config)
 
     monkeypatch.setattr(creds, "resolve_pi_native_provider", _resolve_with_test_config)
 
@@ -209,6 +201,7 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
             type="triune",
             config={"harness": "pi-native"},
             model="claude-opus-4-7",
+            auth=ProviderAuth(name="anthropic"),
         ),
     )
 
@@ -222,6 +215,7 @@ async def test_auto_create_pi_terminal_threads_spec_model_into_models_json(
 
     # The runner threaded the spec model into resolve_pi_native_provider.
     assert captured["model"] == "claude-opus-4-7"
+    assert captured["auth"] == spec.executor.auth
 
     # The appended Pi args select the override, not the family default.
     args = launched["args"]
@@ -332,7 +326,7 @@ async def test_auto_create_pi_terminal_bakes_tunnel_token_into_config(
 ) -> None:
     """Launch bakes the runner tunnel token into the extension config.
 
-    On a guest-on-shared-host runner there is no Databricks bearer, so the
+    On a guest-on-shared-host runner there is no account bearer, so the
     extension authenticates its out-of-process posts with the tunnel binding
     token. It must land in ``config.json``'s ``authHeaders`` at launch — the
     per-turn refresh runs env-scrubbed and can only preserve it, never mint it.
@@ -350,7 +344,7 @@ async def test_auto_create_pi_terminal_bakes_tunnel_token_into_config(
     monkeypatch.setattr(pi_bridge, "_BRIDGE_ROOT", tmp_path / "pi-native")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(workspace))
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://ap.example")
-    # No Databricks bearer (guest-on-shared-host), but a tunnel binding token.
+    # No account bearer (guest-on-shared-host), but a tunnel binding token.
     monkeypatch.setattr("triune.runner._entry._make_auth_token_factory", lambda: None)
     monkeypatch.setenv(RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR, "tok-abc")
     monkeypatch.setattr(

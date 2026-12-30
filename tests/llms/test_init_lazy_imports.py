@@ -1,44 +1,28 @@
 # Modified for Triune.
-"""Regression test for the triune.llms <-> triune.util.reasoning_effort cycle.
+"""Check lazy imports in clean Python processes.
 
-The eager top-level imports in ``triune/llms/__init__.py`` created
-a circular load when any caller imported ``triune.llms.errors``
-during the load of ``triune.util.reasoning_effort`` (which happens on
-every server-routes import via ``server/routes/sessions.py``).
-
-The fix in ``triune/llms/__init__.py`` switches to a
-``__getattr__`` shim so ``Client`` and ``get_model_context_window``
-are resolved lazily on first access. This test guards against
-re-introducing the cycle by re-importing the affected modules
-in a fresh interpreter-style namespace and asserting both the
-short-form and long-form import paths work.
+Purging modules inside pytest splits the exception classes and usage
+observers shared by already-loaded callers.
 """
 
 from __future__ import annotations
 
-import importlib
 import os
+import subprocess
 import sys
 
 import pytest
 
 
-def _purge(prefix: str) -> None:
-    """Drop any already-loaded modules under ``prefix`` so a fresh
-    ``import`` exercises the module-load order again."""
-    for mod_name in list(sys.modules):
-        if mod_name == prefix or mod_name.startswith(prefix + "."):
-            sys.modules.pop(mod_name, None)
+def _check_import(code: str) -> None:
+    subprocess.run([sys.executable, "-B", "-c", code], check=True, timeout=30)
 
 
 def test_sessions_routes_import_does_not_trigger_cycle() -> None:
     """The original failure shape: importing the server routes module
     triggered ``reasoning_effort`` -> ``llms.errors`` -> ``llms.__init__``
     -> ``llms.client`` -> ``reasoning_effort`` re-entry."""
-    _purge("triune.llms")
-    _purge("triune.util.reasoning_effort")
-    _purge("triune.server.routes.sessions")
-    importlib.import_module("triune.server.routes.sessions")
+    _check_import("import triune.server.routes.sessions")
 
 
 @pytest.mark.skipif(
@@ -47,11 +31,10 @@ def test_sessions_routes_import_does_not_trigger_cycle() -> None:
 def test_short_form_import_still_works() -> None:
     """``from triune.llms import Client`` must keep working
     after the lazy-attribute switch."""
-    _purge("triune.llms")
-    from triune.llms import Client, get_model_context_window
-
-    assert Client is not None
-    assert callable(get_model_context_window)
+    _check_import(
+        "from triune.llms import Client, get_model_context_window\n"
+        "assert Client is not None and callable(get_model_context_window)"
+    )
 
 
 @pytest.mark.skipif(
@@ -60,11 +43,7 @@ def test_short_form_import_still_works() -> None:
 def test_module_only_import_does_not_load_client() -> None:
     """Importing ``triune.llms`` by itself should NOT eagerly pull
     in ``client.py`` -- that's the whole point of the lazy shim."""
-    _purge("triune.llms")
-    importlib.import_module("triune.llms")
-    assert "triune.llms.client" not in sys.modules, (
-        "triune.llms.client was imported eagerly; lazy shim regressed"
-    )
+    _check_import("import sys, triune.llms\nassert 'triune.llms.client' not in sys.modules")
 
 
 @pytest.mark.skipif(
@@ -73,7 +52,6 @@ def test_module_only_import_does_not_load_client() -> None:
 def test_unknown_attribute_raises_attribute_error() -> None:
     """The ``__getattr__`` shim should preserve normal AttributeError
     semantics for unknown names."""
-    _purge("triune.llms")
     import triune.llms as llms_pkg
 
     try:

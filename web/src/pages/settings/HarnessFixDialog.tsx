@@ -23,7 +23,6 @@ import {
   DEEPSEEK_HARNESS_ID,
   DEEPSEEK_NODE_REQUIREMENT,
   harnessAuthableOnHost,
-  harnessCredentialFamily,
   harnessInstallableOnHost,
   harnessLoginOnHost,
   harnessReadinessOnHost,
@@ -46,7 +45,6 @@ export interface HarnessFixResult {
   configuredHarnesses: Record<string, boolean | string>;
   credentialKind?: HarnessCredentialKind;
   version?: string;
-  gatewayInference?: Record<string, boolean> | null;
 }
 
 export interface HarnessFixDialogProps {
@@ -62,7 +60,7 @@ export interface HarnessFixDialogProps {
   onFixed: (result: HarnessFixResult) => void;
 }
 
-type Phase = "check" | "install" | "progress" | "manual" | "setup" | "login" | "isaac" | "error";
+type Phase = "check" | "install" | "progress" | "manual" | "setup" | "login" | "error";
 
 export function HarnessSetupHeader({
   title,
@@ -163,14 +161,12 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     configuredHarnesses: Record<string, boolean | string>,
     credentialKind?: HarnessCredentialKind,
     installedVersion = version,
-    gatewayInference?: Record<string, boolean> | null,
     announce = true,
   ) => {
     onFixed({
       configuredHarnesses,
       credentialKind,
       ...(installedVersion ? { version: installedVersion } : {}),
-      ...(gatewayInference !== undefined ? { gatewayInference } : {}),
     });
     if (announce) {
       const label = `${harnessLabel}${installedVersion ? ` ${installedVersion}` : ""}`;
@@ -193,7 +189,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       if (runId.current !== id) return;
       const availability = result.configured_harnesses[harness];
       if (availability === true && !offerProviderSetup) {
-        finish(result.configured_harnesses, undefined, result.version, result.gateway_inference);
+        finish(result.configured_harnesses, undefined, result.version);
         return;
       }
       setVersion(result.version);
@@ -239,7 +235,6 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
     if (refreshed?.status !== "online") throw new Error(`${hostName} is no longer connected.`);
     return {
       configured_harnesses: refreshed.configured_harnesses ?? {},
-      gateway_inference: refreshed.gateway_inference ?? null,
     };
   };
 
@@ -280,12 +275,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
       ) {
         setPhase("setup");
       } else if (availability === true) {
-        if (
-          personal &&
-          harness === "claude-native" &&
-          (from === "login" || from === "setup") &&
-          !result.gateway_inference?.[harness]
-        ) {
+        if (personal && harness === "claude-native" && (from === "login" || from === "setup")) {
           const signedIn = await checkClaudeMachineLogin(hostId);
           if (runId.current !== id) return;
           if (!signedIn) {
@@ -293,16 +283,15 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
             return;
           }
         }
-        if (saveName && !unverifiedAuth && !result.gateway_inference?.[harness]) {
+        if (saveName && !unverifiedAuth) {
           await saveName();
           if (runId.current !== id) return;
         }
-        const kind = result.gateway_inference?.[harness]
-          ? "isaac"
-          : canStore && (from === "login" || (from === "setup" && loginCommand))
+        const kind =
+          canStore && (from === "login" || (from === "setup" && loginCommand))
             ? "personal"
             : undefined;
-        finish(result.configured_harnesses, kind, installedVersion, result.gateway_inference);
+        finish(result.configured_harnesses, kind, installedVersion);
       } else if (availability === "needs-auth") {
         setError(`Still not signed in on ${hostName}.`);
       } else {
@@ -364,11 +353,9 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
           ? `Couldn’t ${mode} ${harnessLabel}`
           : phase === "manual" && mode === "update"
             ? `Update ${harnessLabel} on ${hostName}`
-            : phase === "isaac"
-              ? `Set up Isaac for ${harnessLabel} on ${hostName}`
-              : phase !== "manual" && (slug || loginCommand)
-                ? `Sign in to ${harnessLabel} on ${hostName}`
-                : `Set up ${harnessLabel} on ${hostName}`;
+            : phase !== "manual" && (slug || loginCommand)
+              ? `Sign in to ${harnessLabel} on ${hostName}`
+              : `Set up ${harnessLabel} on ${hostName}`;
 
   const contents = (
     <>
@@ -421,15 +408,6 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                 <SetupCommandRow command={installCommand} label={`Copy ${mode} command`} />
               )}
             </>
-          ) : phase === "isaac" ? (
-            <>
-              <DialogDescription>Run this in a terminal on {hostName}.</DialogDescription>
-              <SetupCommandRow command="triune setup" label="Copy triune setup" />
-              <p className="text-sm text-muted-foreground">
-                Select {harnessLabel}, then Add a credential and Databricks — workspace. Complete
-                the workspace sign-in.
-              </p>
-            </>
           ) : phase === "login" && slug && open ? (
             <MachineLogin
               host={host}
@@ -466,7 +444,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                   disabled={checking || saving}
                   onDone={(result) => {
                     if (saveId.current === runId.current)
-                      finish(result.configured_harnesses, undefined, version, undefined, false);
+                      finish(result.configured_harnesses, undefined, version, false);
                   }}
                 />
               ) : (
@@ -490,19 +468,6 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
                   )}
                 </>
               )}
-              {harnessCredentialFamily(harness) && (
-                <Button
-                  variant="link"
-                  className="self-start"
-                  disabled={saving || checking}
-                  onClick={() => {
-                    setError("");
-                    setPhase("isaac");
-                  }}
-                >
-                  Use Isaac (Databricks Unity Gateway)
-                </Button>
-              )}
             </>
           )}
           {error && (
@@ -518,7 +483,7 @@ export function HarnessFixDialog(props: HarnessFixDialogProps) {
             phase === "login" ? "sticky bottom-0 z-10 bg-popover py-2" : "mt-4 py-4",
           )}
         >
-          {phase === "login" || phase === "isaac" ? (
+          {phase === "login" ? (
             <Button
               variant="outline"
               disabled={checking}

@@ -311,7 +311,6 @@ const CLAUDE_MODEL_OPTIONS = [
   { id: "fable", displayName: "Fable" },
   { id: "opus", displayName: "Opus" },
   { id: "sonnet", displayName: "Sonnet 4.6" },
-  { id: "sonnet_5", displayName: "Sonnet 5" },
   { id: "haiku", displayName: "Haiku" },
 ];
 
@@ -1432,10 +1431,10 @@ describe("Composer slash-command submit routing", () => {
     render(<Composer {...composerProps({ onSend })} />);
     const ta = textarea();
     // Space closes the menu so Enter submits; bare gateway id has no "/".
-    fireEvent.change(ta, { target: { value: "/model databricks-gpt-5-4" } });
+    fireEvent.change(ta, { target: { value: "/model gpt-5-4" } });
     fireEvent.keyDown(ta, { key: "Enter" });
 
-    expect(setModel).toHaveBeenCalledWith("databricks-gpt-5-4", {
+    expect(setModel).toHaveBeenCalledWith("gpt-5-4", {
       expectConfirmation: false,
     });
     expect(onSend).not.toHaveBeenCalled();
@@ -1461,7 +1460,7 @@ describe("Composer slash-command submit routing", () => {
     );
     renderWithTooltips(<Composer {...composerProps()} />);
     const input = textarea();
-    fireEvent.change(input, { target: { value: "/model databricks-gpt-5-4" } });
+    fireEvent.change(input, { target: { value: "/model gpt-5-4" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
       expect(notify).toHaveBeenCalledExactlyOnceWith(
@@ -1561,11 +1560,11 @@ describe("Composer slash-command submit routing", () => {
       <Composer {...composerProps({ onSend, isTerminalFirst: true, isNativeWrapper: true })} />,
     );
     const ta = textarea();
-    fireEvent.change(ta, { target: { value: "/model databricks-gpt-5-4" } });
+    fireEvent.change(ta, { target: { value: "/model gpt-5-4" } });
     fireEvent.keyDown(ta, { key: "Enter" });
 
     expect(setModel).not.toHaveBeenCalled();
-    expect(onSend).toHaveBeenCalledWith("/model databricks-gpt-5-4", undefined);
+    expect(onSend).toHaveBeenCalledWith("/model gpt-5-4", undefined);
   });
 
   it("opens the primary model picker for bare /model when the picker is available", async () => {
@@ -1604,10 +1603,10 @@ describe("Composer slash-command submit routing", () => {
     const options = CLAUDE_MODEL_OPTIONS.map((option) => ({
       ...option,
       source: {
-        kind: "databricks",
-        label: "Workspace",
+        kind: "gateway",
+        label: "AI Gateway",
         name: "production-west",
-        host: "acme.cloud.databricks.com",
+        host: "models.example.com",
       },
     }));
     render(
@@ -1625,8 +1624,8 @@ describe("Composer slash-command submit routing", () => {
     expect(pill).not.toHaveTextContent("Workspace");
     fireEvent.focus(pill);
     const gearTooltip = await screen.findByTestId("composer-config-gear-tooltip");
-    expect(gearTooltip).toHaveTextContent("Connection: Databricks · production-west");
-    expect(gearTooltip).not.toHaveTextContent("acme.cloud.databricks.com");
+    expect(gearTooltip).toHaveTextContent("Connection: AI Gateway · production-west");
+    expect(gearTooltip).not.toHaveTextContent("models.example.com");
     expect(gearTooltip).not.toHaveTextContent("Profile:");
     expect(gearTooltip).not.toHaveTextContent("Host:");
     expect(gearTooltip.textContent?.indexOf("Connection:")).toBeGreaterThan(
@@ -1734,10 +1733,10 @@ describe("Composer slash-command submit routing", () => {
     const options = CLAUDE_MODEL_OPTIONS.map((option) => ({
       ...option,
       source: {
-        kind: "databricks",
-        label: "Workspace",
+        kind: "gateway",
+        label: "AI Gateway",
         name: "production-west",
-        host: "acme.cloud.databricks.com",
+        host: "models.example.com",
       },
     }));
     render(
@@ -2140,7 +2139,7 @@ describe("Composer model/effort label", () => {
 
   it("opens directly to the current model and reasoning choices", () => {
     useChatStore.setState({
-      llmModel: "system.ai.claude-opus-4-6",
+      llmModel: "team.claude-opus-4-6",
       sessionHarness: "claude-native",
       sessionReasoningEffort: "xhigh",
     });
@@ -2149,9 +2148,7 @@ describe("Composer model/effort label", () => {
         {...composerProps({
           modelPickerKind: "claude",
           showModels: true,
-          codexModelOptions: [
-            { id: "opus", model: "system.ai.claude-opus-4-6", displayName: "Opus" },
-          ],
+          codexModelOptions: [{ id: "opus", model: "team.claude-opus-4-6", displayName: "Opus" }],
         })}
       />,
     );
@@ -2164,7 +2161,7 @@ describe("Composer model/effort label", () => {
     expect(screen.getByTestId("composer-agent-model-opus")).toHaveTextContent("Opus");
     expect(screen.getByTestId("composer-agent-model-opus")).toHaveAttribute(
       "title",
-      "system.ai.claude-opus-4-6",
+      "team.claude-opus-4-6",
     );
     expect(screen.getByTestId("composer-agent-efforts")).toBeVisible();
     expect(screen.getByTestId("composer-agent-effort-high")).toBeVisible();
@@ -2321,15 +2318,15 @@ describe("Composer model/effort label", () => {
   );
 
   const CLAUDE_LIVE_OPTIONS = [
-    { id: "opus", model: "system.ai.claude-opus-4-10", displayName: "Opus 4.10", isDefault: false },
-    { id: "sonnet", model: "system.ai.claude-sonnet-5", displayName: "Sonnet 5", isDefault: true },
+    { id: "opus", model: "team.claude-opus-4-10", displayName: "Opus 4.10", isDefault: false },
+    { id: "sonnet", model: "team.claude-sonnet-5", displayName: "Sonnet 5", isDefault: true },
   ];
 
   // TRIUNE-FULL-AUDIT-e8fa3c167cc0a1
   it.skip("uses the catalog display name for an exact Claude model ID in the read-only label", () => {
     useChatStore.setState({
       sessionModelOverride: null,
-      llmModel: "system.ai.claude-sonnet-5",
+      llmModel: "team.claude-sonnet-5",
     });
     renderWithTooltips(
       <Composer
@@ -2345,7 +2342,7 @@ describe("Composer model/effort label", () => {
     );
 
     expect(label()).toHaveTextContent("Sonnet 5");
-    expect(label()).not.toHaveTextContent("system.ai.claude-sonnet-5");
+    expect(label()).not.toHaveTextContent("team.claude-sonnet-5");
   });
 
   // TRIUNE-FULL-AUDIT-e152016eeccace
@@ -3775,11 +3772,7 @@ describe("Composer MCP status command", () => {
     expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(authorizeRegistryService).toHaveBeenCalledWith(
-      trackerService,
-      expect.any(AbortSignal),
-      undefined,
-    );
+    expect(authorizeRegistryService).toHaveBeenCalledWith(trackerService, expect.any(AbortSignal));
     expect(await screen.findByRole("button", { name: "Signing in…" })).toBeDisabled();
 
     vi.mocked(registryRequest).mockResolvedValue({
@@ -3808,7 +3801,7 @@ describe("Composer MCP status command", () => {
   });
 
   // TRIUNE-FULL-AUDIT-2bbc8a126261ed
-  it.skip.each(["bearer", "databricks"] as const)(
+  it.skip.each(["bearer"] as const)(
     "sends a %s service to Settings instead of a popup",
     async (auth) => {
       vi.mocked(registryRequest).mockReset();
@@ -7841,7 +7834,7 @@ describe("Composer config gear", () => {
         fireEvent.change(input, { target: { value: "unfinished follow-up" } });
         act(() => input.focus());
 
-        for (const model of ["opus", "sonnet", "sonnet_5"]) {
+        for (const model of ["opus", "sonnet", "haiku"]) {
           act(() => vi.advanceTimersByTime(500));
           cycle();
           expect(
@@ -7858,7 +7851,7 @@ describe("Composer config gear", () => {
           expect(setModel).not.toHaveBeenCalled();
           await act(() => vi.advanceTimersByTimeAsync(1));
         }
-        expect(setModel).toHaveBeenCalledExactlyOnceWith("sonnet_5", { expectConfirmation: true });
+        expect(setModel).toHaveBeenCalledExactlyOnceWith("haiku", { expectConfirmation: true });
         expect(setEffort).not.toHaveBeenCalled();
         expect(input).toHaveFocus();
         expect(input).toHaveValue("unfinished follow-up");
@@ -8895,7 +8888,7 @@ describe("Composer config gear", () => {
   // harness catalog carries only under an alias — the Model row used to render
   // blank because no option declared that value.
   describe("routed model not in the harness catalog", () => {
-    const ROUTED = "databricks-claude-opus-4-8";
+    const ROUTED = "claude-opus-4-8";
     const options = [
       { id: "opus", model: "opus", displayName: "Opus" },
       { id: "sonnet", model: "sonnet", displayName: "Sonnet" },

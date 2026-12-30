@@ -1,26 +1,16 @@
 # Triune on Render
 <!-- Modified for Triune. -->
 
-Deploy Triune to Render in one click. Render provisions the app and a
-managed Postgres database, assigns an HTTPS URL on `*.onrender.com`, and
-handles SSL automatically. No local tooling required.
+Connect Render to your Triune repository and select the revision to deploy.
+Render builds the server and web UI from the repository root using `deploy/docker/Dockerfile`.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MrStrenggeheim/triune)
 
-> **Note:** The button points at the public repo `github.com/MrStrenggeheim/triune`.
-> It goes live once that repo **and** the `ghcr.io/mrstrenggeheim/triune-server`
-> package are public; until then it only works if you connect Render to the
-> (private) repo in the dashboard first.
-
 ## What gets provisioned
 
-The `render.yaml` blueprint at the repo root defines:
+The root [Blueprint](../../render.yaml) defines these resources.
 
-- **triune** (Starter web service) — pulls the pre-built image
-  `ghcr.io/mrstrenggeheim/triune-server:latest` (ships the web UI
-  bundle), served on `https://triune-<hash>.onrender.com`. While the GHCR
-  package is private, add a Render registry credential and reference it from
-  `render.yaml` (`image.creds`); once public, the pull is anonymous.
+- **triune** (Starter web service) — serves your build at `https://triune-<hash>.onrender.com`.
 - **triune-db** (`basic-256mb` managed Postgres) — `DATABASE_URL` is injected
   into the service automatically
 - **artifact-data** (10 GB persistent disk) — mounted at `/data` so server
@@ -30,34 +20,23 @@ The `render.yaml` blueprint at the repo root defines:
 
 ## Quickstart (built-in accounts — the default)
 
-The blueprint defaults to the built-in `accounts` auth provider: multi-user
-out of the box, no external IdP, and **no env vars to fill in** — the server
-mints its own cookie secret and auto-detects its public URL from Render.
+With an empty accounts database, anyone who reaches setup can claim the first administrator account.
+Keep setup private unless you supply the password before first boot.
 
-1. Click the Deploy to Render button above → **Apply**. Wait ~3–5 min for the
-   image pull + health check.
-2. **Create the first admin.** No credentials are auto-generated. Open your
-   `https://<service>.onrender.com` URL — a fresh instance shows a
-   Create-admin form where you pick your own username + password. (First-boot
-   **Logs** also print a "No admin yet" line with that URL.)
-3. Log in as the admin you just created, and invite teammates from **Members**
-   in the web UI.
-
-> To create the admin directly instead of claiming it through the web form
-> (e.g. a headless deploy), add `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` in the
-> dashboard before first boot.
-
-> **Security note for public deployments:** `POST /auth/setup` is
-> unauthenticated while no password-bearing account exists, so an instance
-> exposed before you reach the Create-admin form can be claimed by the first
-> visitor. Pre-seed `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD`, or complete setup
-> promptly after the deploy goes live.
+1. Create a Blueprint and enter a strong, unique `TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD` when prompted before applying it.
+   [Render prompts only on Blueprint creation](https://render.com/docs/blueprint-spec#prompting-for-secret-values).
+   For existing Blueprints and previews with fresh databases, set the secret manually before startup or keep them private through setup.
+2. Sign in at the service URL as `admin` with that password.
+   The Blueprint explicitly sets `TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME=admin` and marks the password `sync: false`.
+3. Remove the initial password from the service environment and redeploy against the same database.
+   The account keeps its password until you change it in Triune.
+   Invite teammates from **Members**.
 
 ## Use your own IdP instead (OIDC)
 
-Prefer to delegate login to GitHub / Google / Okta instead of built-in
-accounts? Switch the provider after the initial deploy. HTTPS is provided
-automatically by Render.
+For OIDC from first boot, set `TRIUNE_AUTH_PROVIDER` to `oidc` in your Blueprint, omit the initial accounts password field and supply the OIDC settings before deployment.
+Keep the Blueprint provider in sync with any later switch.
+All examples require `TRIUNE_OIDC_COOKIE_SECRET` generated with `openssl rand -hex 32`.
 
 ### GitHub OAuth (simplest to register)
 
@@ -136,6 +115,10 @@ Postgres plan (`basic-1gb`, …) for more storage.
 > working set. Don't drop below it.
 
 ## Cheaper: SQLite on the disk (lite tier)
+
+Choose this option before creating the Blueprint.
+Changing `DATABASE_URL` does not migrate users, and removing a managed database can delete existing data.
+An empty replacement database requires a new initial password or private setup.
 
 For a single-instance deploy you can skip the managed Postgres entirely and run
 on **SQLite on the persistent disk** — it survives redeploys (the disk does) and

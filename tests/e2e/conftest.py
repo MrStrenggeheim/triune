@@ -1,25 +1,7 @@
 # Modified for Triune.
-"""Fixtures for end-to-end tests with real LLM and real server.
+"""Real server and runner fixtures with a local mock model by default.
 
-Usage::
-
-    pytest tests/e2e/ --llm-api-key $LLM_API_KEY -v
-
-Parallel runs::
-
-    pytest tests/e2e/ --llm-api-key $LLM_API_KEY -n 8 --dist=loadscope
-
-Empirically ``-n 8`` is the sweet spot on a 12-core laptop —
-fastest wall time, same flake count as ``-n auto`` (12). ``-n 4``
-is more stable (matches main's failure set exactly with no
-ordering flakes) but slower; bump up if your host has more
-cores.
-
-Pass ``--profile <name>`` to route through a Databricks workspace
-instead of api.openai.com: ``OPENAI_BASE_URL`` is set to
-``<host>/serving-endpoints`` for the spawned server, agent bundle
-``llm.model`` values are rewritten via :data:`_DATABRICKS_MODEL_MAP`,
-and ``--llm-api-key`` is treated as a Databricks bearer.
+Pass an explicit OpenAI API key via ``--llm-api-key`` only for authorized live runs.
 
 These tests are excluded from the default ``pytest`` run via
 ``--ignore=tests/e2e`` in ``pyproject.toml``.
@@ -54,12 +36,13 @@ from tests._helpers.compat import (
     runner_executable,
     server_executable,
 )
-from tests._helpers.live_server import find_free_port
+from tests._helpers.live_server import find_free_port, isolated_process_env, terminate_process
 from tests._helpers.operator_agents import operator_agent_store, post_operator_session
 from tests._helpers.session import post_session_bundle
 from tests._model_pools import current_attempt, resolve_model
 from tests.e2e._harness_probes import skip_if_harness_cli_missing
-from tests.e2e.helpers import HEALTH_TIMEOUT_S, POLL_INTERVAL_S, lookup_databricks_host
+from tests.e2e._mock_provider import write_mock_provider
+from tests.e2e.helpers import HEALTH_TIMEOUT_S, POLL_INTERVAL_S
 from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
 
@@ -166,23 +149,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CODER_DIR = _REPO_ROOT / "tests" / "resources" / "examples" / "coder"
 _ARCHER_DIR = _REPO_ROOT / "tests" / "resources" / "examples" / "archer"
 
-# OpenAI model name -> nearest-equivalent Databricks foundation-model
-# name. Intentionally lossy (e.g. ``gpt-4o`` and ``openai/gpt-4o`` both
-# map to ``databricks-gpt-5-4``) — the e2e harness only needs the
-# routing to resolve, not exact-model parity.
-_DATABRICKS_MODEL_MAP: dict[str, str] = {
-    "gpt-5.4": "databricks-gpt-5-4",
-    "gpt-5.4-mini": "databricks-gpt-5-4-mini",
-    "gpt-4o": "databricks-gpt-5-4",
-    "gpt-4o-mini": "databricks-gpt-5-4-mini",
-    # openai-coder's reviewer sub-agent ships with gpt-4.1-mini;
-    # without this entry the bundle uploads unrewritten and the
-    # Databricks serving endpoint 404s on the model name.
-    "gpt-4.1-mini": "databricks-gpt-5-4-mini",
-    "claude-sonnet-4-20250514": "databricks-claude-sonnet-4-6",
-    "openai/gpt-4o": "databricks-gpt-5-4",
-}
-
 # Test-only fixtures live under tests/resources/agents/ to keep
 # examples/ a curated, user-facing set. These agents exist
 # solely to exercise specific code paths in e2e tests (sub-agent
@@ -218,35 +184,6 @@ def wait_for_server(base_url: str, timeout: float = 20.0) -> None:
             pass
         time.sleep(POLL_INTERVAL_S)
     raise RuntimeError(f"Server did not respond within {timeout}s")
-
-
-@pytest.fixture(scope="session")
-def databricks_workspace_host(
-    request: pytest.FixtureRequest,
-) -> str | None:
-    """
-    Resolve the Databricks workspace host from ``--profile``, or
-    ``None`` when ``--profile`` is empty (api.openai.com path).
-
-    :param request: pytest request — reads ``--profile``.
-    :returns: Host URL with trailing ``/`` stripped, or ``None``.
-    :raises pytest.UsageError: When ``--profile`` names a missing
-        section or one without a ``host`` key.
-    """
-    # The flag is registered at tests/conftest.py with default="",
-    # so getoption("--profile") always returns a string.
-    profile: str = request.config.getoption("--profile")
-    if not profile:
-        return None
-    host = lookup_databricks_host(profile)
-    if host is None:
-        raise pytest.UsageError(
-            f"Databricks profile {profile!r} is missing from "
-            f"~/.databrickscfg or has no ``host`` entry. "
-            f"Either pass ``--profile`` for a profile that exists "
-            f"or add the section to your databrickscfg."
-        )
-    return host
 
 
 @pytest.fixture(scope="session")
@@ -298,7 +235,15 @@ def _mock_llm_server_process(log_dir: Path) -> Iterator[str]:
             str(_REPO_ROOT / "tests" / "server" / "integration" / "mock_llm_server.py"),
             str(mock_port),
         ],
-        env={**os.environ, "PYTHONPATH": str(_REPO_ROOT)},
+        env={
+            **{
+                name: os.environ[name]
+                for name in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT")
+                if name in os.environ
+            },
+            "HOME": str(log_dir),
+            "PYTHONPATH": str(_REPO_ROOT),
+        },
         stdout=log_handle,
         stderr=subprocess.STDOUT,
     )
@@ -316,7 +261,7 @@ def _mock_llm_server_process(log_dir: Path) -> Iterator[str]:
             continue
         time.sleep(0.1)
     else:
-        proc.kill()
+        terminate_process(proc)
         log_handle.close()
         log_contents = mock_log.read_text() if mock_log.exists() else ""
         raise RuntimeError(
@@ -525,52 +470,6 @@ def get_mock_requests(
     return resp.json()["requests"]
 
 
-@pytest.fixture(scope="session")
-def openai_judge_api_key(
-    llm_api_key: str,
-    databricks_workspace_host: str | None,
-) -> str:
-    """
-    OpenAI key for tests that hit ``api.openai.com`` directly.
-
-    Some tests use ``mlflow.genai.judges.make_judge`` (or build an
-    OpenAI client without ``OPENAI_BASE_URL`` overrides) to grade
-    the agent's output. Those calls go straight to
-    ``api.openai.com``, which under ``--profile`` rejects the
-    Databricks bearer with HTTP 401 ``invalid_issuer``. We
-    deliberately do NOT translate these tests' specs to Databricks
-    models — Databricks is preferred for testing because it's free,
-    so we'd rather skip the judge tests under ``--profile`` than
-    re-route them and pay for OpenAI tokens on every run.
-
-    Resolution order:
-    1. No ``--profile`` → ``--llm-api-key`` is the OpenAI key, use it.
-    2. ``--profile`` set + ``OPENAI_API_KEY`` in env (real ``sk-...``)
-       → use the explicit key. Caller invoked pytest without
-       ``env -u OPENAI_API_KEY``, signaling intent to pay for the
-       judge calls.
-    3. ``--profile`` set + no ``OPENAI_API_KEY`` → skip the test.
-
-    :param llm_api_key: The ``--llm-api-key`` value (Databricks
-        token under ``--profile``, OpenAI key otherwise).
-    :param databricks_workspace_host: Workspace host URL, or
-        ``None`` when ``--profile`` is empty.
-    :returns: An OpenAI key safe to use against ``api.openai.com``.
-    """
-    if databricks_workspace_host is None:
-        return llm_api_key
-    explicit = os.environ.get("OPENAI_API_KEY")
-    if explicit and explicit.startswith("sk-"):
-        return explicit
-    pytest.skip(
-        "test uses an LLM judge that hits api.openai.com directly. "
-        "Under --profile, --llm-api-key is a Databricks token which "
-        "OpenAI rejects (401 invalid_issuer). Pass OPENAI_API_KEY in "
-        "env (don't strip it via env -u) to opt in and pay for the "
-        "judge calls."
-    )
-
-
 _live_runner_state: dict[str, Any] = {}
 
 
@@ -598,35 +497,26 @@ def live_runner_id() -> str:
 
 @pytest.fixture(scope="session")
 def live_server(
-    request: pytest.FixtureRequest,
     llm_api_key: str,
     using_mock_llm: bool,
-    databricks_workspace_host: str | None,
     tmp_path_factory: pytest.TempPathFactory,
     live_runner_id: str,
-    mock_llm_server_url: str | None,
+    mock_llm_server_url: str,
 ) -> Iterator[str]:
     """
     Start a real ``triune server`` subprocess and yield its base URL.
 
     The server runs on a random high port. The fixture waits
     for the health endpoint before yielding, and kills the
-    process on teardown. When ``--profile`` is set, the spawned
-    server's ``OPENAI_BASE_URL`` is pointed at the workspace's
-    serving-endpoints; bundles' ``llm.model`` get rewritten by
-    :func:`upload_agent` (see :data:`_DATABRICKS_MODEL_MAP`).
+    process on teardown.
     When running in mock mode (no ``--llm-api-key``), the server's
     ``OPENAI_BASE_URL`` is pointed at the mock LLM server.
 
-    :param llm_api_key: The API key for the LLM (a Databricks
-        bearer under ``--profile``, otherwise an OpenAI key, or
-        ``"mock-key"`` in mock mode).
-    :param databricks_workspace_host: Workspace host URL or ``None``.
+    :param llm_api_key: Explicit OpenAI API key or the mock key.
     :param tmp_path_factory: Pytest temp path factory for the DB.
     :param live_runner_id: Runner id the server subprocess should
         advertise and tests should bind sessions to.
-    :param mock_llm_server_url: Mock LLM server URL, or ``None``
-        when using a real LLM.
+    :param mock_llm_server_url: Local endpoint available even for mixed workloads.
     :returns: The server's base URL, e.g. ``"http://localhost:18501"``.
     """
     # Dynamic free port so back-to-back test sessions don't race
@@ -646,15 +536,9 @@ def live_server(
     # the worktree root (tests/e2e/conftest.py → parents[2]).
     # Seed the plain claude-sdk chat agent as a built-in so fork/switch
     # e2e tests can rebind a session INTO it (the route only binds
-    # built-ins). Materialize a profile-aware copy: under ``--profile`` the
-    # built-in is gateway-wired (model mapped + profile stamped) like the
-    # source agent, so the post-switch turn authenticates through the
-    # Databricks gateway. CI has no Claude OAuth, so seeding the on-disk
-    # OAuth spec verbatim would 401 the switched-to agent.
+    # built-ins). Point its executor at the local model in mock mode.
     builtin_sdk_chat_spec = _materialize_builtin_sdk_chat_spec(
         tmp_path_factory.mktemp("e2e_builtin_agents"),
-        databricks_workspace_host=databricks_workspace_host,
-        profile=request.config.getoption("--profile") or None,
         mock_llm_server_url=mock_llm_server_url if using_mock_llm else None,
     )
     env = {
@@ -666,17 +550,18 @@ def live_server(
     # comment above). Dropped in compat mode so the pinned older server in
     # the compat venv resolves instead of being shadowed by main.
     apply_server_env(env, _REPO_ROOT)
-    if using_mock_llm and mock_llm_server_url is not None:
+    config_home = tmp_path_factory.mktemp("e2e_config")
+    write_mock_provider(config_home, mock_llm_server_url, default=using_mock_llm)
+    env["TRIUNE_CONFIG_HOME"] = str(config_home)
+    env["TRIUNE_DISABLE_TELEMETRY"] = "1"
+    env["TRIUNE_DISABLE_CATALOG_LOOKUP"] = "1"
+    if using_mock_llm:
         # Mock mode: point all LLM calls at the mock server.
         # The OpenAI SDK appends /responses to the base URL, so
         # include /v1 in the base so the SDK hits /v1/responses.
         env["OPENAI_BASE_URL"] = f"{mock_llm_server_url}/v1"
-    elif databricks_workspace_host is not None:
-        env["OPENAI_BASE_URL"] = f"{databricks_workspace_host}/serving-endpoints"
-        # Thread --profile so claude-sdk and other harnesses that read
-        # ~/.databrickscfg directly pick the right profile. Without it
-        # ClaudeSDKExecutor falls through and 403s.
-        env["DATABRICKS_CONFIG_PROFILE"] = request.config.getoption("--profile")
+    else:
+        env.pop("OPENAI_BASE_URL", None)
     # The CLI exposes ``--database-uri`` but not an env var, so the
     # DB path must be on the command line. Absolute path prevents
     # the server from writing into the CWD (which was previously
@@ -697,12 +582,7 @@ def live_server(
     binding_token = _live_runner_state["binding_token"]
     runner_id = live_runner_id
 
-    # ── Server-level ``llm:`` config (policy classifier) ─────
-    # Prompt-policy classifiers run server-side through
-    # ``RuntimeCaps.llm``. Without a server ``llm:`` block the
-    # classifier's OpenAI client defaults to api.openai.com and
-    # 401s under ``--profile``. Point it at the same gateway the
-    # agent executors use so prompt-policy e2e tests can classify.
+    # Use the same mock endpoint for server-side policy classification.
     server_args = [
         # Compat-aware: the test process's python normally, the pinned old
         # server's venv python in compat mode. The runner below stays on
@@ -734,24 +614,6 @@ def live_server(
             )
         )
         server_args.extend(["--config", str(server_cfg)])
-    elif databricks_workspace_host is not None:
-        server_cfg = tmp_path_factory.mktemp("e2e_server_cfg") / "server.yaml"
-        server_cfg.write_text(
-            yaml.safe_dump(
-                {
-                    "llm": {
-                        # Stable key: session-scoped server must not
-                        # depend on which test boots it first.
-                        "model": resolve_model("databricks-gpt-5-4-mini", key="live-server"),
-                        "connection": {
-                            "base_url": f"{databricks_workspace_host}/serving-endpoints",
-                            "api_key": llm_api_key,
-                        },
-                    }
-                }
-            )
-        )
-        server_args.extend(["--config", str(server_cfg)])
 
     # ── Spawn server subprocess ──────────────────────────
     log_handle = open(server_log, "w")  # noqa: SIM115 — handle lives for Popen's lifetime; closed in the cleanup block below
@@ -768,6 +630,14 @@ def live_server(
         stderr=subprocess.STDOUT,
     )
     base_url = f"http://localhost:{port}"
+
+    # A runner can attempt to mint a bearer immediately on startup.
+    try:
+        wait_for_server(base_url, timeout=HEALTH_TIMEOUT_S)
+    except BaseException:
+        terminate_process(proc)
+        log_handle.close()
+        raise
 
     # ── Spawn runner as sibling subprocess ───────────────
     # Compat-aware: the test process's python normally, the pinned OLD runner's
@@ -822,7 +692,7 @@ def live_server(
             runner_proc.kill()
             runner_proc.wait(timeout=5)
         runner_log_handle.close()
-        proc.kill()
+        terminate_process(proc)
         log_handle.close()
         log_contents = server_log.read_text() if server_log.exists() else ""
         runner_log_contents = runner_log.read_text() if runner_log.exists() else ""
@@ -955,8 +825,6 @@ def upload_agent(
     client: httpx.Client,
     agent_dir: Path,
     *,
-    rewrite_model_for_databricks: bool = False,
-    databricks_profile: str | None = None,
     operator_authored: bool = False,
 ) -> str:
     """
@@ -968,26 +836,10 @@ def upload_agent(
 
     :param client: HTTP client pointed at the server.
     :param agent_dir: Path to the agent directory.
-    :param rewrite_model_for_databricks: When True, rewrite any
-        ``model:`` key (at any YAML depth) via
-        :data:`_DATABRICKS_MODEL_MAP` before tarballing. Covers
-        ``llm.model`` in ``config.yaml`` bundles and
-        ``executor.model`` (including nested ``tools.<name>.executor.model``)
-        in single-file triune YAMLs.
-    :param databricks_profile: When set, stamp this profile onto
-        every ``executor`` block that lacks one during the rewrite.
-        Native (no-harness) agents otherwise reach the gateway with
-        no profile and 401; harness agents that already carry a
-        profile are left untouched. Only applied when
-        ``rewrite_model_for_databricks`` is True.
     :param operator_authored: Register through local stores like ``server --agent``.
     :returns: The agent name.
     """
-    bundle = build_agent_bundle(
-        agent_dir,
-        rewrite_model_for_databricks=rewrite_model_for_databricks,
-        databricks_profile=databricks_profile,
-    )
+    bundle = build_agent_bundle(agent_dir)
 
     # Announce the caller as first-party so trusted-Origin checks stay active.
     provision = post_operator_session if operator_authored else post_session_bundle
@@ -1009,7 +861,6 @@ def register_inline_agent(
     name: str,
     harness: str,
     model: str,
-    profile: str,
     prompt: str,
     mock_llm_base_url: str | None = None,
     builtin_tools: list[str] | None = None,
@@ -1030,7 +881,6 @@ def register_inline_agent(
     :param name: Agent name (also the model field on later turns).
     :param harness: Executor harness identifier, e.g. ``"claude-sdk"``.
     :param model: Model identifier the executor receives.
-    :param profile: Databricks profile name baked into the executor.
     :param prompt: System prompt for the agent.
     :param mock_llm_base_url: When set, bake an ``auth.type: api_key``
         block into the executor so the harness hits the mock server
@@ -1053,7 +903,6 @@ def register_inline_agent(
     executor: dict[str, object] = {
         "harness": harness,
         "model": resolve_model(model),
-        "profile": profile,
     }
     if mock_llm_base_url is not None:
         executor["auth"] = {
@@ -1164,137 +1013,27 @@ def register_dir_agent_with_mock_llm(
     return name
 
 
-def build_agent_bundle(
-    agent_dir: Path,
-    *,
-    rewrite_model_for_databricks: bool = False,
-    databricks_profile: str | None = None,
-) -> bytes:
+def build_agent_bundle(agent_dir: Path) -> bytes:
     """
     Package an agent directory as a gzipped tarball.
 
     :param agent_dir: Agent directory to archive.
-    :param rewrite_model_for_databricks: When True, rewrite model
-        values through :data:`_DATABRICKS_MODEL_MAP` while archiving.
-    :param databricks_profile: When set, stamp this profile onto
-        every ``executor`` block that lacks one during the rewrite.
     :returns: Gzipped tar archive bytes accepted by agent/session
         upload endpoints.
     """
     with io.BytesIO() as buffer:
         with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-            if rewrite_model_for_databricks:
-                _add_dir_with_model_rewrite(tar, agent_dir, profile=databricks_profile)
-            else:
-                tar.add(str(agent_dir), arcname=".")
+            tar.add(str(agent_dir), arcname=".")
         return buffer.getvalue()
-
-
-def _rewrite_yaml_models(
-    node: Any, profile: str | None = None, spread_key: str | None = None
-) -> bool:
-    """
-    Walk *node* recursively and rewrite ``model:`` string values
-    via :data:`_DATABRICKS_MODEL_MAP`, then load-balance the result
-    through :func:`tests._model_pools.resolve_model`. Values outside
-    both the map and the balance pools pass through untouched.
-
-    When *profile* is set, also stamp ``profile:`` onto every
-    ``executor`` block that lacks one — native (no-harness) agents
-    otherwise reach the Databricks gateway with no profile and 401.
-
-    :param node: A parsed YAML node (dict, list, or scalar).
-    :param profile: Databricks profile to inject into executor
-        blocks, or ``None`` to skip profile injection.
-    :param spread_key: Stable load-balancing key, e.g. the bundle dir
-        name; combined with each model value so bundle siblings spread.
-        ``None`` falls back to the running test's nodeid.
-    :returns: ``True`` if at least one rewrite occurred.
-    """
-    changed = False
-    if isinstance(node, dict):
-        for k, v in node.items():
-            if k == "model" and isinstance(v, str):
-                mapped = _DATABRICKS_MODEL_MAP.get(v, v)
-                key = f"{spread_key}:{v}" if spread_key is not None else None
-                resolved = resolve_model(mapped, key=key)
-                if resolved != v:
-                    node[k] = resolved
-                    changed = True
-            if k == "executor" and isinstance(v, dict) and profile and "profile" not in v:
-                v["profile"] = profile
-                changed = True
-            if _rewrite_yaml_models(v, profile, spread_key):
-                changed = True
-    elif isinstance(node, list):
-        for item in node:
-            if _rewrite_yaml_models(item, profile, spread_key):
-                changed = True
-    return changed
-
-
-def _add_dir_with_model_rewrite(
-    tar: tarfile.TarFile, agent_dir: Path, *, profile: str | None = None
-) -> None:
-    """
-    Add *agent_dir* to *tar*, rewriting any YAML file's ``model:``
-    values via :data:`_DATABRICKS_MODEL_MAP`. Files without a
-    recognized model value are tarred verbatim (preserves comments
-    and formatting). Symlinks and non-regular files are skipped.
-
-    :param tar: The open tarfile being built.
-    :param agent_dir: Path to the agent directory.
-    :param profile: Databricks profile to stamp onto executor blocks
-        that lack one, or ``None`` to skip profile injection.
-    :returns: ``None``. The tar is mutated in place.
-    """
-    for entry in sorted(agent_dir.rglob("*")):
-        if not entry.is_file():
-            continue
-        rel = entry.relative_to(agent_dir).as_posix()
-        if entry.suffix.lower() not in {".yaml", ".yml"}:
-            tar.add(str(entry), arcname=rel)
-            continue
-        raw = entry.read_text()
-        try:
-            config = yaml.safe_load(raw)
-        except yaml.YAMLError:
-            config = None
-        if not isinstance(config, dict) or not _rewrite_yaml_models(
-            config, profile, spread_key=agent_dir.name
-        ):
-            tar.add(str(entry), arcname=rel)
-            continue
-        modified = yaml.safe_dump(config, sort_keys=False).encode()
-        info = tarfile.TarInfo(name=rel)
-        info.size = len(modified)
-        info.mtime = int(entry.stat().st_mtime)
-        tar.addfile(info, io.BytesIO(modified))
 
 
 def _materialize_builtin_sdk_chat_spec(
     dest_dir: Path,
     *,
-    databricks_workspace_host: str | None,
-    profile: str | None,
     mock_llm_server_url: str | None = None,
 ) -> Path:
     """
-    Write a profile-aware copy of ``sdk-chat-builtin.yaml`` to seed as a built-in.
-
-    The built-in fork/switch TARGET is seeded via
-    ``TRIUNE_BUILTIN_AGENT_DIRS``, which reads the spec verbatim — it
-    does NOT pass through :func:`upload_agent`'s model rewrite. The on-disk
-    spec (``model: claude-sonnet-4-20250514``, no profile) therefore
-    authenticates via the ``claude`` CLI's OAuth session, which hosted CI
-    lacks (the post-switch turn would fail ``NOT LOGGED IN``). Under
-    ``--profile`` we apply the SAME rewrite ``upload_agent`` does — map the
-    model via :data:`_DATABRICKS_MODEL_MAP` and stamp ``executor.profile``
-    — so the seeded built-in is gateway-wired like the source agent.
-    Verbatim (local OAuth path) otherwise. The filename is kept as
-    ``sdk-chat-builtin.yaml`` so the built-in seeds under the name the e2e
-    tests look up, and no ``os_env`` is added (the os_env-reset test relies
-    on the target declaring none).
+    Seed the fork target with its declared model and no OS environment.
 
     In mock mode (``mock_llm_server_url`` set), injects an ``auth`` block
     so the claude-sdk executor routes ``ANTHROPIC_BASE_URL`` at the mock
@@ -1303,19 +1042,12 @@ def _materialize_builtin_sdk_chat_spec(
 
     :param dest_dir: Directory to write the materialized spec into, e.g. a
         ``tmp_path_factory.mktemp(...)`` dir.
-    :param databricks_workspace_host: Workspace host URL, or ``None`` when
-        ``--profile`` is empty (the api.openai.com / local OAuth path).
-    :param profile: The ``--profile`` value to stamp onto the executor,
-        e.g. ``"default"``; ignored when *databricks_workspace_host* is
-        ``None``.
     :param mock_llm_server_url: Mock LLM server base URL, e.g.
         ``"http://127.0.0.1:12345"``. When set, the built-in's executor
         gets an ``auth`` block pointing at this URL (without ``/v1``).
     :returns: Path to the written ``sdk-chat-builtin.yaml``.
     """
     config = yaml.safe_load(_SDK_CHAT_BUILTIN_SPEC.read_text())
-    if databricks_workspace_host is not None:
-        _rewrite_yaml_models(config, profile, spread_key=_SDK_CHAT_BUILTIN_SPEC.stem)
     if mock_llm_server_url is not None:
         # The Anthropic SDK appends /v1/messages to base_url, so do NOT
         # include /v1 here — the mock server serves POST /v1/messages.
@@ -1330,7 +1062,7 @@ def _materialize_builtin_sdk_chat_spec(
 
 
 @pytest.fixture(scope="session")
-def coder_agent(http_client: httpx.Client, databricks_workspace_host: str | None) -> str:
+def coder_agent(http_client: httpx.Client) -> str:
     """
     Upload the coder agent (with reviewer sub-agent) and
     return its name.
@@ -1341,12 +1073,11 @@ def coder_agent(http_client: httpx.Client, databricks_workspace_host: str | None
     return upload_agent(
         http_client,
         _CODER_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
     )
 
 
 @pytest.fixture(scope="session")
-def archer_agent(http_client: httpx.Client, databricks_workspace_host: str | None) -> str:
+def archer_agent(http_client: httpx.Client) -> str:
     """
     Upload the archer agent (with fact_checker and summarizer
     sub-agents) and return its name.
@@ -1358,12 +1089,11 @@ def archer_agent(http_client: httpx.Client, databricks_workspace_host: str | Non
         http_client,
         _ARCHER_DIR,
         operator_authored=True,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
     )
 
 
 @pytest.fixture(scope="session")
-def claude_coder_agent(http_client: httpx.Client, databricks_workspace_host: str | None) -> str:
+def claude_coder_agent(http_client: httpx.Client) -> str:
     """
     Upload the claude-coder agent and return its name.
 
@@ -1376,14 +1106,11 @@ def claude_coder_agent(http_client: httpx.Client, databricks_workspace_host: str
     return upload_agent(
         http_client,
         _CLAUDE_CODER_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
     )
 
 
 @pytest.fixture(scope="session")
-def sandbox_deps_os_env_agent(
-    http_client: httpx.Client, databricks_workspace_host: str | None
-) -> str:
+def sandbox_deps_os_env_agent(http_client: httpx.Client) -> str:
     """
     Upload the minimal os_env dependency-install test fixture.
 
@@ -1393,31 +1120,12 @@ def sandbox_deps_os_env_agent(
     return upload_agent(
         http_client,
         _SANDBOX_DEPS_OS_ENV_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
     )
-
-
-@pytest.fixture(scope="session")
-def databricks_profile_or_none(request: pytest.FixtureRequest) -> str | None:
-    """
-    Return the active ``--profile`` value, or ``None`` when unset.
-
-    Non-skipping companion to the per-test ``databricks_profile``
-    fixtures: agent-upload fixtures need the profile to stamp onto
-    native executor blocks but must still build (api.openai.com path)
-    when no profile is set.
-
-    :param request: Pytest fixture request.
-    :returns: The profile name, or ``None``.
-    """
-    return request.config.getoption("--profile") or None
 
 
 @pytest.fixture(scope="session")
 def openai_coder_agent(
     http_client: httpx.Client,
-    databricks_workspace_host: str | None,
-    databricks_profile_or_none: str | None,
 ) -> str:
     """
     Upload the openai-coder agent (with reviewer sub-agent
@@ -1429,15 +1137,11 @@ def openai_coder_agent(
     return upload_agent(
         http_client,
         _OPENAI_CODER_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
-        databricks_profile=databricks_profile_or_none,
     )
 
 
 @pytest.fixture(scope="session")
-def sys_terminal_test_agent(
-    http_client: httpx.Client, databricks_workspace_host: str | None
-) -> str:
+def sys_terminal_test_agent(http_client: httpx.Client) -> str:
     """
     Upload the ``sys-terminal-test`` agent (triune-flavored
     YAML with a ``terminals:`` block) and return its name.
@@ -1453,7 +1157,6 @@ def sys_terminal_test_agent(
     return upload_agent(
         http_client,
         _SYS_TERMINAL_TEST_DIR,
-        rewrite_model_for_databricks=databricks_workspace_host is not None,
     )
 
 
@@ -1843,8 +1546,7 @@ def poll_for_pending_tool_calls(
 
 @pytest.fixture
 def resume_test_server(
-    llm_api_key: str,
-    databricks_workspace_host: str | None,
+    isolated_mock_llm_server_url: str,
     tmp_path: Path,
 ) -> Iterator[str]:
     """
@@ -1860,15 +1562,11 @@ def resume_test_server(
       ``runner_tunnel.create_runner_tunnel_router``) that rejects the runner
       the CLI spawns with its own per-run token. Omitting it selects the
       deployed-server posture: accept any token-bound runner.
-    * **Accounts auth.** The server defaults to accounts mode, which
-      provides built-in authentication without an external identity provider.
+    * **Isolated model endpoint.** Only synthetic startup credentials are exposed.
 
     No sibling runner is started: in ``--server`` mode the CLI brings its own.
 
-    :param llm_api_key: LLM key from ``--llm-api-key`` (a Databricks bearer
-        under ``--profile``). The native harnesses authenticate the model via
-        their own login, so this only satisfies the server's startup env.
-    :param databricks_workspace_host: Workspace host URL, or ``None``.
+    :param isolated_mock_llm_server_url: Private loopback endpoint for server-side tasks.
     :param tmp_path: Per-test temp dir for the DB, artifacts, and server log.
     :returns: The server base URL, e.g. ``"http://127.0.0.1:54321"``.
     :raises RuntimeError: If the server does not pass health within
@@ -1881,15 +1579,25 @@ def resume_test_server(
     artifact_dir.mkdir()
     server_log = tmp_path / "server.log"
 
-    env = {
-        **os.environ,
-        "OPENAI_API_KEY": llm_api_key,
-    }
+    home = tmp_path / "resume-home"
+    config = home / ".triune"
+    write_mock_provider(config, isolated_mock_llm_server_url)
+    env = isolated_process_env(
+        home,
+        {
+            "TRIUNE_CONFIG_HOME": str(config),
+            "OPENAI_API_KEY": "mock-key",
+            "OPENAI_BASE_URL": f"{isolated_mock_llm_server_url}/v1",
+        },
+        {
+            key: value
+            for key, value in os.environ.items()
+            if key in {"PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TRIUNE_HARNESS_TMP_PARENT"}
+        },
+    )
     # Worktree shadow in normal mode; dropped in compat mode (see the
     # primary live_server fixture above).
     apply_server_env(env, _REPO_ROOT)
-    if databricks_workspace_host is not None:
-        env["OPENAI_BASE_URL"] = f"{databricks_workspace_host}/serving-endpoints"
     # See docstring: an allow-list would reject the CLI's own runner.
     env.pop("TRIUNE_RUNNER_TUNNEL_TOKEN", None)
 

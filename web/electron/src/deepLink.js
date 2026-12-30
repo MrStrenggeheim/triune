@@ -8,10 +8,7 @@
 // port if non-default) and a conversation by the SPA's own `/c/:id` route.
 // The link carries no http/https scheme — we infer it with the SAME rule the
 // setup page uses (defaultSchemeFor: http for loopback, https for remote),
-// so a deep link and a pasted URL can never disagree on scheme. The
-// workspace mount (`/triune`) is deliberately NOT in the link: it is
-// server-determined and discovered by expandDatabricksWorkspaceUrl, exactly
-// as for a pasted workspace URL.
+// so a deep link and a pasted URL agree on scheme. Known servers retain their saved mount.
 
 "use strict";
 
@@ -32,8 +29,7 @@ const DEEP_LINK_PATH_RE = /^\/c\/[^/]+\/?$/;
  * The origin is the http(s) origin inferred from the link's host (loopback →
  * http, else https), normalized via normalizeUrl. The path is the SPA
  * conversation route (`/c/<id>`), basename-less — the same shape the SPA
- * already emits for notification `navigatePath`, so the embedded
- * (workspace) build's `basenamedRouting` rebases it under the mount.
+ * already emits for notification `navigatePath`.
  *
  * @param {string} raw e.g. ``"triune://localhost:8000/c/conv_abc"``.
  * @returns {{ origin: string, path: string } | null} ``null`` for anything
@@ -49,15 +45,14 @@ function parseTriuneDeepLink(raw) {
   }
   if (url.protocol !== "triune:") return null;
   // No host → a bare `triune://` or `triune:`; nothing to connect to.
-  if (url.host === "") return null;
+  if (url.host === "" || url.username || url.password) return null;
   const path = url.pathname;
   if (!DEEP_LINK_PATH_RE.test(path)) return null;
   // Infer the http(s) scheme from the host the same way the setup page does,
   // so a deep link to `localhost` is http and to a remote host is https. The
   // origin is returned in `new URL(...).origin` form (NO trailing slash) so it
   // matches `originOf()` everywhere else in the shell — a trailing slash here
-  // would make findKnownServerUrl/knownOrigins miss every known server and
-  // force a wasteful network probe for already-connected workspaces.
+  // would make findKnownServerUrl/knownOrigins miss every known server.
   const scheme = defaultSchemeFor(url.host);
   let origin;
   try {

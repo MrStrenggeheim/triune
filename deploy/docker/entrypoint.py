@@ -1,10 +1,8 @@
 # Modified for Triune.
 """OSS Docker entrypoint for the Triune server.
 
-Mirrors ``deploy/databricks/src/app.py`` (the Databricks Apps entrypoint) but
-configured for a plain Postgres database and a local-filesystem
-artifact store. Intended to run inside the image built by
-``deploy/docker/Dockerfile``.
+The shared container image uses SQLite or PostgreSQL for state and
+local files or S3-compatible storage for artifacts.
 
 Execution mode: external runners only. The server accepts runner
 WebSocket connections at ``/v1/runner/tunnel`` and never spawns
@@ -37,7 +35,6 @@ from __future__ import annotations
 import logging
 import os
 import sys
-import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -45,10 +42,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+    from triune.runtime.caps import RuntimeCaps
     from triune.server.managed_hosts import ManagedSandboxDeployment
     from triune.stores.artifact_store import ArtifactStore
 
-logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True)
 logger = logging.getLogger("triune-docker")
 
 # Defaults live as module-level constants — the Dockerfile and
@@ -68,6 +65,7 @@ class _ResolvedConfig:
     """Configuration resolved before migrations and app construction."""
 
     cfg: dict[str, Any]
+    caps: RuntimeCaps
     database_url: str
     artifact_dir: Path
     # When set (an ``s3://bucket[/prefix]`` URI), the artifact store is remote
@@ -121,8 +119,13 @@ def _resolve_config() -> _ResolvedConfig:
     """Load config and resolve startup settings before migrations run."""
 
     from triune.db.utils import normalize_database_url
+    from triune.server.auth import resolve_auth_source, warn_if_single_user_exposed
     from triune.server.paas_env import detect_base_url, resolve_bind_host
-    from triune.server.server_config import load_server_config
+    from triune.server.server_config import (
+        ServerConfigError,
+        load_server_config,
+        resolve_config_path,
+    )
 
     # ── Configuration ────────────────────────────────────────
     # Non-secret settings come from a YAML config file (default
@@ -130,18 +133,25 @@ def _resolve_config() -> _ResolvedConfig:
     # TRIUNE_CONFIG) — the same experience a laptop gets from
     # `triune server -c`. Secrets stay in the environment:
     # DATABASE_URL (carries the password) and the cookie / OIDC secrets.
-    cfg = load_server_config()
+    config_path = resolve_config_path()
+    cfg = load_server_config(config_path) if config_path is not None else {}
+
+    # Containers default to login. Validate both settings before allowing a
+    # local user, even if a stale single-user marker came from the parent.
+    os.environ.setdefault("TRIUNE_AUTH_ENABLED", "1")
+    source = resolve_auth_source()
+    caps = _build_runtime_caps(cfg, config_path)
+    local = source == "header" and not os.environ.get("TRIUNE_AUTH_PROVIDER", "").strip()
+    if local:
+        os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
+    else:
+        os.environ["TRIUNE_LOCAL_SINGLE_USER"] = "0"
 
     # DATABASE_URL is env-first (compose/PaaS inject it; it's a secret),
     # with `database_uri:` in the config as a fallback for self-managed DBs.
     database_url = os.environ.get("DATABASE_URL") or cfg.get("database_uri")
     if not database_url:
-        raise RuntimeError(
-            "DATABASE_URL is required (env), or set `database_uri:` in the server config. "
-            "Accepted forms: "
-            "'postgresql+psycopg://user:pw@host:5432/triune' (explicit psycopg3), "
-            "or the 'postgres://' / 'postgresql://' URLs emitted by Railway, Render, etc."
-        )
+        raise ServerConfigError("Set DATABASE_URL or database_uri in the server config.")
     # Normalize PaaS-style URLs (postgres:// or postgresql://) to the
     # psycopg3 dialect specifier that SQLAlchemy requires.
     database_url = normalize_database_url(database_url)
@@ -155,7 +165,10 @@ def _resolve_config() -> _ResolvedConfig:
     host = resolve_bind_host(
         cfg.get("host") or os.environ.get("HOST"), os.environ, default=_DEFAULT_HOST
     )
-    port = int(cfg.get("port") or os.environ.get("PORT") or _DEFAULT_PORT)
+    try:
+        port = int(cfg.get("port") or os.environ.get("PORT") or _DEFAULT_PORT)
+    except (ValueError, TypeError, OverflowError):
+        raise ServerConfigError("Set port or PORT to an integer.") from None
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
     # Optional remote artifact store (S3 / Cloudflare R2 / MinIO / …). When set,
@@ -163,56 +176,14 @@ def _resolve_config() -> _ResolvedConfig:
     # cookie secret and on-disk cache. Mirrors how DATABASE_URL selects the DB.
     artifact_store_uri = cfg.get("artifact_store_uri") or os.environ.get("TRIUNE_ARTIFACT_URI")
     if artifact_store_uri and not artifact_store_uri.startswith("s3://"):
-        raise RuntimeError(
-            "TRIUNE_ARTIFACT_URI (or `artifact_store_uri:` in config) must be an "
-            f"'s3://bucket[/prefix]' URI, got: {artifact_store_uri!r}"
-        )
+        raise ServerConfigError("TRIUNE_ARTIFACT_URI or artifact_store_uri must use s3://.")
 
+    # Database and artifact URLs may contain credentials, including in query parameters.
     logger.info(
-        "Config: HOST=%s PORT=%d DB=%s ARTIFACTS=%s",
-        host,
-        port,
-        database_url.split("@", 1)[-1] if "@" in database_url else database_url,
-        artifact_store_uri or artifact_dir,
+        "Config: PORT=%d remote_artifacts=%s auth=%s", port, bool(artifact_store_uri), source
     )
 
-    # Containerized / remote deploys default to authenticated auth.
-    # The framework-wide default (a bare local `triune server`) is
-    # single-user header mode with no login, but a Docker / HF / PaaS
-    # instance is typically network-exposed, so we opt it into the
-    # multi-user login flow here — accounts by default, or OIDC if the
-    # operator supplied TRIUNE_OIDC_* config. An operator can still
-    # force header/oidc/accounts via TRIUNE_AUTH_PROVIDER, or turn
-    # auth off with TRIUNE_AUTH_ENABLED=0.
-    os.environ.setdefault("TRIUNE_AUTH_ENABLED", "1")
-
-    # Kill-switch ergonomics: TRIUNE_AUTH_ENABLED=0 means "no login,
-    # single-user local container" (the documented local-dev posture).
-    # Header mode now fails closed on a missing X-Forwarded-Email,
-    # so without this marker a no-auth container would
-    # 401 every request — nothing injects the header. Only the implicit
-    # kill-switch path gets the marker: an EXPLICIT
-    # TRIUNE_AUTH_PROVIDER=header deploy declared a header-injecting
-    # proxy and must stay strict.
-    from triune.server.auth import (
-        env_var_is_truthy,
-        resolve_auth_source,
-        warn_if_single_user_exposed,
-    )
-
-    # Compose passes TRIUNE_AUTH_PROVIDER as "" when unset
-    # ("${VAR:-}"): empty and missing both mean "not explicitly pinned".
-    _raw_auth_provider = os.environ.get("TRIUNE_AUTH_PROVIDER")
-    _auth_provider_explicit = bool(_raw_auth_provider and _raw_auth_provider.strip())
-    if not _auth_provider_explicit and not env_var_is_truthy("TRIUNE_AUTH_ENABLED"):
-        os.environ.setdefault("TRIUNE_LOCAL_SINGLE_USER", "1")
-
-    # Accounts mode ergonomics: when the operator hasn't set them, supply the
-    # two required vars (cookie secret + base URL) so a 1-click / `docker
-    # compose up` deploy works with zero config. Gate on the *resolved*
-    # selection so an explicit header/oidc deploy (or AUTH_ENABLED=0)
-    # doesn't mint accounts secrets it never reads.
-    if resolve_auth_source() == "accounts":
+    if source == "accounts":
         from triune.server.accounts_secret import load_or_generate_cookie_secret
 
         # Empty-check, not setdefault: compose passes these as empty strings
@@ -229,13 +200,15 @@ def _resolve_config() -> _ResolvedConfig:
                 os.environ, host=host, port=port
             )
 
-    # Logged, not printed: container stderr is buried in a platform log viewer.
-    _exposure = warn_if_single_user_exposed(host)
-    if _exposure:
-        logger.warning("%s", _exposure)
+    if warn_if_single_user_exposed(host):
+        logger.warning(
+            "SECURITY: All callers can use the local identity without login. "
+            "Keep this container private or set TRIUNE_AUTH_ENABLED=1."
+        )
 
     return _ResolvedConfig(
         cfg=cfg,
+        caps=caps,
         database_url=database_url,
         artifact_dir=artifact_dir,
         artifact_store_uri=artifact_store_uri,
@@ -267,47 +240,41 @@ def _select_artifact_store(resolved_config: _ResolvedConfig) -> ArtifactStore:
     return LocalArtifactStore(str(resolved_config.artifact_dir))
 
 
-def _build_local_llm_routing_client(
-    server_llm: Any,  # type: ignore[explicit-any]  # LLMConfig | None
-) -> Any | None:  # type: ignore[explicit-any]  # LLMRoutingClient | None
-    if server_llm is None:
-        return None
-    from triune.runtime.policies.builder import (
-        _build_policy_llm_client,
-        _resolve_server_llm_connection,
+def _build_runtime_caps(cfg: dict[str, Any], config_path: Path | None) -> RuntimeCaps:
+    """Resolve the same routing pair as the CLI before opening the database."""
+    import click
+
+    from triune.cli import (
+        _build_routing_backends,
+        _validate_model_credentials,
+        parse_routing_settings,
     )
+    from triune.errors import TriuneError
+    from triune.runtime.caps import RuntimeCaps
+    from triune.server.server_config import ServerConfigError
+    from triune.spec import parse_default_policies, parse_server_llm
 
-    conn = _resolve_server_llm_connection(server_llm)
-    policy_client = _build_policy_llm_client(server_llm, conn)
-    if policy_client is None:
-        return None
-    from triune.server.smart_routing import LLMRoutingClient
-
-    return LLMRoutingClient(policy_client)
-
-
-def _build_routing(
-    cfg: dict[str, Any],
-    server_llm: Any,  # type: ignore[explicit-any]  # LLMConfig | None
-) -> tuple[Any, Any]:  # type: ignore[explicit-any]  # (RoutingClient | None, RoutingSettings)
-    """Build the routing client and settings from the ``routing:`` block.
-
-    Reuses the CLI's parser and builder so a Docker deployment honours the
-    same ``routing.*`` keys (router name, selection model, model prefixes) a
-    local server does.
-
-    :param cfg: The parsed server config mapping.
-    :param server_llm: The parsed server-level ``LLMConfig``, used for the
-        built-in judge when no external router is configured.
-    :returns: ``(routing_client, routing_settings)`` for ``RuntimeCaps``.
-    """
-    from triune.cli import _build_external_routing_client, parse_routing_settings
-
-    routing_cfg = cfg.get("routing")
-    settings = parse_routing_settings(routing_cfg)
-    if isinstance(routing_cfg, dict) and routing_cfg.get("provider") == "external":
-        return _build_external_routing_client(routing_cfg, settings), settings
-    return _build_local_llm_routing_client(server_llm), settings
+    if cfg.get("llm") is not None and not isinstance(cfg["llm"], dict):
+        raise ServerConfigError("llm must be a mapping.")
+    try:
+        if config_path is not None:
+            _validate_model_credentials(cfg, config_path)
+        server_llm = parse_server_llm(cfg.get("llm"))
+        settings = parse_routing_settings(cfg.get("routing"))
+        backends = _build_routing_backends(cfg, server_llm, settings)
+        return RuntimeCaps(
+            execution_timeout=_resolve_execution_timeout(cfg),
+            default_policies=parse_default_policies(cfg.get("policies")),
+            llm=server_llm,
+            routing_client=backends.any(),
+            routing_backends=backends,
+            routing_settings=settings,
+        )
+    except (click.ClickException, TriuneError, ValueError, TypeError, OverflowError):
+        raise ServerConfigError(
+            "Invalid server settings. Check model credentials, llm, routing, policies "
+            "and execution_timeout."
+        ) from None
 
 
 def _resolve_execution_timeout(cfg: dict[str, Any]) -> int:
@@ -365,7 +332,6 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
     from triune.runtime import init as init_runtime
     from triune.runtime import telemetry
     from triune.runtime.agent_cache import AgentCache
-    from triune.runtime.caps import RuntimeCaps
     from triune.server.managed_hosts import parse_sandbox_config
     from triune.stores.agent_store.sqlalchemy_store import SqlAlchemyAgentStore
     from triune.stores.comment_store.sqlalchemy_store import (
@@ -407,23 +373,9 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
         cache_dir=artifact_dir / ".cache",
     )
 
-    from triune.spec import parse_default_policies, parse_server_llm
-
-    server_llm = parse_server_llm(cfg.get("llm"))
-
-    routing_client, routing_settings = _build_routing(cfg, server_llm)
-
-    caps = RuntimeCaps(
-        execution_timeout=_resolve_execution_timeout(cfg),
-        default_policies=parse_default_policies(cfg.get("policies")),
-        llm=server_llm,
-        routing_client=routing_client,
-        routing_settings=routing_settings,
-    )
-
     init_runtime(
         agent_cache=agent_cache,
-        caps=caps,
+        caps=resolved_config.caps,
         agent_store=agent_store,
         file_store=file_store,
         conversation_store=conversation_store,
@@ -470,24 +422,6 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
 
             github_store = GithubConnectionStore(database_url, cipher)
 
-    from triune.server.databricks_app import DatabricksConfig
-
-    databricks_config = DatabricksConfig.from_env()
-    databricks_store = None
-    if databricks_config is not None:
-        from triune.stores.credential_store import build_secret_cipher
-
-        dbx_cipher = build_secret_cipher()
-        if dbx_cipher is None:
-            logger.error(
-                "Databricks Connect is configured but disabled: set the credential "
-                "store's KMS key (TRIUNE_CREDENTIAL_KMS_KEY_ID) to enable it."
-            )
-        else:
-            from triune.connections.databricks import DatabricksConnectionStore
-
-            databricks_store = DatabricksConnectionStore(database_url, dbx_cipher)
-
     app = create_app(
         agent_store=agent_store,
         file_store=file_store,
@@ -511,8 +445,6 @@ def build_app(resolved_config: _ResolvedConfig | None = None) -> _BuiltApp:
         server_config=cfg,
         github_config=github_config,
         github_store=github_store,
-        databricks_config=databricks_config,
-        databricks_store=databricks_store,
     )
 
     log_capabilities(sandbox_config, github_config, github_store)
@@ -528,14 +460,20 @@ def main() -> None:
     the process holds open briefly for log capture before exiting
     non-zero — the orchestrator then restarts us.
     """
+    from triune.server.auth import AuthConfigurationError
+    from triune.server.server_config import ServerConfigError
+
+    stage = "configuration"
     try:
         resolved_config = _resolve_config()
 
         # ── Migrations ───────────────────────────────────────────
         # Alembic upgrade runs before the stores boot — the SQLAlchemy
         # stores refuse to start on a stale schema.
+        stage = "database migration"
         run_migrations(resolved_config.database_url)
 
+        stage = "application setup"
         resolved = build_app(resolved_config)
 
         import uvicorn
@@ -543,7 +481,8 @@ def main() -> None:
         from triune.server.graceful_shutdown import SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S, serve
         from triune.util.tunnel_limits import uvicorn_tunnel_kwargs
 
-        logger.info("Starting triune server on %s:%d", resolved.host, resolved.port)
+        stage = "server startup"
+        logger.info("Starting triune server on port %d", resolved.port)
         config = uvicorn.Config(
             resolved.app,
             host=resolved.host,
@@ -558,8 +497,14 @@ def main() -> None:
             timeout_graceful_shutdown=SERVER_GRACEFUL_SHUTDOWN_TIMEOUT_S,
         )
         serve(config)
-    except Exception:  # noqa: BLE001 — startup catch-all so failures land in logs
-        logger.error("FATAL: triune server failed to start:\n%s", traceback.format_exc())
+    except Exception as exc:  # noqa: BLE001 — contain startup failures at the process boundary
+        # Third-party errors and chained exceptions can include credentials or raw YAML.
+        detail = (
+            str(exc)
+            if isinstance(exc, (ServerConfigError, AuthConfigurationError))
+            else type(exc).__name__
+        )
+        logger.error("FATAL: triune server failed during %s. %s", stage, detail)
         # Keep the process alive briefly so the container log capture has time
         # to flush before the orchestrator restarts us.
         import time  # deferred — keeps module inert
@@ -569,4 +514,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True)
     main()

@@ -43,6 +43,14 @@ class OidcCredentialsTest {
         )
 
     @Test
+    fun `form values survive encoding and callback parsing preserves duplicate fields`() {
+        val value = "a + b&c=d/%✓"
+        val body = OAuthSupport.formBody(listOf("code" to value, "code" to ""))
+        val query = URI("app:/callback?" + body.toString(Charsets.UTF_8) + "&flag")
+        assertEquals(listOf("code" to value, "code" to "", "flag" to null), queryItems(query))
+    }
+
+    @Test
     fun `sign-in opens the server's login under its mount with a PKCE challenge`() {
         val authorization = credentials.beginSignIn(server, "ap_session")
 
@@ -175,7 +183,7 @@ class OidcCredentialsTest {
         listOf(
             "io.github.mrstrenggeheim.triune.ios:/oauth/callback?state=state-1&code=c",
             "io.github.mrstrenggeheim.triune.android://oauth/callback?state=state-1&code=c",
-            "io.github.mrstrenggeheim.triune.android://mobile-redirect?state=state-1&code=c",
+            "io.github.mrstrenggeheim.triune.android:/oauth/callback/extra?state=state-1&code=c",
             "io.github.mrstrenggeheim.triune.android:/oauth/other?state=state-1&code=c",
             "${OidcRedirect.REDIRECT_URI}?code=c",
             "${OidcRedirect.REDIRECT_URI}?state=state-9&code=c",

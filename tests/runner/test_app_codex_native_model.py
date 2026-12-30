@@ -6,9 +6,7 @@
 the native Codex TUI launches with. The canonical ``executor.model`` field
 wins — the same field every in-process harness consumes — with a fallback
 to ``executor.config["model"]`` for bundle specs that pin the model inside
-the harness config block. Gateway-routed ``databricks-*`` ids are valid
-Codex models on the Databricks path, so they pass through (unlike
-cursor-native).
+the harness config block.
 """
 
 from __future__ import annotations
@@ -38,13 +36,11 @@ def _spec(model: str | None, config_model: str | None = None) -> AgentSpec:
     ("model", "expected"),
     [
         ("gpt-5.4-mini", "gpt-5.4-mini"),
-        ("databricks-gpt-5-4-mini", "databricks-gpt-5-4-mini"),
         (None, None),
         ("", None),
     ],
     ids=[
         "openai-model",
-        "databricks-passthrough",
         "no-model",
         "empty-model",
     ],
@@ -72,8 +68,8 @@ def test_codex_native_model_from_spec_config_fallback() -> None:
 )
 def test_codex_native_model_from_spec_canonical_field_wins() -> None:
     """When both slots are set, the canonical ``executor.model`` wins."""
-    spec = _spec("databricks-gpt-5-4-mini", config_model="gpt-5.5")
-    assert _codex_native_model_from_spec(spec) == "databricks-gpt-5-4-mini"
+    spec = _spec("gpt-5-4-mini", config_model="gpt-5.5")
+    assert _codex_native_model_from_spec(spec) == "gpt-5-4-mini"
 
 
 @pytest.mark.skipif(

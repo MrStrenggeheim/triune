@@ -486,7 +486,7 @@ export class ApiError extends Error {
  * user as a bare status line ("415 ", with statusText empty over HTTP/2)
  * rather than the reason the server actually gave.
  *
- * Databricks-backed stores propagate rejections as a top-level
+ * Some stores propagate rejections as a top-level
  * `{"error_code": "…", "message": "…"}` envelope (e.g. a title the
  * workspace storage refuses), so that shape is read as well.
  */

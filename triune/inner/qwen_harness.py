@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     pass
 
 from triune.harness_startup_config import resolve_harness_path
+from triune.inner.agent_env import reject_obsolete_provider_settings
 from triune.inner.datamodel import OSEnvSandboxSpec, OSEnvSpec
 from triune.inner.executor import Executor
 from triune.inner.os_env_serialization import decode_sandbox_spec
@@ -137,6 +138,7 @@ def _build_qwen_executor() -> Executor:
         ``TRIUNE_QWEN_PATH`` (legacy ``HARNESS_QWEN_PATH``) isn't set — the inner executor's
         constructor surfaces this as a clear ImportError.
     """
+    reject_obsolete_provider_settings("QWEN")
     cwd_raw = os.environ.get(_ENV_CWD) or os.environ.get("TRIUNE_RUNNER_WORKSPACE")
     cwd = cwd_raw or None
     model_raw = os.environ.get(_ENV_MODEL, "").strip()

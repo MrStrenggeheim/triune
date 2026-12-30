@@ -3,7 +3,7 @@ import Foundation
 
 /// A server's `/.well-known/triune.json`, read before loading so the shell can adapt to it.
 ///
-/// A failed fetch yields the baseline. Only development builds accept it.
+/// A failed fetch yields the baseline. Only loopback development servers can use it.
 /// The companion version is independent of the manifest schema version.
 struct ServerManifest: Equatable {
   struct Auth: Equatable {
@@ -28,8 +28,12 @@ struct ServerManifest: Equatable {
   let auth: Auth?
   private(set) var supportsMobileCompanion = false
 
-  func allowsConnection(storeRelease: Bool) -> Bool {
-    !storeRelease || supportsMobileCompanion
+  func allowsConnection(to server: URL, storeRelease: Bool) -> Bool {
+    if storeRelease { return supportsMobileCompanion }
+    // Local development fixtures can predate discovery. Never open an unidentified remote
+    // site with a persistent WebKit store or offer sign-in based on a redirect alone.
+    if self == .baseline { return server.host.map(ServerURL.isLoopback) == true }
+    return manifestVersion >= 1 && manifestVersion.rounded() == manifestVersion && auth != nil
   }
 
   /// What a server without the manifest route implies.

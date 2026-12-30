@@ -18,7 +18,8 @@ prompt: |
   editor when explaining code. Use ``search_web`` for fact lookups.
 
 executor:
-  model: databricks-claude-sonnet-4
+  harness: claude-sdk
+  model: claude-sonnet-4-20250514
 
 tools:
   search_web:

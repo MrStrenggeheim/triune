@@ -1986,13 +1986,13 @@ def test_m7_resolve_warns_when_cwd_allow_hidden_contains_sensitive_dotfile(
         type="caller_process",
         sandbox=OSEnvSandboxSpec(
             type="darwin_seatbelt",
-            cwd_allow_hidden=[".aws", ".ssh", ".venv"],
+            cwd_allow_hidden=[".aws", ".ssh", ".cloudcfg", ".venv"],
         ),
     )
     with caplog.at_level("WARNING", logger="triune.inner.seatbelt_sandbox"):
         backend.resolve(spec, Path.cwd())
     msgs = " ".join(record.message for record in caplog.records)
-    assert ".aws" in msgs and ".ssh" in msgs, (
+    assert ".aws" in msgs and ".ssh" in msgs and ".cloudcfg" in msgs, (
         "Resolver should warn about each sensitive dotfile name "
         "in cwd_allow_hidden; M7 regression."
     )

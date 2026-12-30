@@ -13,7 +13,13 @@ import pytest
 from starlette.requests import HTTPConnection
 
 from triune.server.accounts_config import AccountsConfig
-from triune.server.auth import AuthProvider, UnifiedAuthProvider, auth_mode
+from triune.server.auth import (
+    AuthConfigurationError,
+    AuthProvider,
+    UnifiedAuthProvider,
+    auth_mode,
+    resolve_auth_source,
+)
 from triune.server.oidc import OIDCConfig
 
 
@@ -40,6 +46,18 @@ def _oidc_config(redirect_uri: str) -> OIDCConfig:
 class _CustomProvider(AuthProvider):
     def get_user_id(self, request: HTTPConnection) -> str | None:
         return "embedded-user"
+
+
+@pytest.mark.parametrize("switch", ["", " ", "on", "off", "tru", "synthetic-private-value"])
+@pytest.mark.parametrize("provider", ["", "header", "oidc", "accounts"])
+def test_invalid_enable_switch_never_selects_an_identity(
+    monkeypatch: pytest.MonkeyPatch, switch: str, provider: str
+) -> None:
+    monkeypatch.setenv("TRIUNE_AUTH_ENABLED", switch)
+    monkeypatch.setenv("TRIUNE_AUTH_PROVIDER", provider)
+    with pytest.raises(AuthConfigurationError, match="TRIUNE_AUTH_ENABLED") as error:
+        resolve_auth_source()
+    assert "synthetic-private-value" not in str(error.value)
 
 
 def test_auth_mode_names_each_source() -> None:

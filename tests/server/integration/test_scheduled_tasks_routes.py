@@ -1205,7 +1205,7 @@ async def test_update_agent_switch_clears_the_old_harnesss_settings(
         await _create_reviewed(
             auth_client,
             permission_mode="bypassPermissions",
-            model_override="databricks-claude-sonnet-4-6",
+            model_override="claude-sonnet-4-6",
             reasoning_effort="high",
         )
     ).json()

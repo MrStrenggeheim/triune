@@ -23,6 +23,17 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "deploy/kubernetes/multi_replica"
 
 
+def test_ingress_routes_http_and_websocket_requests_by_the_same_key() -> None:
+    resources = yaml.safe_load_all((EXAMPLE / "ingress.yaml").read_text())
+    snippets = next(
+        r["data"]["http-snippets"] for r in resources if "http-snippets" in r.get("data", {})
+    )
+    compact = " ".join(snippets.split())
+    assert "map $http_x_triune_slice_key $triune_host_key {" in compact
+    assert "default $http_x_triune_slice_key;" in compact
+    assert '"" $arg_triune_slice_key;' in compact
+
+
 @pytest.fixture
 def verification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Complete the rollout with fake transports so cleanup failures are deterministic."""
@@ -287,6 +298,7 @@ def test_completed_migration_allows_deployment(tmp_path: Path, port: str) -> Non
     result, commands = _run_script(tmp_path, port=port, migration="Complete=True")
     assert result.returncode == 0, result.stderr
     assert "Ready: http://localhost:18081" in result.stdout
+    assert "--build-arg TRIUNE_HOST_SLICE_KEY_ENABLED=1" in commands
     assert "server.yaml" in commands
 
 

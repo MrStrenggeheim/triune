@@ -18,8 +18,7 @@ the catalog. A new/renamed endpoint that isn't cataloged fails here with a
 Scope: the two modules whose httpx client is bound to the TRIUNE SERVER —
 ``triune.py`` (the main API surface, via the ``_request`` / ``_get_list`` /
 ``_get_json`` / ``stream`` helpers) and ``oauth.py`` (the login flow, via direct
-``client.get`` / ``client.post`` calls). ``databricks_oauth.py`` is deliberately
-excluded: its client targets the Databricks WORKSPACE, not the Triune server.
+``client.get`` / ``client.post`` calls).
 """
 
 from __future__ import annotations

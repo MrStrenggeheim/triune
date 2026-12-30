@@ -253,7 +253,7 @@ def test_nightly_suggestions_are_manual_even_with_extras(
 def test_nightly_uv_never_uses_destructive_force() -> None:
     """A nightly request must never remove the working uv environment."""
     version = "0.9.0.dev20260804"
-    for extras in ((), ("databricks",)):
+    for extras in ((), ("modal",)):
         for vcs_url in (None, "git+https://github.com/a-fork/triune.git"):
             info = _InstalledWheelInfo(
                 install_time_epoch=0.0,
@@ -280,12 +280,12 @@ def test_upgrade_failure_message_reports_a_destroyed_install(
     """A failed upgrade must not claim the old install survived when it didn't."""
     monkeypatch.setattr("triune.update_check._probe_installed_distribution", lambda: (None, None))
 
-    message = _upgrade_failure_message(1, {"databricks"})
+    message = _upgrade_failure_message(1, {"modal"})
 
     assert "your previous install is intact" not in message
     assert "no longer installed" in message
     # Actionable recovery, preserving the extras this install had.
-    assert "install.sh | sh -s -- --extra databricks" in message
+    assert "install.sh | sh -s -- --extra modal" in message
     assert "triune login" in message
     assert "TRIUNE_SKIP_WEB_UI=true" in message
 

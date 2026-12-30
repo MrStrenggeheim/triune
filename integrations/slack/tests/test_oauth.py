@@ -8,6 +8,7 @@ import pytest
 import respx
 from triune_slack.oauth import (
     AuthMode,
+    AuthorizationDeniedError,
     AuthorizationExpiredError,
     DeviceFlowClient,
     DeviceGrantUnavailableError,
@@ -43,11 +44,45 @@ async def test_probe_oidc_mode() -> None:
 
 
 @respx.mock
-async def test_probe_unknown_401_defaults_to_oidc() -> None:
-    # A 401 with no login_url (or a non-JSON body) falls through to OIDC,
-    # matching the CLI (the ticket endpoint surfaces a clear error).
+async def test_unknown_401_fails_without_initiating_login() -> None:
     respx.get(_ME).mock(return_value=httpx.Response(401, text="nope"))
-    assert await probe_auth_mode(_BASE) is AuthMode.OIDC
+    with pytest.raises(OAuthError, match="supported login"):
+        await start_login(_BASE, client_id="slack")
+    assert len(respx.calls) == 1
+
+
+@pytest.mark.parametrize("oidc", [True, False])
+@pytest.mark.parametrize("unsafe", [True, False])
+@respx.mock
+async def test_login_links_stay_on_configured_https_mount(oidc: bool, unsafe: bool) -> None:
+    base = "https://triune.example.org/team"
+    target = "https://other.example.org" if unsafe else base
+    respx.get(base + "/v1/me").mock(
+        return_value=httpx.Response(401, json={"login_url": "/auth/login" if oidc else "/login"})
+    )
+    link = "/auth/login?ticket=T1&reauth=1" if oidc else "/oauth/device?user_code=ABCD-2345"
+    start = respx.post(base + ("/auth/cli-login" if oidc else "/oauth/device/authorize")).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "ticket": "T1",
+                "login_url": target + link if unsafe else link,
+                "device_code": "dc",
+                "verification_uri_complete": target + link,
+                "user_code": "ABCD-2345",
+            },
+        )
+    )
+    if unsafe:
+        with pytest.raises(OAuthError):
+            await start_login(base, client_id="slack", client_secret="private")
+    else:
+        pending = await start_login(base, client_id="slack", client_secret="private")
+        try:
+            assert pending.verification_url == base + link
+        finally:
+            await pending.close()
+    assert start.calls.last.request.headers.get(_HEADER) == (None if oidc else "private")
 
 
 # ── start_login: device grant (accounts/header) ──────────────────────
@@ -143,8 +178,6 @@ async def test_device_poll_pending_then_success() -> None:
 
 @respx.mock
 async def test_device_poll_denied() -> None:
-    from triune_slack.oauth import AuthorizationDeniedError
-
     respx.get(_ME).mock(return_value=httpx.Response(401, json={"login_url": "/login"}))
     respx.post(_BASE + "/oauth/device/authorize").mock(
         return_value=httpx.Response(
@@ -219,6 +252,18 @@ async def test_oidc_poll_pending_then_session_jwt() -> None:
 
 
 @respx.mock
+async def test_oidc_poll_denial_is_distinct_from_expiry() -> None:
+    from triune_slack import oauth
+
+    respx.get(_BASE + "/auth/cli-poll").mock(
+        return_value=httpx.Response(410, json={"error": "Login request was denied in the browser"})
+    )
+    async with httpx.AsyncClient(base_url=_BASE) as client:
+        with pytest.raises(AuthorizationDeniedError):
+            await oauth._poll_cli_ticket(client, "T1", "v" * 64, interval=0)
+
+
+@respx.mock
 async def test_oidc_poll_malformed_200_raises_oauth_error() -> None:
     """A 200 missing the token field must raise OAuthError, not KeyError.
 
@@ -255,14 +300,15 @@ async def test_device_poll_malformed_200_raises_oauth_error() -> None:
 @respx.mock
 async def test_oidc_poll_expired_ticket(status: int) -> None:
     respx.get(_BASE + "/auth/cli-poll").mock(
-        return_value=httpx.Response(status, json={"error": "Login request rejected"})
+        return_value=httpx.Response(status, json={"error": "private server detail"})
     )
     from triune_slack import oauth as _oauth
 
     client = httpx.AsyncClient(base_url=_BASE)
     try:
-        with pytest.raises(AuthorizationExpiredError, match="Login request rejected"):
+        with pytest.raises(AuthorizationExpiredError) as error:
             await _oauth._poll_cli_ticket(client, "T1", "v" * 64, interval=0)
+        assert "private server detail" not in str(error.value)
     finally:
         await client.aclose()
 

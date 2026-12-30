@@ -14,6 +14,7 @@ import re
 from triune.harness_aliases import canonicalize_harness, is_native_harness
 from triune.harness_availability import CODEX_CANONICAL_HARNESSES
 from triune.harness_plugins import model_env_keys
+from triune.llms.routing import is_retired_model_route
 from triune.util.reasoning_effort import MAX_SELECTION_ID_LENGTH, validate_selection_id
 
 MODEL_OVERRIDE_MAX_LEN = MAX_SELECTION_ID_LENGTH
@@ -39,7 +40,10 @@ _SDK_MODEL_OVERRIDE_HARNESSES = frozenset(model_env_keys())
 
 def validate_model_override(value: object) -> str:
     """Validate an explicit model ID, preserving its exact provider spelling."""
-    return validate_selection_id(value, "model")
+    model = validate_selection_id(value, "model")
+    if is_retired_model_route(model):
+        raise ValueError("Unsupported model route. Choose a configured provider and its model ID.")
+    return model
 
 
 # Single-vendor harnesses only run their own vendor's models; multi-model
@@ -51,25 +55,7 @@ def validate_model_override(value: object) -> str:
 _CLAUDE_FAMILY_HARNESSES: frozenset[str] = frozenset(
     {"claude-native", "native-claude", "claude-sdk", "claude_sdk"}
 )
-# CODEX_CANONICAL_HARNESSES is restricted to the codex-compatible families
-# (see is_codex_compatible_model): the gateway serves codex over the
-# Anthropic-incompatible Responses wire, and codex >= 0.137 dropped the
-# chat/completions wire that was the only path to Claude — so a codex x Claude
-# dispatch is genuinely broken and must fail loud here.
-# openai-agents (and its "openai-agents-sdk" / "agents_sdk" spellings) is
-# intentionally not included: a live SDK probe completed a Claude
-# tool-calling turn on the gateway over the chat wire, so the harness is
-# multi-model like pi and accepts any validated id (no family rejection).
-# antigravity is Gemini-native: it authenticates a direct Gemini API key /
-# Vertex AI and has no Databricks/gateway path (see _build_antigravity_spawn_env
-# in triune/runtime/workflow.py). So unlike the single-vendor harnesses above,
-# the rule here is framed as a *reject-list* of the families it definitively
-# cannot serve (Claude / GPT, and any ``databricks-``-prefixed gateway id),
-# rather than a strict Gemini allow-list — bare/ambiguous ids (e.g. a future
-# ``gemini-pro`` alias the SDK accepts) still pass through to the Gemini-native
-# SDK path. Mirrors how the cross-family rejection above fails loud at the
-# dispatch gate instead of leaking a ``HARNESS_ANTIGRAVITY_MODEL`` the SDK can
-# never route.
+# Antigravity accepts arbitrary Gemini aliases but cannot serve Claude or GPT.
 _ANTIGRAVITY_FAMILY_HARNESSES: frozenset[str] = frozenset(
     {
         "antigravity",
@@ -81,10 +67,6 @@ _ANTIGRAVITY_FAMILY_HARNESSES: frozenset[str] = frozenset(
         "native-antigravity",
     }
 )
-# A ``databricks-`` gateway prefix marks an id bound to the Databricks gateway,
-# which antigravity never reaches — a definitive mismatch on its own.
-_DATABRICKS_GATEWAY_PREFIX = "databricks-"
-
 
 # Vendor tokens matched anywhere in the id — the long-standing rule for the
 # OpenAI family, kept verbatim so every shape it already accepted still
@@ -94,7 +76,7 @@ _DATABRICKS_GATEWAY_PREFIX = "databricks-"
 _CODEX_SUBSTRING_TOKENS: tuple[str, ...] = ("gpt", "codex")
 
 # Tokens matched per segment (``-``/``_``/``.``/``/`` separated) with an
-# optional trailing generation number, so ``system.ai.glm-5-2`` and
+# optional trailing generation number, so ``glm-5-2`` and
 # ``kimi-k2-instruct`` match while an unrelated endpoint name that merely
 # contains the letters (``glmqlfit-eval``) does not. Only the families added
 # for codex-compatible routing: three letters inside an arbitrary endpoint name
@@ -110,7 +92,7 @@ def is_codex_compatible_model(model: str) -> bool:
     GPT/codex ids are matched as substrings and GLM/Kimi ids per segment —
     see the token tables above for why the two families are read differently.
 
-    :param model: Model id in any vocabulary, e.g. ``"databricks-glm-5-2"``.
+    :param model: Model id in any vocabulary, e.g. ``"glm-5-2"``.
     :returns: ``True`` for the GPT/codex, GLM, and Kimi families.
     """
     lower = model.lower()
@@ -129,13 +111,13 @@ def model_family_mismatch(harness: str, model: str) -> str | None:
     Return a rejection reason when *model*'s family cannot run on *harness*.
 
     Family is detected by vendor token: Claude ids contain ``"claude"``
-    (``databricks-claude-opus-4-8``); codex-compatible ids name gpt,
-    codex, glm, or kimi (``databricks-gpt-5-4``, ``system.ai.glm-5-2``).
+    (``claude-opus-4-8``); codex-compatible ids name gpt,
+    codex, glm, or kimi (``gpt-5-4``, ``glm-5-2``).
     Single-vendor harnesses reject the other family and ids whose family
     cannot be determined — failing loud at dispatch beats an opaque
     harness/gateway error after spawn.
     The Gemini-native ``antigravity`` harness rejects the Claude/GPT
-    families and any ``databricks-`` gateway id (it has no gateway path),
+    families,
     but accepts Gemini shapes and bare/ambiguous ids the SDK may honor.
     Multi-model harnesses (pi, openai-agents) accept any validated id.
 
@@ -165,97 +147,13 @@ def model_family_mismatch(harness: str, model: str) -> str | None:
             "claude_code worker for Claude models or the pi / openai-agents "
             "worker for any other gateway model."
         )
-    if canon in _ANTIGRAVITY_FAMILY_HARNESSES and (
-        is_claude or is_gpt or lower.startswith(_DATABRICKS_GATEWAY_PREFIX)
-    ):
+    if canon in _ANTIGRAVITY_FAMILY_HARNESSES and (is_claude or is_gpt):
         return (
-            f"harness {canon!r} is Gemini-native and cannot run Claude/GPT or "
-            f"Databricks-gateway models; got {model!r}. Use a Gemini id "
+            f"harness {canon!r} is Gemini-native and cannot run Claude/GPT "
+            f"models; got {model!r}. Use a Gemini id "
             "or the claude_code / codex / pi worker for those families."
         )
     return None
-
-
-# Bare canonical vendor ids ("claude-opus-4-8", "gpt-5-4", "glm-5-2",
-# "kimi-k2-instruct"); slash/colon/bracket/vendor-prefixed shapes have no
-# mechanical gateway counterpart. The GLM/Kimi families belong here for the
-# same reason the others do: they are dispatchable on codex, so a caller may
-# name a bare one, and leaving them out persisted the bare id verbatim onto a
-# gateway-backed child that can only serve the prefixed spelling — an opaque
-# failure at the CLI instead of a mechanical localization.
-_MECHANICAL_VENDOR_ID_RE = re.compile(r"^(?:claude|gpt|glm|kimi)-[a-z0-9][a-z0-9.-]*$")
-
-_DATABRICKS_MODEL_PREFIX = "databricks-"
-
-# Provider kinds whose endpoints take bare canonical vendor ids.
-_VENDOR_DIRECT_PROVIDER_KINDS = frozenset({"key", "subscription"})
-
-
-def canonical_model_spelling(model: str) -> str:
-    """
-    Return the canonical (gateway-prefix-free) spelling of *model*.
-
-    A bare canonical vendor id and its mechanical ``databricks-``
-    counterpart name the same model — :func:`normalize_model_for_provider`
-    converts between them per provider — so comparisons that must treat
-    the two spellings as equivalent (e.g. cost-tier ranking in
-    :mod:`triune.util.cost_plan`) compare in this form.
-
-    :param model: A model id, e.g. ``"databricks-claude-haiku-4-5"``.
-    :returns: The bare canonical id (``"claude-haiku-4-5"``) when the
-        prefix is mechanical; otherwise *model* unchanged (slash/colon/
-        bracket shapes, and families outside
-        :data:`_MECHANICAL_VENDOR_ID_RE`, have no mechanical gateway
-        counterpart).
-    """
-    if model.startswith(_DATABRICKS_MODEL_PREFIX):
-        bare = model[len(_DATABRICKS_MODEL_PREFIX) :]
-        if _MECHANICAL_VENDOR_ID_RE.fullmatch(bare):
-            return bare
-    _SYSTEM_AI_PREFIX = "system.ai."
-    if model.startswith(_SYSTEM_AI_PREFIX):
-        bare = model[len(_SYSTEM_AI_PREFIX) :]
-        if _MECHANICAL_VENDOR_ID_RE.fullmatch(bare):
-            return bare
-    return model
-
-
-def normalize_model_for_provider(model: str, provider_kind: str | None) -> str:
-    """
-    Mechanically localize *model* for the child's resolved provider.
-
-    Runs at the ``sys_session_send`` dispatch gate AFTER the family
-    guard, which validates the caller's requested id verbatim (family
-    tokens survive this transform in both directions, so the verdict is
-    order-independent — checking first keeps error text quoting exactly
-    what the caller sent). Two transforms, both prefix-mechanical:
-
-    - Databricks-gateway child + a bare canonical id of a localizable
-      family (claude / gpt / glm / kimi) → prepend ``databricks-``
-      (``claude-opus-4-8`` → ``databricks-claude-opus-4-8``).
-    - Vendor-direct child (API key / CLI subscription) + a
-      ``databricks-``-prefixed id of one → strip the prefix
-      (``databricks-gpt-5-4`` → ``gpt-5-4``).
-
-    Anything non-mechanical (slash/colon/bracket shapes, families outside
-    :data:`_MECHANICAL_VENDOR_ID_RE`, gateway/local/unknown provider kinds)
-    passes through unchanged — the existing fail-loud harness/gateway error
-    remains the safety net for genuinely unroutable ids.
-
-    :param model: A model id that already passed
-        :func:`validate_model_override`, e.g. ``"claude-sonnet-4-6"``.
-    :param provider_kind: The child's resolved provider kind from
-        :func:`triune.models.model_catalog.resolve_model_provider`, e.g.
-        ``"databricks"`` or ``"key"``; ``None`` when undeterminable.
-    :returns: The localized model id, or *model* unchanged.
-    """
-    if provider_kind == "databricks":
-        if _MECHANICAL_VENDOR_ID_RE.fullmatch(model):
-            return _DATABRICKS_MODEL_PREFIX + model
-        return model
-    if provider_kind in _VENDOR_DIRECT_PROVIDER_KINDS:
-        return canonical_model_spelling(model)
-    return model
 
 
 def harness_supports_model_override(harness: str | None) -> bool:

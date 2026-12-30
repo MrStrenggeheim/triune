@@ -1,3 +1,4 @@
+# Modified for Triune.
 """Tiny live smoke for the maintained ``/v1/sessions`` path.
 
 Proves one harness-backed turn works through the production session
@@ -46,7 +47,6 @@ def test_live_sessions_path_round_trips_through_openai_agents_harness(
         name=f"smoke-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse smoke-test assistant.",
         mock_llm_base_url=(f"{mock_llm_server_url}/v1" if mock_llm_server_url else None),
     )

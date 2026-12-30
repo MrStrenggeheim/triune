@@ -33,7 +33,7 @@ from triune.policies.schema import PolicyEvent
 def _tool(
     cost: float | None,
     *,
-    model: str | None = "databricks-claude-opus-4-8",
+    model: str | None = "claude-opus-4-8",
     session_state: dict[str, Any] | None = None,
 ) -> PolicyEvent:
     """
@@ -160,7 +160,7 @@ def test_explicit_expensive_models_keeps_deny_over_cap() -> None:
     designed DENY rather than the ASK valve.
     """
     policy = subagent_cost_budget(max_cost_usd=3.0, expensive_models=["opus"])
-    verdict = policy(_tool(4.0, model="databricks-claude-opus-4-8"))
+    verdict = policy(_tool(4.0, model="claude-opus-4-8"))
     assert verdict["result"] == "DENY"
     assert "subagent cost-budget" in verdict["reason"]
 

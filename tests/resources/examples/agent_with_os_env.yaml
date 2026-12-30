@@ -2,10 +2,10 @@
 # Agent with os_env — demonstrates the built-in Pi-like OS tools.
 #
 # Usage:
-#   python -m triune examples/agent_with_os_env.yaml \
+#   triune run tests/resources/examples/agent_with_os_env.yaml \
 #       --prompt "Use sys_os_write to create hello.txt with 'hello', then sys_os_read it back."
 #
-#   python -m triune examples/agent_with_os_env.yaml \
+#   triune run tests/resources/examples/agent_with_os_env.yaml \
 #       --prompt "Use sys_os_shell to run 'pwd' and tell me the current working directory."
 #
 # Notes:
@@ -21,8 +21,7 @@ prompt: |
   Use `sys_os_shell` for command execution.
 
 executor:
-  model: databricks-gpt-5-4-mini
-  profile: test-profile
+  model: gpt-5.4-mini
 
 os_env:
   type: caller_process

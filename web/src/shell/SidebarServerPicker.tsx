@@ -20,21 +20,24 @@ import {
 } from "@/lib/nativeBridge";
 import { cn } from "@/lib/utils";
 
+import { getBasePath } from "@/lib/basePath";
 import { ownServerName } from "@/lib/serverNames";
 
 /** Short display label for a server URL — its host, e.g. "localhost:8000". */
 function hostOf(url: string): string {
   try {
-    return new URL(url).host;
+    const parsed = new URL(url);
+    return parsed.host + parsed.pathname.replace(/\/+$/, "");
   } catch {
     return url;
   }
 }
 
-/** Origin of a server URL, for matching recents against the current origin. */
-function originOf(url: string): string | null {
+/** Match a configured mount separately from other servers on the same origin. */
+function serverKey(url: string): string | null {
   try {
-    return new URL(url).origin;
+    const parsed = new URL(url);
+    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
   } catch {
     return null;
   }
@@ -62,16 +65,6 @@ function ServerLabel({
   );
 }
 
-/** Origin plus workspace selector, so two workspaces on one host stay apart. */
-function serverKey(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.origin}?o=${parsed.searchParams.get("o") ?? ""}`;
-  } catch {
-    return null;
-  }
-}
-
 export function SidebarServerPicker() {
   const [info, setInfo] = useState<ServerPickerInfo | null>(null);
 
@@ -88,40 +81,24 @@ export function SidebarServerPicker() {
   if (!info) return null;
 
   const managed = Array.isArray(info.managedServers) ? info.managedServers : [];
-  const managedOrigins = new Set(managed.map(originOf).filter((origin) => origin !== null));
-  // When sign-in moved hosts, the shell names the server the user picked; match
-  // it by origin + workspace, since several workspaces can share that host.
-  const currentServer = info.currentServer ?? null;
-  const currentKey = currentServer === null ? null : serverKey(currentServer);
-  const isCurrent = (url: string) =>
-    originOf(url) === info.currentOrigin || (currentKey !== null && serverKey(url) === currentKey);
+  const managedOrigins = new Set(managed.map(serverKey).filter((origin) => origin !== null));
+  const currentKey = info.currentOrigin + getBasePath().replace(/\/+$/, "");
+  const isCurrent = (url: string) => serverKey(url) === currentKey;
   const currentIsManaged = managed.some(isCurrent);
   const managedNames = new Map(Object.entries(info.managedServerNames ?? {}));
   const managedLabel = (url: string) => managedNames.get(url) ?? hostOf(url);
   // A server's own name is display only, so the host is always shown with it.
   const ownName = (url: string) => ownServerName(info.serverNames, url);
-  const recentLabels = new Map(Object.entries(info.recentLabels ?? {}));
-  const shownAs = (url: string) => recentLabels.get(url) ?? url;
-  // A recent reached through a managed server's URL is that server: it's listed
-  // once, as managed, which switches through the recent, where its sign-in is.
-  const recentFor = (managedUrl: string) =>
-    info.recentServers.find(
-      (url) => recentLabels.has(url) && serverKey(shownAs(url)) === serverKey(managedUrl),
-    );
   // The current server leads its section even when settings were edited out
   // from under us. Managed servers are not repeated under Recents.
   const recentOthers = info.recentServers.filter((url) => {
-    const origin = originOf(url);
-    return (
-      !isCurrent(url) &&
-      (origin === null || !managedOrigins.has(origin)) &&
-      !managed.some((managedUrl) => recentFor(managedUrl) === url)
-    );
+    const origin = serverKey(url);
+    return !isCurrent(url) && (origin === null || !managedOrigins.has(origin));
   });
   const currentManaged = managed.find(isCurrent);
   // Name and host come from the same URL, so they always describe one server.
-  const currentAddress = hostOf(currentServer ?? info.currentOrigin);
-  const ownCurrent = ownName(currentServer ?? info.currentOrigin);
+  const currentAddress = hostOf(currentKey);
+  const ownCurrent = ownName(currentKey);
   // A name that only repeats the host adds nothing.
   const currentOwnName = ownCurrent === currentAddress ? null : ownCurrent;
   const currentManagedName =
@@ -167,7 +144,7 @@ export function SidebarServerPicker() {
                     key={url}
                     disabled={current}
                     className={cn("gap-2", current && "opacity-100")}
-                    onSelect={current ? undefined : () => void switchServer(recentFor(url) ?? url)}
+                    onSelect={current ? undefined : () => void switchServer(url)}
                   >
                     {current ? (
                       <CheckIcon className="size-4 shrink-0" />
@@ -212,7 +189,7 @@ export function SidebarServerPicker() {
                   onSelect={() => void switchServer(url)}
                 >
                   <span className="size-4 shrink-0" aria-hidden="true" />
-                  <ServerLabel name={ownName(shownAs(url))} host={hostOf(shownAs(url))} />
+                  <ServerLabel name={ownName(url)} host={hostOf(url)} />
                 </DropdownMenuItem>
               ))}
             </>

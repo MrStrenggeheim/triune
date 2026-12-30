@@ -37,7 +37,7 @@ Determine the number now so Step 3 and the maintainer handoff can use it:
   **First, ask Linear for the structured link — don't guess by title.** Linear's
   GitHub sync records the mirror as an **attachment** on the issue (the "Issue
   synced with GitHub #NNNN" row you see in the UI), so query it directly with the
-  Linear token you already have (`DATABRICKS_LINEAR_API_KEY`):
+  configured Linear client.
 
   ```
   # GraphQL: the synced GitHub issue is an attachment whose url is the GH link

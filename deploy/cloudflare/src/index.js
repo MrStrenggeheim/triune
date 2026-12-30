@@ -12,11 +12,14 @@ export class TriuneServer extends Container {
 
   constructor(ctx, env) {
     super(ctx, env);
-    // Env passed into the container. Secrets (DATABASE_URL, the cookie secret,
-    // the AWS_* R2 keys) come from `wrangler secret put`; the rest are plain
-    // vars in wrangler.jsonc.
+    // Docker cannot infer the public Worker origin from its bind address.
+    const baseUrl = env.TRIUNE_ACCOUNTS_BASE_URL;
+    if (!baseUrl || !baseUrl.startsWith("https://") || !new URL(baseUrl).hostname) {
+      throw new Error("Set TRIUNE_ACCOUNTS_BASE_URL to the public HTTPS URL");
+    }
     this.envVars = {
       DATABASE_URL: env.DATABASE_URL,
+      TRIUNE_ACCOUNTS_BASE_URL: baseUrl,
       TRIUNE_ACCOUNTS_COOKIE_SECRET: env.TRIUNE_ACCOUNTS_COOKIE_SECRET,
       TRIUNE_AUTH_ENABLED: "1",
       TRIUNE_AUTH_PROVIDER: "accounts",
@@ -31,6 +34,14 @@ export class TriuneServer extends Container {
       AWS_ACCESS_KEY_ID: env.AWS_ACCESS_KEY_ID,
       AWS_SECRET_ACCESS_KEY: env.AWS_SECRET_ACCESS_KEY,
     };
+    const password = env.TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD;
+    if (password !== undefined) {
+      if (!password.trim()) {
+        throw new Error("TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD must not be blank");
+      }
+      this.envVars.TRIUNE_ACCOUNTS_INIT_ADMIN_USERNAME = "admin";
+      this.envVars.TRIUNE_ACCOUNTS_INIT_ADMIN_PASSWORD = password;
+    }
   }
 }
 

@@ -41,9 +41,6 @@ _RUN_TIMEOUT_SEC = 120.0
 # Strip every ambient credential so the ONLY openai-family credential the runner
 # can find is the configured-but-not-default provider — forcing the fallback.
 _CREDENTIAL_VARS = (
-    "DATABRICKS_TOKEN",
-    "DATABRICKS_HOST",
-    "DATABRICKS_CONFIG_PROFILE",
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_BASE_URL",
     "CLAUDE_CODE",

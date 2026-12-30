@@ -191,8 +191,7 @@ def test_cache_key_stdio_args_changes_key() -> None:
     """
     Different args on the same stdio command produce different
     cache keys — covers the realistic "same binary, different
-    CLI flags" case (e.g. databricks MCPs differentiated by
-    ``--profile``).
+    CLI flags" case, such as a tool with several profiles.
 
     What breaks if this fails: the cache treats
     ``my-mcp --profile prod`` and ``my-mcp --profile dev`` as
@@ -249,38 +248,23 @@ def test_cache_key_stdio_env_changes_key() -> None:
 
 def _http_config(
     headers: dict[str, str] | None = None,
-    databricks_profile: str | None = None,
 ) -> MCPServerConfig:
-    """An HTTP config fixed in every field except headers / profile."""
+    """An HTTP config fixed in every field except the request headers."""
     return MCPServerConfig(
         name="remote",
         transport="http",
         url="https://mcp.example.com/sse",
         headers=headers or {},
-        databricks_profile=databricks_profile,
     )
 
 
-def test_cache_key_http_headers_and_profile_change_key() -> None:
-    """
-    Different HTTP ``headers`` (e.g. different Authorization
-    bearers) or a different ``databricks_profile`` produce
-    different cache keys, and header values never appear verbatim
-    in the key.
-
-    What breaks if this fails: two agents pointing at one MCP URL
-    with different credentials share a cached tools/list even when
-    the server scopes its tool surface by principal —
-    ``databricks_profile`` resolves to an Authorization header at
-    connect() time, so it is an identity field too.
-    """
+def test_cache_key_scopes_http_tools_to_the_authorized_principal() -> None:
+    """Distinct credentials cannot share the same cached tool listing."""
     key_a = _cache_key(_http_config(headers={"Authorization": "Bearer tok_a"}))
     key_b = _cache_key(_http_config(headers={"Authorization": "Bearer tok_b"}))
     assert key_a != key_b
     assert "tok_a" not in key_a
-    assert _cache_key(_http_config(databricks_profile="oss")) != _cache_key(
-        _http_config(databricks_profile="prod")
-    )
+    assert "tok_b" not in key_b
 
 
 def test_cache_key_stdio_and_http_do_not_collide() -> None:
@@ -2009,8 +1993,7 @@ async def test_http_falls_back_to_sse_when_streamable_fails(transport: str) -> N
 
     If the fallback were removed, any legacy SSE-only MCP server
     would fail to connect. If ``streamablehttp_client`` is not
-    tried first, Streamable HTTP servers (e.g. Databricks MCP
-    gateways) would get the wrong transport.
+    tried first, Streamable HTTP servers would get the wrong transport.
 
     A non-``/sse`` URL is used on purpose: an ``…/sse`` URL is routed
     straight to the SSE client by ``_is_sse_endpoint`` and would bypass

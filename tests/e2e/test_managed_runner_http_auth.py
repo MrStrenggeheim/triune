@@ -15,22 +15,22 @@ code over a **real** TCP socket — no transports are stubbed:
 
 * ``_make_auth_token_factory`` -> ``_make_managed_mint_factory`` ->
   ``_mint_managed_owner_token`` (a real ``httpx`` POST to the mint endpoint), and
-* ``_RunnerDatabricksAuth`` on a real ``httpx.AsyncClient`` GET.
+* ``_RunnerAuth`` on a real ``httpx.AsyncClient`` GET.
 
 The only thing simulated is the managed-sandbox *condition* — no ``triune
-login`` token and no Databricks config on disk — which is exactly what makes the
+login`` token and no other credentials — which is exactly what makes the
 fix necessary (and what a fresh sandbox actually looks like).
 
 The differential is asserted in one test, so the mint is provably the cause of
 the flip:
 
-* WITHOUT a minted token (``_RunnerDatabricksAuth(None)`` — precisely what
+* WITHOUT a minted token (``_RunnerAuth(None)`` — precisely what
   ``_make_auth_token_factory`` returns for a managed sandbox on ``main``):
   ``GET /v1/sessions/{id}/agent/contents`` -> **401**.
 * WITH the fix: the same GET -> **200**, returning the agent bundle.
 
 The second test replays the OMNI-2529 deadlock over the same live stack: a
-managed runner whose re-mint gets 403 from the (simulated) Apps edge after its
+managed runner whose re-mint gets 403 from the (simulated) proxy after its
 owner JWT fully expires must re-resolve a local credential instead of raising
 ``httpx.RequestError`` on every callback forever.
 """
@@ -58,7 +58,7 @@ from triune.runner._entry import (
     _InitialAuthTokenFactory,
     _make_auth_token_factory,
     _ManagedMintTokenFactory,
-    _RunnerDatabricksAuth,
+    _RunnerAuth,
 )
 from triune.runner.identity import (
     RUNNER_DELEGATED_AUTH_ENV_VAR,
@@ -228,22 +228,17 @@ def _seed_owned_session_with_managed_runner(base_url: str, db_uri: str) -> str:
     return session_id
 
 
-def _start_apps_edge_proxy(
+def _start_edge_proxy(
     upstream: str,
 ) -> tuple[str, threading.Event, Callable[[], None]]:
     """Run a reverse proxy that can start 403ing the managed-mint endpoint.
 
-    Stands in for the Databricks Apps edge: every request is forwarded to
-    *upstream* over a real socket until ``forbid_mint`` is set, after which
-    ``POST /v1/runners/{id}/token`` is answered ``403 Invalid Token`` without
-    reaching the server — exactly what the edge does once the bearer presented
-    on the mint request has expired.
-
+    Forward real requests until the proxy starts refusing token renewal.
     :param upstream: Base URL of the real server to forward to.
     :returns: ``(proxy_base_url, forbid_mint, shutdown)``.
     """
     forbid_mint = threading.Event()
-    forward = httpx.Client(base_url=upstream, timeout=30.0)
+    forward = httpx.Client(base_url=upstream, timeout=30.0, trust_env=False)
 
     class _EdgeHandler(BaseHTTPRequestHandler):
         """Forwarding handler with a switchable mint-endpoint 403."""
@@ -268,6 +263,10 @@ def _start_apps_edge_proxy(
             if parts.scheme or parts.netloc or not parts.path.startswith("/v1/"):
                 self.send_error(404)
                 return
+            if self.command == "POST" and parts.path.endswith("/token"):
+                if self.headers.get("Authorization") is not None:
+                    self.send_error(400, "A session bearer must never be used for proxy auth")
+                    return
             target = urlunsplit(("", "", parts.path, parts.query, ""))
             if (
                 forbid_mint.is_set()
@@ -314,17 +313,17 @@ def _start_apps_edge_proxy(
 async def _get_agent_contents(
     base_url: str,
     path: str,
-    auth: _RunnerDatabricksAuth,
+    auth: _RunnerAuth,
 ) -> httpx.Response:
     """Drive the runner's real callback client for one ``GET``.
 
     Builds the same ``httpx.AsyncClient`` the runner uses for its server
-    callbacks (``auth=_RunnerDatabricksAuth(...)``, sentinel ``Origin``,
+    callbacks (``auth=_RunnerAuth(...)``, sentinel ``Origin``,
     redirects off) and issues a single request over a real socket.
 
     :param base_url: Live server base URL.
     :param path: Request path, e.g. ``"/v1/sessions/<id>/agent/contents"``.
-    :param auth: The runner's httpx auth — ``_RunnerDatabricksAuth(None)`` for
+    :param auth: The runner's httpx auth — ``_RunnerAuth(None)`` for
         the bare (pre-fix) leg, or one wired to the managed-mint factory.
     :returns: The HTTP response.
     """
@@ -359,31 +358,17 @@ def test_managed_runner_callback_authenticates_end_to_end(
     # 1-2. Alice owns a real session with a managed runner id bound to it.
     session_id = _seed_owned_session_with_managed_runner(base_url, db_uri)
 
-    # 3. Put this process in a managed-sandbox posture: the runner holds ONLY
-    #    its binding token and the server URL — no triune-login token, no
-    #    Databricks config. Forcing both credential sources to miss is what a
-    #    fresh sandbox actually is, and it routes _make_auth_token_factory to
-    #    the managed-mint tier under test.
-    from triune.inner.databricks_executor import DatabricksAuthError
-
-    def _no_databricks_creds(*args: object, **kwargs: object) -> tuple[object, str]:
-        """Stand in for _resolve_databricks_auth in a credential-less sandbox."""
-        raise DatabricksAuthError("managed sandbox has no Databricks config")
-
+    # A fresh managed runner has only a tunnel binding and no stored login.
     monkeypatch.setenv("RUNNER_SERVER_URL", base_url)
     monkeypatch.setenv(RUNNER_TUNNEL_BINDING_TOKEN_ENV_VAR, _BINDING_TOKEN)
     monkeypatch.setattr("triune.cli_auth.load_token", lambda _url, **_kw: None)
-    monkeypatch.setattr(
-        "triune.inner.databricks_executor._resolve_databricks_auth",
-        _no_databricks_creds,
-    )
 
     contents_path = f"/v1/sessions/{session_id}/agent/contents"
 
     # 4a. Pre-fix behavior: a managed sandbox on main resolves no credential,
     #     so _make_auth_token_factory returns None and the callback goes out
     #     with no bearer. require_user rejects it.
-    bare = asyncio.run(_get_agent_contents(base_url, contents_path, _RunnerDatabricksAuth(None)))
+    bare = asyncio.run(_get_agent_contents(base_url, contents_path, _RunnerAuth(None)))
     assert bare.status_code == 401, (bare.status_code, bare.text)
 
     # 4b. With the fix: the factory installs the managed-mint tier, mints a
@@ -394,9 +379,7 @@ def test_managed_runner_callback_authenticates_end_to_end(
         "managed-mint factory should install for a managed sandbox "
         "(binding token + server URL present, no user credential)"
     )
-    authed = asyncio.run(
-        _get_agent_contents(base_url, contents_path, _RunnerDatabricksAuth(factory))
-    )
+    authed = asyncio.run(_get_agent_contents(base_url, contents_path, _RunnerAuth(factory)))
     assert authed.status_code == 200, (authed.status_code, authed.text)
     # The minted owner token resolved to Alice, who owns the session, so the
     # real agent bundle comes back.
@@ -410,17 +393,7 @@ def test_managed_runner_survives_mint_403_after_token_expiry(
 ) -> None:
     """A mint 403 after the owner JWT expires must not brick the runner (OMNI-2529).
 
-    Replays the production deadlock end-to-end over real sockets: a
-    host-launched runner bootstraps on the injected bearer, falls back to
-    managed mint when that bearer is rejected (a real mint through the Apps
-    edge stand-in), then the session outlives the minted JWT while idle. The
-    re-mint presents the expired JWT as its own proxy bearer, so the edge
-    answers 403 without reaching the server. Before the fix neither
-    ``declined`` nor ``proxy_auth_failed`` latched in that state, and every
-    subsequent callback raised ``httpx.RequestError("Databricks token refresh
-    returned no token")`` for the remaining life of the process. With the fix
-    the chain re-resolves the machine's stored login credential in the same
-    call, so the callback that hits the 403 still authenticates.
+    Reject renewals after a real mint and recover with a stored account.
 
     :param accounts_server: ``(base_url, db_uri)`` from the live-server fixture.
     :param monkeypatch: Puts this process into the host-launched-runner posture
@@ -430,11 +403,11 @@ def test_managed_runner_survives_mint_403_after_token_expiry(
     """
     base_url, db_uri = accounts_server
     session_id = _seed_owned_session_with_managed_runner(base_url, db_uri)
-    proxy_url, forbid_mint, shutdown_proxy = _start_apps_edge_proxy(base_url)
+    proxy_url, forbid_mint, shutdown_proxy = _start_edge_proxy(base_url)
     try:
         # Host-launched posture: the runner starts with an injected bearer and
         # the delegated-mint marker, and everything it sends goes through the
-        # Apps edge. The machine also holds a stored `triune login` token —
+        # proxy. The machine also holds a stored `triune login` token —
         # the recovery credential the pre-fix code never consulted.
         owner_cookie = _login_owner(base_url)
         monkeypatch.setenv("RUNNER_SERVER_URL", proxy_url)
@@ -448,35 +421,31 @@ def test_managed_runner_survives_mint_403_after_token_expiry(
         contents_path = f"/v1/sessions/{session_id}/agent/contents"
 
         # The injected host bearer authenticates the first callback.
-        first = asyncio.run(
-            _get_agent_contents(proxy_url, contents_path, _RunnerDatabricksAuth(factory))
-        )
+        first = asyncio.run(_get_agent_contents(proxy_url, contents_path, _RunnerAuth(factory)))
         assert first.status_code == 200, (first.status_code, first.text)
 
         # The host bearer is rejected -> managed mint takes over: a real mint
         # POST through the edge to the live server, then the callback runs on
         # the minted owner JWT.
         factory.invalidate()
-        minted = asyncio.run(
-            _get_agent_contents(proxy_url, contents_path, _RunnerDatabricksAuth(factory))
-        )
+        minted = asyncio.run(_get_agent_contents(proxy_url, contents_path, _RunnerAuth(factory)))
         assert minted.status_code == 200, (minted.status_code, minted.text)
         mint_factory = factory._fallback_factory
         assert isinstance(mint_factory, _ManagedMintTokenFactory)
         assert mint_factory._cached_token, "a real owner JWT should have been minted"
 
-        # The session outlives the JWT: the cache is fully expired and the
-        # edge now 403s every re-mint (the presented bearer is dead).
+        # Expire the cached owner token and refuse renewal.
         mint_factory._cached_expires_at = time.time() - 1.0
         forbid_mint.set()
 
-        # Pre-fix this raised httpx.RequestError — and would forever. The
-        # chain must instead latch proxy_auth_failed and hand this same
-        # callback the stored login credential.
+        # The stored account can still authenticate this callback.
         recovered = asyncio.run(
-            _get_agent_contents(proxy_url, contents_path, _RunnerDatabricksAuth(factory))
+            _get_agent_contents(proxy_url, contents_path, _RunnerAuth(factory))
         )
         assert recovered.status_code == 200, (recovered.status_code, recovered.text)
-        assert mint_factory.proxy_auth_failed is True
+        assert not mint_factory.declined
+        forbid_mint.clear()
+        assert mint_factory()
+        assert mint_factory._cached_expires_at > time.time()
     finally:
         shutdown_proxy()

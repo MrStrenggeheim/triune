@@ -53,8 +53,10 @@ it("tags a connect with a request ID, shows only its phases, and cancels it", as
         finish = resolve;
       }),
   );
+  const target = "https://desk.test/projects/a/";
   const cancelServerConnection = vi.fn().mockResolvedValue(true);
   stubBridge({
+    getRecentServers: async () => [target],
     setServerUrl,
     cancelServerConnection,
     onConnectionProgress: (cb: typeof progress) => {
@@ -81,19 +83,43 @@ it("tags a connect with a request ID, shows only its phases, and cancels it", as
   await act(async () => finish({}));
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(openButton);
+  expect(setServerUrl.mock.calls.map(([url]) => url)).toEqual([target, target]);
+  await act(async () => finish({}));
 });
 
-it("a cancel from the shell (workspace picker closed) fails the terminal with Retry", async () => {
+it("recovers a saved mounted default absent from recents without probing or starting a local CLI", async () => {
+  const target = "http://127.0.0.1:6767/team/";
+  const checkServer = vi.fn();
+  const startLocalServer = vi.fn();
+  const setServerUrl = vi.fn().mockResolvedValue({});
+  stubBridge({
+    getServerUrl: async () => target,
+    getRecentServers: async () => [],
+    checkServer,
+    startLocalServer,
+    setServerUrl,
+  });
+  render(<BridgeSetupApp />);
+  const open = await screen.findByRole("button", { name: "Open Triune" });
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  await waitFor(() => expect(setServerUrl).toHaveBeenCalledWith(target, expect.any(Object)));
+  expect(checkServer).not.toHaveBeenCalled();
+  expect(startLocalServer).not.toHaveBeenCalled();
+});
+
+it("a cancel from the shell fails the terminal with Retry", async () => {
   const connectRunner = vi.fn().mockResolvedValue({ ok: true });
   stubBridge({
     getManagedServers: async () => ["https://team.example.com/"],
     getRecentServers: async () => [],
-    getRunnerOptions: async () => ({ bundledCli: true }),
     connectRunner,
     setServerUrl: async () => ({ cancelled: true }),
   });
   render(<BridgeSetupApp />);
   fireEvent.click(await screen.findByRole("button", { name: /join your team/i }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: /my laptop/i }));
   fireEvent.click(await screen.findByRole("button", { name: /open triune/i }));
   expect(await screen.findByText("Connection cancelled.")).toBeInTheDocument();
   expect(connectRunner).toHaveBeenCalledExactlyOnceWith("https://team.example.com/", "local");

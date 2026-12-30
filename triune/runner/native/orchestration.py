@@ -53,7 +53,7 @@ from triune.util.json_types import JsonObject as _JsonObject
 if TYPE_CHECKING:
     # Type-only import: the runner keeps codex deps out of its runtime import
     # graph (they are imported lazily inside the codex-native helpers).
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
     from triune.harnesses.codex_native.app_server import (
         CodexAppServerClient,
         CodexNativeAppServer,
@@ -67,7 +67,6 @@ if TYPE_CHECKING:
     from triune.runner.turn_routing import TurnRouter
     from triune.spec.types import MCPServerConfig
 
-import click
 import httpx
 from fastapi.responses import JSONResponse, Response
 
@@ -965,13 +964,13 @@ async def _shutdown_session_router_async(
     await asyncio.to_thread(shutdown_session_router, session_id, router)
 
 
-def _native_forwarder_headers(server_url: str, auth_token: str | None) -> dict[str, str]:
+def _native_forwarder_headers(auth_token: str | None) -> dict[str, str]:
     """Keep native event posts on their authorized runner and server deployment."""
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
     from triune.runner._entry import _runner_tunnel_binding_token_from_env
     from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
 
-    headers = databricks_request_headers(server_url, bearer_token=auth_token)
+    headers = server_request_headers(bearer_token=auth_token)
     binding_token = _runner_tunnel_binding_token_from_env()
     if binding_token:
         headers[RUNNER_TUNNEL_TOKEN_HEADER] = binding_token
@@ -989,6 +988,10 @@ def _required_runner_env(name: str) -> str:
     value = os.environ.get(name)
     if value is None or not value:
         raise RuntimeError(f"{name} must be set for runner-owned Codex terminals.")
+    if name == "RUNNER_SERVER_URL":
+        from triune.util.server_url import ServerUrl
+
+        return ServerUrl(api_base=value).api_base
     return value
 
 
@@ -1716,107 +1719,33 @@ async def _auto_create_opencode_terminal(
     clear_bridge_state(bridge_dir)
 
     model_override = launch_config.model_override or _opencode_native_model_from_spec(agent_spec)
-    # Route opencode through the Databricks Unity Gateway when the spec names a
-    # profile. Unlike codex/claude/pi (which consume HARNESS_*_GATEWAY_* env the
-    # CLI translates), opencode reads provider/auth from its own config file, so
-    # synthesize an opencode.json into the per-session XDG config dir BEFORE the
-    # server boots. Best-effort: if the gateway can't be resolved (no profile,
-    # databricks-sdk absent, auth failure), opencode falls back to whatever
-    # provider config the ambient env/global config already gives it.
     from triune.harnesses.opencode_native.bridge import xdg_config_home_for_bridge_dir
     from triune.harnesses.opencode_native.provider import (
         build_opencode_mcp_block,
         build_opencode_model_default_config,
         build_opencode_provider_config,
         build_opencode_triune_mcp_server,
-        managed_connect_opencode_config,
         maybe_merge_user_provider_config,
         resolve_bound_opencode_gateway,
-        resolve_databricks_gateway,
         write_opencode_provider_config,
     )
 
-    # Accumulate the synthesized opencode.json: provider/model (Databricks
-    # gateway or a pinned default) + the agent's MCP servers + force-ask.
     config: dict[str, object] = {}
-    xdg_config_home = xdg_config_home_for_bridge_dir(bridge_dir)
-    managed_opencode_broker_cmd: str | None = None
-    # A spec/CLI-selected Databricks gateway wins first (an explicit ``--model``
-    # that names a gateway endpoint, or a spec profile), exactly as claude/codex/pi
-    # resolve the spec provider before their broker fallback.
-    # ``resolve_databricks_gateway`` returns None when no profile is selected (the
-    # bare managed-connect host); the ucode-config path below is then the last
-    # resort. On that bare host it adopts ucode's pinned served model — replacing an
-    # unrecognized explicit ``--model`` (logged below), since the workspace gateway
-    # is the only working provider there.
     opencode_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     gateway = await asyncio.to_thread(
         resolve_bound_opencode_gateway,
         model=model_override,
         auth=opencode_spec.executor.auth if opencode_spec is not None else None,
     )
-    if gateway is None:
-        gateway = resolve_databricks_gateway(
-            _opencode_native_profile_from_spec(agent_spec), model_id=model_override
-        )
     if gateway is not None:
         # Pin the per-prompt model to the synthesized provider/endpoint id, and
         # write it as opencode's default model too so the TUI launches on it.
         model_override = gateway.qualified_model
         config = dict(build_opencode_provider_config(gateway))
         config["model"] = model_override
-    else:
-        # Managed connect host (last resort): reuse ucode's generated opencode
-        # config (provider block, served model and refreshing auth plugin).
-        # The plugin mints per request
-        # via ``ucode auth-token`` → the broker command forwarded into the opencode
-        # env below, so no static triune-minted token. Offloaded to a thread: on
-        # the first launch (before the host-boot configure has written opencode's
-        # config) it may run a ``ucode configure`` subprocess, which must not block
-        # the runner's event loop. None off a managed connect host.
-        managed_config = await asyncio.to_thread(managed_connect_opencode_config, xdg_config_home)
-        if managed_config:
-            # The auth plugin needs the broker command to mint per request; derive
-            # it from the SAME sidecar the config gated on (not a separate profile
-            # read), so the two can't disagree. Only adopt the managed config when
-            # the command resolves — a provider block with no mint command can't
-            # authenticate, so without it leave opencode on its own login instead.
-            from triune.host.databricks_credential import (
-                _read_sidecar,
-                _sidecar_path,
-                broker_token_command,
-            )
-
-            _oc_sidecar = _read_sidecar(_sidecar_path())
-            managed_opencode_broker_cmd = (
-                broker_token_command(_oc_sidecar["workspace_host"]) if _oc_sidecar else None
-            )
-            if managed_opencode_broker_cmd:
-                config = managed_config
-                pinned = config.get("model")
-                if isinstance(pinned, str):
-                    if model_override and model_override != pinned:
-                        _logger.info(
-                            "opencode managed connect: replacing requested model %r with the "
-                            "ucode-pinned served model %r (the workspace gateway is the only "
-                            "provider on this host).",
-                            model_override,
-                            pinned,
-                        )
-                    model_override = pinned
-            else:
-                _logger.warning(
-                    "opencode managed connect: ucode config resolved but no broker command "
-                    "(sidecar missing/mismatched); leaving opencode on its own login."
-                )
-        if not config and model_override:
-            # No custom provider, but a model is pinned (``triune opencode --model``
-            # or the ``triune setup`` OpenCode default): write opencode's default
-            # model so the native TUI and first turn use it instead of
-            # ``opencode/big-pickle``. OpenCode resolves the provider from the
-            # model-id prefix against its own auth.json, so no provider block is
-            # needed.
-            config = dict(build_opencode_model_default_config(model_override))
+    elif model_override:
+        # OpenCode resolves a provider-qualified model through its own login.
+        config = dict(build_opencode_model_default_config(model_override))
 
     # Build opencode's ``mcp`` block: the Triune builtin-tool relay (so the
     # model can call sys_*/load_skill/web_fetch — the real "connects to Triune
@@ -1843,10 +1772,6 @@ async def _auto_create_opencode_terminal(
     # PostToolUse hooks); coordinates come from the TRIUNE_* env stamped on
     # the server below. Only wired when there's a server to evaluate against.
     policy_env: dict[str, str] = {}
-    if managed_opencode_broker_cmd:
-        # ucode's auth plugin runs ``ucode auth-token`` → get_databricks_token,
-        # which mints from this broker command (databricks/ucode#531).
-        policy_env["DATABRICKS_BEARER_COMMAND"] = managed_opencode_broker_cmd
     runner_server_url = os.environ.get("RUNNER_SERVER_URL")
     if server_client is not None and runner_server_url:
         plugin_path = write_opencode_policy_plugin(bridge_dir)
@@ -1871,10 +1796,10 @@ async def _auto_create_opencode_terminal(
             await asyncio.to_thread(_policy_factory) if _policy_factory is not None else None
         )
         if _policy_token:
-            from triune.cli_auth import databricks_request_headers
+            from triune.cli_auth import server_request_headers
 
             policy_env["TRIUNE_POLICY_HEADERS"] = json.dumps(
-                databricks_request_headers(runner_server_url, bearer_token=_policy_token)
+                server_request_headers(bearer_token=_policy_token)
             )
 
     # Carry the user's global provider definitions (e.g. OpenAI-compatible
@@ -1888,7 +1813,7 @@ async def _auto_create_opencode_terminal(
     # The server runs with a per-session XDG_DATA_HOME, so copy the user's
     # `opencode auth login` credentials in — otherwise it can't authenticate
     # their providers and falls back to the no-auth default model. No-op on a
-    # remote runner (no local auth.json) / Databricks-gateway path.
+    # remote runner with no local auth.json.
     seed_opencode_auth(bridge_dir)
 
     # Start the Triune builtin-tool relay BEFORE opencode boots, so
@@ -2263,28 +2188,6 @@ def _resolve_opencode_compact_model(
     return None, None
 
 
-def _opencode_native_profile_from_spec(
-    agent_spec: AgentSpec | ResolvedSpec | None,
-) -> str | None:
-    """
-    Resolve the Databricks profile from a resolved agent spec, if any.
-
-    :param agent_spec: Optional resolved agent spec.
-    :returns: The spec's ``executor.config.profile``, else the ambient
-        ``DATABRICKS_CONFIG_PROFILE`` (set by the host when the owner linked
-        Databricks), or ``None``.
-    """
-    env_profile = os.environ.get("DATABRICKS_CONFIG_PROFILE") or None
-    if agent_spec is None:
-        return env_profile
-    try:
-        spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
-        profile = spec.executor.config.get("profile")
-        return str(profile) if profile else env_profile
-    except Exception:  # noqa: BLE001 - profile resolution is best effort.
-        return env_profile
-
-
 def _opencode_native_mcp_servers_from_spec(
     agent_spec: AgentSpec | ResolvedSpec | None,
 ) -> list[MCPServerConfig]:
@@ -2474,6 +2377,7 @@ async def _resolve_pi_resume_session(
     session_dir: Path,
     workspace: Path,
     server_client: httpx.AsyncClient | None,
+    spec: AgentSpec | None = None,
 ) -> str | None:
     """Verify or rebuild the Pi recording before using its session ID."""
     from triune.harnesses.pi_native.credentials import resolve_pi_native_provider
@@ -2487,10 +2391,15 @@ async def _resolve_pi_resume_session(
         raise ResumeUnavailable("Cannot verify Pi history without a session server.")
     if _pi_args_have_session_control(launch_config.terminal_launch_args or []):
         raise ResumeUnavailable("A manual Pi session selection would bypass history verification.")
-    model = launch_config.model_override or ""
+    model = launch_config.model_override or _pi_native_model_from_spec(spec) or ""
     if not model and (launch_config.external_session_id or launch_config.fork_carry_history):
         try:
-            provider = await asyncio.to_thread(resolve_pi_native_provider)
+            if spec is not None and spec.executor.auth is not None:
+                provider = await asyncio.to_thread(
+                    resolve_pi_native_provider, auth=spec.executor.auth
+                )
+            else:
+                provider = await asyncio.to_thread(resolve_pi_native_provider)
             model = getattr(provider, "model", "") or ""
         except Exception:
             _logger.warning("Using the default Pi replay budget", exc_info=True)
@@ -2575,25 +2484,8 @@ async def _auto_create_pi_terminal(
     session_dir = pi_session_dir(bridge_dir)
     auth_factory = await asyncio.to_thread(_make_auth_token_factory)
     auth_token = await asyncio.to_thread(auth_factory) if auth_factory is not None else None
-    # Route the extension's out-of-process POSTs (/events, /mcp,
-    # /policies/evaluate) through the shared header builder so they carry the
-    # workspace / deployment routing selectors, not just a bare bearer. A bare
-    # bearer skips those selectors and can land on a different server instance
-    # than the one the runner (and the web UI) are on, so live-streamed items
-    # never reach the browser's in-process event stream (they only appear on reload).
-    from triune.cli_auth import databricks_request_headers
-
-    auth_headers = databricks_request_headers(launch_config.server_url, bearer_token=auth_token)
-    # A guest-on-shared-host runner authenticates the extension's out-of-process
-    # posts with the tunnel binding token, not a Databricks bearer; the per-turn
-    # refresh runs env-scrubbed and can only preserve this header, so bake it in
-    # here at launch (harmless additive header on bearer-authenticated servers).
-    from triune.runner._entry import _runner_tunnel_binding_token_from_env
-    from triune.runner.identity import RUNNER_TUNNEL_TOKEN_HEADER
-
-    binding_token = _runner_tunnel_binding_token_from_env()
-    if binding_token:
-        auth_headers[RUNNER_TUNNEL_TOKEN_HEADER] = binding_token
+    # Include the tunnel binding for env-scrubbed guest extensions.
+    auth_headers = _native_forwarder_headers(auth_token)
     # Build the Triune tool surface (sys_* tools) the Pi extension registers
     # via pi.registerTool. Reuses the same schema set the claude-native /
     # codex-native relay advertises, gated by the session's spec. Each tool's
@@ -2639,12 +2531,14 @@ async def _auto_create_pi_terminal(
     # cold-resume or fork opens with prior conversation context (parity with
     # claude-native / codex-native). Returns the id to launch with via
     # ``--session`` (the captured id, a minted fork id, or None for fresh).
+    pi_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     resume_session_id = await _resolve_pi_resume_session(
         session_id=session_id,
         launch_config=launch_config,
         session_dir=session_dir,
         workspace=launch_config.workspace,
         server_client=server_client,
+        spec=pi_spec,
     )
     from triune.runtime.ui_contract import append_ui_contract
 
@@ -2656,7 +2550,6 @@ async def _auto_create_pi_terminal(
         server_url=launch_config.server_url,
     )
     instructions_path = write_agent_instructions(bridge_dir, raw_instructions)
-    pi_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     context_files = True
     system_prompt_mode = "append"
     if pi_spec is not None:
@@ -2668,7 +2561,7 @@ async def _auto_create_pi_terminal(
         "TRIUNE_PI_NATIVE_BRIDGE_DIR": str(bridge_dir),
     }
     # Route the runner-owned Pi process through the provider configured by
-    # ``triune setup`` (Databricks gateway / API key), so a separate
+    # Triune setup, so a separate
     # ``pi /login`` isn't required — the parity codex-native/claude-native
     # already have. Skipped when the user pinned their own provider/model via
     # terminal_launch_args. When no usable provider is configured Pi falls
@@ -2697,7 +2590,7 @@ async def _auto_create_pi_terminal(
         spec_model = launch_config.model_override or _pi_native_model_from_spec(agent_spec)
         # Provider discovery does network I/O; keep the runner's stream and
         # tunnel heartbeats responsive while Pi starts.
-        if pi_binding is not None and pi_spec is not None:
+        if pi_spec is not None and pi_spec.executor.auth is not None:
             provider = await asyncio.to_thread(
                 resolve_pi_native_provider, model=spec_model, auth=pi_spec.executor.auth
             )
@@ -2813,10 +2706,7 @@ async def _auto_create_pi_terminal(
         if isinstance(relay_url, str) and isinstance(relay_token, str):
             inject_relay_into_config(bridge_dir, relay_url, relay_token)
 
-    # Surface an unresolved-credential warning to the session. Without it, a Pi
-    # session whose Databricks token can't be refreshed launches fine but every
-    # message silently fails to reach the model — the user sees no reply and no
-    # reason. Best-effort: a delivery failure must not fail the launch.
+    # A missing Pi credential should be visible before the first turn.
     if credential_warning is not None:
         await _post_pi_native_credential_warning(
             session_id=session_id,
@@ -3205,7 +3095,7 @@ async def _auto_create_cursor_terminal(
     # embedded terminal. Host-spawned sessions have no CLI client to start this,
     # so the runner owns it — the cursor analog of the claude/codex transcript
     # forwarders. Reuses the runner's own server URL + refresh-capable auth.
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     # Fail loud if the server URL isn't in the env (matches codex's
     # ``_required_runner_env``): silently defaulting to ``localhost:6767`` would
@@ -3214,7 +3104,7 @@ async def _auto_create_cursor_terminal(
     server_url = _required_runner_env("RUNNER_SERVER_URL")
     # Authorization rides solely on the refresh-capable auth (no static header
     # snapshot that would expire mid-session), matching the runner's server_client.
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     from triune.harnesses.cursor_native.forwarder import supervise_cursor_forwarder
     from triune.harnesses.cursor_native.permissions import (
@@ -3439,10 +3329,10 @@ async def _auto_create_goose_terminal(
     # chat view tracks the embedded terminal. Host-spawned sessions have no CLI
     # client to start this, so the runner owns it — reusing the runner's own
     # server URL + refresh-capable auth.
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     from triune.harnesses.goose_native.forwarder import supervise_goose_forwarder
     from triune.harnesses.goose_native.permissions import supervise_goose_approval_mirror
@@ -3658,10 +3548,10 @@ async def _auto_create_hermes_terminal(
     # chat view tracks the embedded terminal. Host-spawned sessions have no CLI
     # client to start this, so the runner owns it — reusing the runner's own
     # server URL + refresh-capable auth.
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     from triune.harnesses.hermes_native.bridge import read_hermes_home
     from triune.harnesses.hermes_native.forwarder import supervise_hermes_forwarder
@@ -3845,10 +3735,10 @@ async def _auto_create_kiro_terminal(
             "resource": session_resource_view_to_dict(terminal_view),
         },
     )
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     # Start the Triune builtin-tool relay (writes tool_relay.json into the kiro
     # bridge dir) so the serve-mcp server declared in the workspace mcp.json can
@@ -4018,10 +3908,10 @@ async def _auto_create_devin_terminal(
     # servers at launch, from a project-local file (its user config carries none).
     write_devin_mcp_config(workspace_path, bridge_dir)
 
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     # The hook wrapper carries a one-shot Triune bearer, so it must be written
     # before the TUI starts — Devin reads its hook config once at launch.
@@ -4377,10 +4267,10 @@ async def _auto_create_qwen_terminal(
     # chat view tracks the embedded terminal. Host-spawned sessions have no CLI
     # client to start this, so the runner owns it — reusing the runner's own
     # server URL + refresh-capable auth.
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
-    _runner_auth = _RunnerDatabricksAuth(await asyncio.to_thread(_make_auth_token_factory))
+    _runner_auth = _RunnerAuth(await asyncio.to_thread(_make_auth_token_factory))
 
     from triune.harnesses.qwen_native.bridge import qwen_session_recording_path
     from triune.harnesses.qwen_native.forwarder import (
@@ -4508,7 +4398,7 @@ async def _auto_create_kimi_terminal(
     )
     from triune.harnesses.kimi_native.main import resolve_kimi_executable
     from triune.inner.datamodel import OSEnvSpec, TerminalEnvSpec
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     bridge_dir = bridge_dir_for_session_id(session_id)
     # Stamp launch time before the TUI starts so the forwarder only adopts a kimi
@@ -4554,11 +4444,7 @@ async def _auto_create_kimi_terminal(
     server_url = _required_runner_env("RUNNER_SERVER_URL").rstrip("/")
     _auth_factory = await asyncio.to_thread(_make_auth_token_factory)
     _auth_token = await asyncio.to_thread(_auth_factory) if _auth_factory is not None else None
-    # The hook subprocess replays these static headers from its config (no
-    # refresh-capable httpx.Auth of its own); the helper pairs the bearer with
-    # the workspace-routing header so neither is dropped.
-
-    _runner_headers = _native_forwarder_headers(server_url, _auth_token)
+    _runner_headers = _native_forwarder_headers(_auth_token)
     write_hook_config(
         bridge_dir,
         server_url=server_url,
@@ -4645,7 +4531,7 @@ async def _auto_create_kimi_terminal(
             kimi_home=bridge_dir / "kimi-code-home",
             workspace=workspace,
             launch_epoch_ms=launch_epoch_ms,
-            auth=_RunnerDatabricksAuth(_auth_factory),
+            auth=_RunnerAuth(_auth_factory),
             pane_alive=_kimi_pane_alive,
         ),
         name=f"kimi-forwarder-{session_id}",
@@ -4693,6 +4579,65 @@ def _codex_exit_watch_decision(
     return instance, None
 
 
+def _codex_remote_terminal_env(
+    app_server: CodexNativeAppServer, agent_os_env: OSEnvSpec | None
+) -> dict[str, str]:
+    """The app-server owns provider auth. Give its remote pane only terminal settings."""
+    from triune.harnesses.codex_native.app_server import codex_terminal_env
+    from triune.inner.agent_env import BASE_ALLOW_EXACT, declared_passthrough
+    from triune.runner.identity import strip_runner_auth_secrets
+
+    # Filter both sources. The app-server includes broader OPENAI_ and HTTP_
+    # families that can contain credentials even when OPENAI_API_KEY is absent.
+    proxy_names = {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY"}
+    allowed = BASE_ALLOW_EXACT | {
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TZ",
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LC_COLLATE",
+        "LC_MESSAGES",
+        "LC_MONETARY",
+        "LC_NUMERIC",
+        "LC_TIME",
+        "TERMINFO",
+        "TERMINFO_DIRS",
+        "COLORTERM",
+        "NO_COLOR",
+        "XDG_CONFIG_HOME",
+        "XDG_CONFIG_DIRS",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "TRIUNE_CONFIG_HOME",
+        "TRIUNE_DATA_DIR",
+        "PYTHONUTF8",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "DO_NOT_TRACK",
+        "DISABLE_TELEMETRY",
+        "TRIUNE_DISABLE_TELEMETRY",
+        "TRIUNE_ANALYTICS",
+        "OTEL_SDK_DISABLED",
+        *proxy_names,
+        *(name.lower() for name in proxy_names),
+        *declared_passthrough(agent_os_env),
+    }
+    env = {name: value for name, value in os.environ.items() if name in allowed}
+    env.update(
+        (name, value)
+        for name, value in codex_terminal_env(app_server).items()
+        if name in proxy_names or name in {"CODEX_HOME", "OTEL_RESOURCE_ATTRIBUTES"}
+    )
+    return strip_runner_auth_secrets(env)
+
+
 async def _launch_codex_native_tui(
     session_id: str,
     resource_registry: SessionResourceRegistry,
@@ -4710,7 +4655,6 @@ async def _launch_codex_native_tui(
         _MIN_BYPASS_HOOK_TRUST_CODEX_VERSION,
         _format_codex_version,
         build_codex_remote_args,
-        codex_terminal_env,
     )
     from triune.harnesses.codex_native.bridge import (
         CODEX_NATIVE_CONFIGURED_COMMAND_STARTUP_TIMEOUT_SECONDS,
@@ -4860,7 +4804,8 @@ async def _launch_codex_native_tui(
             ),
             command=codex_command,
             args=list(codex_launch_args),
-            env=codex_terminal_env(app_server),
+            env=_codex_remote_terminal_env(app_server, agent_os_env),
+            inherit_env=False,
             env_unset=account_auth_env_unset("codex-native") if account_home is not None else [],
             # Match the local ``triune codex`` terminal scrollback.
             scrollback=100_000,
@@ -5016,7 +4961,6 @@ async def _auto_create_codex_terminal(
         write_bridge_startup_timeout,
         write_bridge_state,
     )
-    from triune.inner.codex_executor import codex_extended_catalog_env
 
     # Reserve three seconds of the ten-second session handshake for terminal startup.
     history_retry_deadline = asyncio.get_running_loop().time() + 7.0
@@ -5071,16 +5015,10 @@ async def _auto_create_codex_terminal(
             agent_spec=agent_spec,
         )
         return launched.view
-    # Route across all offerings: a configured provider (triune setup),
-    # a Databricks ucode profile from provider config, or Codex's own
-    # login — parity with the in-process codex harness and the CLI path.
-    # Resolved before the fork/cold-resume branches below so any rollout
-    # synthesis can stamp session_meta.model_provider with the provider
-    # this launch actually routes through.
+    # Resolve before cold resume so rollout metadata records the actual provider.
     unpinned_model = _codex_native_model_from_spec(agent_spec)
     default_model = launch_config.model_override or unpinned_model
-    # Thread the spec so its executor.auth / legacy profile win over
-    # machine-level config, parity with the in-process harness (#2744).
+    # Explicit executor credentials precede machine defaults.
     _launch_spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
     _codex_terminal_args = launch_config.terminal_launch_args or ()
     reject_resume_flags(_codex_terminal_args)
@@ -5103,7 +5041,6 @@ async def _auto_create_codex_terminal(
         _codex_launch = NativeCodexLaunch(
             ['model_provider="openai"', 'cli_auth_credentials_store="file"'],
             model=default_model,
-            profile=None,
             summary="selected Codex CLI login",
         )
     from triune.inner.codex_executor import _find_codex_cli
@@ -5142,10 +5079,7 @@ async def _auto_create_codex_terminal(
     if (
         account_home is None
         and codex_binding is None
-        and (
-            launch_config.model_override
-            or (_codex_launch.model is None and _codex_launch.profile is None)
-        )
+        and (launch_config.model_override or _codex_launch.model is None)
     ):
         from triune.harnesses.codex_native.app_server import (
             codex_launch_catalog,
@@ -5228,7 +5162,7 @@ async def _auto_create_codex_terminal(
                     outcome,
                     extra={"session_id": session_id},
                 )
-        if _codex_launch.model is None and _codex_launch.profile is None and _codex_catalog:
+        if _codex_launch.model is None and _codex_catalog:
             # Same staleness rule as the claude branch: never convert a stale
             # entry's default into an explicit model pin.
             if _codex_catalog_was_stale:
@@ -5465,14 +5399,9 @@ async def _auto_create_codex_terminal(
     _policy_auth_token = (
         await asyncio.to_thread(_policy_auth_factory) if _policy_auth_factory is not None else None
     )
-    # The codex policy hook subprocess replays these static headers from its
-    # config (no refresh-capable auth of its own); the helper pairs the bearer
-    # with the workspace-routing header so neither is dropped.
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
 
-    policy_headers = databricks_request_headers(
-        launch_config.policy_server_url, bearer_token=_policy_auth_token
-    )
+    policy_headers = server_request_headers(bearer_token=_policy_auth_token)
 
     # Symmetric with the claude-native arm: an auto-harness session landing on
     # codex can have its spawns re-routed onto the Claude family, so it needs
@@ -5487,8 +5416,7 @@ async def _auto_create_codex_terminal(
 
         _codex_routing_note = smart_routing_spawn_note("codex-native")
     _codex_developer_instructions = _native_relay_instructions(agent_spec, _codex_routing_note)
-    # SDK initialization can block on DNS/auth before model discovery times out.
-    # Keep it off the runner loop so heartbeats and other sessions can progress.
+    # Keep blocking launch preparation off the runner's heartbeat loop.
     app_server = await asyncio.to_thread(
         build_codex_native_server,
         session_id=session_id,
@@ -5497,7 +5425,6 @@ async def _auto_create_codex_terminal(
         cwd=Path(workspace),
         **({"codex_path": _codex_cli_path} if account_home is not None else {}),
         model=_codex_launch.model,
-        profile=_codex_launch.profile,
         extra_config_overrides=[*_codex_launch.config_overrides, *mcp_overrides],
         bridge_dir=bridge_dir,
         ap_server_url=launch_config.policy_server_url,
@@ -5544,11 +5471,6 @@ async def _auto_create_codex_terminal(
         from triune.runner.subagent_routing import router_env
 
         app_server.env.update(router_env(session_id, _codex_router_dir, harness="codex-native"))
-    # A routed turn can land on an arm codex's bundled catalog has no entry for
-    # (GLM), which its own client-side validation then refuses — so a Smart
-    # Routing session (pinned or auto) gets the extended catalog. A plain
-    # session keeps codex's bundled catalog and never pays the probe.
-    app_server.env.update(codex_extended_catalog_env(launch_config.routing_enabled))
     # First-message model routing. Advertised in the same bridge dir the
     # ``UserPromptSubmit`` hook is pointed at (so the hook needs no env of
     # its own), and live before the app-server starts because the hook can
@@ -5949,8 +5871,8 @@ async def _record_agent_startup_pending(
 
     prompt = detect_sign_in_prompt(await _codex_pane_screen(terminal_instance))
     if prompt is not None:
-        code = "databricks_sign_in_pending"
-        title = "Codex can't start until you sign in to Databricks"
+        code = "sign_in_pending"
+        title = "Sign in to start Codex"
         message = "Codex is waiting for a sign-in in this session's terminal."
         remediation = sign_in_next_step("Codex")
     else:
@@ -6028,7 +5950,7 @@ async def _codex_discover_thread_and_forward(
     :param event_client: Connected app-server listener that will observe the
         TUI's ``thread/started``; reused to subscribe the forwarder.
     :param routing_summary: One-line description of the resolved launch
-        routing (provider / profile / model, or the login-fallback state),
+        routing (provider / model, or the login-fallback state),
         threaded into the startup-timeout error so hosted users can diagnose
         without runner-log access (see #2745).
     :param app_server: This launch's process, retained for failure diagnostics
@@ -6070,7 +5992,7 @@ async def _codex_discover_thread_and_forward(
     )
     from triune.runner._entry import (
         _make_auth_token_factory,
-        _RunnerDatabricksAuth,
+        _RunnerAuth,
     )
 
     if login_required:
@@ -6311,7 +6233,7 @@ async def _codex_discover_thread_and_forward(
         server_url = _required_runner_env("RUNNER_SERVER_URL")
         auth_factory = await asyncio.to_thread(_make_auth_token_factory)
         auth_token = await asyncio.to_thread(auth_factory) if auth_factory is not None else None
-        headers = _native_forwarder_headers(server_url, auth_token)
+        headers = _native_forwarder_headers(auth_token)
 
         # Mirror the discovered Codex thread id onto the Triune session as its
         # external_session_id, the same way claude-native records its
@@ -6330,7 +6252,7 @@ async def _codex_discover_thread_and_forward(
             async with open_server_client(
                 server_url,
                 headers=headers,
-                auth=_RunnerDatabricksAuth(auth_factory),
+                auth=_RunnerAuth(auth_factory),
                 timeout=httpx.Timeout(10.0),
             ) as _ext_client:
                 _ext_resp = await _ext_client.patch(
@@ -6364,7 +6286,7 @@ async def _codex_discover_thread_and_forward(
             thread_id=thread_id,
             client=event_client,
             tui_aside_events=app_server.tui_aside_events if app_server is not None else None,
-            auth=_RunnerDatabricksAuth(auth_factory),
+            auth=_RunnerAuth(auth_factory),
         )
     except asyncio.CancelledError:
         cancelled = True
@@ -6438,7 +6360,7 @@ async def _codex_forward_known_thread(
     from triune.harnesses.codex_native.forwarder import supervise_forwarder
     from triune.runner._entry import (
         _make_auth_token_factory,
-        _RunnerDatabricksAuth,
+        _RunnerAuth,
     )
 
     cancelled = False
@@ -6446,7 +6368,7 @@ async def _codex_forward_known_thread(
         server_url = _required_runner_env("RUNNER_SERVER_URL")
         auth_factory = await asyncio.to_thread(_make_auth_token_factory)
         auth_token = await asyncio.to_thread(auth_factory) if auth_factory is not None else None
-        headers = _native_forwarder_headers(server_url, auth_token)
+        headers = _native_forwarder_headers(auth_token)
         await supervise_forwarder(
             base_url=server_url,
             headers=headers,
@@ -6456,7 +6378,7 @@ async def _codex_forward_known_thread(
             thread_id=thread_id,
             client=client,
             tui_aside_events=app_server.tui_aside_events if app_server is not None else None,
-            auth=_RunnerDatabricksAuth(auth_factory),
+            auth=_RunnerAuth(auth_factory),
         )
     except asyncio.CancelledError:
         cancelled = True
@@ -6748,9 +6670,6 @@ async def _auto_create_antigravity_terminal(
         launch_env={**os.environ, **env_overrides},
     )
     argv = [argv[0], f"--gemini_dir={agy_gemini_dir(bridge_dir)}", *argv[1:]]
-    from triune.harnesses.antigravity_native.gateway import wrap_agy_gateway_launch
-
-    argv = wrap_agy_gateway_launch(argv, env_overrides)
     # Start the shared comment/sys_* relay against THIS session's bridge dir before
     # launch so its tool_relay.json is on disk when agy first scans the MCP server.
     # ``await_notify=False``: agy starts its MCP client lazily, so awaiting the
@@ -6786,12 +6705,12 @@ async def _auto_create_antigravity_terminal(
     #
     # Reconstruct the server URL + refresh-capable auth from the runner's own
     # environment, exactly like ``_auto_create_claude_terminal``.
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     server_url = _required_runner_env("RUNNER_SERVER_URL")
     auth_factory = await asyncio.to_thread(_make_auth_token_factory)
     auth_token = await asyncio.to_thread(auth_factory) if auth_factory is not None else None
-    runner_headers = _native_forwarder_headers(server_url, auth_token)
+    runner_headers = _native_forwarder_headers(auth_token)
 
     # Seed bridge state with the id known so far (the real id on resume; on a
     # fresh launch a placeholder the cold-start below replaces with agy's real
@@ -6898,7 +6817,7 @@ async def _auto_create_antigravity_terminal(
         _run_antigravity_reader(
             base_url=server_url,
             headers=runner_headers,
-            auth=_RunnerDatabricksAuth(auth_factory),
+            auth=_RunnerAuth(auth_factory),
             session_id=session_id,
             bridge_dir=bridge_dir,
         ),
@@ -7333,8 +7252,7 @@ def _codex_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) -
     Reads the canonical ``spec.executor.model`` field (the same field the
     in-process codex harness consumes via ``_resolve_spec_model``), falling
     back to ``executor.config["model"]`` for bundle specs that pin the model
-    inside the harness config block. Gateway-routed ``databricks-*`` ids are
-    valid Codex models on the Databricks path, so they pass through.
+    inside the harness config block.
 
     :param agent_spec: Agent spec object, or a resolved wrapper carrying a
         ``spec`` attribute. ``None`` means no spec was available.
@@ -7355,10 +7273,7 @@ def _claude_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) 
     Read the Claude Code model id to launch the native TUI with, from a spec.
 
     Reads the canonical ``spec.executor.model`` field (the same field the
-    in-process claude-sdk harness consumes via ``_resolve_spec_model``). Unlike
-    cursor-native, gateway-routed ``databricks-*`` ids are valid Claude Code
-    models when the launch is wired through the Databricks Unity Gateway, so they
-    are passed through.
+    in-process Claude SDK harness consumes).
 
     :param agent_spec: Agent spec object, or a resolved wrapper carrying a
         ``spec`` attribute. ``None`` means no spec was available.
@@ -7420,11 +7335,7 @@ def _cursor_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) 
     """
     Read the cursor-agent model id to launch the native TUI with, from a spec.
 
-    Reads the canonical ``spec.executor.model`` field (the same field the
-    in-process cursor SDK harness consumes via ``_resolve_spec_model``). A
-    gateway-routed id (``databricks-*``) is not a valid ``cursor-agent`` model
-    id, so it is dropped (with a warning) — the caller then omits ``--model`` and
-    ``cursor-agent`` keeps its configured default rather than erroring on launch.
+    The executor model is passed to the native CLI unchanged.
 
     :param agent_spec: Agent spec object, or a resolved wrapper carrying a
         ``spec`` attribute. ``None`` means no spec was available.
@@ -7437,14 +7348,9 @@ def _cursor_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) 
     model = spec.executor.model
     if not isinstance(model, str) or not model:
         return None
-    if model.startswith(("databricks-", "databricks/")):
-        _logger.warning(
-            "cursor-native: pinned model %r is not a cursor-agent model id; "
-            "launching cursor-agent on its configured default instead.",
-            model,
-            extra={"session_id": runner_primary_session_id()},
-        )
-        return None
+    from triune.llms.routing import validate_model_route
+
+    validate_model_route(model)
     return model
 
 
@@ -7452,19 +7358,11 @@ def _pi_native_model_from_spec(agent_spec: AgentSpec | ResolvedSpec | None) -> s
     """
     Read the Pi model id to launch the native TUI with, from a spec.
 
-    Reads the canonical ``spec.executor.model`` field (the same field the
-    in-process harnesses and cursor-native consume). Unlike cursor-native,
-    a gateway-routed id (``databricks-*``) IS usable here: the runner-owned
-    Pi process routes through the Databricks Unity Gateway, whose ``models.json``
-    selects the model by its gateway id (see
-    :func:`triune.harnesses.pi_native.credentials.resolve_pi_native_provider`). The
-    resolved model is threaded into ``resolve_pi_native_provider(model=...)``
-    so the generated ``models.json`` (and the appended ``--model``) selects
-    it.
+    Use the same ID for provider resolution and the native launch.
 
     :param agent_spec: Agent spec object, or a resolved wrapper carrying a
         ``spec`` attribute. ``None`` means no spec was available.
-    :returns: A model id, e.g. ``"databricks-claude-opus-4-7"``, or ``None``
+    :returns: A model id, e.g. ``"claude-opus-4-7"``, or ``None``
         when the spec declares no model (Pi then uses the provider default).
     """
     spec = agent_spec.spec if isinstance(agent_spec, ResolvedSpec) else agent_spec
@@ -7820,19 +7718,14 @@ def _build_claude_native_base_args(
 
 
 def _claude_terminal_env_unset(
-    claude_config: ClaudeNativeUcodeConfig | None,
+    claude_config: ClaudeNativeConfig | None,
 ) -> list[str]:
     """
     Env vars to strip from a native Claude terminal child.
 
-    Always drops ``DATABRICKS_CONFIG_PROFILE`` so the terminal's MCP
-    servers don't inherit the runner's ambient Databricks profile and
-    resolve auth against the wrong workspace.
-
     Always drops ``CLAUDECODE`` because Claude Code rejects any child launch
-    carrying that nested-session marker, regardless of its auth mode. When the
-    launch config carries an ``apiKeyHelper``, also drops ambient credentials
-    that override the helper or open Claude Code's custom-API-key menu.
+    carrying that nested-session marker, regardless of its auth mode.
+    Explicit helper and Bedrock launches also exclude competing credentials.
 
     :param claude_config: The resolved native launch config, or ``None``
         (Claude's own login) — which still strips the nested-session marker.
@@ -7841,7 +7734,6 @@ def _claude_terminal_env_unset(
     from triune.harnesses.claude_native.main import native_claude_auth_env_unset
 
     return [
-        "DATABRICKS_CONFIG_PROFILE",
         "CLAUDECODE",
         *native_claude_auth_env_unset(claude_config),
     ]
@@ -8674,8 +8566,8 @@ async def _auto_create_claude_terminal(
     skills_filter: str | list[str] = "all",
     session_init: RunnerSessionInitEnvelope | None = None,
     auth_token_factory: Callable[[], str | None] | None = None,
-    resolve_launch_config: Callable[[], Awaitable[ClaudeNativeUcodeConfig | None]] | None = None,
-    record_launch_config: Callable[[str, ClaudeNativeUcodeConfig | None], None] | None = None,
+    resolve_launch_config: Callable[[], Awaitable[ClaudeNativeConfig | None]] | None = None,
+    record_launch_config: Callable[[str, ClaudeNativeConfig | None], None] | None = None,
     rebind_bridge: Callable[[str, str], Awaitable[None]] | None = None,
 ) -> SessionResourceView:
     """
@@ -8858,7 +8750,7 @@ async def _auto_create_claude_terminal(
         session_id,
         extra={"session_id": session_id},
     )
-    from triune.runner._entry import _make_auth_token_factory, _RunnerDatabricksAuth
+    from triune.runner._entry import _make_auth_token_factory, _RunnerAuth
 
     # The Triune server URL + auth are needed in two places below: the
     # PermissionRequest hook (so Claude's approval prompts route to the
@@ -8874,12 +8766,8 @@ async def _auto_create_claude_terminal(
     # The hook reads an owner-only header snapshot that the parent refreshes.
     # The forwarder uses refresh-capable auth directly; ``None`` is a no-op.
     _auth_token = await asyncio.to_thread(_auth_factory) if _auth_factory is not None else None
-    # The hook subprocess replays these static headers from its config (no
-    # refresh-capable auth of its own); the helper pairs the bearer with the
-    # workspace-routing header so neither is dropped.
-
-    _runner_headers = _native_forwarder_headers(server_url, _auth_token)
-    _runner_auth = _RunnerDatabricksAuth(_auth_factory)
+    _runner_headers = _native_forwarder_headers(_auth_token)
+    _runner_auth = _RunnerAuth(_auth_factory)
 
     from triune.harnesses.claude_native.main import (
         _fetch_all_session_items_for_claude_resume,
@@ -9055,21 +8943,7 @@ async def _auto_create_claude_terminal(
         extra={"session_id": session_id},
     )
 
-    # Derive the ucode (Databricks gateway) launch config from the
-    # runner's own profile so a daemon / web-UI-launched Claude
-    # authenticates to the gateway exactly like a CLI-launched one —
-    # the CLI injects this in ``_claude_terminal_request``; on this path
-    # the runner must, since it (not the CLI) launches the terminal.
-    # Best-effort: no profile / no ucode state / malformed state falls
-    # back to Claude's own native config (empty env).
-    # See designs/NATIVE_RUNNER_SERVER_LAUNCH.md.
-    # Resolve the launch config across all offerings — a configured provider
-    # (triune setup), a Databricks ucode profile from provider config, or
-    # Claude's own login — so a host-spawned native-claude session honors the
-    # provider selection just like the in-process claude-sdk harness and the
-    # CLI path.
-    claude_config: ClaudeNativeUcodeConfig | None = None
-    _launch_config_resolution_failed = False
+    claude_config: ClaudeNativeConfig | None = None
     from triune.inference_config import (
         binding_for_harness,
         load_runtime_inference_config,
@@ -9078,31 +8952,12 @@ async def _auto_create_claude_terminal(
 
     inference_config = load_runtime_inference_config()
     claude_binding = binding_for_harness(inference_config, "claude-native")
-    try:
-        if account_home is not None:
-            pass  # The selected profile is Claude Code's native login.
-        elif resolve_launch_config is not None:
+    if account_home is None:
+        # A failed provider lookup cannot authorize switching to another account.
+        if resolve_launch_config is not None:
             claude_config = await resolve_launch_config()
         else:
             claude_config = await asyncio.to_thread(resolve_native_claude_config, spec=None)
-    except click.ClickException:
-        # An authoritative Databricks response with no Claude models is a
-        # configuration failure, not permission to bypass the gateway.
-        raise
-    except Exception:
-        if claude_binding is not None:
-            raise
-        _logger.warning(
-            "native-claude: could not derive a provider/ucode launch config "
-            "— FALLING BACK to Claude Code's own login; "
-            "your configured provider will NOT be used. Check "
-            "`triune setup` "
-            "and that the secret resolves in this process.",
-            exc_info=True,
-            extra={"session_id": session_id},
-        )
-        _launch_config_resolution_failed = True
-    # A transient resolver failure must not be cached as "no provider configured".
     # A routed session's turn-1 ``/model`` can only reach ids this launch env
     # spells, so point the family aliases at the router's frozen arms before the
     # launch model is derived from them.
@@ -9146,7 +9001,6 @@ async def _auto_create_claude_terminal(
         and (session_model_override or launch_model is None)
     ):
         from triune.harnesses.claude_native.main import (
-            claude_catalog_launch_spelling,
             claude_catalog_serves_model,
             claude_launch_catalog,
             claude_launch_catalog_is_stale,
@@ -9183,79 +9037,40 @@ async def _auto_create_claude_terminal(
                     rows, pick, claude_config
                 ) or claude_catalog_serves_model(rows, resolved_request, claude_config)
 
-            # A spec pin or routing pick can spell a served model in the
-            # gateway/catalog namespace ("system.ai.claude-opus-4-8[1m]")
-            # while the launch catalog lists the same model bare; folding the
-            # mechanical prefix away keeps the pick launchable on the
-            # catalog's own spelling instead of falling back to the default.
-            def _fold_pick(rows: list[dict[str, object]]) -> str | None:
-                """
-                The rows' launch spelling for the pick's persisted or resolved id.
-                """
-                # The custom picker slot resolves to a provider-configured id
-                # (e.g. "system.ai.claude-sonnet-5"), so like _serves_pick the
-                # fold must consult both spellings.
-                return claude_catalog_launch_spelling(
-                    rows, pick
-                ) or claude_catalog_launch_spelling(rows, resolved_request)
-
-            folded_spelling = _fold_pick(launch_catalog)
-            # Only rows that are fresh may retire the pick: a stale entry may
-            # predate a provider change, so it is re-probed first, and a
-            # failed probe leaves no fresh rows at all. A foldable pin counts
-            # as an exact serve for staleness: it launches on the stale rows'
-            # spelling without a re-probe, like the exact-serve stale path.
+            # Only fresh catalog evidence may retire a saved model selection.
             fresh_rows: list[dict[str, object]] | None = launch_catalog
-            if (
-                launch_catalog_was_stale
-                and not _serves_pick(launch_catalog)
-                and folded_spelling is None
-            ):
+            if launch_catalog_was_stale and not _serves_pick(launch_catalog):
                 fresh_rows = await claude_reprobed_launch_catalog(claude_config)
                 if fresh_rows:
                     launch_catalog = fresh_rows
                     launch_catalog_was_stale = False
-                    folded_spelling = _fold_pick(launch_catalog)
             if not _serves_pick(launch_catalog):
-                if folded_spelling is not None:
-                    _logger.info(
-                        "claude launch gate folded the pinned model %r onto the catalog "
-                        "spelling %r for session=%s",
-                        pick,
-                        folded_spelling,
-                        session_id,
-                        extra={"session_id": session_id},
-                    )
-                    launch_model = folded_spelling
+                # The pick outlives the provider it was made under (a later
+                # ``triune setup`` can re-point the default). Launch on what
+                # this provider serves; reset the pick to Default only on fresh
+                # evidence, so the picker shows what the session now runs.
+                offered = ", ".join(
+                    str(row.get("id") or row.get("model") or "") for row in launch_catalog
+                )
+                if fresh_rows:
+                    reset_pick_after_launch = True
+                    outcome = "launching on the provider default and resetting the pick to Default"
                 else:
-                    # The pick outlives the provider it was made under (a later
-                    # ``triune setup`` can re-point the default). Launch on what
-                    # this provider serves; reset the pick to Default only on fresh
-                    # evidence, so the picker shows what the session now runs.
-                    offered = ", ".join(
-                        str(row.get("id") or row.get("model") or "") for row in launch_catalog
+                    outcome = (
+                        "the re-probe failed, so launching on the provider default and "
+                        "keeping the pick for the next relaunch"
                     )
-                    if fresh_rows:
-                        reset_pick_after_launch = True
-                        outcome = (
-                            "launching on the provider default and resetting the pick to Default"
-                        )
-                    else:
-                        outcome = (
-                            "the re-probe failed, so launching on the provider default and "
-                            "keeping the pick for the next relaunch"
-                        )
-                    _logger.warning(
-                        "claude-native: model pick %r for session %s is not served by %s "
-                        "(it offers: %s); %s",
-                        pick,
-                        session_id,
-                        claude_launch_endpoint_label(claude_config),
-                        offered,
-                        outcome,
-                        extra={"session_id": session_id},
-                    )
-                    launch_model = unpinned_launch_model
+                _logger.warning(
+                    "claude-native: model pick %r for session %s is not served by %s "
+                    "(it offers: %s); %s",
+                    pick,
+                    session_id,
+                    claude_launch_endpoint_label(claude_config),
+                    offered,
+                    outcome,
+                    extra={"session_id": session_id},
+                )
+                launch_model = unpinned_launch_model
         if launch_model is None and launch_catalog:
             # A stale entry's default is yesterday's answer: pinning it as
             # ``--model`` turns a provider-side retirement or entitlement
@@ -9285,7 +9100,7 @@ async def _auto_create_claude_terminal(
     # no gain — nothing later re-picks the launch model there.
     if launch_metadata.routing_enabled:
         claude_config = claude_config_with_launch_model_pinned(claude_config, launch_model)
-    if record_launch_config is not None and not _launch_config_resolution_failed:
+    if record_launch_config is not None:
         record_launch_config(session_id, claude_config)
     # Persist the vocabulary + launch model onto the bridge so mid-session
     # ``/model`` conversion reads THIS session's pins, not the runner's
@@ -9328,7 +9143,7 @@ async def _auto_create_claude_terminal(
         reasoning_effort=session_effort,
         supported_efforts=claude_model_efforts(launch_catalog, launch_model),
         # Precedence: per-session ``/model`` override > agent-spec pin
-        # (``executor.model``) > provider/ucode default. All three yield to an
+        # (``executor.model``) > provider default. All three yield to an
         # explicit ``--model`` in the user's pass-through args (handled in the
         # helper).
         model_override=launch_model,
@@ -9353,7 +9168,6 @@ async def _auto_create_claude_terminal(
     # ``bundle_dir`` / ``skills_filter`` (resolved by the caller, which
     # has the spec resolver) expose a bundle's ``skills/`` to Claude Code
     # via ``--plugin-dir`` — the CLI mirror of the SDK plugin wiring.
-    # ``api_key_helper`` (ucode) registers Claude's gateway token command.
     # Gate natively spawned subagents (the Task/Agent tool): start the loopback
     # endpoint in the bridge dir the PreToolUse hook already discovers. Smart
     # Routing sessions only — a plain session would otherwise carry a loopback
@@ -9401,6 +9215,7 @@ async def _auto_create_claude_terminal(
         agent_name=agent_name,
         skills_filter=skills_filter,
         api_key_helper=claude_config.api_key_helper if claude_config is not None else None,
+        bedrock=claude_config is not None and claude_config.uses_bedrock_bearer,
         model_overrides=claude_config.model_overrides if claude_config is not None else None,
         subagent_router_dir=subagent_router_dir,
         append_system_prompt=_native_relay_instructions(agent_spec, routed_spawn_note),
@@ -9410,16 +9225,9 @@ async def _auto_create_claude_terminal(
         turn_routing=_claude_turn_router is not None,
     )
 
-    # Apply the per-harness startup command/args override from config
-    # (``harness.claude-native.{command,args}`` in ~/.triune/config.yaml) so a
-    # downstream integration can wrap this managed-host launch — e.g. Databricks'
-    # ``isaac`` sets ``command: isaac`` + ``args: ["--"]`` to run
-    # ``isaac -- <augmented args>`` (the config args prepend, and augmentation
-    # appended above, so the ``--`` stays first). Identity by default. This is
-    # the same resolver the local-CLI native launch uses (see cli_native.py), so
-    # both terminal-creation paths honour one config surface.
-    from triune.config import load_effective_config  # noqa: FlagLocalImports
-    from triune.harness_startup_config import (  # noqa: FlagLocalImports
+    # Use the same user-configured command and arguments as the local CLI.
+    from triune.config import load_effective_config
+    from triune.harness_startup_config import (
         resolve_harness_args,
         resolve_harness_command,
     )
@@ -9464,18 +9272,7 @@ async def _auto_create_claude_terminal(
         ),
         command=launch_command,
         args=list(launch_args),
-        # Tool Search env plus ucode gateway env (ANTHROPIC_BASE_URL
-        # etc.) when derived. Empty provider config still forces
-        # ENABLE_TOOL_SEARCH=true so MCP schemas are loaded on demand.
         env=terminal_env,
-        # Names to strip (see ``_claude_terminal_env_unset``). Dropping
-        # ``DATABRICKS_CONFIG_PROFILE`` matters because Claude's MCP servers
-        # inherit this env and several build ``WorkspaceClient`` without pinning
-        # ``auth_type``: a set profile makes the SDK prefer that profile's cached
-        # OAuth token over the MCP's explicit token, 400ing against the wrong
-        # workspace. Claude itself ignores the var (routing is
-        # ``ANTHROPIC_BASE_URL`` / ``apiKeyHelper``), so this affects only MCPs;
-        # ones needing a specific profile must set it in their own per-MCP env.
         env_unset=claude_terminal_env_unset,
         scrollback=50000,
         # Keep the private tmux server alive if the `claude` CLI exits (e.g. a
@@ -9543,17 +9340,25 @@ async def _auto_create_claude_terminal(
         )
     except (Exception, asyncio.CancelledError) as launch_error:
         # Preserve the original failure even if diagnostic cleanup is cancelled.
+        sensitive = claude_config is not None and claude_config.launch_error_contains_credential(
+            launch_error
+        )
         if not isinstance(launch_error, asyncio.CancelledError):
-            _logger.exception(
+            _logger.error(
                 "Claude terminal tmux launch failed: session=%s elapsed_ms=%.0f",
                 session_id,
                 (time.monotonic() - started_at) * 1000,
+                exc_info=not sensitive,
                 extra={"session_id": session_id},
             )
         from triune.harnesses.claude_native.diagnostics import ClaudeDebugLogFollower
 
         with contextlib.suppress(Exception):
             await asyncio.to_thread(ClaudeDebugLogFollower(bridge_dir).close, session_id)
+        if sensitive:
+            if isinstance(launch_error, asyncio.CancelledError):
+                raise asyncio.CancelledError() from None
+            raise RuntimeError("Claude terminal launch failed.") from None
         raise
     if reset_pick_after_launch:
         await _clear_session_model_override(session_id, server_client)
@@ -9698,11 +9503,7 @@ async def _auto_create_repl_terminal(
     attach the session is fully live (``triune attach`` fails loud on a
     non-live session) with the REPL sized to the real attached terminal.
 
-    Auth parity with the native terminals: the spawned ``triune
-    attach`` resolves credentials for ``--server`` the same way a
-    user-launched CLI does (``TRIUNE_REMOTE_AUTH_TOKEN`` env → stored
-    OIDC token from ``triune login`` → ``~/.databrickscfg``), which
-    holds because the runner lives on the user's machine.
+    The attach CLI resolves credentials for the configured server.
 
     :param session_id: Session/conversation identifier,
         e.g. ``"conv_abc123"``.
@@ -10091,8 +9892,8 @@ class NativeLaunchContext:
     agent_name: str | None = None
     session_init: RunnerSessionInitEnvelope | None = None
     auth_token_factory: Callable[[], str | None] | None = None
-    resolve_launch_config: Callable[[], Awaitable[ClaudeNativeUcodeConfig | None]] | None = None
-    record_launch_config: Callable[[str, ClaudeNativeUcodeConfig | None], None] | None = None
+    resolve_launch_config: Callable[[], Awaitable[ClaudeNativeConfig | None]] | None = None
+    record_launch_config: Callable[[str, ClaudeNativeConfig | None], None] | None = None
     rebind_bridge: Callable[[str, str], Awaitable[None]] | None = None
     pending_item_id: str | None = None
 
@@ -10841,8 +10642,6 @@ async def _session_labels_for_runner_spawn(
         ``"conv_abc123"``.
     :returns: String label mapping. Empty on lookup failure.
     """
-    from triune.inner.databricks_executor import DatabricksAuthError
-
     path = f"/v1/sessions/{urllib.parse.quote(session_id, safe='')}/labels"
     try:
         resp = await server_client.get(
@@ -10857,9 +10656,7 @@ async def _session_labels_for_runner_spawn(
             extra={"session_id": session_id},
         )
         return {}
-    except (httpx.HTTPError, DatabricksAuthError) as exc:
-        # DatabricksAuthError: the host credential service couldn't sign the
-        # request. Like any other lookup failure, that must not fail the turn.
+    except httpx.HTTPError as exc:
         _logger.warning(
             "Failed to resolve session labels; session=%s error=%s",
             session_id,
@@ -10878,11 +10675,7 @@ async def _session_labels_for_runner_spawn(
     try:
         labels = resp.json().get("labels")
     except ValueError:
-        # A 200 with a non-JSON body (e.g. an empty response from the
-        # Databricks Apps proxy when the server event loop is starved,
-        # or an HTML login page on an auth edge) must not abort the
-        # turn. Labels are a best-effort spawn hint; recover by using
-        # the session id, exactly as the timeout / non-200 paths do.
+        # Malformed proxy responses cannot supply optional session labels.
         _logger.warning(
             "Session labels response was not valid JSON; session=%s status=%s",
             session_id,

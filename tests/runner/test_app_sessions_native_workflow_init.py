@@ -35,11 +35,10 @@ from triune.debug_logging import record_to_row
 from triune.entities.session_resources import SessionResourceView
 from triune.errors import ErrorCode, TriuneError
 from triune.harnesses.codex_native.bridge import CODEX_NATIVE_BRIDGE_ID_LABEL_KEY
-from triune.inner.databricks_executor import DatabricksAuthError
 from triune.native import native_dispatch
 from triune.runner import create_runner_app
 from triune.runner import tool_dispatch as _tool_dispatch
-from triune.runner._entry import _RunnerDatabricksAuth
+from triune.runner._entry import _RunnerAuth
 from triune.runner.app import (
     _RUNNER_DISPATCHED_FIELD,
     ResolvedSpec,
@@ -108,14 +107,7 @@ async def test_session_labels_for_runner_spawn_empty_200_body_recovers(
     """
     A 200 response with an empty (non-JSON) body returns the fallback.
 
-    The Databricks Apps proxy can return HTTP 200 with an empty body
-    when the server event loop is starved. Parsing that with
-    ``resp.json()`` raises ``JSONDecodeError``; left unguarded it
-    propagated out of ``_ensure_comment_relay_started`` and aborted
-    every message turn before any LLM call (observed in production:
-    "turn setup failed: Expecting value: line 1 column 1 (char 0)").
-    Labels are a best-effort spawn hint, so a bad body must degrade to
-    ``{}`` like the timeout / non-200 paths — not raise.
+    A proxy can return an empty response. Session labels are optional.
 
     :param caplog: Pytest log capture fixture.
     :returns: None.
@@ -156,12 +148,6 @@ async def test_session_labels_for_runner_spawn_auth_failure_recovers(
     """
     A token the runner's auth can't mint returns the fallback, not a failed turn.
 
-    A token factory that raises ``DatabricksAuthError`` (an ``OSError``, not an
-    ``httpx`` error), as a host credential service's does when it has no token,
-    escapes the runner's auth flow. Codex-native turns fetch labels before
-    anything else, so that failed the whole turn ("turn setup failed: Host
-    credential service could not supply workspace credentials").
-
     :param caplog: Pytest log capture fixture.
     :param monkeypatch: Pytest monkeypatch fixture.
     :returns: None.
@@ -174,13 +160,13 @@ async def test_session_labels_for_runner_spawn_auth_failure_recovers(
         return httpx.Response(200, json={"labels": {}})
 
     def _unmintable_token() -> str | None:
-        raise DatabricksAuthError("Host credential service could not supply workspace credentials")
+        return None
 
     transport = httpx.MockTransport(_handler)
     async with httpx.AsyncClient(
         transport=transport,
         base_url="http://ap",
-        auth=_RunnerDatabricksAuth(_unmintable_token),
+        auth=_RunnerAuth(_unmintable_token),
     ) as client:
         with caplog.at_level(logging.WARNING, logger="triune.runner.app"):
             labels = await _session_labels_for_runner_spawn(
@@ -197,7 +183,7 @@ async def test_session_labels_for_runner_spawn_auth_failure_recovers(
     ]
     assert len(failure_records) == 1
     assert failure_records[0].levelno == logging.WARNING
-    assert "DatabricksAuthError" in failure_records[0].getMessage()
+    assert "RequestError" in failure_records[0].getMessage()
 
 
 @pytest.mark.asyncio
@@ -2354,7 +2340,7 @@ async def test_create_session_spawns_the_snapshot_harness_override() -> None:
     spec = AgentSpec(
         spec_version=1,
         name="override-agent",
-        executor=ExecutorSpec(config={"harness": "claude-sdk"}),
+        executor=ExecutorSpec(config={"harness": "claude-sdk"}, model="gpt-4o"),
     )
 
     app, pm = await _build_app_for_spec(spec)
@@ -2408,7 +2394,7 @@ async def test_message_turn_resolves_the_recorded_harness_override() -> None:
     spec = AgentSpec(
         spec_version=1,
         name="override-agent",
-        executor=ExecutorSpec(config={"harness": "claude-sdk"}),
+        executor=ExecutorSpec(config={"harness": "claude-sdk"}, model="gpt-4o"),
     )
 
     app, pm = await _build_app_for_spec(spec)

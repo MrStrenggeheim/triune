@@ -190,10 +190,7 @@ repos:
         files: ^(pyproject\.toml|triune/version\.py)$
         pass_filenames: false
 
-      # Local `uv` runs rewrite uv.lock's registry to whatever index is
-      # configured on the developer's machine (e.g. the Databricks PyPI
-      # proxy). This OSS repo must always commit the public PyPI URL, so
-      # normalize it back before it lands. Fixer: re-stage if it changes.
+      # Keep local package mirrors out of the committed lockfile.
       - id: normalize-uv-lock-registry
         name: normalize uv.lock registry to pypi.org
         language: system

@@ -22,11 +22,11 @@ from pathlib import Path
 import pytest
 import yaml as _yaml
 
+from triune.errors import TriuneError
 from triune.runtime.workflow import _build_openai_agents_sdk_spawn_env, _load_global_auth
 from triune.spec.types import (
     AgentSpec,
     ApiKeyAuth,
-    DatabricksAuth,
     ExecutorSpec,
     LLMConfig,
 )
@@ -39,11 +39,7 @@ def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     this file so tests that don't explicitly set up a global config are
     not affected by the developer's real ``~/.triune/config.yaml``.
 
-    Also redirect ``$HOME`` (and ``$USERPROFILE`` on Windows) to that temp
-    dir: ambient provider detection reads ``~/.codex/config.toml`` and
-    ``~/.databrickscfg``, which live under HOME, not TRIUNE_CONFIG_HOME. On
-    a Databricks developer machine those otherwise pin a provider and break
-    these tests (issue #4279).
+    Redirect HOME as well to isolate Codex CLI configuration.
 
     Tests that need a specific global config write their own config.yaml
     into a separate temp dir and set TRIUNE_CONFIG_HOME themselves —
@@ -56,11 +52,10 @@ def _isolate_global_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 
 def _make_spec(
     *,
-    model: str | None = "databricks-gpt-5-4-mini",
-    profile: str | None = None,
+    model: str | None = "gpt-5.4-mini",
     use_responses: object | None = None,
     reasoning_item_id_policy: object | None = None,
-    auth: ApiKeyAuth | DatabricksAuth | None = None,
+    auth: ApiKeyAuth | None = None,
 ) -> AgentSpec:
     """
     Build a minimal openai-agents :class:`AgentSpec` for the
@@ -68,8 +63,6 @@ def _make_spec(
 
     :param model: ``spec.executor.config["model"]``; ``None`` omits
         the model from the executor config.
-    :param profile: ``spec.executor.config["profile"]``; ``None``
-        omits it (no profile declared in YAML).
     :param use_responses: ``spec.executor.config["use_responses"]``;
         ``None`` omits it (executor default applies). The parser normally
         supplies this as a string, while direct callers may provide a bool.
@@ -80,8 +73,6 @@ def _make_spec(
     config: dict[str, object] = {"harness": "openai-agents"}
     if model is not None:
         config["model"] = model
-    if profile is not None:
-        config["profile"] = profile
     if use_responses is not None:
         config["use_responses"] = use_responses
     if reasoning_item_id_policy is not None:
@@ -100,8 +91,8 @@ def _make_spec(
 )
 def test_model_threads_into_env_var() -> None:
     """``executor.config["model"]`` is encoded into ``HARNESS_OPENAI_AGENTS_MODEL``."""
-    env = _build_openai_agents_sdk_spawn_env(_make_spec(model="databricks-gpt-5-4-mini"))
-    assert env["HARNESS_OPENAI_AGENTS_MODEL"] == "databricks-gpt-5-4-mini"
+    env = _build_openai_agents_sdk_spawn_env(_make_spec(model="gpt-5.4-mini"))
+    assert env["HARNESS_OPENAI_AGENTS_MODEL"] == "gpt-5.4-mini"
 
 
 @pytest.mark.parametrize(
@@ -128,84 +119,6 @@ def test_use_responses_config_value_is_interpreted_as_boolean(
         _make_spec(model="gpt-4o", use_responses=use_responses)
     )
     assert env["HARNESS_OPENAI_AGENTS_USE_RESPONSES"] == expected
-
-
-def test_explicit_profile_threads_into_env_var() -> None:
-    """An explicit ``executor.profile`` sets ``HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE``."""
-    env = _build_openai_agents_sdk_spawn_env(
-        _make_spec(model="databricks-gpt-5-4-mini", profile="my-profile")
-    )
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "my-profile"
-
-
-def test_databricks_model_without_profile_gets_default_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    A ``databricks-`` model with no explicit profile auto-sets
-    ``HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE`` to ``"DEFAULT"``
-    when ``DATABRICKS_CONFIG_PROFILE`` is not set.
-
-    Without this, ``OPENAI_API_KEY`` in the caller's environment
-    (injected by Claude Code or a prior export) short-circuits the
-    executor's Databricks fallback and the request hits
-    ``api.openai.com`` instead, producing a "model not found" error
-    for any ``databricks-`` model name.
-    """
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    env = _build_openai_agents_sdk_spawn_env(
-        _make_spec(model="databricks-kimi-k2-6", profile=None)
-    )
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "DEFAULT"
-
-
-def test_databricks_slash_prefix_gets_default_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    ``databricks/`` provider-prefix form (LiteLLM convention) also triggers
-    auto-Databricks routing when no profile is explicitly set.
-
-    What breaks if this fails: users writing ``model: databricks/kimi-k2``
-    in a harness YAML get silent routing to ``api.openai.com`` instead of
-    the Databricks gateway, producing a confusing "model not found" error.
-    """
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-    env = _build_openai_agents_sdk_spawn_env(_make_spec(model="databricks/kimi-k2", profile=None))
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "DEFAULT"
-
-
-def test_databricks_model_ignores_env_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Ambient ``DATABRICKS_CONFIG_PROFILE`` does NOT steer the auto-Databricks
-    routing — credentials are controlled by the spec or by ``triune
-    setup`` provider config, never by shell environment. A databricks-*
-    model with no spec profile routes via the SDK ``DEFAULT`` profile.
-    """
-    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "my-env-profile")
-    env = _build_openai_agents_sdk_spawn_env(
-        _make_spec(model="databricks-kimi-k2-6", profile=None)
-    )
-    # "DEFAULT" (not "my-env-profile") proves the env var no longer
-    # controls model provisioning; "my-env-profile" here would mean the
-    # removed ambient-env fallback was reintroduced.
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "DEFAULT"
-
-
-def test_explicit_profile_wins_over_auto_default() -> None:
-    """An explicit profile takes precedence over the auto-DEFAULT for ``databricks-`` models."""
-    env = _build_openai_agents_sdk_spawn_env(
-        _make_spec(model="databricks-kimi-k2-6", profile="staging")
-    )
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "staging"
-
-
-def test_non_databricks_model_without_profile_omits_profile_env_var() -> None:
-    """Non-``databricks-`` models without a profile omit the profile env var."""
-    env = _build_openai_agents_sdk_spawn_env(_make_spec(model="gpt-5.4", profile=None))
-    assert "HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE" not in env
 
 
 @pytest.mark.skipif(
@@ -279,78 +192,10 @@ def test_no_model_produces_no_model_env_var() -> None:
     assert "HARNESS_OPENAI_AGENTS_MODEL" not in env
 
 
-def test_profile_injects_ucode_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Profile-backed runs read OpenAI-compatible model and base URL from ucode.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.onboarding.ucode_state import UcodeAgentState, UcodeWorkspaceState
-
-    state = UcodeWorkspaceState(
-        workspace_url="https://example.databricks.com",
-        claude_models={},
-        codex_models=["databricks-gpt-test"],
-        base_urls={"codex": "https://example.databricks.com/ai-gateway/codex/v1"},
-        available_tools=["codex"],
-        agents={
-            "codex": UcodeAgentState(
-                model="databricks-gpt-test",
-                base_url="https://example.databricks.com/ai-gateway/codex/v1",
-                auth_command="printf token",
-            )
-        },
-    )
-    monkeypatch.setattr(
-        "triune.runtime.workflow.get_workspace_url_for_profile",
-        lambda profile: "https://example.databricks.com",
-    )
-    monkeypatch.setattr(
-        "triune.runtime.workflow.read_ucode_state",
-        lambda workspace_url: state,
-    )
-
-    env = _build_openai_agents_sdk_spawn_env(_make_spec(model=None, profile="test-profile"))
-
-    assert env["HARNESS_OPENAI_AGENTS_MODEL"] == "databricks-gpt-test"
-    assert (
-        env["HARNESS_OPENAI_AGENTS_GATEWAY_BASE_URL"]
-        == "https://example.databricks.com/ai-gateway/codex/v1"
-    )
-    assert env["HARNESS_OPENAI_AGENTS_GATEWAY_HOST"] == "https://example.databricks.com"
-    assert env["HARNESS_OPENAI_AGENTS_GATEWAY_AUTH_COMMAND"] == "printf token"
-
-
-# ---------------------------------------------------------------------------
-# executor.auth tests
-# ---------------------------------------------------------------------------
-
-
-def test_databricks_auth_sets_profile_env_var() -> None:
-    """
-    ``executor.auth: {type: databricks, profile: oss}`` sets
-    ``HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE`` and does NOT set the
-    API key env var.
-
-    Failure means DatabricksAuth on the spec is silently dropped and
-    the harness falls back to env-var auth instead of the explicit profile.
-    """
-    spec = _make_spec(
-        model="databricks-gpt-5-4-mini",
-        auth=DatabricksAuth(profile="oss"),
-    )
-    env = _build_openai_agents_sdk_spawn_env(spec)
-
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "oss"
-    assert "HARNESS_OPENAI_AGENTS_API_KEY" not in env
-
-
 def test_api_key_auth_sets_api_key_env_var() -> None:
     """
     ``executor.auth: {type: api_key, api_key: sk-test}`` sets
-    ``HARNESS_OPENAI_AGENTS_API_KEY`` and does NOT set the Databricks
-    profile env var.
+    ``HARNESS_OPENAI_AGENTS_API_KEY``.
 
     Failure means ApiKeyAuth on the spec is silently dropped and the
     harness falls back to ambient OPENAI_API_KEY resolution instead.
@@ -362,7 +207,6 @@ def test_api_key_auth_sets_api_key_env_var() -> None:
     env = _build_openai_agents_sdk_spawn_env(spec)
 
     assert env["HARNESS_OPENAI_AGENTS_API_KEY"] == "sk-test-456"
-    assert "HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE" not in env
 
 
 def test_spec_auth_takes_precedence_over_global_config(
@@ -377,19 +221,16 @@ def test_spec_auth_takes_precedence_over_global_config(
     """
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
-        cfg_path.write_text(
-            _yaml.dump({"auth": {"type": "databricks", "profile": "global-profile"}})
-        )
+        cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "global-key"}}))
         monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
 
         spec = _make_spec(
-            model="databricks-gpt-5-4-mini",
-            auth=DatabricksAuth(profile="spec-profile"),
+            model="gpt-5.4-mini",
+            auth=ApiKeyAuth(api_key="spec-key"),
         )
         env = _build_openai_agents_sdk_spawn_env(spec)
 
-    # Spec-level profile must win over global config profile.
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "spec-profile"
+    assert env["HARNESS_OPENAI_AGENTS_API_KEY"] == "spec-key"
 
 
 def test_global_config_auth_used_when_spec_auth_absent(
@@ -405,33 +246,40 @@ def test_global_config_auth_used_when_spec_auth_absent(
     """
     with tempfile.TemporaryDirectory() as td:
         cfg_path = Path(td) / "config.yaml"
-        cfg_path.write_text(
-            _yaml.dump({"auth": {"type": "databricks", "profile": "global-profile"}})
-        )
+        cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "global-key"}}))
         monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
-        monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
 
-        spec = _make_spec(model="databricks-gpt-5-4-mini", auth=None, profile=None)
+        spec = _make_spec(model="gpt-5.4-mini", auth=None)
         env = _build_openai_agents_sdk_spawn_env(spec)
 
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "global-profile"
+    assert env["HARNESS_OPENAI_AGENTS_API_KEY"] == "global-key"
 
 
-def test_load_global_auth_databricks(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "auth",
+    [
+        {"type": "databricks", "profile": "old"},
+        {"type": "api_key", "api_key": "private", "profile": "old"},
+        {"type": "api_key", "api_key": "private", "base_url": " "},
+        {"type": "api_key", "api_key": "$EMPTY_KEY"},
+    ],
+)
+def test_invalid_global_auth_fails_before_ambient_selection(
+    auth: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """
-    ``_load_global_auth()`` returns a :class:`DatabricksAuth` when the
-    config file has ``auth: {type: databricks, profile: …}``.
-    """
-    with tempfile.TemporaryDirectory() as td:
-        cfg_path = Path(td) / "config.yaml"
-        cfg_path.write_text(_yaml.dump({"auth": {"type": "databricks", "profile": "my-profile"}}))
-        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
-        result = _load_global_auth()
+    (tmp_path / "config.yaml").write_text(_yaml.safe_dump({"auth": auth}))
+    monkeypatch.setenv("OPENAI_API_KEY", "ambient")
+    monkeypatch.setenv("EMPTY_KEY", "")
+    with pytest.raises(TriuneError) as error:
+        _build_openai_agents_sdk_spawn_env(_make_spec())
+    assert "private" not in str(error.value)
 
-    assert isinstance(result, DatabricksAuth)
-    assert result.profile == "my-profile"
+
+@pytest.mark.parametrize("config", ["profile: old", "auth: [", "auth: invalid", "- invalid"])
+def test_global_auth_rejects_unusable_configuration(tmp_path: Path, config: str) -> None:
+    (tmp_path / "config.yaml").write_text(config)
+    with pytest.raises(TriuneError):
+        _load_global_auth()
 
 
 def test_load_global_auth_api_key(
@@ -451,34 +299,6 @@ def test_load_global_auth_api_key(
 
     assert isinstance(result, ApiKeyAuth)
     assert result.api_key == "sk-global-999"
-
-
-def test_global_config_auth_not_applied_when_spec_has_legacy_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    When the spec declares a profile via the legacy ``executor.config["profile"]``
-    path, the global config ``auth:`` block is ignored.
-
-    Failure means a YAML like ``executor.profile: oss`` silently has its
-    Databricks profile overridden by an api_key in the user's global
-    config — the agent then hits ``api.openai.com`` instead of the
-    Databricks gateway and gets an auth error.
-    """
-    with tempfile.TemporaryDirectory() as td:
-        cfg_path = Path(td) / "config.yaml"
-        # Global config has api_key auth — should NOT apply when spec has a profile.
-        cfg_path.write_text(_yaml.dump({"auth": {"type": "api_key", "api_key": "sk-global"}}))
-        monkeypatch.setenv("TRIUNE_CONFIG_HOME", td)
-        monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
-
-        # Spec declares profile via the legacy config dict (triune compat path).
-        spec = _make_spec(model="databricks-gpt-5-4-mini", profile="oss", auth=None)
-        env = _build_openai_agents_sdk_spawn_env(spec)
-
-    # Legacy profile must be used; api_key from global config must be absent.
-    assert env["HARNESS_OPENAI_AGENTS_DATABRICKS_PROFILE"] == "oss"
-    assert "HARNESS_OPENAI_AGENTS_API_KEY" not in env
 
 
 @pytest.mark.skipif(

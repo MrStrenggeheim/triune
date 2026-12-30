@@ -118,7 +118,7 @@ The image has the full Python test environment in `/src/.venv` (on `PATH`) and t
   `test_accounts_auth_e2e.py`, `test_host_tunnel_route.py`, `test_host_session_binding.py`,
   `test_hosts_filesystem.py`).
 - Policies: `tests/policies/`. Sandbox: `tests/sandbox/` (bubblewrap needs unprivileged user namespaces).
-- Run tests with `pytest <path> -m "not databricks"`. Web unit tests: `pnpm --filter web test`.
+- Run tests with `pytest <path>`. Web unit tests: `pnpm --filter web test`.
 
 ## How you rate severity
 

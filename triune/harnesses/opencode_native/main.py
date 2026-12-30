@@ -11,9 +11,8 @@ This module also hosts the interactive local ``triune opencode`` CLI wrapper
 it ensures a local daemon + runner, creates-or-resumes the ``opencode-native-ui``
 session (whose runner auto-creates the ``opencode serve`` + ``opencode attach``
 terminal), and attaches this TTY directly to that runner-owned tmux pane — the
-same web-UI takeover path, driven from the CLI. The provider/gateway comes from
-the runner's ambient env / ``triune setup`` config (a profile-bound spec routes
-through the Databricks gateway; otherwise OpenAI-/Anthropic-compatible env vars).
+same web-UI takeover path, driven from the CLI. The runner uses an explicit
+provider binding when configured, otherwise OpenCode's own login and providers.
 """
 
 # Modified for Triune.
@@ -218,7 +217,9 @@ def _run_with_remote_server(  # pragma: no cover
     from triune.chat import _bundle_agent, _remote_headers
     from triune.cli import _ensure_host_daemon
     from triune.host.identity import load_or_create_host_identity
+    from triune.util.server_url import ServerUrl
 
+    base_url = ServerUrl(api_base=base_url).api_base
     headers = _remote_headers(server_url=base_url, host_id=None)
     try:
         resolved_session_id = _resolve_session_id_for_resume(

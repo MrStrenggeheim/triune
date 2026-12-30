@@ -15,12 +15,10 @@ import pytest
 
 from triune.inner import codex_executor
 from triune.inner.codex_executor import (
-    CODEX_EXTENDED_CATALOG_ENV_VAR,
     CODEX_ROUTER_DIR_ENV_VAR,
     CODEX_ROUTER_SESSION_ID_ENV_VAR,
     _CodexAppServerSession,
     _populate_codex_home_config,
-    codex_extended_catalog_requested,
     codex_router_bridge_dir,
     codex_router_hooks_settings,
     codex_router_session_id,
@@ -36,8 +34,7 @@ _USER_HOOKS = {
     }
 }
 
-# Enough of a ``codex debug models`` payload for ``extended_model_catalog`` to
-# clone the GLM arm from: it needs the clone-source slug to be present.
+# Minimal catalog returned by the probe spy.
 _MODEL_CATALOG: dict[str, Any] = {  # type: ignore[explicit-any]
     "models": [
         {"slug": "gpt-5.6-luna", "visibility": "list", "supported_reasoning_levels": []},
@@ -187,18 +184,15 @@ def test_the_launch_signals_survive_the_codex_env_filter(
 
     ``_clean_codex_env`` is both the codex subprocess env and the executor's
     own view of its launch, so a signal missing from its allowlist is dropped
-    and the feature it gates silently never engages — the routing hooks and the
-    extended catalog were both unreachable on the wrapped ``codex`` harness.
+    and the routing hooks cannot reach the runner.
     """
     monkeypatch.setenv(CODEX_ROUTER_DIR_ENV_VAR, str(tmp_path))
     monkeypatch.setenv(CODEX_ROUTER_SESSION_ID_ENV_VAR, "conv_abc")
-    monkeypatch.setenv(CODEX_EXTENDED_CATALOG_ENV_VAR, "1")
 
     filtered = codex_executor._clean_codex_env()
 
     assert codex_router_bridge_dir(filtered) == tmp_path
     assert codex_router_session_id(filtered) == "conv_abc"
-    assert codex_extended_catalog_requested(filtered) is True
 
 
 @pytest.mark.skipif(
@@ -338,10 +332,7 @@ def test_app_server_keeps_symlinked_hooks_when_routing_off(
 # ``codex debug models`` probe replacing its model catalog, no generated
 # ``hooks.json`` (so its ``spawn_agent`` never waits on a routing gate), and
 # the user's own hooks.json still symlinked so a mid-session edit takes effect.
-# A pinned Smart Routing session adds the catalog and nothing else — its routed
-# turn can land on a gateway arm codex's bundled catalog has no entry for. Only
-# an auto-harness session, whose spawns the router may move across families,
-# gets the spawn-routing hook too.
+# A routed session adds only its spawn gate.
 
 
 def test_a_plain_codex_session_gets_no_probe_and_keeps_its_hooks_symlink(
@@ -359,30 +350,7 @@ def test_a_plain_codex_session_gets_no_probe_and_keeps_its_hooks_symlink(
     assert home.payload == _USER_HOOKS
 
 
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b411e2bcafff58"
-)
-def test_a_pinned_smart_routing_codex_session_gets_the_catalog_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    probes: list[str] = []
-
-    _argv, home = _start_app_server(
-        tmp_path,
-        monkeypatch,
-        env={CODEX_EXTENDED_CATALOG_ENV_VAR: "1"},
-        probes=probes,
-    )
-
-    assert probes == ["/bin/codex"]
-    assert home.catalog_written
-    assert home.config_names_catalog
-    # No hooks were injected, so the user's file is still the live one.
-    assert home.is_symlink
-    assert home.payload == _USER_HOOKS
-
-
-def test_an_auto_harness_codex_session_gets_the_catalog_and_the_spawn_gate(
+def test_an_auto_harness_codex_session_keeps_the_catalog_and_adds_the_spawn_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bridge = tmp_path / "bridge"
@@ -393,16 +361,15 @@ def test_an_auto_harness_codex_session_gets_the_catalog_and_the_spawn_gate(
         tmp_path,
         monkeypatch,
         env={
-            CODEX_EXTENDED_CATALOG_ENV_VAR: "1",
             CODEX_ROUTER_DIR_ENV_VAR: str(bridge),
             CODEX_ROUTER_SESSION_ID_ENV_VAR: "conv_abc",
         },
         probes=probes,
     )
 
-    assert probes == ["/bin/codex"]
-    assert home.catalog_written
-    assert home.config_names_catalog
+    assert probes == []
+    assert not home.catalog_written
+    assert not home.config_names_catalog
     assert not home.is_symlink
     assert home.payload is not None
     matchers = [entry.get("matcher") for entry in home.payload["hooks"]["PreToolUse"]]

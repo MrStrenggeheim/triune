@@ -1,3 +1,4 @@
+# Modified for Triune.
 name: Feature Request
 description: Suggest a new feature or improvement
 title: "[Feature] "
@@ -106,7 +107,6 @@ body:
         - Multi-user
         - OIDC
         - OAuth
-        - Databricks
         - Other
     validations:
       required: false

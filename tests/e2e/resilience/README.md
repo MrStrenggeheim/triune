@@ -132,14 +132,13 @@ macOS keeps the existing close/rebind behavior: a bound, non-listening socket
 there would make clients time out instead of refusing.
 
 `LabConfig(front="ingress")`, the default, makes a stopped server answer `502`
-like the Databricks Apps front door. `front="direct"` refuses connections, as
-a bare local server does.
+like a reverse proxy.
+`front="direct"` refuses connections like a bare local server.
 
 ## Isolation
 
-The lab removes ambient `TRIUNE_*`, `DATABRICKS_*`, `ANTHROPIC_*` and proxy
-settings. It points `DATABRICKS_CONFIG_FILE` at an empty file and keeps
-config, data and the Claude config directory under a short `/tmp/rlab-*` root.
+The lab removes ambient `TRIUNE_*`, `OPENAI_*`, `ANTHROPIC_*`, `CLAUDE_*`, `CODEX_*` and proxy settings.
+It keeps config, data and the Claude config directory under a short `/tmp/rlab-*` root.
 tmux socket paths must stay under the macOS limit.
 
 Claude Code managed settings can pin `ANTHROPIC_BASE_URL` to a corporate

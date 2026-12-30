@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end test for parent -> sub-agent file passing (mock LLM).
 
 Proves the full #900 path:
@@ -163,7 +164,6 @@ def test_file_passes_from_parent_agent_to_subagent(
         name=f"file-parent-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt=(
             "You are the file-passing E2E parent. Dispatch the analyst "
             "sub-agent via sys_session_send, forwarding the uploaded file."

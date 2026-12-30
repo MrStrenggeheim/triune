@@ -10,7 +10,7 @@ The `antigravity` harness drives Google's **Antigravity Python SDK**
 (`google-antigravity`, an in-process `Agent`/`Conversation`) and bridges
 Triune's `sys_*` tools into the SDK as `custom_tools`. It is **Gemini-native**:
 it authenticates with a Gemini / Antigravity API key (or Vertex AI) and has **no
-OpenAI-compatible gateway / Databricks path**. This skill is the proven recipe
+OpenAI-compatible gateway support**. This skill is the proven recipe
 for running it **for real** against a live local server — not just the unit
 tests.
 
@@ -110,7 +110,7 @@ streaming, harness.
 
 ## Gotchas (these cost real time)
 
-1. **`config.yaml`'s `server:` defaults to a *remote* server.** Omitting
+1. **`server:` can point to a remote server.** Omitting
    `--server` sends your turn to that remote deploy — which may be **stale** and
    reject the antigravity harness with `executor.config.harness: must be one of
    […], got 'antigravity'`. **Always pass `--server http://127.0.0.1:<port>`**
@@ -123,10 +123,7 @@ streaming, harness.
    `executor.auth` (api_key) > stored `antigravity:` config block (`triune setup`)
    > ambient `GEMINI_API_KEY` / `ANTIGRAVITY_API_KEY`. Vertex AI is opt-in via
    `executor.config` `vertex`/`project`/`location`.
-4. **No OpenAI gateway / Databricks.** The SDK has no `base_url`; a `databricks`
-   or generic-`provider` auth is **warned and ignored**, and the run falls back
-   to ambient Gemini creds. Don't expect `databricks-*` models to route through
-   the Unity Gateway like claude-sdk/codex/pi.
+4. **Endpoint.** The SDK does not accept a custom OpenAI `base_url`.
 5. **Model ids are Gemini ids.** Default `gemini-3.5-flash`. `gemini-3-pro`
    **404s on a plain AI-Studio key** — use `gemini-2.5-flash` / `gemini-3.5-flash`
    unless your key has Pro access.
@@ -154,12 +151,6 @@ uv run --frozen --group test python -m pytest \
   tests/onboarding/test_antigravity_auth.py -q
 # (or, if uv re-resolve is blocked on your host: .venv/bin/python -m pytest <same paths> -q)
 ```
-
-There is no gated per-harness antigravity e2e test yet (it is deliberately
-excluded from the live no-AGENT harness matrix in
-`tests/e2e/triune/test_run_harness_without_agent_e2e.py`, because that matrix
-authenticates through the Databricks gateway and antigravity is Gemini-native).
-This skill IS the live coverage.
 
 ## Bug-bash (fan out)
 

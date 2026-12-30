@@ -30,6 +30,8 @@ from tests.integration._stdio_image_tool import (
     TRANSFORMED_TEXT,
 )
 
+pytestmark = pytest.mark.mock_only
+
 _TOOL_NAME = "image_mcp__snapshot"
 _DENY_REASON = "image output blocked by test policy"
 
@@ -112,7 +114,6 @@ def _image_session(
         name=name,
         harness="openai-agents",
         model=f"mock-{name}",
-        profile="",
         prompt="No agent turn is run by this transport test.",
         mock_llm_base_url=f"{mock_url}/v1",
         extra_config=config,

@@ -11,7 +11,7 @@ machines for running Triune hosts, two ways:
   when a session is created with `"host_type": "managed"` and
   terminates it when the session is deleted.
 
-Sandboxes boot from the official prebaked host image, so startup is
+Sandboxes boot from your configured host image, so startup is
 seconds once Daytona has cached the image as an internal snapshot —
 the very first launch from a given image takes a few minutes while
 Daytona pulls and snapshots it.
@@ -26,7 +26,7 @@ Daytona pulls and snapshots it.
 ## Prerequisites
 
 ```bash
-pip install 'triune[daytona]'   # installs the daytona SDK extra
+pip install ./sdks/python-client ./sdks/ui '.[daytona]'  # from the repository root
 ```
 
 > [!IMPORTANT]
@@ -79,20 +79,21 @@ export DAYTONA_API_KEY=dtn_…
 
 ## CLI-launched sandboxes
 
-Provision a sandbox and ship your local checkout into it:
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider daytona
+export TRIUNE_DAYTONA_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider daytona --server https://triune.example.com/team
 ```
 
-This pulls the host image, builds wheels from your local checkout, and
-overlays them on top — so the sandbox runs *your* code, not whatever
-the image was built from. Then register it as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider daytona \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox (over a PTY session)
@@ -130,6 +131,8 @@ config.yaml`, or `<data_dir>/config.yaml`):
 sandbox:
   provider: daytona
   server_url: https://your-host    # public URL sandboxes dial back to
+  daytona:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
 `server_url` must be reachable *from Daytona's cloud* — a public HTTPS
@@ -149,7 +152,7 @@ sandbox:
   provider: daytona
   server_url: https://your-host
   daytona:
-    image: docker.io/<you>/triune-host:latest  # default: official image
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, ANTHROPIC_API_KEY, GIT_TOKEN]
 ```
 
@@ -183,6 +186,7 @@ sandbox:
   provider: daytona
   server_url: https://your-host
   daytona:
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, GIT_TOKEN]
 ```
 
@@ -198,20 +202,12 @@ The in-sandbox host forwards the same standard set to its runners, and
 `TRIUNE_RUNNER_ENV_PASSTHROUGH` (as an injected variable) names any
 extras.
 
-The same env-injection also carries **credentials for connecting to
-the server itself**, for a host that authenticates its dial-back with
-user credentials instead of a launch token. Managed launches never
-need this: the server injects a per-launch host token automatically.
-But a [CLI-launched](#cli-launched-sandboxes) host does when the
-server requires authentication — inject the keys for the relevant
-server, e.g. `DATABRICKS_HOST` + `DATABRICKS_TOKEN` (or
-`DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET`) for a
-Databricks-fronted server, by naming them in
-`TRIUNE_DAYTONA_SANDBOX_ENV` before `create` — and the in-sandbox
-host mints fresh bearer tokens from them on every reconnect. See
-[Connecting to an authenticated
-server](../modal/README.md#connecting-to-an-authenticated-server) in
-the Modal guide.
+A host running inside a sandbox needs its own credentials for an authenticated server.
+Use a server-managed sandbox when interactive login inside the sandbox is unavailable.
+The server issues a per-launch token to the managed host.
+Account login prompts for credentials in the sandbox.
+OIDC requires a working browser in the login environment while the CLI polls the server.
+Keep host credentials separate from model keys and provider control credentials.
 
 > [!NOTE]
 > On the **free tier**, the agent's model endpoint must also be

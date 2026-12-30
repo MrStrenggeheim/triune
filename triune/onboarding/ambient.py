@@ -27,7 +27,6 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
-import shlex
 import socket
 import sys
 import threading
@@ -48,8 +47,7 @@ DetectedKind = Literal["key", "subscription", "local", "cli-config"]
 # ``subscription`` is a logged-in CLI; ``local`` is a self-hosted endpoint;
 # ``cli-config`` is a custom model provider a harness CLI's own config file
 # defines (today: a ``[model_providers.X]`` table in ``~/.codex/config.toml``
-# that carries its own auth, e.g. the Databricks Unity Gateway written by
-# ``isaac configure codex``).
+# that carries its own auth).
 KEY_KIND: DetectedKind = "key"
 SUBSCRIPTION_KIND: DetectedKind = "subscription"
 LOCAL_KIND: DetectedKind = "local"
@@ -64,14 +62,9 @@ _OLLAMA_URL = f"http://{_OLLAMA_HOST}:{_OLLAMA_PORT}"
 # when nothing is listening.
 _OLLAMA_PROBE_TIMEOUT = 0.25
 
-# Claude Code's enterprise "managed settings" chain, highest precedence first.
-# An enterprise install (the shape ``isaac configure claude`` writes) configures
-# Claude Code here and nowhere else: an ``env`` block pinning
-# ``ANTHROPIC_BASE_URL`` at a gateway plus a top-level ``apiKeyHelper`` that
-# prints the bearer token. Managed settings win at Claude Code's own launch, so
-# this file alone is a complete, working credential — but it belongs to Claude
-# Code, not triune: we reflect it (readiness + label), we never adopt it into
-# a ``providers:`` shape (see ``claude_managed_gateway``).
+# Claude Code managed settings take precedence at launch. A managed helper
+# can supply credentials without a separate CLI login. Reflect readiness and
+# the gateway name without copying the credential into a provider entry.
 CLAUDE_CODE_MANAGED_SETTINGS_PATHS: tuple[Path, ...] = (
     Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
     Path("/etc/claude-code/managed-settings.json"),
@@ -111,13 +104,11 @@ class DetectedProvider:
         comes from, e.g. ``"$ANTHROPIC_API_KEY"``, ``"claude CLI login"``,
         or ``"http://localhost:11434"``.
     :param model_provider: For ``kind="cli-config"`` only: the custom
-        provider id the CLI's config file selects, e.g. ``"Databricks"``
+        provider id the CLI selects
         (the ``model_provider`` key in ``~/.codex/config.toml``). ``None``
         for other kinds.
     :param display_name: For ``kind="cli-config"`` only: the provider's
-        human display name from its config table (``name = "Databricks AI
-        Gateway"``), falling back to :attr:`model_provider` when the table
-        names none. ``None`` for other kinds.
+        display name from its config table, falling back to :attr:`model_provider`.
     """
 
     name: str
@@ -251,10 +242,8 @@ class CodexConfigProvider:
     """A custom, auth-carrying model provider found in ``~/.codex/config.toml``.
 
     :param provider_id: The ``model_provider`` id the config selects, i.e.
-        the key under ``[model_providers.<id>]``, e.g. ``"Databricks"``.
-    :param display_name: The provider table's ``name`` field, e.g.
-        ``"Databricks Unity Gateway"``; falls back to :attr:`provider_id` when
-        the table names none.
+        the key under ``[model_providers.<id>]``.
+    :param display_name: The table name, falling back to :attr:`provider_id`.
     """
 
     provider_id: str
@@ -264,12 +253,7 @@ class CodexConfigProvider:
 def codex_config_custom_provider(config_path: Path) -> CodexConfigProvider | None:
     """Detect a custom, auth-carrying default model provider in a Codex config.
 
-    ``isaac configure codex`` (and similar enterprise tooling) configures
-    Codex by writing ``~/.codex/config.toml`` only: a custom
-    ``[model_providers.X]`` table whose ``[X.auth]`` command prints a
-    bearer token, selected via a top-level ``model_provider = "X"``. No
-    ``auth.json`` is ever written, so the subscription detection sees
-    nothing — this is the detection for that state.
+    A custom provider may carry its own auth without an ``auth.json`` login.
 
     A config counts when its **effective default provider** is a custom
     (non-built-in) ``[model_providers.X]`` table with self-contained auth
@@ -321,81 +305,6 @@ def codex_config_custom_provider(config_path: Path) -> CodexConfigProvider | Non
     return CodexConfigProvider(provider_id=provider_id, display_name=display_name)
 
 
-@dataclass(frozen=True)
-class CodexConfigTransport:
-    """The base URL + auth command from a Codex ``[model_providers.X]`` table.
-
-    The runtime-routing counterpart of :class:`CodexConfigProvider` (which
-    only carries the id / display name for the setup menu). This reads the
-    fields a harness needs to actually talk to the provider — the ones
-    ``isaac configure codex`` writes for the Databricks Unity Gateway.
-
-    :param base_url: The provider table's ``base_url``, e.g.
-        ``"https://<workspace>.ai-gateway.cloud.databricks.com/codex/v1"``.
-    :param auth_command: A single shell command string that prints a bearer
-        token to stdout, reconstructed from the table's ``[X.auth]``
-        ``command`` + ``args`` (e.g. ``"jq -r .access_token /path/token.json"``).
-        ``None`` when the table carries no ``[X.auth]`` token command (e.g. it
-        authenticates via a static header or AWS SigV4 instead).
-    """
-
-    base_url: str
-    auth_command: str | None
-
-
-def codex_config_provider_transport(
-    config_path: Path, provider_id: str
-) -> CodexConfigTransport | None:
-    """Read the base URL + auth command for one Codex ``[model_providers.X]``.
-
-    A harness that pinned a ``cli-config`` provider (e.g. pi-native routing the
-    user's Databricks Unity Gateway) needs the *transport* — where to send
-    requests and how to authenticate — not just the id. This parses the named
-    ``[model_providers.<provider_id>]`` table out of ``config.toml`` and returns
-    its ``base_url`` plus a shell command (rebuilt from ``[X.auth]``
-    ``command`` + ``args``) that prints a bearer token.
-
-    Purely local and structural (parses one TOML file, runs nothing). Returns
-    ``None`` — rather than raising — for every "can't resolve" case so a caller
-    can fall back gracefully without crashing a launch.
-
-    :param config_path: Path to the Codex ``config.toml`` to inspect, e.g.
-        ``Path("~/.codex/config.toml").expanduser()``.
-    :param provider_id: The ``[model_providers.X]`` id to read, e.g.
-        ``"Databricks"``.
-    :returns: The :class:`CodexConfigTransport`, or ``None`` when the file is
-        missing / malformed, the table is absent, or it declares no
-        ``base_url``.
-    """
-    config = codex_auth_readiness.load_codex_config(config_path)
-    if config is None:
-        return None
-
-    providers = config.get("model_providers")
-    if not isinstance(providers, dict):
-        return None
-    table = providers.get(provider_id)
-    if not isinstance(table, dict):
-        return None
-    base_url = table.get("base_url")
-    if not isinstance(base_url, str) or not base_url.strip():
-        return None
-
-    auth_command: str | None = None
-    auth = table.get("auth")
-    if isinstance(auth, dict):
-        command = auth.get("command")
-        args = auth.get("args")
-        if isinstance(command, str) and command.strip():
-            parts = [command]
-            if isinstance(args, list):
-                parts.extend(str(arg) for arg in args)
-            # shlex.join produces a single shell-safe string Pi can run as a
-            # "!command" apiKey (it shell-quotes the token file path etc.).
-            auth_command = shlex.join(parts)
-    return CodexConfigTransport(base_url=base_url.strip(), auth_command=auth_command)
-
-
 def codex_config_detection() -> DetectedProvider | None:
     """Return the ``cli-config`` detection for ``~/.codex/config.toml``, if any.
 
@@ -405,7 +314,7 @@ def codex_config_detection() -> DetectedProvider | None:
     config's custom default provider was dismissed by a Remove).
 
     :returns: A ``kind="cli-config"`` :class:`DetectedProvider` (stable name
-        ``codex-<slug>``, e.g. ``"codex-databricks"``), or ``None`` when the
+        ``codex-<slug>``), or ``None`` when the
         config carries no custom, self-contained-auth default provider (see
         :func:`codex_config_custom_provider`).
     """
@@ -425,10 +334,8 @@ def codex_config_detection() -> DetectedProvider | None:
 def _slug(value: str) -> str:
     """Slugify a provider id into a config-friendly provider entry name part.
 
-    :param value: A Codex provider id, e.g. ``"Databricks"`` or
-        ``"My Proxy"``.
-    :returns: A lowercase, hyphenated slug, e.g. ``"databricks"`` or
-        ``"my-proxy"``; ``"provider"`` when nothing alphanumeric survives.
+    :param value: A Codex provider id, e.g. ``"My Proxy"``.
+    :returns: A slug like ``"my-proxy"``, or ``"provider"`` if empty.
     """
     slug = "".join(ch if ch.isalnum() else "-" for ch in value.lower()).strip("-")
     while "--" in slug:
@@ -592,15 +499,11 @@ def claude_managed_model_picker(
 def claude_managed_gateway_display_name(paths: tuple[Path, ...] | None = None) -> str | None:
     """A human label for the managed-settings credential, when one is delivered.
 
-    Used by the setup / ``/model`` display layer to show the Claude credential
-    as its actual backing (e.g. ``"Databricks Unity Gateway"``) rather than the
-    generic ``"Subscription"``. Purely a display derivation from live managed
-    settings — nothing is persisted.
+    Derive the label from live managed settings without persisting it.
 
     :param paths: Settings files to read; defaults to
         :data:`CLAUDE_CODE_MANAGED_SETTINGS_PATHS`.
-    :returns: ``"Databricks Unity Gateway"`` for a recognized Databricks gateway,
-        the gateway host for another gateway, ``"Claude Code gateway"`` for a
+    :returns: The gateway host, ``"Claude Code gateway"`` for a
         credential with no pinned base URL, or ``None`` when no credential is
         delivered.
     """
@@ -609,12 +512,6 @@ def claude_managed_gateway_display_name(paths: tuple[Path, ...] | None = None) -
         return None
     if base_url is None:
         return "Claude Code gateway"
-    # Lazy: the gateway-URL allowlist lives in its own module and is only
-    # needed once a base URL is actually present.
-    from triune.databricks_ai_gateway import is_databricks_ai_gateway_url
-
-    if is_databricks_ai_gateway_url(base_url):
-        return "Databricks Unity Gateway"
     return urlsplit(base_url).hostname or "Claude Code gateway"
 
 
@@ -732,8 +629,7 @@ def detect_providers() -> list[DetectedProvider]:
        the credential lives in the Keychain and ``claude auth status`` reports
        a login (see :func:`_claude_login_detected`).
     3. A custom, auth-carrying model provider in ``~/.codex/config.toml``
-       (see :func:`codex_config_custom_provider`) — e.g. the Databricks AI
-       Gateway provider that ``isaac configure codex`` writes. Ordered
+       (see :func:`codex_config_custom_provider`). Ordered
        before the codex login check so the auto-default matches Codex's own
        resolution (config.toml's default provider beats auth.json).
     4. A logged-in Codex CLI (``~/.codex/auth.json`` exists *and* carries a
@@ -833,13 +729,7 @@ def _detect_providers_now() -> list[DetectedProvider]:
             )
         )
 
-    # 3. A custom model provider in ~/.codex/config.toml (e.g. the
-    #    Databricks Unity Gateway written by ``isaac configure codex``, which
-    #    writes config.toml only — never auth.json — so the login check
-    #    below cannot see it). Ordered BEFORE the codex login check so that
-    #    on a machine with both, the auto-default matches what a plain
-    #    ``codex`` invocation does: config.toml's default model_provider
-    #    wins over auth.json.
+    # 3. Codex uses its config's custom default provider before auth.json.
     codex_config_det = codex_config_detection()
     if codex_config_det is not None:
         detected.append(codex_config_det)

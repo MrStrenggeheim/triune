@@ -1,49 +1,22 @@
 // Modified for Triune.
+import CryptoKit
 import Foundation
 import WebKit
 
-/// Host-based authentication classification, independent of workspace mount discovery.
-enum ServerAuthentication: Equatable {
-  case databricksWorkspace
-  case databricksApp
-  case oidc
-
-  init(origin: String?) {
-    self.init(host: origin.flatMap { URL(string: $0)?.host })
-  }
-
-  init(host: String?) {
-    guard let host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-    else {
-      self = .oidc
-      return
-    }
-    if Self.workspaceDomains.contains(where: { Self.matches(host, domain: $0) }) {
-      self = .databricksWorkspace
-    } else if Self.matches(host, domain: Self.appsDomain) {
-      self = .databricksApp
-    } else {
-      self = .oidc
-    }
-  }
-
-  /// Databricks Apps retain inline SSO; workspace login is handled natively.
-  var usesInWebViewAuth: Bool {
-    switch self {
-    case .databricksApp: true
-    case .databricksWorkspace, .oidc: false
-    }
-  }
-
-  private static let workspaceDomains = ["databricks.com", "azuredatabricks.net"]
-  private static let appsDomain = "databricksapps.com"
-
-  private static func matches(_ host: String, domain: String) -> Bool {
-    host == domain || host.hasSuffix(".\(domain)")
-  }
-}
-
 extension URL {
+  /// Keep the established persistent WebKit store for this origin across upgrades.
+  var triuneStoreIdentifier: UUID {
+    let key = "triune.server.web.v1:" + triuneOriginIdentity
+    var bytes = Array(SHA256.hash(data: Data(key.utf8)).prefix(16))
+    bytes[6] = (bytes[6] & 0x0F) | 0x80
+    bytes[8] = (bytes[8] & 0x3F) | 0x80
+    return UUID(
+      uuid: (
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+      ))
+  }
+
   var triuneOrigin: String? {
     guard let scheme, let host else { return nil }
     var components = URLComponents()

@@ -1152,12 +1152,7 @@ async def forward_claude_transcript_to_session(
         live end-offset measured after Claude boots can skip a prompt the
         executor injected in the meantime.
     :param poll_interval_s: Seconds between transcript polls.
-    :param auth: Optional httpx Auth that mints a fresh bearer token
-        per request, e.g. ``_server_auth(profile)`` for a Databricks
-        Apps deployment. ``None`` for local servers that don't need
-        auth. Required for long-lived remote sessions — Databricks
-        OAuth tokens expire after ~1 hour and a static header captured
-        at startup would stop authenticating mid-session.
+    :param auth: Optional httpx Auth that renews credentials for remote sessions.
     :returns: Never normally returns; cancel the task to stop it.
     """
     state = _read_forward_state(bridge_dir)
@@ -1676,7 +1671,7 @@ def _parse_json_response(resp: httpx.Response, *, context: str) -> dict[str, obj
     The forwarder calls ``resp.json()`` on Sessions API responses after
     ``resp.raise_for_status()``. That guards non-2xx statuses but not a
     2xx body that simply is not JSON: an auth or proxy layer in front of
-    the server — most commonly an expired Databricks Apps OAuth session —
+    the server — most commonly an expired session —
     can serve an HTML login or error page with a 200 status. A bare
     ``resp.json()`` then raises an opaque ``json.JSONDecodeError``
     ("Expecting value: line 1 column 1 (char 0)") with no hint that the
@@ -3217,7 +3212,7 @@ async def supervise_forwarder(
     :param poll_interval_s: Seconds between transcript polls inside
         the forwarder loop. Forwarded verbatim.
     :param auth: Optional httpx Auth that mints a fresh bearer token
-        per request, e.g. ``_server_auth(profile)``. Forwarded verbatim
+        per request, e.g. ``_server_auth(url, session_id=None)``. Forwarded verbatim
         to :func:`forward_claude_transcript_to_session`.
     :returns: Never normally returns; cancel the task to stop it.
     """
@@ -5674,12 +5669,8 @@ async def _post_external_session_usage(
         return
     from triune.runtime import telemetry
 
-    # A native Claude turn runs to completion in the terminal, so the
-    # harness executor's TurnComplete carries no usage and the agent span
-    # closes without any ``gen_ai.usage.*``. This forwarder is the only
-    # place that sees the real token counts, so stamp them here — under
-    # session_scope, which is what makes per-session token totals queryable
-    # in MLflow / any OTel backend.
+    # Native turns complete in the terminal. Only the forwarder sees the
+    # real token counts, so record them under the session's OpenTelemetry span.
     with (
         telemetry.session_scope(session_id),
         telemetry.span("claude_native.usage") as usage_span,

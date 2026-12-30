@@ -2,6 +2,7 @@
 package io.github.mrstrenggeheim.triune.android
 
 import android.content.Context
+import android.content.Intent
 import android.content.RestrictionsManager
 import android.content.res.Configuration
 import android.net.Uri
@@ -73,18 +74,18 @@ class MainActivityTest {
     }
 
     @Test
-    fun `a server without companion support only loads in development`() {
+    fun `a saved remote server without a manifest stays out of the webview and login`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         MainActivity.manifestReader = { ServerManifest.BASELINE }
         val activity = launch()
-        if (BuildConfig.STORE_RELEASE) {
-            assertTrue(activity.isFinishing)
-            assertNull(shadowOf(activity.webView()).lastLoadedUrl)
-            val setup = shadowOf(activity).nextStartedActivity
-            assertEquals(ConnectActivity::class.java.name, setup.component!!.className)
-            assertTrue(setup.getStringExtra(ConnectActivity.EXTRA_ERROR)!!.isNotBlank())
-        } else {
-            assertEquals("https://example.com", shadowOf(activity.webView()).lastLoadedUrl)
-        }
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity.webView()).lastLoadedUrl)
+        val setup = shadowOf(activity).nextStartedActivity
+        assertEquals(ConnectActivity::class.java.name, setup.component!!.className)
+        assertTrue(setup.getStringExtra(ConnectActivity.EXTRA_ERROR)!!.isNotBlank())
+        assertEquals("https://example.com", ServerStore(activity).currentServerUrl())
+        assertNull(shadowOf(activity).nextStartedActivity)
     }
 
     @Test
@@ -222,28 +223,40 @@ class MainActivityTest {
     }
 
     @Test
-    fun `unconfigured or unsupported workspaces fail closed before WebView load`() {
-        val workspace = "https://dbc-123.cloud.databricks.com/triune?o=42"
+    fun `an unsupported saved selection explains why setup reopened without erasing it`() {
+        val saved = "http://remote.example.test"
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context
-            .getSharedPreferences("${BuildConfig.APPLICATION_ID}.servers", Context.MODE_PRIVATE)
-            .edit()
-            .putString("current_server_url", workspace)
-            .apply()
+        val name = "${BuildConfig.APPLICATION_ID}.servers"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        prefs.edit().putString("current_server_url", saved).apply()
+        MainActivity.manifestReader = { error("Unsupported addresses must not contact a server") }
 
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
 
         assertTrue(activity.isFinishing)
         val setup = shadowOf(activity).nextStartedActivity
         assertEquals(ConnectActivity::class.java.name, setup.component!!.className)
-        if (!DatabricksOAuthConfiguration.configured) {
-            assertNull(setup.getStringExtra(ConnectActivity.EXTRA_SERVER_URL))
-            return
+        assertTrue(setup.getStringExtra(ConnectActivity.EXTRA_ERROR)!!.isNotBlank())
+        assertNull(setup.getStringExtra(ConnectActivity.EXTRA_SERVER_URL))
+        assertEquals(saved, prefs.getString("current_server_url", null))
+    }
+
+    @Test
+    fun `a user-selected mount on the same origin rechecks admission and loads that mount`() {
+        val next = "https://example.com/another-mount"
+        val checked = mutableListOf<String>()
+        MainActivity.manifestReader = {
+            checked.add(it)
+            ServerManifest.parse(mobileManifestBody().toByteArray(), it)
         }
-        assertEquals(workspace, setup.getStringExtra(ConnectActivity.EXTRA_SERVER_URL))
-        // Robolectric's WebView has no multi-profile support for workspace cookies.
-        val error = setup.getStringExtra(ConnectActivity.EXTRA_ERROR)!!
-        assertTrue(error.contains("Update Android System WebView"))
+        val activity = launch()
+        ServerStore(activity).connect(next)
+        val intent =
+            Intent(activity, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_CONNECT_REQUEST, UserConnectRequests.issue())
+        activity.invoke("onNewIntent", arrayOf(Intent::class.java), intent)
+        assertEquals(listOf("https://example.com", next), checked)
+        assertEquals(next, shadowOf(activity.webView()).lastLoadedUrl)
     }
 
     @Test
@@ -379,7 +392,7 @@ class MainActivityTest {
     }
 
     @Test
-    fun `store picker keeps saved addresses native and rejects guessed switches`() {
+    fun `the picker keeps saved addresses native and lets the user switch in the menu`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val manager = context.getSystemService(RestrictionsManager::class.java)
         Shadow
@@ -394,41 +407,27 @@ class MainActivityTest {
         activity.invoke("onServerPickerRequested")
         val script = shadowOf(activity.webView()).lastEvaluatedJavascript.orEmpty()
         assertTrue(script.contains("example.com"))
-        assertEquals(!BuildConfig.STORE_RELEASE, script.contains("managed.example.test"))
-        assertEquals(!BuildConfig.STORE_RELEASE, script.contains("second.example.test"))
+        assertFalse(script.contains("managed.example.test"))
+        assertFalse(script.contains("second.example.test"))
         assertTrue(
             NativeBridgeScript.source.contains("storeRelease: ${BuildConfig.STORE_RELEASE}"),
         )
 
-        activity.invoke(
-            "onSwitchServerRequested",
-            arrayOf(String::class.java),
-            "https://unlisted.example.test",
-        )
         assertEquals("https://example.com", ServerStore(context).currentServerUrl())
-
+        activity.invoke("onOpenServerSetupRequested")
+        val setup = shadowOf(activity).nextStartedActivity
+        assertEquals(ConnectActivity::class.java.name, setup.component!!.className)
         activity.invoke(
-            "onSwitchServerRequested",
-            arrayOf(String::class.java),
-            "https://second.example.test",
+            "showServerSwitcherMenu",
+            arrayOf(View::class.java),
+            activity.switchButton(),
         )
-        if (BuildConfig.STORE_RELEASE) {
-            assertEquals("https://example.com", ServerStore(context).currentServerUrl())
-            activity.invoke("onOpenServerSetupRequested")
-            val setup = shadowOf(activity).nextStartedActivity
-            assertEquals(ConnectActivity::class.java.name, setup.component!!.className)
-            activity.invoke(
-                "showServerSwitcherMenu",
-                arrayOf(View::class.java),
-                activity.switchButton(),
-            )
-            val popup = ShadowPopupMenu.getLatestPopupMenu()
-            val second =
-                (0 until popup.menu.size())
-                    .map { popup.menu.getItem(it) }
-                    .single { it.title == "second.example.test" }
-            assertTrue(shadowOf(popup).onMenuItemClickListener.onMenuItemClick(second))
-        }
+        val popup = ShadowPopupMenu.getLatestPopupMenu()
+        val second =
+            (0 until popup.menu.size())
+                .map { popup.menu.getItem(it) }
+                .single { it.title == "second.example.test" }
+        assertTrue(shadowOf(popup).onMenuItemClickListener.onMenuItemClick(second))
         assertEquals("https://second.example.test", ServerStore(context).currentServerUrl())
         assertEquals("https://second.example.test", shadowOf(activity.webView()).lastLoadedUrl)
     }

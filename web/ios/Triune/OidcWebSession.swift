@@ -71,12 +71,8 @@ enum OidcWebSession {
 
   /// Whether `url` is an app page of the server: same origin, under its mount, not an auth route.
   static func isPage(_ url: URL, of serverURL: URL) -> Bool {
-    guard let origin = url.triuneOrigin, origin == serverURL.triuneOrigin,
-      OidcAuthRoute(url: url, serverURL: serverURL) == nil,
-      let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath
-    else { return false }
-    let mount = mountPath(of: serverURL)
-    return mount.isEmpty || path == mount || path.hasPrefix(mount + "/")
+    ServerURL.permitsPage(url, under: serverURL)
+      && OidcAuthRoute(url: url, serverURL: serverURL) == nil
   }
 
   /// Whether a browser would send `cookie` as the server's session cookie (RFC 6265): the

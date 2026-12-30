@@ -27,7 +27,7 @@ _WRAPPED_URL_HOST = "wrapped-link.example.com"
 # Longer than a rail shell pane at the default viewport, so it needs a second
 # row; the distinctive tail makes a cut destination unambiguous.
 _WRAPPED_URL = (
-    f"https://{_WRAPPED_URL_HOST}/explore/connections/seg-path/seg-path/pagerduty-mcp?o=1#end"
+    f"https://{_WRAPPED_URL_HOST}/projects/long-folder-name/documents/service-notes?page=1#end"
 )
 
 

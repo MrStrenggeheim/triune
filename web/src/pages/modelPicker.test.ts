@@ -12,7 +12,7 @@ import type { NativeModelOption } from "@/lib/types";
 const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
   {
     id: "gpt-5.5",
-    model: "databricks-gpt-5-5",
+    model: "gpt-5-5",
     displayName: "GPT-5.5",
     defaultReasoningEffort: "high",
     supportedReasoningEfforts: [
@@ -25,7 +25,7 @@ const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
   },
   {
     id: "gpt-5.4-mini",
-    model: "databricks-gpt-5-4-mini",
+    model: "gpt-5-4-mini",
     displayName: "GPT-5.4 mini",
     defaultReasoningEffort: "medium",
     supportedReasoningEfforts: [
@@ -37,8 +37,6 @@ const CODEX_MODEL_OPTIONS: NativeModelOption[] = [
   },
 ];
 
-// Codex's bundled rows spell the version with a dot and repeat that spelling in
-// `model`, where the catalog spells the same models `databricks-gpt-5-6-…`.
 // Sol carries an "ultra" rung Luna does not.
 const CODEX_BUNDLED_OPTIONS: NativeModelOption[] = [
   {
@@ -79,26 +77,15 @@ describe("CLAUDE_NATIVE_MODELS", () => {
     // the installed version supports, so the list never drifts. Guard
     // against a regression back to version-numbered IDs.
     const ids = CLAUDE_NATIVE_MODELS.map((m) => m.id);
-    // Capability order, most powerful first. "sonnet_5" is the one
-    // exception: Claude Code's single custom /model slot, an opt-in for the
-    // newer Sonnet offered alongside the default "sonnet" alias (which stays
-    // bound to 4.6). The default alias is unchanged.
-    expect(ids).toEqual(["fable", "opus", "sonnet", "sonnet_5", "haiku"]);
+    expect(ids).toEqual(["fable", "opus", "sonnet", "haiku"]);
     for (const id of ids) {
-      if (id === "sonnet_5") continue;
       expect(id).not.toMatch(/\d/); // an alias carries no version digits
     }
   });
 
   // TRIUNE-FULL-AUDIT-ca03b02354a80a
   it.skip("labels each alias by tier", () => {
-    expect(CLAUDE_NATIVE_MODELS.map((m) => m.label)).toEqual([
-      "Fable",
-      "Opus",
-      "Sonnet",
-      "Sonnet 5",
-      "Haiku",
-    ]);
+    expect(CLAUDE_NATIVE_MODELS.map((m) => m.label)).toEqual(["Fable", "Opus", "Sonnet", "Haiku"]);
   });
 });
 
@@ -106,9 +93,9 @@ describe("Codex model-list helpers", () => {
   // TRIUNE-FULL-AUDIT-fb489a6e2b826c
   it.skip("matches Codex picker aliases and provider-facing model ids", () => {
     expect(findNativeModelOption(CODEX_MODEL_OPTIONS, "gpt-5.5")?.id).toBe("gpt-5.5");
-    expect(findNativeModelOption(CODEX_MODEL_OPTIONS, "databricks-gpt-5-5")?.id).toBe("gpt-5.5");
+    expect(findNativeModelOption(CODEX_MODEL_OPTIONS, "gpt-5-5")?.id).toBe("gpt-5.5");
     expect(isCodexNativeModel(CODEX_MODEL_OPTIONS, "gpt-5.4-mini")).toBe(true);
-    expect(isCodexNativeModel(CODEX_MODEL_OPTIONS, "databricks-gpt-5-4-mini")).toBe(true);
+    expect(isCodexNativeModel(CODEX_MODEL_OPTIONS, "gpt-5-4-mini")).toBe(true);
     expect(isCodexNativeModel(CODEX_MODEL_OPTIONS, "opus")).toBe(false);
   });
 
@@ -122,14 +109,9 @@ describe("Codex model-list helpers", () => {
   });
 
   // TRIUNE-FULL-AUDIT-0369a62d9ae8eb
-  it.skip("resolves a catalog-spelled session model onto its Codex row", () => {
-    // A Databricks launch records `databricks-gpt-5-6-luna` while Codex lists
-    // `gpt-5.6-luna`, so comparing the spellings verbatim finds nothing and the
-    // session inherits Sol's ladder — including "ultra", which Luna rejects.
-    expect(findNativeModelOption(CODEX_BUNDLED_OPTIONS, "databricks-gpt-5-6-luna")?.id).toBe(
-      "gpt-5.6-luna",
-    );
-    expect(codexEffortLevelsForModel(CODEX_BUNDLED_OPTIONS, "databricks-gpt-5-6-luna")).toEqual([
+  it.skip("keeps distinct Codex IDs separate when resolving effort levels", () => {
+    expect(findNativeModelOption(CODEX_BUNDLED_OPTIONS, "gpt-5-6-luna")).toBeNull();
+    expect(codexEffortLevelsForModel(CODEX_BUNDLED_OPTIONS, "gpt-5.6-luna")).toEqual([
       "low",
       "medium",
       "high",
@@ -140,10 +122,6 @@ describe("Codex model-list helpers", () => {
 
   // TRIUNE-FULL-AUDIT-b5d8a7f40cd208
   it.skip("does not throw when a native row carries a null model (cursor rows)", () => {
-    // Cursor picker rows arrive as { id, displayName } with model === null on
-    // the wire (typed model?: string). The fold fallback must null-guard, or
-    // comparableModelId(null) throws "Cannot read properties of null
-    // (reading 'trim')" and blanks the whole chat page.
     const cursorRows = [
       { id: "auto", model: null, displayName: "Auto" },
       { id: "gpt-5.3-codex", model: null, displayName: "Codex 5.3" },

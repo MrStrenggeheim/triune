@@ -106,8 +106,8 @@ right vendor, cross-reviews). That is the live recipe.
 ### Prereqs (check first)
 
 1. **You're on the branch you want to test.**
-2. **A Claude provider for the brain** (`triune setup`, or `ANTHROPIC_API_KEY`, or
-   a Databricks default). Verify booleans only — never print keys.
+2. **A Claude provider for the brain** (`triune setup` or `ANTHROPIC_API_KEY`).
+   Verify booleans only and never print keys.
 3. **Worker CLIs on PATH** — this *is* the roster preflight:
    ```bash
    command -v claude codex pi || true
@@ -126,8 +126,7 @@ timeout 280 .venv/bin/triune run examples/polly \
   --server "$SERVER" 2>&1
 ```
 
-Always pass `--server "$SERVER"`; omitting it routes to the configured **remote**
-deploy, which may be stale and reject parts of the bundle.
+Use the explicit local URL to keep this run separate from any saved remote server.
 
 ### Observe CUJs (CLI + HTTP API + filesystem)
 
@@ -181,8 +180,7 @@ side effects.
 - **Live fan-out needs the worker CLIs.** In the mock loop, sub-agents are
   rewritten to `openai-agents` so a dispatch needs no binary. Live, a missing
   `claude`/`codex`/`pi` makes that worker fail to boot — treat it as UNAVAILABLE.
-- **Default server gotcha.** `config.yaml`'s `server:` points at a remote deploy;
-  always pass `--server "$SERVER"` for local testing.
+- Pass `--server "$SERVER"` to target the local server even if a remote default is configured.
 
 ## Code & tests
 
@@ -198,7 +196,6 @@ side effects.
 # Existing pytest e2e for polly (mock-LLM) — complementary to this skill:
 uv run --frozen --group test python -m pytest \
   tests/e2e/test_polly_e2e.py \
-  tests/e2e/test_polly_cost_advisor_e2e.py \
   tests/e2e/test_polly_subagent_model_e2e.py -q
 ```
 

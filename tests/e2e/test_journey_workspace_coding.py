@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: "terminal coding session" user journey (mock LLM).
 
 Exercises a realistic coding workflow where the agent uses terminal
@@ -123,7 +124,6 @@ def test_terminal_coding_session_journey(
         name=f"workspace-coding-{unique_suffix}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a terminal coding assistant. "
             "Use sys_terminal_launch, sys_terminal_send, and sys_terminal_read "

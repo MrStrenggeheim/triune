@@ -77,7 +77,24 @@ final class KeyboardViewportTests: XCTestCase {
     let defaultsName = "KeyboardViewportTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
     defer { defaults.removePersistentDomain(forName: defaultsName) }
-    let url = URL(string: "viewport-test://shell/page")!
+    let html = """
+      <!doctype html><html><head></head><body>
+      <img src="viewport-test://shell/slow.png">
+      <script>
+        const publish = () => {
+          const size = window.triuneNative.getKeyboardViewport();
+          if (size) window.webkit.messageHandlers.viewportTest.postMessage(size);
+        };
+        window.triuneNative.onKeyboardViewportChanged(publish);
+        publish();
+      </script></body></html>
+      """
+    let server = try MockHTTPServer { _, path in
+      if path == ServerManifest.path { return (404, [:], Data()) }
+      return (200, ["content-type": "text/html"], Data(html.utf8))
+    }
+    defer { withExtendedLifetime(server) {} }
+    let url = URL(string: "http://localhost:\(server.port)/page")!
     let model = WebViewModel()
     let view = TriuneWebView(
       initialURL: url, model: model, settings: SettingsStore(defaults: defaults),
@@ -89,7 +106,7 @@ final class KeyboardViewportTests: XCTestCase {
     content.add(coordinator, name: "triuneNative")
     content.addUserScript(
       WKUserScript(
-        source: TriuneWebView.nativeBridgeScript(managesWorkspace: false),
+        source: TriuneWebView.nativeBridgeScript(),
         injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let resources = PendingViewportResources()
     configuration.setURLSchemeHandler(resources, forURLScheme: "viewport-test")
@@ -117,7 +134,7 @@ final class KeyboardViewportTests: XCTestCase {
       XCTAssertEqual(size["height"], 834)
       XCTAssertTrue(webView.isLoading, "Geometry must arrive before pending resources finish")
       published.fulfill()
-      if resources.pages == 1 {
+      if message.frameInfo.request.url == url {
         coordinator.load(url.appendingPathComponent("next"), in: webView)
       }
     }
@@ -176,29 +193,9 @@ private final class ViewportMessageReceiver: NSObject, WKScriptMessageHandler {
 
 @MainActor
 private final class PendingViewportResources: NSObject, WKURLSchemeHandler {
-  var pages = 0
   func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-    let url = urlSchemeTask.request.url!
     // Keep the image pending so navigation cannot reach didFinish.
-    guard !url.path.hasSuffix("slow.png") else { return }
-    pages += 1
-    let html = """
-      <!doctype html><html><head></head><body>
-      <img src="/slow.png">
-      <script>
-        const publish = () => {
-          const size = window.triuneNative.getKeyboardViewport();
-          if (size) window.webkit.messageHandlers.viewportTest.postMessage(size);
-        };
-        window.triuneNative.onKeyboardViewportChanged(publish);
-        publish();
-      </script></body></html>
-      """
-    urlSchemeTask.didReceive(
-      URLResponse(
-        url: url, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
-    urlSchemeTask.didReceive(Data(html.utf8))
-    urlSchemeTask.didFinish()
+    XCTAssertEqual(urlSchemeTask.request.url?.path, "/slow.png")
   }
   func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }

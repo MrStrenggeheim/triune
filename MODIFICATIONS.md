@@ -20,6 +20,10 @@ Those previously Apache-licensed features retain their original permissions.
 - Remove the upstream duplicate-PR workflow derived from MLflow and the old disk-image artwork containing an HP color profile.
 - Prepare an opt-in companion disclosure, a private publisher reporting path and a synthetic review workspace.
 - Retire inherited deployment workflows, internal setup options and screenshots that referenced the previous product.
+- Remove company-specific sign-in, model routes, storage, deployment helpers, sandbox providers and desktop enrollment rules.
+- Keep accounts, OIDC, model APIs, storage and host registration available through explicit configuration.
+- Preserve server paths when joining from the desktop and scope hosting consent to the selected server.
+- Isolate wheel builds so deleted modules cannot return through a previously used staging directory.
 - Check product names, native identifiers and store metadata in the shared commit and push hooks.
 - Keep submitted question labels readable and separate the landing-page credit from the phone import action.
 - Apply response policies when a runner starts a child session and when a text segment finishes.
@@ -28,7 +32,9 @@ Those previously Apache-licensed features retain their original permissions.
 
 Triune changed inherited source, documentation, build settings and artwork.
 Keep the original [NOTICE](NOTICE), [license terms](LICENSE), [additional component notices](LICENSES/Bundled-notices.txt) and [file change record](LICENSES/Triune-changes.txt) with the distribution.
-Review the notices for dependencies included in each build separately.
+The inherited NOTICE records the upstream distribution, including components that Triune has since removed.
+See [Apache 2.0 section 4](https://www.apache.org/licenses/LICENSE-2.0) for the attribution terms.
+Check the installed package metadata and build manifests for the dependencies in a specific release.
 Vite writes the dependency names, versions and license text it finds to `legal/Web-dependencies.md` in the workspace, desktop setup and update overlay builds.
 Check packages with missing text and separately shipped fonts or other assets against their original distributions.
 

@@ -1,15 +1,13 @@
 # Modified for Triune.
 """Tests for the shared server-config loader (:mod:`triune.server.server_config`).
 
-Covers path resolution (env override → ``<data_dir>/config.yaml`` →
-None), loading + fail-open behavior (missing / malformed / non-mapping
-→ empty dict, never a crash), and the ``config_str_list`` coercion used
-for ``admins`` / ``allowed_domains``.
+Covers path resolution, strict startup loading and access policy values.
 """
 
 from __future__ import annotations
 
 import os
+import traceback
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -24,6 +22,7 @@ from triune.server.server_config import (
     BRANDING_ASSET_MAX_DIMENSION,
     BRANDING_ASSET_MAX_FRAMES,
     BRANDING_ASSETS_DIRNAME,
+    ServerConfigError,
     branding_config,
     branding_logo_asset,
     config_str_list,
@@ -187,25 +186,105 @@ def test_load_server_config_empty_when_no_file(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8f621e21452b2b"
 )
-def test_load_server_config_malformed_is_empty(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_load_server_config_rejects_malformed_yaml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Malformed YAML fails open to empty rather than crashing startup."""
     _pin_data_dir(monkeypatch, tmp_path)
-    (tmp_path / "config.yaml").write_text("admins: [unclosed\n")
-    assert load_server_config() == {}
+    path = tmp_path / "config.yaml"
+    original = b"allowed_domains: [fixture.invalid]\nsecret: ]synthetic-private-value\n"
+    path.write_bytes(original)
+    with pytest.raises(ServerConfigError, match="line 2, column 9") as error:
+        load_server_config()
+    assert str(path) in str(error.value)
+    assert "synthetic-private-value" not in "".join(traceback.format_exception(error.value))
+    assert "synthetic-private-value" not in caplog.text
+    assert path.read_bytes() == original
 
 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-8a4166da5e138d"
 )
-def test_load_server_config_non_mapping_is_empty(
+def test_load_server_config_rejects_non_mapping(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A top-level non-mapping (e.g. a list) is ignored."""
     _pin_data_dir(monkeypatch, tmp_path)
     (tmp_path / "config.yaml").write_text("- a\n- b\n")
-    assert load_server_config() == {}
+    with pytest.raises(ServerConfigError, match="mapping"):
+        load_server_config()
+
+
+@pytest.mark.parametrize("value", ["", "  ", "missing.yaml"])
+def test_explicit_config_never_falls_back_to_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str
+) -> None:
+    _pin_data_dir(monkeypatch, tmp_path)
+    default = tmp_path / "config.yaml"
+    default.write_text("allowed_domains: fixture.invalid\n")
+    monkeypatch.setenv("TRIUNE_CONFIG", str(tmp_path / value) if value.strip() else value)
+    with pytest.raises(ServerConfigError):
+        load_server_config()
+    assert default.read_text() == "allowed_domains: fixture.invalid\n"
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling", "unreadable", "invalid-encoding"])
+def test_existing_default_must_be_readable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    _pin_data_dir(monkeypatch, tmp_path)
+    path = tmp_path / "config.yaml"
+    if kind == "directory":
+        path.mkdir()
+    elif kind == "dangling":
+        path.symlink_to(tmp_path / "missing.yaml")
+    elif kind == "invalid-encoding":
+        path.write_bytes(b"synthetic-private-value\xff")
+    else:
+        path.write_text("{}")
+
+        def denied(*args: object, **kwargs: object) -> None:
+            raise PermissionError("synthetic-private-value")
+
+        monkeypatch.setattr(server_config_module, "open", denied, raising=False)
+    with pytest.raises(ServerConfigError) as error:
+        load_server_config()
+    assert str(path) in str(error.value)
+    assert "synthetic-private-value" not in "".join(traceback.format_exception(error.value))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "null",
+        "allowed_domains: null",
+        "allowed_domains: [' ']",
+        "admins: [false]",
+        "allowed_domains: [fixture.invalid]\nallowed_domains: []",
+        "routing: {provider: none, provider: judge}",
+    ],
+)
+def test_invalid_access_config_stops_startup(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "server.yaml"
+    path.write_text(content)
+    with pytest.raises(ServerConfigError):
+        load_server_config(path)
+
+
+def test_restricted_config_denies_other_domains(tmp_path: Path) -> None:
+    from triune.server.admin_list import AdminList
+    from triune.server.oidc_access import OidcAdmissionPolicy
+
+    path = tmp_path / "server.yaml"
+    path.write_text("allowed_domains: [fixture.invalid]\nadmins: []\n")
+    cfg = load_server_config(path)
+    policy = OidcAdmissionPolicy(
+        env_allowed_domains=None,
+        domains_file_path=tmp_path / "domains",
+        admin_list=AdminList(tmp_path / "admins"),
+        config_allowed_domains=frozenset(config_str_list(cfg["allowed_domains"])),
+    )
+    assert policy.is_admitted("member@fixture.invalid")
+    assert not policy.is_admitted("other@outside.invalid")
 
 
 # ── config_str_list ───────────────────────────────────────────────

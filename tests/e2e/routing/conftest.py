@@ -4,20 +4,13 @@
 The stack each CUJ runs against:
 
 * :func:`mock_router` — the deterministic ``routes:select`` service
-  (``_mock_router``). No AI-Gateway ``task_v1`` dependency, so the routing
-  verdicts are fixed and the assertions can name exact arms and rationales.
+  (``_mock_router``) with fixed arm selections and rationales.
 * :func:`routing_server` — a real ``triune server`` subprocess on a free
   port with a temp sqlite DB, whose ``routing:`` block points at the mock.
   Modeled on ``tests/e2e/conftest.py``'s ``live_server``: health poll before
   yielding, log tail on timeout, SIGTERM teardown.
 * :func:`routing_host` — a real ``triune host`` daemon registered against
-  that server, under the developer's real ``$HOME`` (the ``claude`` / ``codex``
-  logins cannot be relocated) but an isolated ``TRIUNE_CONFIG_HOME`` /
-  ``TRIUNE_DATA_DIR``. It never reads or writes ``~/.triune``.
-
-The panes launched by these tests do real inference on the gateway, so no CUJ
-asserts on answer content — only on routing artifacts. That is deliberate: a
-slow or failed generation must not be able to redden a routing test.
+  that server in a temporary home. Both harnesses use the local mock model.
 """
 
 from __future__ import annotations
@@ -37,24 +30,24 @@ import httpx
 import pytest
 import yaml
 
-from tests._helpers.live_server import find_free_port
+from tests._helpers.live_server import find_free_port, isolated_process_env
+from tests.e2e.conftest import _mock_llm_server_process, set_mock_served_models
 from tests.e2e.routing._helpers import POLL_INTERVAL_S, wait_for
-from tests.e2e.routing._mock_router import MockRouter, serve_mock_router
+from tests.e2e.routing._mock_router import (
+    CLAUDE_ARMS,
+    CODEX_ARMS,
+    MENUS,
+    MockRouter,
+    serve_mock_router,
+)
 from triune.runner.identity import TRIUNE_INTERNAL_WS_ORIGIN
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-
-#: Opt-in gate. This suite launches real ``claude`` / ``codex`` TUIs against a
-#: real gateway, so it never runs in CI by accident.
+#: Opt into real terminal launches separately from the router's HTTP tests.
 _RUN_GATE_ENV = "TRIUNE_E2E_SMART_ROUTING"
 
 #: Second gate for the repeat-run reliability variants (CUJ 4's 5x nightly
 #: form), which multiply an already slow suite.
 RELIABILITY_GATE_ENV = "TRIUNE_E2E_RELIABILITY"
-
-#: Where the provider config for the host comes from. The routing worktree's
-#: isolated dev config is the default; override to point at another workspace.
-_PROVIDER_CONFIG_ENV = "TRIUNE_E2E_ROUTING_PROVIDER_CONFIG"
 
 #: Seconds to wait for the server's health endpoint.
 _SERVER_HEALTH_TIMEOUT_S = 60.0
@@ -62,10 +55,7 @@ _SERVER_HEALTH_TIMEOUT_S = 60.0
 #: Seconds to wait for the host daemon to register.
 _HOST_REGISTER_TIMEOUT_S = 60.0
 
-#: Catalog prefixes this deployment's model ids carry and the router does not
-#: expect. ``system.ai.`` keeps its trailing dot — without it ids strip to
-#: ``.claude-opus-5`` and malformed names reach the router.
-MODEL_PREFIXES: tuple[str, ...] = ("databricks-", "system.ai.")
+MODEL_PREFIXES = ("catalog/",)
 
 #: Where :func:`routing_server` records its log path, so
 #: :func:`routing_server_log` can hand it to a test without guessing at the
@@ -73,9 +63,9 @@ MODEL_PREFIXES: tuple[str, ...] = ("databricks-", "system.ai.")
 _server_log_path: list[Path] = []
 
 
-@pytest.fixture(autouse=True, scope="session")
+@pytest.fixture(scope="session")
 def _require_opt_in() -> None:
-    """Skip the whole suite unless it was asked for explicitly."""
+    """Reserve terminal and daemon launches for explicit opt-in runs."""
     if os.environ.get(_RUN_GATE_ENV) != "1":
         pytest.skip(
             f"set {_RUN_GATE_ENV}=1 to run the Smart Routing e2e CUJs "
@@ -104,35 +94,54 @@ def _reset_mock_router(mock_router: MockRouter) -> Iterator[None]:
     yield
 
 
-def _provider_block() -> dict[str, Any]:
-    """Read the ``providers:`` block the host needs for gateway-backed launches.
+def _provider_block(url: str) -> dict[str, Any]:
+    """Bind each family to its own wire protocol on the same local mock."""
+    return {
+        "claude-test": {
+            "kind": "key",
+            "default": ["anthropic"],
+            "anthropic": {
+                "api_key": "mock-key",
+                "base_url": url,
+                "models": {"default": CLAUDE_ARMS[0]},
+            },
+        },
+        "codex-test": {
+            "kind": "key",
+            "default": ["openai"],
+            "openai": {
+                "api_key": "mock-key",
+                "base_url": f"{url}/v1",
+                "wire_api": "responses",
+                "models": {"default": CODEX_ARMS[1]},
+            },
+        },
+    }
 
-    Smart Routing's apply layer can only rewrite a launch's model when the
-    launch resolves through the Databricks Unity Gateway, so the host has to see a
-    databricks provider. The routing worktree's isolated dev config is the
-    canonical source (three canonical prompt classes: trivial, delegate-shaped, crosscutting).
 
-    :returns: The ``providers`` mapping.
-    :raises pytest.skip.Exception: When no provider config can be found.
-    """
-    override = os.environ.get(_PROVIDER_CONFIG_ENV)
-    candidates = [Path(override)] if override else [_REPO_ROOT / ".triune-local" / "config.yaml"]
-    for path in candidates:
-        if not path.is_file():
-            continue
-        parsed = yaml.safe_load(path.read_text()) or {}
-        providers = parsed.get("providers")
-        if isinstance(providers, dict) and providers:
-            return providers
-    pytest.skip(
-        "no gateway provider config found "
-        f"(looked at {', '.join(str(c) for c in candidates)}); "
-        f"set {_PROVIDER_CONFIG_ENV} to a config.yaml carrying a databricks provider"
+def _routing_process_env(root: Path, config_home: Path) -> dict[str, str]:
+    """Keep managed host tokens, server credentials and provider logins off the test stack."""
+    essentials = (
+        "PATH",
+        "SHELL",
+        "TERM",
+        "LANG",
+        "LC_ALL",
+        "SYSTEMROOT",
+        "TMPDIR",
+        "TMUX_TMPDIR",
+        "TRIUNE_HARNESS_TMP_PARENT",
+    )
+    return isolated_process_env(
+        root,
+        {"TRIUNE_CONFIG_HOME": str(config_home), "TRIUNE_LOG_TO_STDERR": "1"},
+        base_env={name: os.environ[name] for name in essentials if name in os.environ},
     )
 
 
 @pytest.fixture(scope="session")
 def routing_server(
+    _require_opt_in: None,
     mock_router: MockRouter,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[str]:
@@ -142,9 +151,7 @@ def routing_server(
     yielding, server log tailed into the failure message, SIGTERM teardown. The
     only routing source configured is ``external`` pointed at the mock — there
     is deliberately no server ``llm:`` block, so the built-in judge is
-    unavailable and every decision must come from the external client. That is
-    what makes ``router_source == "databricks-aigw"`` a real assertion rather
-    than a coin flip.
+    unavailable and every decision must come from the external client.
 
     :param mock_router: The mock whose base URL becomes ``routing.base_url``.
     :param tmp_path_factory: Pytest temp path factory.
@@ -164,13 +171,13 @@ def routing_server(
                     "base_url": mock_router.base_url,
                     "router_name": "task_v1",
                     "model_prefix": list(MODEL_PREFIXES),
+                    "menus": MENUS,
                 }
             },
             sort_keys=False,
         )
     )
 
-    env = {**os.environ, "PYTHONPATH": str(_REPO_ROOT), "TRIUNE_LOG_TO_STDERR": "1"}
     log_handle = open(log_path, "w")  # noqa: SIM115 — lives for the subprocess's lifetime
     proc = subprocess.Popen(
         [
@@ -187,7 +194,7 @@ def routing_server(
             "--config",
             str(config_path),
         ],
-        env=env,
+        env=_routing_process_env(root, root),
         stdout=log_handle,
         stderr=subprocess.STDOUT,
     )
@@ -261,24 +268,30 @@ def routing_client(routing_server: str) -> Iterator[httpx.Client]:
 
 
 @pytest.fixture(scope="session")
-def routing_host(
+def routing_model_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """Own a catalog that survives unrelated model resets on the same worker."""
+    for endpoint in _mock_llm_server_process(tmp_path_factory.mktemp("routing_model")):
+        set_mock_served_models(endpoint, [*CLAUDE_ARMS, *CODEX_ARMS])
+        yield endpoint
+
+
+@pytest.fixture(scope="session")
+def _routing_daemon(
     routing_server: str,
     routing_client: httpx.Client,
     tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[str]:
+    routing_model_url: str,
+) -> Iterator[tuple[str, Path]]:
     """Spawn an ``triune host`` against the routing server; yield its host id.
 
-    The daemon inherits the real ``$HOME`` — the ``claude`` and ``codex``
-    logins live there and cannot be relocated — but its triune config home
-    and data dir are temporary, seeded with only the gateway ``providers:``
-    block. ``~/.triune/config.yaml`` is never read or written.
+    The runner and test process share isolated paths for terminal bridge files.
 
     :param routing_server: Server URL the daemon registers with.
     :param routing_client: Used to poll ``GET /v1/hosts``.
     :param tmp_path_factory: Pytest temp path factory.
     :yields: The registered host's ``host_id``.
     """
-    providers = _provider_block()
+    providers = _provider_block(routing_model_url)
     root = tmp_path_factory.mktemp("routing_e2e_host")
     config_home = root / "config-home"
     config_home.mkdir()
@@ -288,15 +301,12 @@ def routing_host(
     log_path = root / "host.log"
 
     env = {
-        **os.environ,
-        "TRIUNE_CONFIG_HOME": str(config_home),
-        "TRIUNE_DATA_DIR": str(root / "data"),
-        "PYTHONPATH": str(_REPO_ROOT),
-        "TRIUNE_LOG_TO_STDERR": "1",
+        **_routing_process_env(root, config_home),
+        "CLAUDE_CONFIG_DIR": str(root / ".claude"),
+        "CODEX_HOME": str(root / ".codex"),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "DISABLE_AUTOUPDATER": "1",
     }
-    # Claude Code refuses to start a nested session; the agent process running
-    # this suite may export the marker.
-    env.pop("CLAUDECODE", None)
     log_handle = open(log_path, "w")  # noqa: SIM115 — lives for the subprocess's lifetime
     proc = subprocess.Popen(
         [sys.executable, "-m", "triune.host._daemon_entry", "--server", routing_server],
@@ -325,10 +335,10 @@ def routing_host(
         proc.wait(timeout=5)
         log_handle.close()
         tail = log_path.read_text(errors="replace")[-3000:] if log_path.exists() else ""
-        pytest.skip(f"could not bring up a triune host: {exc}\nhost log tail:\n{tail}")
+        pytest.fail(f"could not bring up a triune host: {exc}\nhost log tail:\n{tail}")
 
     try:
-        yield host_id
+        yield host_id, root
     finally:
         proc.send_signal(signal.SIGTERM)
         try:
@@ -340,22 +350,19 @@ def routing_host(
 
 
 @pytest.fixture
+def routing_host(_routing_daemon: tuple[str, Path], monkeypatch: pytest.MonkeyPatch) -> str:
+    """Only bridge readers in the current routing test need the daemon's home."""
+    host_id, root = _routing_daemon
+    monkeypatch.setenv("HOME", str(root))
+    return host_id
+
+
+@pytest.fixture
 def routing_arms(
     routing_client: httpx.Client,
     routing_host: str,
 ) -> Callable[..., None]:
-    """Return a per-test guard on the arms a CUJ needs being gateway-backed.
-
-    A family whose inference is not AI-Gateway-backed cannot run the router's
-    picks, and the server correctly hides Smart Routing for it — so a CUJ over
-    that family would be scoring the gate, not the routing. Unknown is not
-    "off the gateway": a host reporting nothing for a family keeps the gateway
-    router, so only an explicit ``false`` skips.
-
-    :param routing_client: Used to read ``GET /v1/hosts``.
-    :param routing_host: The host whose readiness is read.
-    :returns: ``require(*harnesses)``, which skips with a named reason.
-    """
+    """Require the registered host and the requested native binaries."""
 
     def _require(*harnesses: str) -> None:
         resp = routing_client.get("/v1/hosts")
@@ -365,14 +372,6 @@ def routing_arms(
             None,
         )
         assert row is not None, f"host {routing_host} vanished from /v1/hosts"
-        backing = row.get("gateway_inference") or {}
-        unbacked = [h for h in harnesses if backing.get(h) is False]
-        if unbacked:
-            pytest.skip(
-                f"not AI-Gateway-backed on this host: {', '.join(unbacked)} — "
-                "Smart Routing is correctly hidden for those families, so this CUJ "
-                "would score the gate instead of the routing"
-            )
         for harness in harnesses:
             cli = {"claude-native": "claude", "codex-native": "codex"}.get(harness)
             if cli is not None and shutil.which(cli) is None:

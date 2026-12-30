@@ -1,3 +1,4 @@
+# Modified for Triune.
 # Pi skills e2e fixture — `skills: all`.
 #
 # Bundle layout: a top-level `skills/` directory with two
@@ -18,4 +19,4 @@ prompt: |
 skills: all
 executor:
   harness: pi
-  model: databricks-claude-sonnet-4-6
+  model: claude-sonnet-4-6

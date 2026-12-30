@@ -1076,7 +1076,7 @@ def test_telemetry_request_headers_survives_a_failing_lookup() -> None:
 
 def test_server_request_headers_fold_in_the_installation_id() -> None:
     """Every request opened through the shared builder carries the header."""
-    from triune.cli_auth import databricks_request_headers
+    from triune.cli_auth import server_request_headers
     from triune.telemetry.request_headers import INSTALLATION_ID_HEADER
 
     with (
@@ -1086,7 +1086,7 @@ def test_server_request_headers_fold_in_the_installation_id() -> None:
             return_value="inst-machine-1",
         ),
     ):
-        headers = databricks_request_headers("http://127.0.0.1:8000")
+        headers = server_request_headers()
 
     assert headers[INSTALLATION_ID_HEADER] == "inst-machine-1"
 

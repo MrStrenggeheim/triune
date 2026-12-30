@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: Claude SDK executor auto-collects sub-agent results (mock LLM).
 
 Verifies that when the Claude SDK executor spawns a sub-agent,
@@ -54,7 +55,6 @@ def test_single_message_subagent_auto_collect(
         name=f"autocollect-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=parent_model,
-        profile="",
         prompt=(
             "You are a coding assistant. You have a sub-agent called 'reviewer' for code reviews."
         ),

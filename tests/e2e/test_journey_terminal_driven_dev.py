@@ -106,7 +106,6 @@ def test_terminal_multi_command_workflow(
         name=f"terminal-multi-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a terminal test assistant. "
             "Use sys_terminal_launch, sys_terminal_send, and sys_terminal_read "
@@ -319,7 +318,6 @@ def test_terminal_persists_across_turns(
         name=f"terminal-persist-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a terminal test assistant. "
             "Use sys_terminal_launch, sys_terminal_send, and sys_terminal_read "

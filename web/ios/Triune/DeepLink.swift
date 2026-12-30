@@ -59,7 +59,9 @@ struct DeepLink: Equatable {
   static func parse(
     _ raw: URL, allowsInsecureHTTP: Bool = !ServerURL.storeRelease
   ) -> DeepLink? {
-    guard raw.scheme?.lowercased() == "triune" else { return nil }
+    guard raw.scheme?.lowercased() == "triune", raw.query == nil, raw.fragment == nil else {
+      return nil
+    }
     guard let host = raw.host?.lowercased(), !host.isEmpty, raw.user == nil, raw.password == nil,
       raw.port.map({ (1...65535).contains($0) }) ?? true
     else {

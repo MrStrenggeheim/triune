@@ -97,7 +97,6 @@ def test_pip_install_and_use_package(
         name=f"sandbox-pip-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a minimal shell-execution assistant for e2e tests. "
             "When the user asks you to run commands, call sys_os_shell with the "
@@ -230,7 +229,6 @@ def test_npm_install_and_use_package(
         name=f"sandbox-npm-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a minimal shell-execution assistant for e2e tests. "
             "When the user asks you to run commands, call sys_os_shell with the "
@@ -336,7 +334,6 @@ def test_uv_pip_install_and_use_package(
         name=f"sandbox-uv-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt=(
             "You are a minimal shell-execution assistant for e2e tests. "
             "When the user asks you to run commands, call sys_os_shell with the "

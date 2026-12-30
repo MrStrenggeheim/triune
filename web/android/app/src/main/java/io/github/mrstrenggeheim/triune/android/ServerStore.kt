@@ -24,17 +24,11 @@ class ServerStore(
      */
     fun hasServer(): Boolean = currentServerUrl() != null
 
-    /**
-     * The current server, or null until the user picks a supported URL. A bare
-     * Databricks workspace root resolves to its `/triune` mount so the shell
-     * lands on the app instead of the workspace landing page. Expanded on read,
-     * not on write, so the stored/offered entry stays what the user typed.
-     */
-    fun currentServerUrl(): String? {
-        val saved = prefs.getString(KEY_CURRENT, null) ?: return null
-        val stored = normalizeServerUrl(saved)?.takeIf(::supportsServer) ?: return null
-        return databricksWorkspaceUiUrl(stored) ?: stored
-    }
+    /** Distinguish an unsupported saved selection from first launch without exposing its value. */
+    internal fun hasSavedSelection(): Boolean = prefs.contains(KEY_CURRENT)
+
+    fun currentServerUrl(): String? =
+        prefs.getString(KEY_CURRENT, null)?.let { normalizeServerUrl(it) }
 
     /**
      * The servers to offer in the UI: organization presets first, then recents
@@ -50,7 +44,6 @@ class ServerStore(
             .getString(KEY_RECENTS, null)
             ?.split("\n")
             ?.mapNotNull { normalizeServerUrl(it) }
-            ?.filter(::supportsServer)
             .orEmpty()
 
     /** Forget the automatic default while retaining recents for an explicit reconnect. */
@@ -60,7 +53,7 @@ class ServerStore(
 
     /** Set the current server and push it to the front of the recents list. */
     fun connect(url: String) {
-        val target = requireNotNull(normalizeServerUrl(url)?.takeIf(::supportsServer))
+        val target = requireNotNull(normalizeServerUrl(url))
         val saved = prefs.getString(KEY_RECENTS, null)?.split("\n").orEmpty()
         val recents = (listOf(target) + saved).distinct().take(MAX_RECENTS)
         prefs

@@ -27,8 +27,8 @@ the engine is rebuilt per evaluation); this requires the server-side enforcement
 path, which carries ``session_state``.
 
 MCP-agnostic: tools are recognized by their *canonical* name after stripping a
-server prefix. Defaults cover the standard ``mcp__google__*`` server and the
-Databricks-hosted ``google__*`` server; override per-policy via ``tool_prefixes``.
+server prefix. Defaults cover both ``mcp__google__*`` and Triune’s ``google__*``
+namespace; override per-policy via ``tool_prefixes``.
 
 .. important::
 
@@ -42,7 +42,7 @@ Databricks-hosted ``google__*`` server; override per-policy via ``tool_prefixes`
       REST API directly (``https://www.googleapis.com/...``) with a token.
     - **``web_fetch`` / ``web_search``** reading a public or link-shared
       document by URL.
-    - **HTTP-gateway / raw HTTP** access, or **UC functions / custom tools**
+    - **HTTP-gateway / raw HTTP** access, or **custom tools**
       that wrap Google internally under a non-``google__`` tool name.
     - **Sub-agents** that have their own Google tools or a shell.
 
@@ -92,7 +92,7 @@ CREATED_FILES_STATE_KEY = "gdrive_created_file_ids"
 CREATED_DRAFTS_STATE_KEY = "gmail_created_draft_ids"
 
 # Tool-name prefixes stripped to obtain the canonical tool name. Longest-first
-# so ``mcp__google__`` wins. Covers the standard + Databricks-hosted servers.
+# so ``mcp__google__`` wins.
 _DEFAULT_TOOL_PREFIXES: tuple[str, ...] = ("mcp__google__", "google__")
 
 # Arg keys (in ``event["data"]["arguments"]``) carrying a target file ID.
@@ -105,8 +105,7 @@ _FILE_ID_ARG_KEYS: tuple[str, ...] = (
 
 # Result keys whose string value is a newly-created file ID. Covers both the
 # raw Google API camelCase (``documentId``) and the snake_case a wrapping MCP
-# may re-emit (``document_id``) — the Databricks Google MCP filters create
-# results down to snake_case fields, so both spellings must be recognized.
+# may re-emit (``document_id``).
 _FILE_RESULT_ID_KEYS: frozenset[str] = frozenset(
     {
         "id",
@@ -763,7 +762,7 @@ def gdrive_policy(
         (default, hard block) or ``"ASK"`` (human approval). Ignored when
         ``confidential_files`` is empty.
     :param tool_prefixes: Server prefixes to strip when canonicalizing tool
-        names. ``None`` uses the standard + Databricks defaults.
+        names. ``None`` uses both default namespaces.
     :param deny_reason: Reason text attached to DENY decisions.
     :returns: A one-argument policy callable.
     :raises ValueError: If ``write_down_action`` is not ``"DENY"`` or ``"ASK"``.

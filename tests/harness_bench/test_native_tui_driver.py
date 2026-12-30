@@ -133,7 +133,7 @@ def _driver_with_fake(harness: str, client: _FakeClient) -> NativeTuiDriver:
         marker="X",
         transport="native-tui",
     )
-    driver = NativeTuiDriver(profile, databricks_profile="oss")
+    driver = NativeTuiDriver(profile)
     driver._client = client  # type: ignore[assignment]
     driver._session_id = "conv_test"
     return driver

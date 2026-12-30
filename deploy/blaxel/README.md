@@ -58,7 +58,9 @@ export OPENAI_API_KEY=your-openai-key
 export TRIUNE_BLAXEL_SANDBOX_ENV=OPENAI_API_KEY
 ```
 
-The launcher copies each named value into the sandbox. For a protected CLI target, include the credentials that `triune host` uses, such as `DATABRICKS_HOST` and `DATABRICKS_TOKEN`. Never include `BL_API_KEY` or `BL_CLIENT_CREDENTIALS` because Blaxel control credentials must stay outside the sandbox.
+The launcher copies each named value into the sandbox.
+For authenticated servers, use a managed host with a per-launch token or sign in inside the sandbox.
+Never include `BL_API_KEY` or `BL_CLIENT_CREDENTIALS` because Blaxel control credentials must stay outside the sandbox.
 
 Stopping `connect` does not delete the sandbox. Delete it in the Blaxel console or with:
 

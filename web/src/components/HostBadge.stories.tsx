@@ -69,7 +69,7 @@ export const ManagedSandbox: Story = {
         name: "managed-runtime",
         owner: "system",
         status: "online",
-        sandbox_provider: "databricks",
+        sandbox_provider: "modal",
       },
       true,
     ),

@@ -23,6 +23,7 @@ import collections.abc
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -52,6 +53,19 @@ def _load_global_config() -> dict[str, Any]:  # type: ignore[explicit-any]
     import triune.cli as _cli
 
     return _cli._load_global_config()
+
+
+def _load_setup_config() -> dict[str, object]:
+    import triune.cli as cli
+    from triune.errors import TriuneError
+    from triune.onboarding.provider_config import load_setup_config
+
+    try:
+        return load_setup_config(cli._effective_global_config_path())
+    except TriuneError:
+        raise click.ClickException(
+            "Cannot read the user configuration. Check config.yaml before running setup."
+        ) from None
 
 
 def _save_global_config(  # type: ignore[explicit-any]
@@ -291,6 +305,13 @@ def _unique_provider_name(  # type: ignore[explicit-any]  # config is a yaml-bou
     return f"{candidate}-{n}"
 
 
+def _owned_secret_slot(name: str, ref: str | None) -> str | None:
+    """Recognize the original slot and setup's private rotation slots."""
+    if ref and re.fullmatch(rf"keychain:{re.escape(name)}(?:-[0-9a-f]{{32}})?", ref):
+        return ref.removeprefix("keychain:")
+    return None
+
+
 def _resolve_key_provider_name(  # type: ignore[explicit-any]  # config is a yaml-boundary mapping
     config: dict[str, Any],
     family: str,
@@ -319,6 +340,15 @@ def _resolve_key_provider_name(  # type: ignore[explicit-any]  # config is a yam
     same_source = _existing_key_name_for_ref(config, family, api_key_ref)
     if same_source is not None:
         return same_source
+    if api_key_ref == f"keychain:{candidate}":
+        from triune.onboarding.provider_config import KEY_KIND, load_providers
+
+        # A previous rotation may already have moved this key to a private slot.
+        existing = load_providers(config).get(candidate)
+        if existing and existing.kind == KEY_KIND and family in existing.families:
+            ref = existing.families[family].api_key_ref
+            if _owned_secret_slot(candidate, ref):
+                return candidate
     return _unique_provider_name(config, candidate)
 
 
@@ -427,8 +457,7 @@ def _family_credential_label(  # type: ignore[explicit-any]  # config is a yaml-
 def _configure_harness_add(family: str | None = None) -> str | None:
     """Run the interactive ``add a provider`` flow and persist the entry.
 
-    Prompts for the provider kind (key / subscription / gateway /
-    databricks), gathers the kind-specific fields, deep-merges the single
+    Prompts for the provider kind, gathers its fields, deep-merges the single
     entry under ``providers:`` (an add never rewrites siblings), and makes
     it the default for any family it serves that has **no** default yet
     (so a first provider just works; an existing default is left for the
@@ -441,7 +470,8 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         status. Side effect: writes to ``~/.triune/config.yaml`` and,
         for a pasted API key, the secret store.
     """
-    from triune.onboarding import secrets as secret_store
+    import triune.cli as cli
+    from triune.errors import TriuneError
     from triune.onboarding.ambient import detect_providers
     from triune.onboarding.configure_models import (
         AddOption,
@@ -449,7 +479,6 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         add_menu_options_for_family,
         build_bedrock_provider_entry,
         build_cli_config_provider_entry,
-        build_databricks_provider_entry,
         build_gateway_provider_entry,
         build_key_provider_entry,
         build_subscription_provider_entry,
@@ -459,43 +488,36 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         other_key_providers,
         provider_display_name,
     )
+    from triune.onboarding.detected import synthesize_detected_entries
+    from triune.onboarding.harness_auth import save_setup_provider
     from triune.onboarding.interactive import console, prompt_text, select
     from triune.onboarding.provider_config import (
         ANTHROPIC_FAMILY,
         BEDROCK_KIND,
         CHAT_WIRE_API,
         CLI_CONFIG_KIND,
-        DATABRICKS_KIND,
         GEMINI_FAMILY,
         OPENAI_FAMILY,
-        PI_SURFACE,
         RESPONSES_WIRE_API,
         SUBSCRIPTION_KIND,
         load_providers,
-        provider_entry_settings,
-        set_default_provider,
+        validate_provider_defaults,
     )
 
-    # The ucode agent that backs each harness surface's model serving. When the
-    # user adds Databricks from a specific harness page, we configure ucode for
-    # ONLY that harness (not all of claude/codex/pi) so ucode touches just the
-    # one tool the user is wiring up.
-    _FAMILY_UCODE_AGENT = {ANTHROPIC_FAMILY: "claude", OPENAI_FAMILY: "codex", PI_SURFACE: "pi"}
-
-    # A flat, credential-aware menu: the user picks "OpenAI — API key" or
-    # "Claude — subscription" directly (rather than a bare kind then
-    # provider two-step). Each option carries the resolved kind and, for
-    # the common cases, a preset provider/cli. When entered from a specific
-    # harness, the menu is scoped to that harness's surface.
+    config_now = _load_setup_config()
+    try:
+        validate_provider_defaults(config_now)
+    except TriuneError:
+        raise click.ClickException(
+            "Check provider entries and defaults in triune setup."
+        ) from None
+    detection = None
+    existing_subs: list[str] = []
     options = add_menu_options_for_family(family) if family is not None else add_menu_options()
-    # A custom provider defined by the user's own ~/.codex/config.toml
-    # (e.g. isaac's Databricks Unity Gateway) that is not currently configured
-    # gets its own add option. This is the only way back after Remove —
-    # removal dismisses the detection so it stops auto-adopting, and there
-    # is nothing to type/paste here (the credential lives in that file).
+    # Offer custom providers from ~/.codex/config.toml again after removal.
     cli_config_dets: list[DetectedProvider] = []
     if family in (None, OPENAI_FAMILY):
-        configured_names = set(load_providers(_load_global_config()))
+        configured_names = set(load_providers(config_now))
         cli_config_dets = [
             d
             for d in detect_providers()
@@ -526,12 +548,10 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         return None
     chosen = options[choice]
     kind = chosen.kind
+    pasted: str | None = None
 
     name: str
-    # Any (not object): this entry is handed to provider_entry_settings /
-    # set_default_provider, which type their config mappings as object;
-    # _ConfigValue would trip dict invariance against those. Matches the
-    # cli.py yaml-boundary convention.
+    # The wizard edits nested provider settings at the YAML boundary.
     entry: dict[str, Any]  # type: ignore[explicit-any]
 
     if kind == CLI_CONFIG_KIND:
@@ -547,7 +567,7 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         # Re-adding is the user saying "I want this auto-detected credential
         # after all" — drop any standing dismissal so it behaves like an
         # ordinary detection again (e.g. re-adopts after a config self-heal).
-        _clear_detection_dismissal(name)
+        detection = name
 
     elif kind == "key":
         if chosen.provider is not None:
@@ -581,9 +601,7 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         # candidate): a key whose source matches an existing one updates it in
         # place, while a key from a new source takes a fresh name so both
         # coexist ("allow multiple API keys"). See _resolve_key_provider_name.
-        config_now = _load_global_config()
-        # Offer to reuse a detected env var for this provider rather than
-        # forcing the user to re-paste a key they already have in the env.
+        detected_model = None
         detected = {d.name: d for d in detect_providers()}
         api_key_ref: str
         if (
@@ -594,78 +612,57 @@ def _configure_harness_add(family: str | None = None) -> str | None:
                 default=True,
             )
         ):
-            env_var = detected[provider].source.lstrip("$")  # e.g. "ANTHROPIC_API_KEY"
-            api_key_ref = f"env:{env_var}"
+            detection = provider
+            try:
+                reused = synthesize_detected_entries([detected[provider]]).get(provider)
+            except (TriuneError, ValueError, KeyError):
+                reused = None
+            block = reused.get(family) if reused is not None else None
+            if reused is None or not isinstance(block, dict):
+                if family == GEMINI_FAMILY:
+                    click.echo(
+                        "Check the Gemini API root. OpenAI Responses and Chat Completions "
+                        "endpoints cannot be used by native agy."
+                    )
+                else:
+                    click.echo("Cannot use the detected key. Check its API endpoint.")
+                return None
+            entry = reused
+            api_key_ref = f"env:{detected[provider].source.removeprefix('$')}"
+            if block.get("api_key_ref") != api_key_ref:
+                click.echo("Cannot use the detected key. Check its credential source.")
+                return None
             name = _resolve_key_provider_name(config_now, family, candidate, api_key_ref)
+            detected_model = block.get("models", {}).get("default")
         else:
-            # A pasted key is stored at keychain:<name>; resolve the name first
-            # (an existing key in this same keychain slot is replaced in place,
-            # otherwise we pick a free name) so we store under and reference the
-            # final name.
             name = _resolve_key_provider_name(
                 config_now, family, candidate, f"keychain:{candidate}"
             )
             pasted = prompt_text(f"{disp} API key", hide_input=True)
-            secret_store.store_secret(name, pasted)
-            api_key_ref = f"keychain:{name}"
+            endpoint = key_provider_endpoint(provider)
+            entry = build_key_provider_entry(
+                family=family,
+                base_url=endpoint.base_url if endpoint else default_base_url_for_family(family),
+                api_key_ref=f"keychain:{name}",
+                default_model=None,
+                wire_api=endpoint.wire_api if endpoint else None,
+            )
+            block = entry[family]
+            if not isinstance(block, dict):
+                raise click.ClickException("Invalid provider settings.")
 
-        # Default model — free-form text entry. The bundled catalog lags new
-        # releases (e.g. a brand-new claude-sonnet-4-6 won't be listed yet), so
-        # a fixed picker would block the user from a model they can actually
-        # use. Pre-fill the canonical default and let the user type ANY model
-        # id. Blank accepts a known catalog default; without one, the prompt
-        # requires an explicit model id.
         from triune.onboarding.providers import default_chat_model
 
-        catalog_default = default_chat_model(provider) if family != GEMINI_FAMILY else None
-        # default=catalog_default (str | None): a known provider pre-fills its
-        # default (blank-enter accepts it); an unknown provider has no default,
-        # so the user types a model id. ``.strip() or None`` keeps an
-        # all-whitespace entry from becoming a bogus pin.
-        typed = (
-            prompt_text("agy model (--model value; leave empty for agy default)", default="")
-            if family == GEMINI_FAMILY
-            else prompt_text("Default model", default=catalog_default)
-        )
-        default_model = typed.strip() or None
-
-        # A third-party OpenAI-compatible vendor (OpenRouter, Groq, …) is
-        # reached at its OWN base_url and speaks Chat Completions; openai /
-        # anthropic use the canonical family endpoint (and openai keeps the
-        # Responses default). Using the family default for a vendor sent its
-        # traffic to api.openai.com — the reason an OpenRouter key failed.
-        endpoint = key_provider_endpoint(provider)
-        if endpoint is not None:
-            base_url = endpoint.base_url
-            key_wire_api: str | None = endpoint.wire_api
-        else:
-            base_url = default_base_url_for_family(family)
-            key_wire_api = None
-        if family == GEMINI_FAMILY and api_key_ref in {
-            "env:GEMINI_API_KEY",
-            "env:TRIUNE_GEMINI_API_KEY",
-        }:
-            from triune.errors import TriuneError
-            from triune.onboarding.gemini_gateway import (
-                GEMINI_BASE_URL_ENV,
-                validate_gemini_base_url,
+        if family == GEMINI_FAMILY:
+            typed = prompt_text(
+                "agy model (--model value; leave empty for agy default)", default=""
             )
-            from triune.util.env_credentials import getenv_nonempty_with_triune_prefix
-
-            ambient_endpoint = getenv_nonempty_with_triune_prefix(GEMINI_BASE_URL_ENV)
-            if ambient_endpoint is not None:
-                try:
-                    base_url = validate_gemini_base_url(ambient_endpoint[1])
-                except TriuneError as exc:
-                    click.echo(str(exc))
-                    return None
-        entry = build_key_provider_entry(
-            family=family,
-            base_url=base_url,
-            api_key_ref=api_key_ref,
-            default_model=default_model,
-            wire_api=key_wire_api,
-        )
+        else:
+            typed = prompt_text(
+                "Default model", default=detected_model or default_chat_model(provider)
+            )
+        if model := typed.strip():
+            block.setdefault("models", {})["default"] = model
 
     elif kind == "subscription":
         cli_name = chosen.cli  # preset by the flat option (claude / codex / pi)
@@ -678,7 +675,7 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         # before we touch any login.
         existing_subs = [
             n
-            for n, e in load_providers(_load_global_config()).items()
+            for n, e in load_providers(config_now).items()
             if e.kind == SUBSCRIPTION_KIND and e.cli == cli_name
         ]
         if existing_subs:
@@ -695,7 +692,7 @@ def _configure_harness_add(family: str | None = None) -> str | None:
         if cli_name in _CLI_LOGIN_BRAND:
             from triune.onboarding.harness_install import harness_install_spec, harness_login
 
-            login_family = {agent: fam for fam, agent in _FAMILY_UCODE_AGENT.items()}.get(cli_name)
+            login_family = {"claude": ANTHROPIC_FAMILY, "codex": OPENAI_FAMILY}.get(cli_name)
             if login_family is None:
                 raise click.ClickException(f"internal: no login family for cli {cli_name!r}")
             spec = harness_install_spec(login_family)
@@ -708,13 +705,7 @@ def _configure_harness_add(family: str | None = None) -> str | None:
             console.print(f"  [dim]Signing in to {disp} (its login will open)…[/dim]")
             if not harness_login(login_family):
                 return f"✗ {disp} login not completed — subscription not added"
-        # Drop the existing subscription(s) now that we know we're proceeding.
-        # Done after any login so a failed login leaves the existing entry intact.
-        if existing_subs:
-            block = _load_global_config().get("providers")
-            if isinstance(block, dict):
-                remaining = {k: v for k, v in block.items() if k not in existing_subs}
-                _save_global_config({"providers": remaining})
+        # Replace subscriptions only in the final, validated write.
         # Subscription name is derived from the CLI — no prompt.
         name = f"{cli_name}-subscription"
         entry = build_subscription_provider_entry(cli_name)
@@ -722,14 +713,12 @@ def _configure_harness_add(family: str | None = None) -> str | None:
     elif kind == "gateway":
         gemini_gateway = family == GEMINI_FAMILY
         if gemini_gateway:
-            from triune.errors import TriuneError
             from triune.onboarding.gemini_gateway import validate_gemini_base_url
 
             console.print(
                 "  [dim]Requires the native Gemini API and x-goog-api-key authentication. "
                 "OpenAI Responses / Chat Completions endpoints are not supported. "
-                "The gateway must serve agy's main and auxiliary Gemini models. "
-                "For Databricks, go back and choose Databricks — profile.[/dim]"
+                "The gateway must serve agy's main and auxiliary Gemini models.[/dim]"
             )
             name = prompt_text("Gateway label (e.g. team-gemini)", default="gateway")
             while True:
@@ -813,7 +802,6 @@ def _configure_harness_add(family: str | None = None) -> str | None:
             models[GEMINI_FAMILY] = prompt_text(
                 "agy model (--model value; leave empty for agy default)", default=""
             ).strip()
-        secret_store.store_secret(name, pasted)
         entry = build_gateway_provider_entry(
             base_url=base_url,
             api_key_ref=f"keychain:{name}",
@@ -838,7 +826,6 @@ def _configure_harness_add(family: str | None = None) -> str | None:
             api_key_ref = "env:AWS_BEARER_TOKEN_BEDROCK"
         else:
             pasted = prompt_text("Amazon Bedrock API key (bearer token)", hide_input=True)
-            secret_store.store_secret(name, pasted)
             api_key_ref = f"keychain:{name}"
         # Bedrock has no catalog default and Claude's own default model is
         # usually not enabled on a Bedrock account, so pin an explicit id.
@@ -856,173 +843,32 @@ def _configure_harness_add(family: str | None = None) -> str | None:
             default_model=default_model,
         )
 
-    elif kind == DATABRICKS_KIND and family == GEMINI_FAMILY:
-        from shlex import quote
-
-        from rich.markup import escape
-
-        from triune.errors import TriuneError
-        from triune.harnesses.antigravity_native.credentials import databricks_token_source
-        from triune.onboarding.databricks_config import (
-            DATABRICKS_EXTRA_INSTALL_HINT,
-            databricks_sdk_installed,
-        )
-
-        if not databricks_sdk_installed():
-            console.print(f"  [red]{escape(DATABRICKS_EXTRA_INSTALL_HINT)}[/red]")
-            return None
-        profile = prompt_text(
-            "Databricks profile (from ~/.databrickscfg; empty to go back)"
-        ).strip()
-        if not profile:
-            return None
-        try:
-            credentials = databricks_token_source(profile)
-            credentials.resolve()
-        except (TriuneError, OSError, ValueError):
-            console.print(
-                f"  [red]Could not authenticate Databricks profile {escape(profile)!r}. "
-                "Check the profile configuration. For CLI OAuth, sign in again with "
-                f"`databricks auth login --profile {escape(quote(profile))}`.[/red]"
-            )
-            return None
-        name = f"databricks-gemini-{profile}"
-        entry = {**build_databricks_provider_entry(profile), "native_gemini": True}
-        console.print("  Gemini model availability is checked when agy starts.")
-
-    else:  # databricks
-        # Gate on the `databricks` extra: a `kind: databricks` provider mints
-        # workspace OAuth tokens via databricks-sdk at runtime
-        # (triune/runtime/credentials/databricks.py), and the SDK is no
-        # longer a default dependency. Abort before any side effect (the
-        # `databricks auth login` browser flow, `ucode configure`) so the
-        # user isn't signed into a workspace that routing then can't use.
-        from triune.onboarding.databricks_config import (
-            DATABRICKS_EXTRA_INSTALL_HINT,
-            databricks_sdk_installed,
-        )
-
-        if not databricks_sdk_installed():
-            from rich.markup import escape as _rich_escape
-
-            # The status renders through Text.from_markup, where the literal
-            # `[databricks]` in the install command would parse as a tag.
-            return (
-                "✗ Databricks routing needs the databricks extra — "
-                f"{_rich_escape(DATABRICKS_EXTRA_INSTALL_HINT)}"
-            )
-
-        # The intro + URL prompt render inline, exactly like every other add
-        # flow (the add-menu picker already erased its own frame on exit via
-        # `clear_on_exit`) — entering the Databricks option should NOT blank the
-        # whole screen. The one clear we keep is *after* the subprocess (below):
-        # `databricks auth login` + `ucode configure` print a lot, and the
-        # in-place menu redraw we return to can only erase its own frame, so we
-        # wipe that leftover output once the login finishes.
-        # Ask only for the workspace URL — never a profile name. The flow
-        # below authenticates that one workspace and runs `ucode configure`
-        # against it, scoped to the harness the user drilled into. This is
-        # the one place Triune triggers a Databricks CLI / ucode login;
-        # it never happens on a bare `run`, so a user who only wants their
-        # own provider is never routed through Databricks unexpectedly.
-        from triune.onboarding.configure_models import family_label
-        from triune.onboarding.databricks_config import normalize_workspace_url
-        from triune.onboarding.interactive import clear_screen
-        from triune.onboarding.setup import login_databricks_workspace
-        from triune.onboarding.ucode_setup import (
-            configure_ucode_for_workspace,
-            ucode_workspace_exists,
-        )
-
-        _routed = f"{family_label(family)}'s" if family is not None else "your harnesses'"
-        console.print(
-            f"  [dim]Routes {_routed} model calls through this workspace's "
-            "Databricks Unity Gateway (via ucode), so usage is governed and "
-            "billed there. This signs you into the workspace and runs "
-            "`ucode configure` for it.[/dim]"
-        )
-        workspace_url = prompt_text(
-            "Databricks workspace URL (e.g. https://example.cloud.databricks.com)"
-        ).strip()
-        if not workspace_url:  # blank — abort the add
-            return None
-        if not workspace_url.startswith(("http://", "https://")):
-            workspace_url = f"https://{workspace_url}"
-        # Reduce to scheme://host. Users paste the URL from a browser address
-        # bar, whose `/browse?o=...` path breaks both the saved profile host
-        # and `ucode configure` (the Databricks CLI keys OAuth tokens by host,
-        # so a path-laden value yields "no access token").
-        normalized_workspace_url = normalize_workspace_url(workspace_url)
-        if normalized_workspace_url != workspace_url.rstrip("/"):
-            console.print(
-                f"  [dim]Using {normalized_workspace_url} — ignored the extra "
-                "path from the pasted URL.[/dim]"
-            )
-        workspace_url = normalized_workspace_url
-
-        # 1. Authenticate the workspace (returns the ~/.databrickscfg profile
-        #    name) and 2. run `ucode configure` against it for model serving —
-        #    scoped to the harness the user drilled into (or both when added
-        #    from the un-scoped menu), so ucode configures only what's needed.
-        if family is not None:
-            ucode_agents = [_FAMILY_UCODE_AGENT[family]]
-        else:
-            ucode_agents = sorted(_FAMILY_UCODE_AGENT.values())
-        profile = login_databricks_workspace(workspace_url, console=console)
-        configure_ucode_for_workspace(workspace_url, agents=ucode_agents)
-        # Fail loud if ucode didn't actually record state for the workspace —
-        # otherwise routing would silently fall back and confuse the user.
-        if not ucode_workspace_exists(workspace_url):
-            raise click.ClickException(
-                f"`ucode configure` finished but recorded no state for {workspace_url}. "
-                "Re-run and check the ucode output above."
-            )
-        # Wipe the verbose login + ucode output so the menu we return to (with a
-        # "✓ Added databricks" status) renders on a clean screen.
-        clear_screen()
-        # Databricks name is fixed — no prompt. The provider keys on the
-        # profile; runtime resolves profile → workspace URL → ucode state.
-        name = "databricks"
-        entry = build_databricks_provider_entry(profile)
+    else:
+        raise click.ClickException("Unsupported provider kind. Choose another credential.")
 
     from triune.onboarding.configure_models import family_label
-    from triune.onboarding.provider_config import (
-        provider_families,
-        surface_default_provider,
-    )
 
-    # Persist the entry (deep-merge — doesn't disturb sibling entries).
-    _save_global_config(
-        provider_entry_settings(name, entry, make_default=False),
-        deep_merge_keys=("providers",),
-    )
-    # Become the default for any surface it serves that has NO default yet,
-    # so a first provider "just works". An existing default is left alone —
-    # the user changes defaults by selecting a provider in the harness tree
-    # (per-surface, so a shared provider can default one harness, not both).
-    # The pi surface checks its *effective* default: a family default already
-    # drives pi via the fallback, so claiming the explicit pi scope then
-    # would silently re-route pi away from it.
-    parsed = load_providers({"providers": {name: entry}})[name]
-    # Databricks routing is configured in ucode PER HARNESS (we only ran
-    # `ucode configure` for the surface the user drilled into), so it must only
-    # become the default for THAT surface — defaulting the other harnesses too
-    # would route them through a workspace ucode never configured for them.
-    # Other kinds (a gateway serving both families with one base_url + key)
-    # still default every surface they serve.
-    if entry["kind"] == DATABRICKS_KIND and family is not None:
-        default_families = [family]
-    else:
-        default_families = sorted(provider_families(parsed))
-    became_default: list[str] = []
-    for fam in default_families:
-        cfg = _load_global_config()
-        if surface_default_provider(cfg, fam) is not None:
-            continue
-        block = cfg.get("providers")
-        if isinstance(block, dict):
-            _save_global_config({"providers": set_default_provider(block, name, fam)})
-            became_default.append(fam)
+    try:
+        load_providers({"providers": {name: entry}})
+    except TriuneError:
+        raise click.ClickException(
+            "Unsupported model route or provider settings. Check the endpoint and model ID."
+        ) from None
+    try:
+        became_default = save_setup_provider(
+            name,
+            entry,
+            secret=pasted,
+            detection=detection,
+            replace_subscriptions=tuple(existing_subs),
+            expected_providers=config_now.get("providers", {}),
+            path=cli._effective_global_config_path(),
+            save=_save_global_config,
+        )
+    except TriuneError:
+        raise click.ClickException(
+            "Could not save the provider. Check the credential store and configuration."
+        ) from None
     if became_default:
         labels = " · ".join(family_label(f) for f in became_default)
         return f"✓ Added {name} — default for {labels}"
@@ -1042,89 +888,40 @@ def _adopt_detected_providers() -> list[str]:
     :returns: The names adopted this call, e.g. ``["anthropic", "codex"]``;
         empty when every detection is already configured.
     """
+    import triune.cli as cli
+    from triune.errors import TriuneError
     from triune.onboarding.detected import (
+        detect_providers,
         effective_config_with_detected,
         providers_to_adopt,
     )
+    from triune.onboarding.harness_auth import setup_config_lock
+    from triune.onboarding.provider_config import validate_provider_defaults
 
-    config = _load_global_config()
-    to_adopt = providers_to_adopt(config)
-    if not to_adopt:
+    detected = detect_providers()
+    if not detected:
         return []
-    merged = effective_config_with_detected(config)
-    _save_global_config({"providers": merged["providers"]})  # wholesale replace
+    try:
+        with setup_config_lock(cli._effective_global_config_path()):
+            config = _load_setup_config()
+            validate_provider_defaults(config)
+            to_adopt = providers_to_adopt(config, detected)
+            if not to_adopt:
+                return []
+            merged = effective_config_with_detected(config, detected)
+            validate_provider_defaults(merged)
+            _save_global_config({"providers": merged["providers"]})
+    except TriuneError:
+        raise click.ClickException(
+            "Could not adopt credentials. Check the user configuration and provider defaults."
+        ) from None
     return list(to_adopt)
-
-
-def _promote_global_auth_to_provider() -> str | None:
-    """Backfill a databricks providers entry from an existing global ``auth:`` block.
-
-    Older ``triune setup`` runs configured Databricks only via the top-level
-    ``auth: {type: databricks}`` block — which ``configure harnesses`` does not
-    read — so the readout showed no Databricks provider (and an ambient CLI
-    login as the default) even though routing used Databricks. This promotes
-    that block into a first-class ``kind: databricks`` providers entry the next
-    time ``configure harnesses`` opens, so existing configs self-heal without
-    re-running ``triune setup``.
-
-    Becomes the default only for families with no existing **provider** default —
-    mirroring routing precedence (explicit provider default > ``auth:`` block),
-    so an explicitly-chosen default is left untouched while a config that only
-    ever had the ``auth:`` block gets Databricks as its default (matching what
-    routing already does at runtime). Must run BEFORE
-    :func:`_adopt_detected_providers` so Databricks claims the default ahead of
-    an ambient CLI login (``auth:`` outranks ambient detection in routing too).
-
-    :returns: ``"databricks"`` if a provider was backfilled, else ``None`` (no
-        databricks ``auth:`` block, or a databricks provider already exists).
-    """
-    from triune.onboarding.configure_models import build_databricks_provider_entry
-    from triune.onboarding.provider_config import (
-        load_providers,
-        provider_entry_settings,
-        provider_families,
-        set_default_provider,
-        surface_default_provider,
-    )
-
-    config = _load_global_config()
-    auth = config.get("auth")
-    if not isinstance(auth, dict) or auth.get("type") != "databricks":
-        return None
-    profile = auth.get("profile")
-    if not isinstance(profile, str) or not profile:
-        return None
-    name = "databricks"
-    if name in load_providers(config):
-        return None  # already a first-class provider — nothing to backfill
-
-    entry = build_databricks_provider_entry(profile)
-    _save_global_config(
-        provider_entry_settings(name, entry, make_default=False),
-        deep_merge_keys=("providers",),
-    )
-    parsed = load_providers({"providers": {name: entry}})[name]
-    for fam in sorted(provider_families(parsed)):
-        cfg = _load_global_config()
-        # Effective check (matters for the pi surface): a default that
-        # already drives the surface — explicitly or via pi's fallback —
-        # outranks the legacy auth: block, exactly like routing does.
-        if surface_default_provider(cfg, fam) is not None:
-            continue  # respect an existing provider default (it outranks auth:)
-        block = cfg.get("providers")
-        if isinstance(block, dict):
-            _save_global_config({"providers": set_default_provider(block, name, fam)})
-    return name
 
 
 def _claude_managed_gateway_label() -> str | None:
     """Display label for a Claude credential backed by Claude Code's managed gateway.
 
-    When Claude Code's own settings deliver a gateway credential (enterprise
-    ``ANTHROPIC_BASE_URL`` + ``apiKeyHelper``), the Claude "subscription" the
-    machine really carries is that gateway, so setup names it as such (e.g.
-    ``"Databricks Unity Gateway"``) instead of the generic ``"Subscription"``.
-    Purely a display derivation from live managed settings — nothing persisted.
+    This label comes from live managed settings and is never persisted.
 
     :returns: The gateway label, or ``None`` when no managed credential is present.
     """
@@ -1153,8 +950,6 @@ def _compact_credential_label(det: DetectedProvider) -> str:
     from triune.onboarding.configure_models import credential_label
 
     if det.kind == SUBSCRIPTION_KIND:
-        # A Claude login whose real backing is Claude Code's managed-settings
-        # gateway names that gateway, so the callout matches Codex-Databricks.
         if det.name == "claude":
             gateway = _claude_managed_gateway_label()
             if gateway is not None:
@@ -1163,8 +958,6 @@ def _compact_credential_label(det: DetectedProvider) -> str:
         # (see _CLI_LOGIN_BRAND) but keeps an added CLI readable, not crashing.
         brand = _CLI_LOGIN_BRAND.get(det.name, det.name)
         return f"{brand} Subscription"
-    # A cli-config detection carries the provider's own display name
-    # ("Databricks Unity Gateway"); other kinds ignore the keyword.
     return credential_label(det.kind, det.name, display_name=det.display_name)
 
 
@@ -1202,21 +995,7 @@ def _announce_auto_configured_credentials(adopted: list[str]) -> None:
 
 
 def _adopt_ambient_credentials(progress: RunnerStartupProgress | None = None) -> list[str]:
-    """Self-heal config, adopt ambient credentials, and announce what was added.
-
-    The shared front half of both a bare ``triune run``'s first-run path
-    (:func:`_resolve_first_run_plan`) and the ``configure harnesses`` picker
-    (:func:`_run_configure_harnesses_interactive`): it (1) backfills a legacy
-    databricks ``auth:`` block into a real provider, (2) adopts any
-    ambient-detected credential (env API key, logged-in ``claude`` / ``codex``
-    CLI, local Ollama) not already configured as an ordinary provider entry,
-    and (3) prints a callout naming exactly the credentials it just
-    auto-configured. Idempotent: a second open adopts nothing, so no callout
-    prints.
-
-    The callout is scoped to *machine* credentials — the ambient detections —
-    not the databricks ``auth:`` backfill, which promotes an existing config
-    block rather than something newly "found on your machine".
+    """Adopt newly detected credentials and announce them once during setup or first run.
 
     :param progress: Optional spinner handle (from
         :func:`triune._runner_startup.runner_startup_progress`) covering the
@@ -1229,7 +1008,6 @@ def _adopt_ambient_credentials(progress: RunnerStartupProgress | None = None) ->
     :returns: The provider names adopted this call, e.g. ``["anthropic"]``;
         empty when every detection was already configured.
     """
-    _promote_global_auth_to_provider()
     adopted = _adopt_detected_providers()
     # Clear the search spinner (if any) before printing — the callout writes to
     # stdout while the spinner animates on stderr, and on a shared TTY the two
@@ -1266,31 +1044,22 @@ def _credential_label(name: str, entry: ProviderEntry) -> str:
     A logged-in CLI reads as ``"Subscription"`` (within a harness there is only
     one, so the plan name adds no information); an API-key provider names the
     vendor and the credential type (``"Anthropic API Key"`` / ``"OpenAI API
-    Key"``); Databricks as ``"Databricks (<profile>)"``; a gateway / local
-    endpoint as its display name — so menus and summaries avoid raw provider
-    ids and the word "provider".
+    Key"``). Gateways and local endpoints use their display names.
 
     :param name: The provider id keyed under ``providers:``, e.g. ``"openai"``.
     :param entry: The parsed provider entry.
-    :returns: A human label, e.g. ``"Anthropic API Key"`` or ``"Databricks (oss)"``.
+    :returns: A human label, e.g. ``"Anthropic API Key"``.
     """
     from triune.onboarding.configure_models import credential_label
     from triune.onboarding.provider_config import SUBSCRIPTION_KIND
 
-    # A Claude subscription whose real backing is Claude Code's managed-settings
-    # gateway reads as that gateway (e.g. "Databricks Unity Gateway") rather than
-    # the generic "Subscription", so the credential the user recognizes is named
-    # — the Claude analogue of the "Codex-Databricks" row. Display only; the
-    # persisted entry stays a plain subscription (no new shape on disk).
     if entry.kind == SUBSCRIPTION_KIND and entry.cli == "claude":
         gateway = _claude_managed_gateway_label()
         if gateway is not None:
             return gateway
     if entry.kind == SUBSCRIPTION_KIND and entry.cli == "pi":
         return "Pi original auth"
-    return credential_label(
-        entry.kind, name, profile=entry.profile, display_name=entry.display_name
-    )
+    return credential_label(entry.kind, name, display_name=entry.display_name)
 
 
 def _harness_credential_rows(config: dict[str, Any], family: str) -> list[_HarnessMenuRow]:  # type: ignore[explicit-any]
@@ -1500,6 +1269,55 @@ def _prompt_install_cursor() -> str | None:
     return None
 
 
+def _save_harness_secret(
+    name: str,
+    build_settings: collections.abc.Callable[[str], dict[str, object]],
+    *,
+    pasted: str | None = None,
+    env_var: str | None = None,
+) -> None:
+    """Save a dedicated SDK credential with the same guarantees as a provider."""
+    import triune.cli as cli
+    from triune.errors import TriuneError
+    from triune.onboarding.harness_auth import (
+        commit_setup_settings,
+        setup_config_lock,
+        setup_secret_slot,
+    )
+    from triune.onboarding.provider_config import load_setup_config, validate_provider_defaults
+
+    path = cli._effective_global_config_path()
+    try:
+        with setup_config_lock(path):
+            config = load_setup_config(path)
+            validate_provider_defaults(config)
+            if bool(pasted) == bool(env_var):
+                raise ValueError("Choose exactly one credential source.")
+            slot = setup_secret_slot(name, config) if pasted else None
+            ref = f"keychain:{slot}" if slot else f"env:{env_var}"
+            settings = build_settings(ref)
+            existing = config.get(name, {})
+            update = settings.get(name)
+            if not isinstance(existing, dict) or not isinstance(update, dict):
+                raise ValueError("Invalid harness settings.")
+            # Keep unrelated settings such as the SDK model and enterprise host.
+            remaining = dict(existing)
+            for field in update:
+                if field.endswith("_ref"):
+                    remaining.pop(field.removesuffix("_ref"), None)
+            settings[name] = {**remaining, **update}
+            commit_setup_settings(
+                path,
+                config,
+                settings,
+                slot=slot,
+                secret=pasted,
+                save=_save_global_config,
+            )
+    except TriuneError:
+        raise click.ClickException("Could not save the harness credential.") from None
+
+
 def _manage_cursor_sdk_harness() -> None:
     """Run the Cursor SDK loop: manage its ``CURSOR_API_KEY``.
 
@@ -1522,6 +1340,7 @@ def _manage_cursor_sdk_harness() -> None:
     """
     from triune.onboarding import secrets as secret_store
     from triune.onboarding.cursor_auth import (
+        CURSOR_SECRET_NAME,
         cursor_api_key_configured,
         cursor_api_key_ref,
         cursor_sdk_installed,
@@ -1561,11 +1380,9 @@ def _manage_cursor_sdk_harness() -> None:
             status = _set_cursor_api_key()
         elif action == "remove_key":
             ref = cursor_api_key_ref(config)
-            # Only a keychain-stored secret is ours to delete; an ``env:`` ref
-            # points at the user's own environment, so just drop the config.
-            if ref is not None and ref.startswith("keychain:"):
-                secret_store.delete_secret(ref[len("keychain:") :])
             _save_global_config({}, unset_keys=("cursor",))
+            if slot := _owned_secret_slot(CURSOR_SECRET_NAME, ref):
+                secret_store.delete_secret(slot)
             status = "✓ Removed Cursor API key"
 
 
@@ -1582,7 +1399,6 @@ def _set_cursor_api_key() -> str | None:
     :returns: A confirmation string for the menu's transient status, or
         ``None`` when the user aborted (empty input / declined the warning).
     """
-    from triune.onboarding import secrets as secret_store
     from triune.onboarding.cursor_auth import (
         CURSOR_SECRET_NAME,
         cursor_api_key_settings,
@@ -1603,7 +1419,7 @@ def _set_cursor_api_key() -> str | None:
             "$CURSOR_API_KEY doesn't start with 'crsr_'. Use it anyway?", default=False
         ):
             return None
-        _save_global_config(cursor_api_key_settings("env:CURSOR_API_KEY"))
+        _save_harness_secret(CURSOR_SECRET_NAME, cursor_api_key_settings, env_var="CURSOR_API_KEY")
         return "✓ Cursor API key set (from $CURSOR_API_KEY)"
 
     pasted = prompt_text("Cursor API key (CURSOR_API_KEY)", hide_input=True).strip()
@@ -1613,8 +1429,7 @@ def _set_cursor_api_key() -> str | None:
         "That doesn't start with 'crsr_'. Store it anyway?", default=False
     ):
         return None
-    secret_store.store_secret(CURSOR_SECRET_NAME, pasted)
-    _save_global_config(cursor_api_key_settings(f"keychain:{CURSOR_SECRET_NAME}"))
+    _save_harness_secret(CURSOR_SECRET_NAME, cursor_api_key_settings, pasted=pasted)
     return "✓ Cursor API key stored"
 
 
@@ -1862,13 +1677,9 @@ def _manage_antigravity_harness() -> None:
             status = _set_antigravity_api_key()
         elif action == "remove_key":
             ref = antigravity_api_key_ref(config)
-            # Only the secret we own (``keychain:antigravity``) is ours to
-            # delete: a hand-edited block may point at a shared ``keychain:<other>``
-            # secret, and an ``env:`` ref names the user's own environment. In
-            # both of those cases just drop the config block and leave the secret.
-            if ref == f"keychain:{ANTIGRAVITY_SECRET_NAME}":
-                secret_store.delete_secret(ANTIGRAVITY_SECRET_NAME)
             _save_global_config({}, unset_keys=(ANTIGRAVITY_CONFIG_KEY,))
+            if slot := _owned_secret_slot(ANTIGRAVITY_SECRET_NAME, ref):
+                secret_store.delete_secret(slot)
             status = "✓ Removed Gemini API key"
 
 
@@ -1883,7 +1694,6 @@ def _set_antigravity_api_key() -> str | None:
 
     :returns: A status string for the menu, or ``None`` if the user aborted.
     """
-    from triune.onboarding import secrets as secret_store
     from triune.onboarding.antigravity_auth import (
         ANTIGRAVITY_API_KEY_PREFIX_HINT,
         ANTIGRAVITY_ENV_VARS,
@@ -1904,7 +1714,9 @@ def _set_antigravity_api_key() -> str | None:
             default=False,
         ):
             return None
-        _save_global_config(antigravity_api_key_settings(f"env:{detected_var}"))
+        _save_harness_secret(
+            ANTIGRAVITY_SECRET_NAME, antigravity_api_key_settings, env_var=detected_var
+        )
         return f"✓ Gemini API key set (from ${detected_var})"
 
     pasted = prompt_text("Gemini API key (GEMINI_API_KEY)", hide_input=True).strip()
@@ -1915,8 +1727,7 @@ def _set_antigravity_api_key() -> str | None:
         default=False,
     ):
         return None
-    secret_store.store_secret(ANTIGRAVITY_SECRET_NAME, pasted)
-    _save_global_config(antigravity_api_key_settings(f"keychain:{ANTIGRAVITY_SECRET_NAME}"))
+    _save_harness_secret(ANTIGRAVITY_SECRET_NAME, antigravity_api_key_settings, pasted=pasted)
     return "✓ Gemini API key stored"
 
 
@@ -2924,18 +2735,14 @@ def _manage_copilot_harness() -> None:
             status = "✓ Cleared Copilot GitHub Enterprise host"
         elif action == "remove_key":
             ref = copilot_github_token_ref(config)
-            # Only the secret we own (``keychain:copilot``) is ours to delete: a
-            # hand-edited block may point at a shared ``keychain:<other>`` secret,
-            # and an ``env:`` ref names the user's own environment. In both of
-            # those cases just drop the config block and leave the secret.
-            if ref == f"keychain:{COPILOT_SECRET_NAME}":
-                secret_store.delete_secret(COPILOT_SECRET_NAME)
             # Keep a configured GHE host: the saver replaces the whole block, so
             # unsetting it wholesale would discard the host along with the token.
             if (remaining := copilot_token_removal_settings()) is not None:
                 _save_global_config(remaining)
             else:
                 _save_global_config({}, unset_keys=(COPILOT_CONFIG_KEY,))
+            if slot := _owned_secret_slot(COPILOT_SECRET_NAME, ref):
+                secret_store.delete_secret(slot)
             status = "✓ Removed Copilot GitHub token"
 
 
@@ -2973,7 +2780,6 @@ def _set_copilot_github_token() -> str | None:
 
     :returns: A status string for the menu, or ``None`` if the user aborted.
     """
-    from triune.onboarding import secrets as secret_store
     from triune.onboarding.copilot_auth import (
         COPILOT_SECRET_NAME,
         COPILOT_TOKEN_ENV_VARS,
@@ -2993,7 +2799,9 @@ def _set_copilot_github_token() -> str | None:
             default=False,
         ):
             return None
-        _save_global_config(copilot_github_token_settings(f"env:{detected_var}"))
+        _save_harness_secret(
+            COPILOT_SECRET_NAME, copilot_github_token_settings, env_var=detected_var
+        )
         return f"✓ Copilot GitHub token set (from ${detected_var})"
 
     pasted = prompt_text("GitHub token with Copilot access", hide_input=True).strip()
@@ -3005,8 +2813,7 @@ def _set_copilot_github_token() -> str | None:
         default=False,
     ):
         return None
-    secret_store.store_secret(COPILOT_SECRET_NAME, pasted)
-    _save_global_config(copilot_github_token_settings(f"keychain:{COPILOT_SECRET_NAME}"))
+    _save_harness_secret(COPILOT_SECRET_NAME, copilot_github_token_settings, pasted=pasted)
     return "✓ Copilot GitHub token stored"
 
 
@@ -3027,7 +2834,6 @@ def _manage_credential(provider: str, family: str) -> str | None:
     from triune.onboarding.configure_models import family_label
     from triune.onboarding.interactive import select
     from triune.onboarding.provider_config import (
-        DATABRICKS_KIND,
         SUBSCRIPTION_KIND,
         load_providers,
         surface_default_provider,
@@ -3066,12 +2872,6 @@ def _manage_credential(provider: str, family: str) -> str | None:
     # login persists and ambient detection re-adopts it on the next open).
     if entry.kind == SUBSCRIPTION_KIND:
         return _remove_subscription(provider, family)
-    # A databricks provider was wired by `ucode configure`, which edits
-    # harness configs outside ~/.triune/config.yaml — so removing it
-    # also cleans those edits up (otherwise codex keeps routing through
-    # the workspace gateway).
-    if entry.kind == DATABRICKS_KIND and not entry.native_gemini:
-        return _remove_databricks_provider(provider)
     return _remove_credential(provider)
 
 
@@ -3131,54 +2931,6 @@ def _remove_subscription(provider: str, family: str) -> str | None:
     )
 
 
-def _remove_databricks_provider(provider: str) -> str:
-    """Remove a databricks provider and clean up ucode's harness wiring.
-
-    A ``kind: databricks`` provider was wired by running ``ucode configure``
-    (the add flow), which writes harness configs *outside*
-    ``~/.triune/config.yaml`` — most damagingly, for Codex < 0.134.0 it
-    rewrites the user's real ``~/.codex/config.toml`` (top-level
-    ``profile = "ucode"``) so even the bare ``codex`` CLI routes through the
-    workspace gateway, and ``ucode revert`` does not undo that edit. Removing
-    the provider therefore undoes that wiring as part of the removal — no
-    extra confirm, matching how a key provider's ``Remove`` acts immediately.
-    The cleanup only ever touches ucode-namespaced artifacts (the ``profile``
-    selector only when it equals ``"ucode"``; see
-    :mod:`triune.onboarding.ucode_cleanup`), so the user's own settings
-    are never at risk. Removal applies to every harness the provider
-    serves — a databricks entry routes both Claude and Codex.
-
-    :param provider: The databricks provider id, e.g. ``"databricks"``.
-    :returns: A confirmation message for the level-2 status line reporting
-        the removal and what wiring was cleaned (nothing extra is appended
-        when no ucode wiring existed). Side effects: may edit
-        ``~/.codex/config.toml``, delete ucode sidecar files, run
-        ``claude mcp remove``, and write ``~/.triune/config.yaml``.
-    """
-    from triune.errors import TriuneError
-    from triune.onboarding.ucode_cleanup import remove_ucode_wiring
-
-    cleanup_note = ""
-    try:
-        removal = remove_ucode_wiring()
-    except (TriuneError, OSError) as exc:
-        # The entry removal below still proceeds — the user asked for it —
-        # but say exactly what was left behind instead of failing silently.
-        cleanup_note = f" — ucode cleanup incomplete: {exc}"
-    else:
-        cleaned: list[str] = []
-        if removal.codex_config_stripped:
-            cleaned.append("cleaned ~/.codex/config.toml")
-        if removal.removed_sidecars:
-            cleaned.append(f"deleted {len(removal.removed_sidecars)} ucode sidecar file(s)")
-        if removal.web_search_mcp_removed:
-            cleaned.append("unregistered ucode's web_search MCP")
-        if cleaned:
-            cleanup_note = f" — {', '.join(cleaned)}"
-    removed_msg = _remove_credential(provider) or f"✓ Removed {provider}"
-    return f"{removed_msg}{cleanup_note}"
-
-
 def _set_harness_default(provider: str, family: str) -> str | None:
     """Make *provider* the default for *family* and persist wholesale.
 
@@ -3200,29 +2952,6 @@ def _set_harness_default(provider: str, family: str) -> str | None:
     label = _credential_label(provider, entry) if entry is not None else provider
     _save_global_config({"providers": set_default_provider(block, provider, family)})
     return f"✓ {label} is now the {family_label(family)} default"
-
-
-def _clear_detection_dismissal(name: str) -> None:
-    """Drop *name* from the persisted ``dismissed_detections`` list, if present.
-
-    Called when the user explicitly re-adds a previously Removed (and thus
-    dismissed) ambient credential — e.g. picking the detected codex
-    config.toml provider from the add menu — so the detection behaves like
-    an ordinary one again.
-
-    :param name: The detection name to un-dismiss, e.g. ``"codex-databricks"``.
-    :returns: None. Side effect: writes ``~/.triune/config.yaml`` when the
-        name was dismissed; no write otherwise.
-    """
-    from triune.onboarding.detected import (
-        DISMISSED_DETECTIONS_KEY,
-        dismissed_detection_names,
-    )
-
-    dismissed = dismissed_detection_names(_load_global_config())
-    if name not in dismissed:
-        return
-    _save_global_config({DISMISSED_DETECTIONS_KEY: sorted(dismissed - {name})})
 
 
 def _remove_credential(provider: str) -> str | None:
@@ -3403,8 +3132,6 @@ def _print_opencode_auth_help() -> None:
         "    • [bold]opencode auth login[/bold] — sign in to a provider (OpenAI, Anthropic, …);\n"
         "      stored in ~/.local/share/opencode/auth.json.\n"
         "    • Provider env vars (OPENAI_API_KEY / ANTHROPIC_API_KEY / …) are auto-detected.\n"
-        "    • Databricks gateway: set an agent ``profile`` (configured under Claude / Codex);\n"
-        "      Triune synthesizes opencode's per-session provider config from it.\n"
         "  Triune stores no OpenCode credential of its own.\n"
         f"  [dim]Tip:[/dim] 'Set default model' picks which model "
         f"`{cli_invocation()} opencode` launches on\n"
@@ -3419,9 +3146,7 @@ def _manage_opencode_harness() -> None:
     ``~/.local/share/opencode/auth.json``) or ambient provider env vars — so,
     like the Goose / Qwen drill-ins, this reports which providers OpenCode can
     reach and offers to launch its native login; it never stores a key through
-    Triune. (For the Databricks-gateway path the agent's ``profile`` is
-    synthesized into opencode's per-session config instead — set under
-    Claude / Codex.)
+    Triune.
 
     OpenCode is npm-installable, so a missing or outdated CLI gates the
     drill-in with an install/upgrade offer.
@@ -3517,11 +3242,20 @@ def _repair_conflicting_provider_defaults() -> bool:
     """Resolve ambiguous defaults before adoption or menu construction; allow cancellation."""
     from rich.markup import escape
 
+    import triune.cli as cli
+    from triune.errors import TriuneError
     from triune.onboarding.configure_models import family_label
+    from triune.onboarding.harness_auth import setup_config_lock
     from triune.onboarding.interactive import select
-    from triune.onboarding.provider_config import load_providers
+    from triune.onboarding.provider_config import (
+        load_providers,
+        set_default_provider,
+        validate_provider_defaults,
+    )
 
-    entries = load_providers(_load_global_config())
+    config = _load_setup_config()
+    entries = load_providers(config)
+    choices: dict[str, str] = {}
     families = sorted({family for entry in entries.values() for family in entry.default_families})
     for family in families:
         candidates = sorted(
@@ -3536,7 +3270,23 @@ def _repair_conflicting_provider_defaults() -> bool:
         if choice < 0:
             click.echo("Default conflict left unresolved. Run triune setup again to choose.")
             return False
-        _set_harness_default(candidates[choice], family)
+        choices[family] = candidates[choice]
+    if not choices:
+        return True
+    # Repair all conflicts together. A partial write still has conflicting
+    # defaults and would make cancellation of a later choice destructive.
+    try:
+        with setup_config_lock(cli._effective_global_config_path()):
+            block = _load_setup_config().get("providers")
+            if not isinstance(block, dict) or block != config.get("providers"):
+                raise ValueError("Provider settings changed during repair.")
+            for family, name in choices.items():
+                block = set_default_provider(block, name, family)
+            settings: dict[str, object] = {"providers": block}
+            validate_provider_defaults(settings)
+            _save_global_config(settings)
+    except TriuneError:
+        raise click.ClickException("Could not save provider defaults. Retry setup.") from None
     return True
 
 
@@ -3545,9 +3295,7 @@ def _run_configure_harnesses_interactive() -> None:
 
     Invoked by ``triune setup`` and the bare-``run``
     first-run path, so both drive the identical flow.
-    Opening it backfills a legacy databricks ``auth:`` block into a real
-    provider and adopts any ambient-detected credential — announcing the
-    newly auto-configured machine credentials in a callout — then loops on
+    Opening it adopts newly detected credentials and announces them before showing
     the level-1 harness overview. Every harness is shown on a single compact
     row — the harness name on the left, then an aligned ``✓``/``✗`` status
     column (the configured credential, or "Not installed" / "Not configured")
@@ -3610,13 +3358,6 @@ def _run_configure_harnesses_interactive() -> None:
     # failure when the harness later can't launch.
     _warn_missing_harness_dependencies()
 
-    # Backfill a databricks provider from a legacy global auth: block FIRST (it
-    # outranks ambient detection in routing), then adopt ambient detections.
-    # The databricks backfill is silent (it just shows up in the harness status
-    # line); newly-adopted machine credentials get a one-time callout naming
-    # what was auto-configured and from where. No progress spinner here: a
-    # transient spinner over the (fast) detection left a cleared-region gap and
-    # a residual line directly above the menu on first paint.
     if not _repair_conflicting_provider_defaults():
         return
     _adopt_ambient_credentials()
@@ -3635,10 +3376,7 @@ def _run_configure_harnesses_interactive() -> None:
     # provider family (its v1 auth is the CLI's own env vars / ``/auth`` flow,
     # not a Triune credential), so it dispatches to its own drill-in.
     _QWEN = "\x00qwen"
-    # Sentinel marking the OpenCode row — native-server harness with no Triune
-    # credential of its own (it routes through the bound agent's Databricks
-    # gateway profile or ambient provider env), so it dispatches to its own
-    # binary-install/info drill-in.
+    # OpenCode manages its own sign-in.
     _OPENCODE = "\x00opencode"
     # Sentinel marking the Goose row — like Qwen/Antigravity/Cursor it is not a
     # provider family (Goose owns its own auth via ``goose configure``, not an

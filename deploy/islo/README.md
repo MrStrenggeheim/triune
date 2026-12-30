@@ -11,9 +11,7 @@ running Triune hosts, two ways:
   a session is created with `"host_type": "managed"` and terminates it
   when the session is deleted.
 
-Sandboxes boot from the official prebaked host image. The Islo launcher
-uses the Islo Python SDK, installed with the optional `triune[islo]`
-extra, and authenticates with an API key.
+The Islo launcher requires the `triune[islo]` extra, an Islo API key and a configured host image.
 
 What makes Islo different from the other providers, and shapes the rest
 of this guide:
@@ -23,9 +21,6 @@ of this guide:
   sandbox process. This is a first-class, recommended path for model
   credentials (see [Model credentials](#model-credentials-llm-keys)) and
   has no equivalent on Modal or Daytona.
-- **No local port forward.** Islo can't forward a sandbox→laptop callback
-  port, so the interactive in-sandbox `triune login` / App OAuth step is
-  skipped automatically (as on Modal and Daytona).
 - **No lifetime cap.** Islo sandboxes run until deleted (like Daytona,
   unlike Modal's 24 h).
 
@@ -37,7 +32,7 @@ available where the launcher runs — your shell for the CLI flow, the
 **server** process for managed sandboxes:
 
 ```bash
-pip install 'triune[islo]'                   # or: uv tool install 'triune[islo]'
+pip install ./sdks/python-client ./sdks/ui '.[islo]'  # from the repository root
 curl -fsSL https://islo.dev/install.sh | sh   # install the islo CLI
 islo login                                     # browser OAuth (one-time)
 islo api-key create triune --show            # prints an islo_key_… value
@@ -50,32 +45,16 @@ export ISLO_API_KEY=islo_key_…
 refreshed automatically. The key is the only required runtime credential;
 no `~/.config` file is needed where the launcher runs.
 
-> [!NOTE]
-> **Islo cannot forward a local callback port into the sandbox.** The
-> interactive `triune login` browser flow (and the in-sandbox App OAuth
-> callback) needs a sandbox→laptop port forward, which Islo doesn't
-> provide — so the CLI skips that step automatically, exactly as it does
-> for Modal and Daytona. For a server that requires authentication, inject
-> the credentials instead (see
-> [Connecting to an authenticated server](#connecting-to-an-authenticated-server)).
-
 ## The host image
 
-Sandboxes boot from `ghcr.io/mrstrenggeheim/triune-host:latest`, published
-by CI from the `host` target of
-[`deploy/docker/Dockerfile`](../docker/Dockerfile) with Triune and its
-dependencies preinstalled — including the coding-harness CLIs (`claude`,
-`codex`, `pi`, `kiro-cli`), so agents on any harness run without an in-sandbox
-install.
-
-To use a different image (a fork, or extra tooling baked in), build the
-same target and push it anywhere Islo can pull from:
+Build the `host` target from the repository root and push it to a registry Islo can access.
+Replace the example image reference throughout this guide.
 
 ```bash
 docker build -f deploy/docker/Dockerfile --target host \
   --platform linux/amd64 \
-  -t docker.io/<you>/triune-host:latest .
-docker push docker.io/<you>/triune-host:latest
+  -t registry.example.com/team/triune-host:your-version .
+docker push registry.example.com/team/triune-host:your-version
 ```
 
 Then point Triune at it — `TRIUNE_ISLO_HOST_IMAGE` for the CLI flow,
@@ -94,20 +73,21 @@ pulls the image, not Triune).
 
 ## CLI-launched sandboxes
 
-Provision a sandbox and ship your local checkout into it:
+Run these commands from the repository root with `uv` on your PATH.
+Replace the example image with one the provider can pull and use the full Triune URL reachable from the sandbox, including any base path.
 
 ```bash
-triune sandbox create --provider islo --server https://your-host
+export TRIUNE_ISLO_HOST_IMAGE=registry.example.com/team/triune-host:your-version
+triune sandbox create --provider islo --server https://triune.example.com/team
 ```
 
-This pulls the host image, builds wheels from your local checkout, and
-overlays them on top — so the sandbox runs *your* code, not whatever the
-image was built from. Then register it as a host with your server:
+`create` installs wheels from your checkout and prints a sandbox ID.
+If sign-in is required, run `triune login https://triune.example.com/team` **inside the sandbox** as the user who will run the host.
+Back on the CLI machine, set `SANDBOX_ID` to the printed ID and connect to the same URL.
 
 ```bash
 triune sandbox connect --provider islo \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+  --sandbox-id "$SANDBOX_ID" --server https://triune.example.com/team
 ```
 
 `connect` runs `triune host` inside the sandbox and holds the
@@ -134,12 +114,14 @@ tunnel and use the public URL).
 islo login
 islo api-key create triune-smoke --show
 export ISLO_API_KEY=islo_key_...
+export TRIUNE_ISLO_HOST_IMAGE=registry.example.com/team/triune-host:your-version
 triune sandbox create --provider islo --server https://your-host
-triune sandbox connect --provider islo \
-  --sandbox-id <id-printed-by-create> \
-  --server https://your-host
+# If required, run triune login https://your-host inside the sandbox first.
+read -r -p 'Sandbox ID: ' SANDBOX_ID
+triune sandbox connect --provider islo --sandbox-id "$SANDBOX_ID" --server https://your-host
+# After stopping the foreground host with Ctrl-C:
 islo ls
-islo rm <id-printed-by-create>
+islo rm "$SANDBOX_ID"
 ```
 
 Expected result: `create` provisions the sandbox and ships wheels,
@@ -158,28 +140,12 @@ auth failure inside the sandbox).
 
 ### Connecting to an authenticated server
 
-`connect` runs `triune host` inside the sandbox, and that host must
-present credentials when it dials back to a server that requires
-authentication. The interactive `triune login` browser flow can't run
-inside an Islo sandbox (no callback port forward), so inject the keys for
-the relevant server instead — name them in `TRIUNE_ISLO_SANDBOX_ENV`
-before `create`:
-
-```bash
-export TRIUNE_ISLO_SANDBOX_ENV=DATABRICKS_HOST,DATABRICKS_TOKEN
-triune sandbox create --provider islo
-```
-
-The in-sandbox host mints a fresh bearer token from those credentials on
-every connect and reconnect. For a Databricks-fronted server, inject
-`DATABRICKS_HOST` plus either `DATABRICKS_TOKEN` (a PAT) or
-`DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET` (an OAuth service
-principal — re-minting keeps a long-lived sandbox connected past any
-single token's expiry).
-
-A server with no authentication on the host tunnel needs none of this,
-and neither do [server-managed sandboxes](#server-managed-sandboxes) —
-those authenticate with a server-minted per-launch token automatically.
+A host running inside a sandbox needs its own credentials for an authenticated server.
+Use a server-managed sandbox when interactive login inside the sandbox is unavailable.
+The server issues a per-launch token to the managed host.
+Account login prompts for credentials in the sandbox.
+OIDC requires a working browser in the login environment while the CLI polls the server.
+Keep host credentials separate from model keys and provider control credentials.
 
 ## Server-managed sandboxes
 
@@ -190,6 +156,8 @@ config.yaml`, or `<data_dir>/config.yaml`):
 sandbox:
   provider: islo
   server_url: https://your-host    # public URL sandboxes dial back to
+  islo:
+    image: registry.example.com/team/triune-host:your-version
 ```
 
 A top-level `sandbox.host_config:` (provider-agnostic) holds verbatim
@@ -275,7 +243,7 @@ sandbox:
   provider: islo
   server_url: https://your-host
   islo:
-    image: docker.io/<you>/triune-host:latest   # default: official image
+    image: registry.example.com/team/triune-host:your-version
     env: [OPENAI_API_KEY, GIT_TOKEN]               # copy from server env
     base_url: https://api.islo.dev                 # non-default API endpoint
     gateway_profile: default                       # Islo gateway for egress + credential injection
@@ -364,6 +332,7 @@ sandbox:
   provider: islo
   server_url: https://your-host
   islo:
+    image: registry.example.com/team/triune-host:your-version
     gateway_profile: default     # the Islo gateway carrying the connected integration
 ```
 

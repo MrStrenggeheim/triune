@@ -152,9 +152,6 @@ class RecordingSlackClient:
     async def team_info(self, **kwargs: Any) -> dict[str, Any]:
         return {"ok": True, "team": {"id": kwargs.get("team", "T1"), "name": "Acme Corp"}}
 
-    async def users_info(self, **kwargs: Any) -> dict[str, Any]:
-        return {"ok": True, "user": {"profile": {"email": "user@example.com"}}}
-
     # ── helpers ──────────────────────────────────────────────────────────
     @property
     def stream(self) -> FakeStream:
@@ -379,7 +376,7 @@ class FakeTriuneServer:
         # Login-mode probe + device grant (only hit when a login starts).
         def _me(request: httpx.Request) -> httpx.Response:
             self._record(request)
-            # 401 with a login_url that isn't /auth/login → accounts (device) mode.
+            # The /login path advertises accounts mode.
             return httpx.Response(401, json={"login_url": "/login"})
 
         respx_mock.get(b + "/v1/me").mock(side_effect=_me)

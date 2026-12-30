@@ -99,9 +99,7 @@ class _ProviderAuthFailureExecutor(Executor):
         del messages, tools, system_prompt, config
         if False:
             yield TurnComplete(response=None)
-        raise ProviderAuthRequired.for_authority(
-            "https://workspace.cloud.databricks.com", "agent-profile"
-        )
+        raise ProviderAuthRequired(ProviderAuthRequired.cause)
 
     async def close(self) -> None:
         pass

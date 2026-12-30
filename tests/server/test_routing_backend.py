@@ -1,34 +1,23 @@
 # Modified for Triune.
-"""Tests for the routing-backend selector.
-
-Gateway backing selects WHICH router answers a routing call, so the truth table
-here is the whole contract: the external client only serves gateway-backed
-harnesses, the built-in judge serves any, and neither means unavailable.
-"""
+"""Selection and fallback for explicitly configured routing backends."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from triune.server.host_registry import HostRegistry
-from triune.server.routes._sessions.common import set_server_host_registry
 from triune.server.routing_backend import (
     RoutingBackends,
     backends_from_caps,
-    gateway_backs_all,
     route_with_fallback,
     routing_available,
     routing_sources,
     select_router,
     usable_external,
 )
-
-_HOST_ID = "aabbccddeeff00112233445566778899"
 
 
 @dataclass
@@ -42,35 +31,25 @@ _EXTERNAL = _Client("external")
 _LOCAL = _Client("local")
 
 
-# ── select_router: the eight-combination truth table ────────────────────────
-
-
 @pytest.mark.parametrize(
-    ("external", "local", "gateway_backed", "expected"),
+    ("external", "local", "expected"),
     [
-        (True, True, True, ("external", "databricks-aigw")),
-        (True, True, False, ("local", "oss-llm")),
-        (True, False, True, ("external", "databricks-aigw")),
-        # An external-only deployment cannot serve an off-gateway harness: its
-        # picks are gateway catalog ids the pane can't reach.
-        (True, False, False, None),
-        (False, True, True, ("local", "oss-llm")),
-        (False, True, False, ("local", "oss-llm")),
-        (False, False, True, None),
-        (False, False, False, None),
+        (True, True, ("external", "external")),
+        (True, False, ("external", "external")),
+        (False, True, ("local", "oss-llm")),
+        (False, False, None),
     ],
 )
 def test_select_router_truth_table(
     external: bool,
     local: bool,
-    gateway_backed: bool,
     expected: tuple[str, str] | None,
 ) -> None:
     backends = RoutingBackends(
         external=_EXTERNAL if external else None,
         local=_LOCAL if local else None,
     )
-    choice = select_router(backends, gateway_backed=gateway_backed)
+    choice = select_router(backends)
     if expected is None:
         assert choice is None
         return
@@ -83,65 +62,6 @@ def test_any_prefers_the_external_client() -> None:
     assert RoutingBackends(local=_LOCAL).any() is _LOCAL
     assert RoutingBackends(external=_EXTERNAL).any() is _EXTERNAL
     assert RoutingBackends().any() is None
-
-
-# ── gateway_backs_all: both families must be backed ─────────────────────────
-#
-# The map is read from the live host registry — reported on the host's connect
-# handshake, never persisted — so these set it up the way the tunnel does.
-
-
-@pytest.fixture()
-def host_registry() -> Iterator[HostRegistry]:
-    """Install a fresh process-global host registry for the duration of a test."""
-    registry = HostRegistry()
-    set_server_host_registry(registry)
-    try:
-        yield registry
-    finally:
-        set_server_host_registry(None)
-
-
-@pytest.mark.parametrize(
-    ("gateway", "harnesses", "expected"),
-    [
-        # Both explicitly backed.
-        ({"claude-native": True, "codex-native": True}, ("claude-native", "codex-native"), True),
-        # One family off the gateway takes the whole two-family call away.
-        ({"claude-native": True, "codex-native": False}, ("claude-native", "codex-native"), False),
-        ({"claude-native": False, "codex-native": True}, ("claude-native", "codex-native"), False),
-        # …but the backed family on its own still routes externally.
-        ({"claude-native": True, "codex-native": False}, ("claude-native",), True),
-        ({"claude-native": True, "codex-native": False}, ("codex-native",), False),
-        # Unknown is backed, not unavailable: an older host reports nothing.
-        ({}, ("claude-native", "codex-native"), True),
-        ({"claude-native": True}, ("claude-native", "codex-native"), True),
-    ],
-)
-def test_gateway_backs_all(
-    gateway: dict[str, bool],
-    harnesses: tuple[str, ...],
-    expected: bool,
-    host_registry: HostRegistry,
-) -> None:
-    host_registry.record_gateway_inference(_HOST_ID, gateway)
-    host = SimpleNamespace(host_id=_HOST_ID)
-    assert gateway_backs_all(host, harnesses) is expected
-
-
-def test_gateway_backs_all_without_a_report(host_registry: HostRegistry) -> None:
-    # No host at all, a host id nothing has been reported for, and a row with no
-    # id to key on: all unknown, and unknown is backed.
-    assert gateway_backs_all(None, ("claude-native", "codex-native")) is True
-    assert gateway_backs_all(SimpleNamespace(host_id=_HOST_ID), ("claude-native",)) is True
-    assert gateway_backs_all(SimpleNamespace(), ("claude-native",)) is True
-
-
-def test_gateway_backs_all_without_a_registry() -> None:
-    # No server registry installed (a runner-side or embedding process): the
-    # read degrades to unknown rather than raising.
-    set_server_host_registry(None)
-    assert gateway_backs_all(SimpleNamespace(host_id=_HOST_ID), ("claude-native",)) is True
 
 
 # ── backends_from_caps: explicit pair wins, else derive by type ──────────────
@@ -277,11 +197,11 @@ class _Tripped:
 
 def test_select_router_skips_a_router_that_latched_a_permanent_failure() -> None:
     tripped = _Tripped()
-    choice = select_router(RoutingBackends(external=tripped, local=_LOCAL), gateway_backed=True)
+    choice = select_router(RoutingBackends(external=tripped, local=_LOCAL))
     assert choice is not None
     assert (choice.client, choice.source) == (_LOCAL, "oss-llm")
     # Nothing left to answer with once the judge is absent too.
-    assert select_router(RoutingBackends(external=tripped), gateway_backed=True) is None
+    assert select_router(RoutingBackends(external=tripped)) is None
 
 
 def test_usable_external_hides_a_tripped_client() -> None:
@@ -335,26 +255,22 @@ class _Recording:
         return self.result
 
 
-_MENU = {"claude-sdk": ["databricks-claude-opus-4-8"]}
+_MENU = {"claude-sdk": ["claude-opus-4-8"]}
 _VERDICT = "verdict"
 
 
 async def test_route_with_fallback_prefers_the_external_router() -> None:
     external, local = _Recording(_VERDICT), _Recording(_VERDICT)
-    call = await route_with_fallback(
-        RoutingBackends(external=external, local=local), "hi", _MENU, gateway_backed=True
-    )
+    call = await route_with_fallback(RoutingBackends(external=external, local=local), "hi", _MENU)
     assert call is not None
-    assert (call.result, call.source, call.client) == (_VERDICT, "databricks-aigw", external)
+    assert (call.result, call.source, call.client) == (_VERDICT, "external", external)
     assert local.calls == 0
 
 
 async def test_route_with_fallback_asks_the_judge_when_the_router_declines() -> None:
     external = _Recording(None, last_error="router returned HTTP 404: not enabled")
     local = _Recording(_VERDICT)
-    call = await route_with_fallback(
-        RoutingBackends(external=external, local=local), "hi", _MENU, gateway_backed=True
-    )
+    call = await route_with_fallback(RoutingBackends(external=external, local=local), "hi", _MENU)
     assert call is not None
     assert (call.result, call.source, call.client) == (_VERDICT, "oss-llm", local)
 
@@ -362,9 +278,7 @@ async def test_route_with_fallback_asks_the_judge_when_the_router_declines() -> 
 async def test_route_with_fallback_asks_the_judge_when_the_router_raises() -> None:
     external = _Recording(error=RuntimeError("connection reset"))
     local = _Recording(_VERDICT)
-    call = await route_with_fallback(
-        RoutingBackends(external=external, local=local), "hi", _MENU, gateway_backed=True
-    )
+    call = await route_with_fallback(RoutingBackends(external=external, local=local), "hi", _MENU)
     assert call is not None
     assert (call.result, call.source) == (_VERDICT, "oss-llm")
 
@@ -373,9 +287,7 @@ async def test_route_with_fallback_reports_the_last_router_asked() -> None:
     """Both declined: the caller reads its reason off whoever answered last."""
     external = _Recording(None, last_error="router returned HTTP 404: not enabled")
     local = _Recording(None, last_error="the judge had no opinion")
-    call = await route_with_fallback(
-        RoutingBackends(external=external, local=local), "hi", _MENU, gateway_backed=True
-    )
+    call = await route_with_fallback(RoutingBackends(external=external, local=local), "hi", _MENU)
     assert call is not None
     assert (call.result, call.source, call.client) == (None, "oss-llm", local)
 
@@ -384,19 +296,15 @@ async def test_route_with_fallback_lets_a_lone_router_fail_the_way_it_always_did
     """No judge behind it: the caller's own fail-open handling still sees the raise."""
     external = _Recording(error=RuntimeError("connection reset"))
     with pytest.raises(RuntimeError):
-        await route_with_fallback(
-            RoutingBackends(external=external), "hi", _MENU, gateway_backed=True
-        )
+        await route_with_fallback(RoutingBackends(external=external), "hi", _MENU)
 
 
-async def test_route_with_fallback_uses_the_judge_off_the_gateway() -> None:
-    external, local = _Recording(_VERDICT), _Recording(_VERDICT)
-    call = await route_with_fallback(
-        RoutingBackends(external=external, local=local), "hi", _MENU, gateway_backed=False
-    )
+async def test_route_with_fallback_uses_the_local_judge_alone() -> None:
+    local = _Recording(_VERDICT)
+    call = await route_with_fallback(RoutingBackends(local=local), "hi", _MENU)
     assert call is not None
-    assert (call.source, external.calls) == ("oss-llm", 0)
+    assert (call.source, local.calls) == ("oss-llm", 1)
 
 
 async def test_route_with_fallback_reports_an_unconfigured_deployment() -> None:
-    assert await route_with_fallback(RoutingBackends(), "hi", _MENU, gateway_backed=True) is None
+    assert await route_with_fallback(RoutingBackends(), "hi", _MENU) is None

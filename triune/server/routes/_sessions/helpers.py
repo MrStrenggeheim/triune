@@ -1956,7 +1956,7 @@ def _resolve_llm_model(
     :param conv: The conversation entity, or ``None``.
     :param agent_store: Optional store for resolving the bound agent.
     :param agent_cache: Optional cache for loading the bound agent spec.
-    :returns: Model string (e.g. ``"databricks-gpt-5-5"``), or
+    :returns: Model string (e.g. ``"gpt-5.5"``), or
         ``None`` when unavailable.
     """
     if conv is None or conv.agent_id is None:
@@ -2325,7 +2325,7 @@ def _model_usage_bucket(usage: dict[str, Any], model: str) -> dict[str, float]:
 
     :param usage: The conversation's mutable ``session_usage`` dict.
     :param model: The raw harness model id, e.g. ``"claude-sonnet-4-6"`` or
-        ``"databricks-gpt-5-5"``.
+        ``"gpt-5.5"``.
     :returns: The mutable per-model bucket, e.g. ``{"input_tokens": 1200}``.
     """
     raw_by_model = usage.setdefault("by_model", {})
@@ -8481,7 +8481,7 @@ async def _emit_server_routing_decision(
     applied = verdict.get("applied", True)
     resolved_decision_id = decision_id or str(uuid.uuid4())
     raw_model = verdict.get("raw_model")
-    # Which router answered, so the chip can mark an AI-Gateway-routed decision.
+    # Which router answered, for the routing decision chip.
     router_source = verdict.get("router_source")
     item_data: dict[str, Any] = {
         "model": model,

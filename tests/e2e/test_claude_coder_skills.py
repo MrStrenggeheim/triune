@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: Claude SDK executor discovering and loading skills (mock LLM).
 
 Verifies that the Claude SDK's native Skill tool discovers skills
@@ -53,7 +54,6 @@ def test_claude_coder_lists_and_loads_skills(
         name=f"skills-test-{uuid.uuid4().hex[:6]}",
         harness="claude-sdk",
         model=model,
-        profile="",
         prompt=(
             "You are a coding assistant with custom skills. "
             "When asked to list skills, report what you find."

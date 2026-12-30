@@ -528,37 +528,29 @@ def test_detection_priority_order(clean_env, monkeypatch: pytest.MonkeyPatch) ->
 
 # ── Codex config.toml custom provider (cli-config) detection ───────────────
 
-# The exact shape `isaac configure codex` writes (Unity Gateway mode): a custom
-# [model_providers.Databricks] table authenticated by a token-printing
-# command, selected via a top-level model_provider — and NO auth.json.
-_ISAAC_STYLE_CODEX_CONFIG = """
-model_provider = "Databricks"
+# A custom provider with a token command and no auth.json.
+_CUSTOM_CODEX_CONFIG = """
+model_provider = "Proxy"
 
-[model_providers.Databricks]
-name = "Databricks Unity Gateway"
-base_url = "https://example.ai-gateway.cloud.databricks.com/codex/v1"
+[model_providers.Proxy]
+name = "Team Proxy"
+base_url = "https://proxy.example/v1"
 wire_api = "responses"
 
-[model_providers.Databricks.auth]
-command = "jq"
-args = ["-r", ".access_token", "/home/user/.databricks/model-serving-token.json"]
-timeout_ms = 5000
-refresh_interval_ms = 1500000
+[model_providers.Proxy.auth]
+command = "print-token"
 
 [profiles.default]
-model_provider = "Databricks"
+model_provider = "Proxy"
 """
 
-# The DetectedProvider the isaac-style config must produce, asserted by
-# full equality so any drifted field (name slug, kind, family, source
-# wording, provider id, display name) turns the test red.
-_ISAAC_STYLE_DETECTION = DetectedProvider(
-    name="codex-databricks",
+_CUSTOM_DETECTION = DetectedProvider(
+    name="codex-proxy",
     kind="cli-config",
     family="openai",
-    source="~/.codex/config.toml provider 'Databricks'",
-    model_provider="Databricks",
-    display_name="Databricks Unity Gateway",
+    source="~/.codex/config.toml provider 'Proxy'",
+    model_provider="Proxy",
+    display_name="Team Proxy",
 )
 
 
@@ -567,7 +559,7 @@ def _write_codex_config(home, body: str) -> None:
 
     :param home: The tmp HOME directory (from the ``clean_env`` fixture).
     :param body: The TOML text to write, e.g.
-        :data:`_ISAAC_STYLE_CODEX_CONFIG`.
+        :data:`_CUSTOM_CODEX_CONFIG`.
     """
     codex_dir = home / ".codex"
     codex_dir.mkdir(exist_ok=True)
@@ -578,55 +570,9 @@ def _write_codex_config(home, body: str) -> None:
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-38d826fe7bbf74"
 )
 def test_codex_config_custom_provider_detected(clean_env) -> None:
-    """An isaac-style config.toml (custom provider + auth command) is detected.
-
-    This is the exact state ``isaac configure codex`` leaves behind — no
-    auth.json at all — which the subscription detection cannot see. Failure
-    means internal users' gateway-configured codex shows as "not configured"
-    in setup (the original bug).
-    """
-    _write_codex_config(clean_env, _ISAAC_STYLE_CODEX_CONFIG)
-    assert detect_providers() == [_ISAAC_STYLE_DETECTION]
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-07ad8c31c833e2"
-)
-def test_codex_config_provider_transport_reads_base_url_and_auth(clean_env) -> None:
-    """``codex_config_provider_transport`` returns base_url + a shell auth command.
-
-    The runtime-routing counterpart of the detection: pi-native reads this to
-    point Pi at the user's Databricks gateway. The ``[X.auth]`` command + args
-    are rebuilt into a single shell-safe string.
-    """
-    from triune.onboarding.ambient import (
-        _codex_config_path,
-        codex_config_provider_transport,
-    )
-
-    _write_codex_config(clean_env, _ISAAC_STYLE_CODEX_CONFIG)
-    transport = codex_config_provider_transport(_codex_config_path(), "Databricks")
-    assert transport is not None
-    assert transport.base_url == "https://example.ai-gateway.cloud.databricks.com/codex/v1"
-    assert transport.auth_command == (
-        "jq -r .access_token /home/user/.databricks/model-serving-token.json"
-    )
-
-
-@pytest.mark.skipif(
-    os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-921c0963e06fed"
-)
-def test_codex_config_provider_transport_missing_table_returns_none(clean_env) -> None:
-    """An absent / unnamed ``[model_providers.X]`` table → ``None``."""
-    from triune.onboarding.ambient import (
-        _codex_config_path,
-        codex_config_provider_transport,
-    )
-
-    _write_codex_config(clean_env, 'model_provider = "Databricks"\n')
-    assert codex_config_provider_transport(_codex_config_path(), "Databricks") is None
-    # Missing file is also graceful.
-    assert codex_config_provider_transport(clean_env / "nope.toml", "Databricks") is None
+    """A custom provider with its own auth needs no separate login."""
+    _write_codex_config(clean_env, _CUSTOM_CODEX_CONFIG)
+    assert detect_providers() == [_CUSTOM_DETECTION]
 
 
 @pytest.mark.skipif(
@@ -641,14 +587,14 @@ def test_codex_config_detected_before_codex_login(clean_env) -> None:
     subscription would auto-default and route differently from the user's
     own ``codex`` terminal.
     """
-    _write_codex_config(clean_env, _ISAAC_STYLE_CODEX_CONFIG)
+    _write_codex_config(clean_env, _CUSTOM_CODEX_CONFIG)
     codex_dir = clean_env / ".codex"
     (codex_dir / "auth.json").write_text('{"OPENAI_API_KEY": "sk-test"}')
 
     detected = detect_providers()
     # Exactly the two codex signals, config provider first (priority order).
     assert [(d.name, d.kind) for d in detected] == [
-        ("codex-databricks", "cli-config"),
+        ("codex-proxy", "cli-config"),
         ("codex", "subscription"),
     ]
 
@@ -939,21 +885,14 @@ def test_prewarm_detect_providers_failure_falls_back_to_fresh_sweep(
     assert sweeps == ["sweep", "sweep"]
 
 
-# --- Claude Code managed-settings gateway (the `isaac configure claude` shape) ---
-#
-# The credential lives in Claude Code's own enterprise settings, so triune
-# REFLECTS it (readiness + label) but surfaces it as the existing `subscription`
-# credential — never a new `cli-config` provider shape, which released/stale
-# runners reject at parse (the version-skew break that got the first attempt
-# reverted). These tests pin that: detection yields a subscription, and the
-# managed paths are read from an explicit tuple (absolute paths escape $HOME).
+# Claude Code managed settings remain a CLI-owned credential.
 
-_ISAAC_CLAUDE_SETTINGS: dict[str, object] = {
+_MANAGED_CLAUDE_SETTINGS: dict[str, object] = {
     "env": {
-        "ANTHROPIC_BASE_URL": "https://dbc-test.cloud.databricks.com/ai-gateway/anthropic",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": "system.ai.claude-opus-4-8",
+        "ANTHROPIC_BASE_URL": "https://proxy.example/anthropic",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-8",
     },
-    "apiKeyHelper": "jq -r '.access_token' ~/.databricks/model-serving-token.json",
+    "apiKeyHelper": "print-token",
 }
 
 
@@ -971,10 +910,10 @@ def _write_managed_settings(home, monkeypatch, payload: object):
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-450ea8635e1b51"
 )
 def test_claude_managed_gateway_reads_base_url_and_credential(clean_env, monkeypatch) -> None:
-    """An isaac-style settings file yields (base_url, has_credential=True)."""
-    _write_managed_settings(clean_env, monkeypatch, _ISAAC_CLAUDE_SETTINGS)
+    """A managed key helper supplies the credential independently of the login."""
+    _write_managed_settings(clean_env, monkeypatch, _MANAGED_CLAUDE_SETTINGS)
     base_url, has_credential = ambient.claude_managed_gateway()
-    assert base_url == "https://dbc-test.cloud.databricks.com/ai-gateway/anthropic"
+    assert base_url == "https://proxy.example/anthropic"
     assert has_credential is True
 
 
@@ -990,7 +929,7 @@ def test_claude_managed_gateway_detected_as_subscription_not_cli_config(
     a poison pill an older runner's parser rejects, breaking every turn. Failure
     here means the revert's root cause has been reintroduced.
     """
-    _write_managed_settings(clean_env, monkeypatch, _ISAAC_CLAUDE_SETTINGS)
+    _write_managed_settings(clean_env, monkeypatch, _MANAGED_CLAUDE_SETTINGS)
     detected = detect_providers()
     assert [(d.name, d.kind, d.family) for d in detected] == [
         ("claude", "subscription", "anthropic")
@@ -1013,7 +952,7 @@ def test_claude_managed_gateway_wins_over_cli_login_no_double_count(
     from triune.onboarding import harness_install
 
     monkeypatch.setattr(harness_install, "harness_cli_logged_in", lambda key: True)
-    _write_managed_settings(clean_env, monkeypatch, _ISAAC_CLAUDE_SETTINGS)
+    _write_managed_settings(clean_env, monkeypatch, _MANAGED_CLAUDE_SETTINGS)
     claude_rows = [d for d in detect_providers() if d.name == "claude"]
     assert len(claude_rows) == 1
     assert claude_rows[0].source == "Claude Code managed settings"
@@ -1045,7 +984,7 @@ def test_claude_managed_gateway_synthesizes_a_subscription_entry(clean_env, monk
     """
     from triune.onboarding.detected import synthesize_detected_entries
 
-    _write_managed_settings(clean_env, monkeypatch, _ISAAC_CLAUDE_SETTINGS)
+    _write_managed_settings(clean_env, monkeypatch, _MANAGED_CLAUDE_SETTINGS)
     entries = synthesize_detected_entries(detect_providers())
     assert entries["claude"] == {"kind": "subscription", "cli": "claude"}
 
@@ -1053,7 +992,7 @@ def test_claude_managed_gateway_synthesizes_a_subscription_entry(clean_env, monk
 @pytest.mark.parametrize(
     "payload,expected",
     [
-        (_ISAAC_CLAUDE_SETTINGS, "Databricks Unity Gateway"),
+        (_MANAGED_CLAUDE_SETTINGS, "proxy.example"),
         (
             {
                 "env": {"ANTHROPIC_BASE_URL": "https://llm.corp.example.com/v1"},
@@ -1062,7 +1001,7 @@ def test_claude_managed_gateway_synthesizes_a_subscription_entry(clean_env, monk
             "llm.corp.example.com",
         ),
         ({"apiKeyHelper": "print-token"}, "Claude Code gateway"),  # helper, no base URL
-        ({"env": {"ANTHROPIC_BASE_URL": "https://x.cloud.databricks.com/ai-gateway/a"}}, None),
+        ({"env": {"ANTHROPIC_BASE_URL": "https://example.org/a"}}, None),
         ({"env": {"MCP_TOOL_TIMEOUT": "1"}}, None),
     ],
 )
@@ -1080,7 +1019,7 @@ def test_claude_managed_gateway_display_name(
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [
-        (_ISAAC_CLAUDE_SETTINGS, "https://dbc-test.cloud.databricks.com/ai-gateway/anthropic"),
+        (_MANAGED_CLAUDE_SETTINGS, "https://proxy.example/anthropic"),
         ({"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}, "apiKeyHelper": "t"}, None),
         ({"env": {"ANTHROPIC_BASE_URL": "https://gw.example/anthropic"}}, None),
         ({"apiKeyHelper": "print-token"}, None),
@@ -1117,7 +1056,7 @@ def test_claude_managed_gateway_first_readable_file_decides(clean_env, monkeypat
     high = clean_env / "high.json"
     high.write_text(json.dumps({"env": {"MCP_TOOL_TIMEOUT": "1"}}))
     low = clean_env / "low.json"
-    low.write_text(json.dumps(_ISAAC_CLAUDE_SETTINGS))
+    low.write_text(json.dumps(_MANAGED_CLAUDE_SETTINGS))
     monkeypatch.setattr(ambient, "CLAUDE_CODE_MANAGED_SETTINGS_PATHS", (high, low))
     assert ambient.claude_managed_gateway() == (None, False)
 

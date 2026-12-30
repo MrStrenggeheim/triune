@@ -1,3 +1,4 @@
+# Modified for Triune.
 """End-to-end coverage for configurable child-session history reads.
 
 Uses the mock LLM with a live server and runner. Invoke with::
@@ -87,7 +88,6 @@ def test_session_history_raised_content_limit_recovers_full_child_response_e2e(
         name=f"history-content-limit-{uid}",
         harness="openai-agents",
         model=parent_model,
-        profile="",
         prompt="Follow the scripted mock tool calls exactly.",
         mock_llm_base_url=mock_base,
         extra_config={

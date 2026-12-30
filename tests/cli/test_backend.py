@@ -21,7 +21,6 @@ import subprocess
 import sys
 import textwrap
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -185,15 +184,13 @@ def test_ensure_host_daemon_remote_spawns_server_flag(
     captured: dict[str, object] = {}
     _patch_daemon_spawn(monkeypatch, tmp_path, captured)
 
-    _ensure_host_daemon("https://example.databricksapps.com/")
+    _ensure_host_daemon("https://triune.example.com/")
 
     args = captured["args"]
     assert isinstance(args, list)
-    assert "--server" in args and "https://example.databricksapps.com/" in args
+    assert "--server" in args and "https://triune.example.com/" in args
     assert "--local" not in args
-    assert (tmp_path / "host.pid").read_text().splitlines()[1] == (
-        "https://example.databricksapps.com"
-    )
+    assert (tmp_path / "host.pid").read_text().splitlines()[1] == "https://triune.example.com"
 
 
 def test_ensure_host_daemon_local_spawns_local_flag(
@@ -315,7 +312,7 @@ def test_build_host_daemon_env_local_preserves_server_credentials(
     """
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.databricks.com/serving-endpoints")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example.com/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
     monkeypatch.setenv("TRIUNE_DATABASE_URI", "postgresql://u:pw@h/db")
     monkeypatch.setenv("GITHUB_TOKEN", "unrelated-github-secret")
@@ -325,7 +322,7 @@ def test_build_host_daemon_env_local_preserves_server_credentials(
     empty_string_env = _build_host_daemon_env(server_url="")
 
     assert env["OPENAI_API_KEY"] == "test-key"
-    assert env["OPENAI_BASE_URL"] == "https://example.databricks.com/serving-endpoints"
+    assert env["OPENAI_BASE_URL"] == "https://models.example.com/v1"
     assert env["ANTHROPIC_API_KEY"] == "test-anthropic-key"
     assert env["TRIUNE_DATABASE_URI"] == "postgresql://u:pw@h/db"
     assert "GITHUB_TOKEN" not in env
@@ -361,18 +358,17 @@ def test_build_host_daemon_env_remote_strips_provider_credentials(
     monkeypatch.delenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", raising=False)
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.databricks.com/serving-endpoints")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://models.example.com/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
-    monkeypatch.setenv("DATABRICKS_TOKEN", "test-databricks-token")
+    monkeypatch.setenv("UNRELATED_TOKEN", "ambient-secret")
 
-    env = _build_host_daemon_env(server_url="https://example.databricksapps.com")
+    env = _build_host_daemon_env(server_url="https://triune.example.com")
 
     assert env["PATH"] == "/usr/bin"
     assert "OPENAI_API_KEY" not in env
     assert "OPENAI_BASE_URL" not in env
     assert "ANTHROPIC_API_KEY" not in env
-    # Databricks auth is intentionally preserved for the daemon's server auth.
-    assert env["DATABRICKS_TOKEN"] == "test-databricks-token"
+    assert "UNRELATED_TOKEN" not in env
 
 
 def test_build_host_daemon_env_remote_preserves_host_identity(
@@ -383,7 +379,7 @@ def test_build_host_daemon_env_remote_preserves_host_identity(
     monkeypatch.setenv("TRIUNE_HOST_NAME", "isolated-host")
     monkeypatch.setenv("TRIUNE_HOST_TOKEN", "managed-token")
 
-    env = _build_host_daemon_env(server_url="https://example.databricksapps.com")
+    env = _build_host_daemon_env(server_url="https://triune.example.com")
 
     assert env["TRIUNE_HOST_ID"] == "d6d0ccebce7b4b706d21e23696bb462a"
     assert env["TRIUNE_HOST_NAME"] == "isolated-host"
@@ -397,7 +393,7 @@ def test_build_host_daemon_env_remote_keeps_runner_env_passthrough(
 
     ``TRIUNE_RUNNER_ENV_PASSTHROUGH`` names extra env vars for the daemon to
     forward on to runners. In ``--server`` mode the daemon env is allowlisted by
-    a prefix set that includes ``DATABRICKS_`` but *not* plain ``TRIUNE_``, so
+    a prefix set that excludes plain ``TRIUNE_``, so
     without an explicit allowlist entry the control var itself is stripped here —
     and ``_build_runner_env`` never sees the names it lists, making the whole
     passthrough a silent no-op remotely. It carries only var names, not secrets.
@@ -405,7 +401,7 @@ def test_build_host_daemon_env_remote_keeps_runner_env_passthrough(
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setenv("TRIUNE_RUNNER_ENV_PASSTHROUGH", "MY_GATEWAY_TOKEN")
 
-    env = _build_host_daemon_env(server_url="https://example.databricksapps.com")
+    env = _build_host_daemon_env(server_url="https://triune.example.com")
 
     assert env["TRIUNE_RUNNER_ENV_PASSTHROUGH"] == "MY_GATEWAY_TOKEN"
 
@@ -1081,13 +1077,31 @@ def test_registration_timeout_names_unreachable_server_and_skips_stale_host_hint
     assert suppresses_recovery_hint(excinfo.value) is True
 
 
+def test_legacy_selector_record_is_never_probed_or_reused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    url = "https://proxy.example/team"
+    record = replace(_server_record(url), target=f"{url}?o=123")
+    monkeypatch.setattr(cli, "_list_daemon_records", lambda: [record])
+    monkeypatch.setattr(cli, "_pid_is_recorded_daemon", lambda record: True)
+    monkeypatch.setattr(cli, "_host_http_json", lambda **kw: pytest.fail("unexpected probe"))
+    assert cli._find_daemon_record(url) is None
+    assert cli._daemon_base_url(record) is None
+    payload = cli._daemon_status_payload(
+        record, include_sessions=True, connected_sessions_only=True
+    )
+    assert payload["error"]
+    assert "?o=" not in str(payload)
+
+
 def test_registration_diagnostics_never_expose_url_credentials(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A configured server URL carrying userinfo is redacted in diagnostics.
 
-    Server configuration and daemon URL normalization both preserve URL
-    userinfo (``http://user:token@host``), so the waiting line and the
+    Older daemon records can contain URL userinfo, so the waiting line and the
     timeout error would otherwise echo credentials into the terminal and
     persistent CLI diagnostics.
     """
@@ -1199,7 +1213,7 @@ _PROXY_ENV_VARS = (
 )
 
 
-def _socks_proxy_without_extra(monkeypatch: pytest.MonkeyPatch, base_url: str) -> None:
+def _socks_proxy_without_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     """Point the ambient environment at a SOCKS proxy httpx cannot build.
 
     Reproduces a shell exporting ``ALL_PROXY=socks5://…`` on an install
@@ -1208,14 +1222,12 @@ def _socks_proxy_without_extra(monkeypatch: pytest.MonkeyPatch, base_url: str) -
     makes the extra look absent whether or not it is really installed.
 
     :param monkeypatch: Fixture used to scope the environment changes.
-    :param base_url: Server URL to pre-seed headers for, so the probe does
-        not resolve real credentials.
     """
     for name in _PROXY_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ALL_PROXY", "socks5://127.0.0.1:1080")
     monkeypatch.setitem(sys.modules, "socksio", None)
-    monkeypatch.setitem(cli._host_http_headers_cache, base_url, {})
+    monkeypatch.setattr("triune.chat._remote_headers", lambda **kwargs: {})
 
 
 def test_host_http_json_reports_failure_when_socks_extra_missing(
@@ -1228,7 +1240,7 @@ def test_host_http_json_reports_failure_when_socks_extra_missing(
     there is no proxy transport left to fail to build.
     """
     base_url = "https://server.example.com"
-    _socks_proxy_without_extra(monkeypatch, base_url)
+    _socks_proxy_without_extra(monkeypatch)
 
     result = cli._host_http_json(
         base_url=base_url,
@@ -1251,7 +1263,7 @@ def test_host_http_json_ignores_proxy_for_loopback(
     server at all — every call fails before it leaves the machine.
     """
     base_url = "http://127.0.0.1:8123"
-    _socks_proxy_without_extra(monkeypatch, base_url)
+    _socks_proxy_without_extra(monkeypatch)
 
     result = cli._host_http_json(
         base_url=base_url,
@@ -1274,7 +1286,7 @@ def test_daemon_host_online_false_when_socks_extra_missing(
     ``_daemon_host_online`` runs on the way into every command that ensures
     the backend, so an unbuildable proxy must not escape as an exception.
     """
-    _socks_proxy_without_extra(monkeypatch, "http://127.0.0.1:8123")
+    _socks_proxy_without_extra(monkeypatch)
 
     assert cli._daemon_host_online(_online_record()) is False
 
@@ -1350,7 +1362,6 @@ def test_foreground_connect_registers_status_record(
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(cli, "_load_effective_config", dict)
     monkeypatch.setattr(cli, "_load_or_create_host_id", lambda: "host_abc")
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", lambda server, **kw: None)
     observed: list[cli._HostDaemonRecord] = []
 
     def _fake_run_host_process(server_url: str, **_kw: object) -> None:
@@ -1739,7 +1750,6 @@ def test_foreground_connect_remote_omits_local_server_prompt(
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(cli, "_load_effective_config", dict)
     monkeypatch.setattr(cli, "_load_or_create_host_id", lambda: "host_abc")
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", lambda server, **kw: None)
     monkeypatch.setattr(
         cli,
         "local_server_url_if_healthy",
@@ -1882,7 +1892,7 @@ def test_host_status_wide_terminal_shows_full_session_and_runner_ids() -> None:
     assert runner_id in rendered
 
 
-_LONG_SERVER_URL = "https://triune-000000000000000.workspace.example.databricksapps.com"
+_LONG_SERVER_URL = "https://triune-000000000000000.workspace.triune.example.com"
 _LONG_LOG_PATH = "/Users/example/.triune/logs/host/host-20260801-095205-263883.log"
 
 _ANSI_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;]*[A-Za-z]")
@@ -2321,9 +2331,6 @@ def test_host_stop_unreachable_server_degrades_to_daemon_only(
     user discovers ``--force``.
     """
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
-    # Identity normalization: the workspace-URL expansion probes the
-    # network and has dedicated tests.
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
     _write_daemon_registry_record(
         tmp_path,
         pid=4242,
@@ -2480,7 +2487,6 @@ def test_host_stop_server_url_matches_local_daemon_serving_it(
     with no working recovery for the command the error pointed them at.
     """
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
     # The local daemon must read as live for it to count as a conflict/target.
     monkeypatch.setattr(cli, "_daemon_owner_is_live", lambda record: True)
     _write_daemon_registry_record(
@@ -2519,7 +2525,6 @@ def test_host_stop_foreign_daemon_reports_cleared_not_stopped(
     the "owned by another user" warning.
     """
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
     _write_daemon_registry_record(
         tmp_path,
         pid=4242,
@@ -2559,7 +2564,6 @@ def test_foreground_connect_foreign_daemon_gives_ownership_guidance(
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
     monkeypatch.setattr(cli, "_load_effective_config", dict)
     monkeypatch.setattr(cli, "_load_or_create_host_id", lambda: "host_abc")
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
     monkeypatch.setattr(cli, "_pid_is_recorded_daemon", lambda record: cli._pid_alive(record.pid))
     monkeypatch.setattr(cli, "_pid_alive", lambda pid: pid == 4242)
     monkeypatch.setattr(cli, "_pid_is_foreign", lambda pid: True)
@@ -2596,7 +2600,6 @@ def test_host_stop_recycled_pid_reports_cleared_stale(
     live daemon to stop; ``host stop`` drops the stale record and must say so.
     """
     monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
     _write_daemon_registry_record(
         tmp_path,
         pid=4242,
@@ -2656,7 +2659,6 @@ def test_host_http_json_marks_connection_refused_unreachable(
     import socket
 
     monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr(cli, "_host_http_headers_cache", {})
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -2736,7 +2738,6 @@ def test_host_http_json_loopback_timeout_is_not_unreachable(
     import httpx
 
     monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr(cli, "_host_http_headers_cache", {})
 
     class _TimingOutClient:
         def __init__(self, **kwargs: Any) -> None:
@@ -2775,7 +2776,6 @@ def test_host_http_json_loopback_http_error_is_not_unreachable(
     import httpx
 
     monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr(cli, "_host_http_headers_cache", {})
 
     class _Response:
         status_code = 500
@@ -2822,7 +2822,6 @@ def test_host_http_json_remote_connect_failure_is_not_unreachable(
     import httpx
 
     monkeypatch.setenv("TRIUNE_REMOTE_AUTH_TOKEN", "test-token")
-    monkeypatch.setattr(cli, "_host_http_headers_cache", {})
 
     class _RefusingClient:
         def __init__(self, **kwargs: Any) -> None:
@@ -2944,7 +2943,7 @@ def test_stop_session_keys_event_by_resolved_host(
 
     monkeypatch.setattr(cli, "_host_http_json", _fake_http_json)
 
-    cli._stop_session_on_server(base_url="https://ws/api/2.0/triune", session_id="conv_1")
+    cli._stop_session_on_server(base_url="https://proxy.example/team", session_id="conv_1")
 
     get_call = next(c for c in calls if c["method"] == "GET")
     post_call = next(c for c in calls if c["method"] == "POST")
@@ -2958,17 +2957,13 @@ def test_ensure_backend_remote_passthrough(monkeypatch: pytest.MonkeyPatch) -> N
     """A remote URL ensures a daemon for it and returns the normalized URL."""
     calls: list[str | None] = []
     monkeypatch.setattr(cli, "_ensure_host_daemon", lambda s: calls.append(s))
-    # Identity normalization: the workspace-URL expansion probes the
-    # network and has dedicated tests.
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", lambda server: None)
 
-    result = _ensure_backend("https://example.databricksapps.com/")
+    result = _ensure_backend("https://triune.example.com/")
 
-    assert result == "https://example.databricksapps.com"
+    assert result == "https://triune.example.com"
     # The daemon receives the normalized (slash-stripped) URL so its
     # pidfile target matches what later commands compute.
-    assert calls == ["https://example.databricksapps.com"]
+    assert calls == ["https://triune.example.com"]
 
 
 def test_ensure_backend_local_discovers_url(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2988,21 +2983,11 @@ def test_ensure_backend_local_discovers_url(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_ensure_backend_defaults_scheme_https(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A schemeless ``--server`` URL is defaulted to https before expansion.
-
-    Covers run / claude / codex / chat, which all resolve ``--server``
-    through ``_ensure_backend``; the guide hands out schemeless URLs.
-    """
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_ensure_host_daemon", lambda s: False)
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", lambda server: None)
-
-    result = _ensure_backend("dbc-x.cloud.databricks.com/triune")
-
-    # Scheme defaulted to https before the workspace expansion ran.
-    assert seen == ["https://dbc-x.cloud.databricks.com/triune"]
-    assert result == _expand_marker("https://dbc-x.cloud.databricks.com/triune")
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "_ensure_host_daemon", calls.append)
+    result = _ensure_backend("app.example.com/reverse/proxy/")
+    assert calls == ["https://app.example.com/reverse/proxy"]
+    assert result == calls[0]
 
 
 def test_discover_local_server_url_returns_when_healthy(
@@ -3088,7 +3073,7 @@ def test_run_reads_server_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
         "triune.cli._load_effective_config",
         lambda: {
             "server": "https://config-default.example.com",
-            "model": "databricks-claude-sonnet-4-6",
+            "model": "claude-sonnet-4-6",
         },
     )
     captured = _capture_run_chat(monkeypatch)
@@ -3097,7 +3082,7 @@ def test_run_reads_server_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0, result.output
     assert captured["server_url"] == "https://config-default.example.com"
-    assert captured["model"] == "databricks-claude-sonnet-4-6"
+    assert captured["model"] == "claude-sonnet-4-6"
 
 
 def test_run_explicit_server_overrides_config(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3120,647 +3105,6 @@ def test_run_explicit_server_overrides_config(monkeypatch: pytest.MonkeyPatch) -
 
     assert result.exit_code == 0, result.output
     assert captured["server_url"] == "https://explicit.example.com"
-
-
-# ── Databricks-fronted server auth pre-flight ───────────────────────
-
-
-def _databricks_probe_response(status_code: int) -> object:
-    """Build a real httpx.Response shaped like the Apps edge answer.
-
-    :param status_code: ``200`` for an authenticated probe, ``302`` for
-        the edge's OAuth redirect.
-    :returns: A real :class:`httpx.Response` so the production header
-        and redirect parsing run for real.
-    """
-    import httpx
-
-    headers = (
-        {"location": ("https://example.databricks.com/oidc/oauth2/v2.0/authorize?client_id=x")}
-        if status_code == 302
-        else {}
-    )
-    return httpx.Response(
-        status_code,
-        headers=headers,
-        request=httpx.Request("GET", "https://myapp-1234.aws.databricksapps.com/v1/me"),
-    )
-
-
-def _patch_auth_preflight(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    probe_status: int,
-    tty: bool,
-) -> list[str]:
-    """Wire the pre-flight's collaborators for one scripted run.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param probe_status: Status the ``/v1/me`` probe answers with.
-    :param tty: What ``sys.stdin.isatty()`` reports.
-    :returns: Capture list of ``_databricks_login`` invocations
-        (``"<server> <workspace>"`` strings).
-    """
-    import httpx
-
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {},
-    )
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: _databricks_probe_response(probe_status))
-    # Scripted unauthenticated probes must not discover real SDK/CLI credentials.
-    monkeypatch.setattr(cli, "_databricks_workspace_auth_info", lambda workspace: None)
-    monkeypatch.setattr(cli, "_workspace_api_server_url", lambda server: server.rstrip("/"))
-    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: tty)
-    login_calls: list[str] = []
-
-    def _capture_login(server: str, workspace_host: str, org_id: str | None = None) -> None:
-        login_calls.append(f"{server} {workspace_host}")
-
-    monkeypatch.setattr(cli, "_databricks_login", _capture_login)
-    return login_calls
-
-
-def test_ensure_backend_databricks_preflight_runs_login_on_tty(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An unauthenticated Databricks-fronted server triggers the login flow.
-
-    Without this, the run continues and dies much later in session-create
-    with an opaque "non-JSON response (status=302)" traceback.
-    """
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=302, tty=True)
-    monkeypatch.setattr(cli, "_ensure_host_daemon", lambda server: False)
-
-    result = _ensure_backend("https://myapp-1234.aws.databricksapps.com/")
-
-    # The login flow ran for the probed server + parsed workspace, then
-    # the run continued normally with the normalized URL.
-    assert login_calls == [
-        "https://myapp-1234.aws.databricksapps.com https://example.databricks.com"
-    ]
-    assert result == "https://myapp-1234.aws.databricksapps.com"
-
-
-def test_ensure_backend_databricks_preflight_hints_headless(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Headless invocations get the exact login command, not a browser."""
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=302, tty=False)
-    monkeypatch.setattr(cli, "_ensure_host_daemon", lambda server: False)
-
-    with pytest.raises(click.ClickException) as exc:
-        _ensure_backend("https://myapp-1234.aws.databricksapps.com")
-
-    assert "triune login https://myapp-1234.aws.databricksapps.com" in str(exc.value)
-    # No browser flow attempted off-TTY.
-    assert login_calls == []
-
-
-def test_ensure_backend_databricks_preflight_skips_when_authenticated(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A 200 probe (valid creds / header mode) never invokes login."""
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=200, tty=True)
-    monkeypatch.setattr(cli, "_ensure_host_daemon", lambda server: False)
-
-    result = _ensure_backend("https://myapp-1234.aws.databricksapps.com")
-
-    assert login_calls == []
-    assert result == "https://myapp-1234.aws.databricksapps.com"
-
-
-@pytest.mark.parametrize("refresh_credentials", [False, True])
-@pytest.mark.parametrize("use_pin", [False, True])
-def test_databricks_preflight_rejects_workspace_mismatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refresh_credentials: bool, use_pin: bool
-) -> None:
-    """A successful cached or refreshed bearer cannot validate the wrong workspace."""
-    import httpx
-
-    from triune.cli_auth import pin_databricks_org_id, store_databricks_auth
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    auth_file = tmp_path / "auth_tokens.json"
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: auth_file)
-    store_databricks_auth(
-        server, "https://example.databricks.com", org_id="123456" if use_pin else "123"
-    )
-    original_auth = auth_file.read_bytes()
-    if use_pin:
-        pin_databricks_org_id(server, "123")
-    responses = []
-    if refresh_credentials:
-        responses.append(
-            httpx.Response(401, headers={"www-authenticate": 'Bearer realm="DatabricksRealm"'})
-        )
-    responses.append(httpx.Response(200, headers={"x-databricks-org-id": "123456"}))
-    monkeypatch.setattr(httpx, "get", lambda url, **kwargs: responses.pop(0))
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda **kwargs: {"Authorization": "Bearer cached", "X-Databricks-Org-Id": "123"},
-    )
-    monkeypatch.setattr(
-        cli,
-        "_databricks_workspace_auth_info",
-        lambda workspace: cli._DatabricksWorkspaceAuthInfo(token="fresh", profile_name=None),
-    )
-    monkeypatch.setattr(cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("login"))
-
-    with pytest.raises(
-        click.ClickException, match=r"Requested workspace 123,.*reports workspace 123456\."
-    ):
-        cli._ensure_databricks_server_auth(server, non_interactive=True)
-
-    assert not responses
-    assert auth_file.read_bytes() == original_auth
-
-
-@pytest.mark.parametrize("selected_org_id", [None, "123"])
-def test_databricks_preflight_remembers_verified_workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected_org_id: str | None
-) -> None:
-    """An authenticated probe remembers a matching or newly discovered workspace."""
-    import httpx
-
-    from triune.cli_auth import pin_databricks_org_id, store_token
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    auth_file = tmp_path / "auth_tokens.json"
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: auth_file)
-    store_token(server, "saved-token", user_id="alice@example.com", expires_at=0)
-    if selected_org_id:
-        pin_databricks_org_id(server, selected_org_id)
-    monkeypatch.setattr(
-        httpx,
-        "get",
-        lambda url, **kwargs: httpx.Response(200, headers={"x-databricks-org-id": "123"}),
-    )
-    monkeypatch.setattr("triune.chat._remote_headers", lambda **kwargs: {})
-
-    cli._ensure_databricks_server_auth(server, non_interactive=True)
-
-    saved = json.loads(auth_file.read_text())[server]
-    assert saved["org_id"] == "123"
-    assert saved["token"] == "saved-token"
-
-
-def test_databricks_preflight_keeps_explicit_selector_for_inline_login(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Inline browser login must use the workspace selected before URL normalization."""
-    _patch_auth_preflight(monkeypatch, probe_status=302, tty=True)
-    selectors: list[str | None] = []
-    monkeypatch.setattr(
-        cli,
-        "_databricks_login",
-        lambda server, workspace, org_id=None: selectors.append(org_id),
-    )
-    resolved = cli._resolve_server_url("https://example.databricks.com/api/2.0/triune?o=123")
-
-    cli._ensure_databricks_server_auth(resolved.api_base)
-
-    assert selectors == ["123"]
-
-
-def test_databricks_preflight_silent_sdk_refresh_skips_login(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A fresh SDK token recovers an expired Databricks Apps session silently."""
-    import httpx
-
-    responses = iter([_databricks_probe_response(302), _databricks_probe_response(200)])
-    requests: list[dict[str, object]] = []
-    stored: list[tuple[str, str, str | None]] = []
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {"Authorization": "Bearer expired"},
-    )
-
-    def _get(url: str, **kwargs: object) -> object:
-        requests.append(kwargs)
-        return next(responses)
-
-    monkeypatch.setattr(httpx, "get", _get)
-    monkeypatch.setattr(
-        cli,
-        "_databricks_workspace_auth_info",
-        lambda workspace: cli._DatabricksWorkspaceAuthInfo(token="fresh-token", profile_name=None),
-    )
-    monkeypatch.setattr(cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("login"))
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda server: "123")
-
-    def _store(
-        server: str,
-        workspace: str,
-        user_id: str | None = None,
-        org_id: str | None = None,
-    ) -> None:
-        stored.append((server, workspace, org_id))
-
-    monkeypatch.setattr("triune.cli_auth.store_databricks_auth", _store)
-
-    cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert requests[1]["headers"] == {"Authorization": "Bearer fresh-token"}
-    assert requests[1]["params"] == {"o": "123"}
-    assert stored == [(_HOST_DATABRICKS_SERVER, "https://example.databricks.com", "123")]
-
-
-def test_databricks_preflight_uses_cli_workspace_id_for_workspace_mount(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``triune host`` routes workspace-hosted auth with the CLI profile workspace id."""
-    import httpx
-
-    server = "https://example.databricks.com/api/2.0/triune"
-    requests: list[dict[str, object]] = []
-    stored: list[tuple[str, str, str | None]] = []
-    cfg_path = tmp_path / "databrickscfg"
-    cfg_path.write_text(
-        "[expired]\n"
-        "host = https://example.databricks.com\n"
-        "workspace_id = 111\n"
-        "auth_type = databricks-cli\n"
-        "[fresh]\n"
-        "host = https://example.databricks.com\n"
-        "workspace_id = 3000000000000003\n"
-        "auth_type = databricks-cli\n"
-    )
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
-
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {},
-    )
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda server: None)
-    monkeypatch.setattr(
-        cli,
-        "_databricks_workspace_auth_info",
-        lambda workspace: cli._DatabricksWorkspaceAuthInfo(
-            token="fresh-token", profile_name="fresh"
-        ),
-    )
-    monkeypatch.setattr(cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("login"))
-
-    def _get(url: str, **kwargs: object) -> httpx.Response:
-        requests.append(kwargs)
-        if len(requests) == 1:
-            return httpx.Response(
-                401,
-                headers={"www-authenticate": 'Bearer realm="DatabricksRealm"'},
-                request=httpx.Request("GET", url),
-            )
-        return httpx.Response(
-            200,
-            content=json.dumps({"user_id": "alice@example.com"}).encode(),
-            request=httpx.Request("GET", url),
-        )
-
-    def _store(
-        server: str,
-        workspace: str,
-        user_id: str | None = None,
-        org_id: str | None = None,
-    ) -> None:
-        stored.append((server, workspace, org_id))
-
-    monkeypatch.setattr(httpx, "get", _get)
-    monkeypatch.setattr("triune.cli_auth.store_databricks_auth", _store)
-
-    cli._ensure_databricks_server_auth(server, non_interactive=True)
-
-    assert requests[1]["headers"] == {"Authorization": "Bearer fresh-token"}
-    assert requests[1]["params"] == {"o": "3000000000000003"}
-    assert stored == [(server, "https://example.databricks.com", "3000000000000003")]
-
-
-def test_databricks_preflight_refresh_handles_duplicate_workspace_profiles(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``triune host`` preflight avoids ambiguous host-keyed token lookup.
-
-    When two ``~/.databrickscfg`` profiles point at the same workspace, the
-    Databricks SDK's ``Config(profile=...)`` path can still shell out to
-    ``databricks auth token --host ...``. The preflight refresh must recover by
-    pinning the CLI token call to ``--profile``.
-    """
-    import httpx
-
-    from triune.inner import databricks_executor
-
-    cfg_path = tmp_path / "databrickscfg"
-    cfg_path.write_text(
-        "[expired]\n"
-        "host = https://example.databricks.com\n"
-        "auth_type = databricks-cli\n"
-        "[fresh]\n"
-        "host = https://example.databricks.com\n"
-        "auth_type = databricks-cli\n"
-    )
-    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg_path))
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {"Authorization": "Bearer expired-token"},
-    )
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda server: None)
-
-    attempts: list[tuple[str, object]] = []
-
-    def _ambiguous_sdk_config(**kwargs: str) -> object:
-        attempts.append(("sdk", kwargs))
-        raise ValueError(
-            "databricks-cli: expired and fresh match "
-            "https://example.databricks.com. Use --profile to specify which profile to use"
-        )
-
-    def _run_databricks(args: list[str], **kwargs: object) -> object:
-        attempts.append(("cli", args))
-        assert "--host" not in args
-        profile = args[args.index("--profile") + 1]
-        if profile == "expired":
-            return type("_Result", (), {"returncode": 1, "stdout": "", "stderr": "expired"})()
-        if profile == "fresh":
-            return type(
-                "_Result",
-                (),
-                {
-                    "returncode": 0,
-                    "stdout": json.dumps({"access_token": "fresh-token"}),
-                    "stderr": "",
-                },
-            )()
-        raise AssertionError(f"unexpected Databricks profile lookup: {args!r}")
-
-    def _get(url: str, **kwargs: object) -> httpx.Response:
-        headers = kwargs.get("headers")
-        auth_header = headers.get("Authorization") if isinstance(headers, dict) else None
-        if auth_header == "Bearer fresh-token":
-            return _databricks_probe_response(200)
-        return _databricks_probe_response(302)
-
-    stored: list[tuple[str, str, str | None]] = []
-
-    def _store(
-        server: str,
-        workspace: str,
-        user_id: str | None = None,
-        org_id: str | None = None,
-    ) -> None:
-        stored.append((server, workspace, org_id))
-
-    monkeypatch.setattr(databricks_executor, "_sdk_config", _ambiguous_sdk_config)
-    monkeypatch.setattr(databricks_executor.shutil, "which", lambda name: "/usr/bin/databricks")
-    monkeypatch.setattr(databricks_executor.subprocess, "run", _run_databricks)
-    monkeypatch.setattr(httpx, "get", _get)
-    monkeypatch.setattr(cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("login"))
-    monkeypatch.setattr("triune.cli_auth.store_databricks_auth", _store)
-
-    cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert attempts == [
-        ("sdk", {"profile": "expired"}),
-        (
-            "cli",
-            [
-                "/usr/bin/databricks",
-                "auth",
-                "token",
-                "--profile",
-                "expired",
-                "--output",
-                "json",
-            ],
-        ),
-        ("sdk", {"profile": "fresh"}),
-        (
-            "cli",
-            [
-                "/usr/bin/databricks",
-                "auth",
-                "token",
-                "--profile",
-                "fresh",
-                "--output",
-                "json",
-            ],
-        ),
-    ]
-    assert stored == [
-        (_HOST_DATABRICKS_SERVER, "https://example.databricks.com", None),
-    ]
-
-
-# ── Foreground ``host`` auth pre-flight ─────────────────────────────
-#
-# ``host`` runs the same Databricks sign-in pre-flight ``run`` does before
-# connecting to a remote server, but exposes ``--non-interactive`` so a
-# scripted invocation keeps the old fail-loud behavior instead of launching
-# the browser login. ``CliRunner`` swaps ``sys.stdin`` for a non-TTY stream,
-# so the auto-login-on-TTY branch is covered by the direct pre-flight test
-# below; the ``host`` wiring is asserted with a capturing pre-flight stub.
-
-_HOST_DATABRICKS_SERVER = "https://myapp-1234.aws.databricksapps.com"
-
-
-def test_databricks_preflight_non_interactive_overrides_tty(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``non_interactive=True`` fails with the login hint even on a TTY.
-
-    Without the override an un-authed Databricks server would launch the
-    browser login on a TTY (covered by
-    ``test_ensure_backend_databricks_preflight_runs_login_on_tty``); the
-    flag is what lets ``host`` stay scripted.
-    """
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=302, tty=True)
-
-    with pytest.raises(click.ClickException) as exc:
-        cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert f"triune login {_HOST_DATABRICKS_SERVER}" in str(exc.value)
-    # The browser login never ran despite the TTY.
-    assert login_calls == []
-
-
-def _patch_rejected_credential_preflight(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    pointer_workspace: str | None,
-    unauthed_status: int,
-    unauthed_realm: bool,
-) -> list[str]:
-    """Wire the pre-flight for a stale-bearer run the edge rejects with 403.
-
-    The credential chain mints a (stale) bearer, the authed ``/v1/me``
-    probe answers a bare 403 (no edge signature — the shape an expired
-    Databricks OAuth token gets), and the SDK can mint no fresh token.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :param pointer_workspace: Workspace host the stored ``triune login``
-        pointer record names, or ``None`` when no record exists.
-    :param unauthed_status: Status the credential-less re-probe answers.
-    :param unauthed_realm: Whether that re-probe carries the
-        DatabricksRealm challenge.
-    :returns: Capture list of the URLs each probe was sent to with
-        ``"authed"``/``"unauthed"`` markers.
-    """
-    import httpx
-
-    probes: list[str] = []
-
-    def _get(url: str, **kwargs: object) -> httpx.Response:
-        headers = kwargs.get("headers")
-        authed = isinstance(headers, dict) and "Authorization" in headers
-        probes.append("authed" if authed else "unauthed")
-        if authed:
-            return httpx.Response(
-                403,
-                json={"error_code": 403, "message": "Invalid access token. [ReqId: x]"},
-                request=httpx.Request("GET", url),
-            )
-        realm_headers = (
-            {"www-authenticate": 'Bearer realm="DatabricksRealm"'} if unauthed_realm else {}
-        )
-        return httpx.Response(
-            unauthed_status, headers=realm_headers, request=httpx.Request("GET", url)
-        )
-
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {"Authorization": "Bearer stale"},
-    )
-    monkeypatch.setattr(httpx, "get", _get)
-    monkeypatch.setattr(
-        "triune.cli_auth.load_databricks_workspace_host", lambda server: pointer_workspace
-    )
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda server: None)
-    monkeypatch.setattr(cli, "_databricks_workspace_auth_info", lambda workspace: None)
-    monkeypatch.setattr(
-        cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("browser login ran")
-    )
-    return probes
-
-
-def test_databricks_preflight_expired_credential_routes_to_reauth_via_pointer_record(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A 403-rejected stale bearer surfaces the re-login hint, not the raw 403.
-
-    The edge rejects an expired bearer with a bare 403 (no OAuth redirect,
-    no DatabricksRealm challenge), so the shape classifier alone can't see
-    Databricks — the stored ``triune login`` pointer record names the
-    fronting workspace and must route the run to reauth instead of letting
-    it die at session-create with the raw ``Invalid access token`` error.
-    """
-    probes = _patch_rejected_credential_preflight(
-        monkeypatch,
-        pointer_workspace="https://example.databricks.com",
-        unauthed_status=403,
-        unauthed_realm=False,
-    )
-
-    with pytest.raises(click.ClickException) as exc:
-        cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert "expired or was revoked" in str(exc.value)
-    assert f"triune login {_HOST_DATABRICKS_SERVER}" in str(exc.value)
-    # The pointer record answered; no credential-less re-probe was needed.
-    assert probes == ["authed"]
-
-
-def test_databricks_preflight_expired_credential_routes_to_reauth_via_reprobe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without a pointer record, a credential-less re-probe classifies the edge.
-
-    Ambient workspace-CLI profile credentials (no ``triune login`` record)
-    can also go stale; the bare re-probe surfaces the DatabricksRealm
-    challenge the stale bearer masked, so the run still routes to reauth.
-    """
-    probes = _patch_rejected_credential_preflight(
-        monkeypatch,
-        pointer_workspace=None,
-        unauthed_status=401,
-        unauthed_realm=True,
-    )
-
-    with pytest.raises(click.ClickException) as exc:
-        cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert "expired or was revoked" in str(exc.value)
-    assert f"triune login {_HOST_DATABRICKS_SERVER}" in str(exc.value)
-    assert probes == ["authed", "unauthed"]
-
-
-def test_databricks_preflight_leaves_non_databricks_403_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A 403 from a non-Databricks server is not misread as an expired login.
-
-    No pointer record and no edge signature on the credential-less
-    re-probe means the rejection is the server's own (e.g. a permission
-    refusal) — suggesting a re-login could not help, so the pre-flight
-    steps aside and lets the connect path report the real error.
-    """
-    probes = _patch_rejected_credential_preflight(
-        monkeypatch,
-        pointer_workspace=None,
-        unauthed_status=403,
-        unauthed_realm=False,
-    )
-
-    cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert probes == ["authed", "unauthed"]
-
-
-def test_databricks_preflight_rejected_credential_recovers_via_sdk_refresh(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A rejected stale bearer still recovers silently when the SDK can refresh."""
-    import httpx
-
-    stored: list[tuple[str, str]] = []
-
-    def _get(url: str, **kwargs: object) -> httpx.Response:
-        headers = kwargs.get("headers")
-        auth = headers.get("Authorization") if isinstance(headers, dict) else None
-        if auth == "Bearer fresh-token":
-            return httpx.Response(200, request=httpx.Request("GET", url))
-        return httpx.Response(
-            403,
-            json={"error_code": 403, "message": "Invalid access token. [ReqId: x]"},
-            request=httpx.Request("GET", url),
-        )
-
-    monkeypatch.setattr(
-        "triune.chat._remote_headers",
-        lambda server_url=None, *, host_id=None: {"Authorization": "Bearer stale"},
-    )
-    monkeypatch.setattr(httpx, "get", _get)
-    monkeypatch.setattr(
-        "triune.cli_auth.load_databricks_workspace_host",
-        lambda server: "https://example.databricks.com",
-    )
-    monkeypatch.setattr("triune.cli_auth.load_databricks_org_id", lambda server: None)
-    monkeypatch.setattr(
-        cli,
-        "_databricks_workspace_auth_info",
-        lambda workspace: cli._DatabricksWorkspaceAuthInfo(token="fresh-token", profile_name=None),
-    )
-    monkeypatch.setattr(
-        cli, "_databricks_login", lambda *args, **kwargs: pytest.fail("browser login ran")
-    )
-    monkeypatch.setattr(
-        "triune.cli_auth.store_databricks_auth",
-        lambda server, workspace, user_id=None, org_id=None: stored.append((server, workspace)),
-    )
-
-    cli._ensure_databricks_server_auth(_HOST_DATABRICKS_SERVER, non_interactive=True)
-
-    assert stored == [(_HOST_DATABRICKS_SERVER, "https://example.databricks.com")]
 
 
 def _patch_foreground_host(
@@ -3794,346 +3138,86 @@ def _patch_foreground_host(
     return connected
 
 
-def _capture_preflight(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
-    """Replace the auth pre-flight with a capturing no-op.
-
-    :param monkeypatch: Pytest monkeypatch fixture.
-    :returns: Capture list of ``(server, non_interactive)`` pre-flight calls.
-    """
-    calls: list[tuple[str, bool]] = []
-
-    def _capture(server: str, *, non_interactive: bool = False) -> None:
-        calls.append((server, non_interactive))
-
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", _capture)
-    return calls
-
-
-def test_host_remote_runs_auth_preflight_before_connect(
+def test_host_rejects_selector_before_connect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Remote ``host`` runs the sign-in pre-flight, then connects."""
-    preflight = _capture_preflight(monkeypatch)
     connected = _patch_foreground_host(monkeypatch, tmp_path)
-
-    result = CliRunner().invoke(cli_group, ["host", "--server", _HOST_DATABRICKS_SERVER])
-
-    assert result.exit_code == 0, result.output
-    assert preflight == [(_HOST_DATABRICKS_SERVER, False)]
-    assert connected == [_HOST_DATABRICKS_SERVER]
-
-
-def test_host_non_interactive_flag_forwarded_to_preflight(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """``--non-interactive`` reaches the pre-flight as ``non_interactive=True``."""
-    preflight = _capture_preflight(monkeypatch)
-    _patch_foreground_host(monkeypatch, tmp_path)
-
-    result = CliRunner().invoke(
-        cli_group, ["host", "--server", _HOST_DATABRICKS_SERVER, "--non-interactive"]
-    )
-
-    assert result.exit_code == 0, result.output
-    assert preflight == [(_HOST_DATABRICKS_SERVER, True)]
+    result = CliRunner().invoke(cli_group, ["host", "--server", "proxy.example/team?o=123"])
+    assert result.exit_code == 1
+    assert "Invalid server URL" in result.output
+    assert not connected
 
 
 def test_host_non_interactive_flag_positional_shorthand(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """``triune host <url> --non-interactive`` parses the flag with the shorthand."""
-    preflight = _capture_preflight(monkeypatch)
-    _patch_foreground_host(monkeypatch, tmp_path)
-
-    result = CliRunner().invoke(cli_group, ["host", _HOST_DATABRICKS_SERVER, "--non-interactive"])
+    connected = _patch_foreground_host(monkeypatch, tmp_path)
+    server = "https://proxy.example/team"
+    result = CliRunner().invoke(cli_group, ["host", server, "--non-interactive"])
 
     assert result.exit_code == 0, result.output
-    assert preflight == [(_HOST_DATABRICKS_SERVER, True)]
+    assert connected == [server]
 
 
-def test_host_local_skips_auth_preflight(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Local-mode ``host ""`` never runs the remote sign-in pre-flight."""
-    preflight = _capture_preflight(monkeypatch)
+def test_host_local_connects_to_local_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     connected = _patch_foreground_host(monkeypatch, tmp_path)
 
     result = CliRunner().invoke(cli_group, ["host", ""])
 
     assert result.exit_code == 0, result.output
-    assert preflight == []
     assert connected == ["http://127.0.0.1:8000"]
 
 
-def test_host_remote_preflight_hints_headless(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    "explicit,configured",
+    [
+        ("https://proxy.example/team/", None),
+        ("proxy.example/team", "https://other.invalid"),
+        (None, "https://proxy.example/team"),
+    ],
+)
+def test_resolve_attach_server_preserves_mount(
+    explicit: str | None, configured: str | None
 ) -> None:
-    """Un-authed Databricks ``host`` (no TTY) fails with the login hint, never connecting."""
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=302, tty=False)
-    connected = _patch_foreground_host(monkeypatch, tmp_path)
-
-    result = CliRunner().invoke(cli_group, ["host", "--server", _HOST_DATABRICKS_SERVER])
-
-    assert result.exit_code != 0
-    assert f"triune login {_HOST_DATABRICKS_SERVER}" in result.output
-    # Pre-flight bailed: no browser login and no connect.
-    assert login_calls == []
-    assert connected == []
-
-
-def test_host_remote_preflight_skips_when_authenticated(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A 200 probe (valid creds / header mode) connects without a login flow."""
-    login_calls = _patch_auth_preflight(monkeypatch, probe_status=200, tty=False)
-    connected = _patch_foreground_host(monkeypatch, tmp_path)
-
-    result = CliRunner().invoke(cli_group, ["host", "--server", _HOST_DATABRICKS_SERVER])
-
-    assert result.exit_code == 0, result.output
-    assert login_calls == []
-    assert connected == [_HOST_DATABRICKS_SERVER]
-
-
-# ── Workspace-URL expansion for attach / resume / host ──────────────
-#
-# ``run`` / ``claude`` / ``codex`` expand a bare Databricks workspace URL to
-# its ``/api/2.0/triune`` mount via ``_ensure_backend`` (covered above);
-# ``attach``, ``resume``, and the ``host`` subcommands resolve ``--server``
-# on their own paths and must route through the same expansion. The
-# expansion itself probes the network and is tested in
-# ``test_login_databricks.py`` — here we stub it to a recognizable
-# transform and assert each resolver actually calls it.
-
-
-def _expand_marker(server: str) -> str:
-    """Stand in for ``_workspace_api_server_url`` with a visible transform.
-
-    :param server: The URL the resolver hands to the expansion.
-    :returns: ``server`` with the API mount appended, so a test can tell
-        an expanded result apart from a passed-through one.
-    """
-    return f"{server.rstrip('/')}/api/2.0/triune"
-
-
-def _recording_expander(seen: list[str]) -> Callable[[str], str]:
-    """Build a ``_workspace_api_server_url`` stub that records its input.
-
-    :param seen: List the stub appends each received URL to, so a test
-        can assert the resolver expanded the bare URL (not a pre-pathed one).
-    :returns: Callable that records ``server`` then returns its expansion.
-    """
-
-    def _expand(server: str) -> str:
-        seen.append(server)
-        return _expand_marker(server)
-
-    return _expand
-
-
-def test_resolve_attach_server_expands_explicit_workspace_url(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An explicit ``--server`` workspace URL is expanded to its API mount.
-
-    Regression: ``attach`` returned the bare URL, so ``/v1/sessions/{id}``
-    hit the workspace web app and 404'd instead of the triune API.
-    """
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-
-    result = _resolve_attach_server("https://ws.example.net/", configured_server=None)
-
-    assert result == "https://ws.example.net/api/2.0/triune"
-    assert seen == ["https://ws.example.net"]
-
-
-def test_resolve_attach_server_expands_configured_workspace_url(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The configured ``server`` default is expanded just like ``--server``."""
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _expand_marker)
-
-    result = _resolve_attach_server(None, configured_server="https://ws.example.net")
-
-    assert result == "https://ws.example.net/api/2.0/triune"
+    assert _resolve_attach_server(explicit, configured) == "https://proxy.example/team"
 
 
 def test_resolve_attach_server_local_fallback_not_expanded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The local-server fallback returns a concrete URL without expansion.
-
-    The background server already publishes a loopback URL; routing it
-    through the network probe would be pointless work.
-    """
-    monkeypatch.setattr(
-        cli,
-        "_workspace_api_server_url",
-        lambda s: pytest.fail("local fallback must not be expanded"),
-    )
     monkeypatch.setattr(cli, "local_server_url_if_healthy", lambda: "http://127.0.0.1:8123/")
 
     assert _resolve_attach_server(None, configured_server=None) == "http://127.0.0.1:8123"
 
 
-def test_resolve_attach_server_defaults_scheme_https(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``attach --server <ws>/triune`` (no scheme) is defaulted to https."""
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-
-    result = _resolve_attach_server("dbc-x.cloud.databricks.com/triune", configured_server=None)
-
-    assert seen == ["https://dbc-x.cloud.databricks.com/triune"]
-    assert result == _expand_marker("https://dbc-x.cloud.databricks.com/triune")
-
-
-@pytest.mark.parametrize(
-    ("workspace_id", "shard"),
-    [
-        # Synthetic IDs preserve the lengths and observed Azure shards from
-        # databricks-industry-solutions/energy-sandbox and posit-dev/chatlas.
-        ("1000000000000018", "18"),
-        ("2000000000000019", "19"),
-        ("300000000000011", "11"),  # 15-digit id
-        ("4000000000000000", "0"),  # bare shard-0 rendering
-        ("500000000000001", "1"),
-    ],
-)
-def test_canonical_azure_databricks_url_matches_expected_shards(
-    workspace_id: str, shard: str
-) -> None:
-    """The synthesized host includes the expected shard and workspace selector."""
-    result = cli._canonical_azure_databricks_url(
-        f"https://mydomain.azuredatabricks.net/?o={workspace_id}"
-    )
-
-    assert result == (f"https://adb-{workspace_id}.{shard}.azuredatabricks.net/?o={workspace_id}")
-
-
-def test_canonical_azure_databricks_url_declines_other_urls() -> None:
-    """Canonical, non-Azure, and selector-less URLs yield no candidate."""
-    # Already canonical
-    assert (
-        cli._canonical_azure_databricks_url("https://adb-123.3.azuredatabricks.net/?o=123") is None
-    )
-    # AWS host (not azuredatabricks.net)
-    assert cli._canonical_azure_databricks_url("https://acme.cloud.databricks.com/?o=123") is None
-    # Azure vanity but no ?o= to derive the workspace id
-    assert cli._canonical_azure_databricks_url("https://mydomain.azuredatabricks.net") is None
-    # Non-numeric selector is ignored
-    assert (
-        cli._canonical_azure_databricks_url("https://mydomain.azuredatabricks.net/?o=notanid")
-        is None
-    )
-    # A non-ASCII "digit" that int() would reject is declined, not crashed
-    assert cli._canonical_azure_databricks_url("https://mydomain.azuredatabricks.net/?o=²") is None
-    # Arabic-Indic digits satisfy isdecimal() and int(), so the ASCII guard is
-    # what stops a nonsensical host being synthesized here.
-    assert cli._canonical_azure_databricks_url("https://mydomain.azuredatabricks.net/?o=٣") is None
-    # A malformed port must not crash the shared resolver
-    assert (
-        cli._canonical_azure_databricks_url("https://mydomain.azuredatabricks.net:notaport/?o=123")
-        is None
-    )
-
-
-def test_resolve_host_server_expands_explicit_workspace_url(
+def test_resolve_host_server_reads_config_and_preserves_mount(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``host`` subcommands expand a bare ``--server`` workspace URL.
-
-    The daemon is registered under the expanded ``/api/2.0/triune`` URL,
-    so the registry lookup must expand too or it never matches a daemon
-    that ``run`` / ``host`` started.
-    """
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-
-    result = _resolve_host_server("https://ws.example.net/")
-
-    assert result == "https://ws.example.net/api/2.0/triune"
-    assert seen == ["https://ws.example.net"]
-
-
-def test_resolve_host_server_reads_config_and_expands(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With no ``--server``, the configured default is read and expanded."""
-    monkeypatch.setattr(
-        cli, "_load_effective_config", lambda: {"server": "https://ws.example.net"}
-    )
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _expand_marker)
-
-    assert _resolve_host_server(None) == "https://ws.example.net/api/2.0/triune"
+    monkeypatch.setattr(cli, "_load_effective_config", lambda: {"server": "proxy.example/team/"})
+    assert _resolve_host_server(None) == "https://proxy.example/team"
+    assert _resolve_host_server("other.example/path") == "https://other.example/path"
 
 
 def test_resolve_host_server_none_stays_local(monkeypatch: pytest.MonkeyPatch) -> None:
     """No CLI value and no configured default stays local (``None``)."""
     monkeypatch.setattr(cli, "_load_effective_config", dict)
-    monkeypatch.setattr(
-        cli, "_workspace_api_server_url", lambda s: pytest.fail("nothing to expand")
-    )
 
     assert _resolve_host_server(None) is None
-
-
-def test_resolve_host_server_defaults_scheme_and_accepts_triune(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``host`` subcommands accept a schemeless ``/triune`` workspace URL.
-
-    The internal user guide's web URL omits the scheme and ends in
-    ``/triune``; host must default it to https before expansion, just
-    like ``triune login``.
-    """
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-
-    result = _resolve_host_server("dbc-x.cloud.databricks.com/triune")
-
-    # Scheme defaulted to https before the expansion saw the URL.
-    assert seen == ["https://dbc-x.cloud.databricks.com/triune"]
-    assert result == _expand_marker("https://dbc-x.cloud.databricks.com/triune")
 
 
 def test_host_command_defaults_scheme_and_accepts_triune_web_url(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """``triune host --server <ws>/triune`` (no scheme) normalizes before connect.
-
-    Pasting the guide's web URL (schemeless, ``/triune`` suffix) must
-    default to https and expand to the API mount, not connect to the raw
-    input.
-    """
-    monkeypatch.setattr(cli, "_HOST_PID_PATH", tmp_path / "host.pid")
-    monkeypatch.setattr(cli, "_load_effective_config", dict)
-    monkeypatch.setattr(cli, "_load_or_create_host_id", lambda: "host_abc")
-    monkeypatch.setattr(cli, "_ensure_databricks_server_auth", lambda server, **kw: None)
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
-    observed: list[str] = []
-    monkeypatch.setattr(
-        "triune.host.connect.run_host_process",
-        lambda server_url, **_kw: observed.append(server_url),
-    )
-
-    result = CliRunner().invoke(
-        cli_group, ["host", "--server", "dbc-x.cloud.databricks.com/triune"]
-    )
-
+    observed = _patch_foreground_host(monkeypatch, tmp_path)
+    result = CliRunner().invoke(cli_group, ["host", "--server", "proxy.example/triune"])
     assert result.exit_code == 0, result.output
-    # Scheme defaulted to https before the workspace expansion ran.
-    assert seen == ["https://dbc-x.cloud.databricks.com/triune"]
-    # The foreground connect targeted the expanded API-mount URL.
-    assert observed == [_expand_marker("https://dbc-x.cloud.databricks.com/triune")]
+    assert observed == ["https://proxy.example/triune"]
 
 
-def test_resume_command_expands_server_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``triune resume <id> --server <workspace>`` expands before dispatch.
-
-    Regression: ``resume`` forwarded the bare URL, so its remote picker
-    and wrapper-label lookups 404'd against the workspace web app.
-    """
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _expand_marker)
+def test_resume_command_preserves_proxy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         "triune.resume_dispatch.run_resume",
@@ -4141,13 +3225,13 @@ def test_resume_command_expands_server_url(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
     result = CliRunner().invoke(
-        cli_group, ["resume", "conv_abc123", "--server", "https://ws.example.net"]
+        cli_group, ["resume", "conv_abc123", "--server", "https://proxy.example/team/"]
     )
 
     assert result.exit_code == 0, result.output
     assert captured == {
         "target": "conv_abc123",
-        "server": "https://ws.example.net/api/2.0/triune",
+        "server": "https://proxy.example/team",
     }
 
 
@@ -4155,9 +3239,6 @@ def test_resume_command_without_server_skips_expansion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without ``--server``, resume forwards ``None`` and never probes."""
-    monkeypatch.setattr(
-        cli, "_workspace_api_server_url", lambda s: pytest.fail("nothing to expand")
-    )
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         "triune.resume_dispatch.run_resume",
@@ -4171,9 +3252,6 @@ def test_resume_command_without_server_skips_expansion(
 
 
 def test_resume_command_defaults_scheme_https(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``triune resume --server <ws>/triune`` (no scheme) is defaulted to https."""
-    seen: list[str] = []
-    monkeypatch.setattr(cli, "_workspace_api_server_url", _recording_expander(seen))
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         "triune.resume_dispatch.run_resume",
@@ -4182,104 +3260,26 @@ def test_resume_command_defaults_scheme_https(monkeypatch: pytest.MonkeyPatch) -
 
     result = CliRunner().invoke(
         cli_group,
-        ["resume", "conv_abc123", "--server", "dbc-x.cloud.databricks.com/triune"],
+        ["resume", "conv_abc123", "--server", "proxy.example/team"],
     )
 
     assert result.exit_code == 0, result.output
-    assert seen == ["https://dbc-x.cloud.databricks.com/triune"]
-    assert captured["server"] == _expand_marker("https://dbc-x.cloud.databricks.com/triune")
+    assert captured["server"] == "https://proxy.example/team"
 
 
-_ACCOUNT_SERVER = "https://acct.example.com/api/2.0/triune"
-
-
-def _select_workspace(monkeypatch: pytest.MonkeyPatch, org_id: str) -> None:
-    """Pin the CLI to *org_id* the way ``?o=`` resolution does."""
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
-
-    monkeypatch.setenv(PINNED_DATABRICKS_ORG_ENV_VAR, f"{_ACCOUNT_SERVER}?o={org_id}")
-
-
-def test_ensure_host_daemon_spawns_one_pinned_daemon_per_workspace(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_ensure_host_daemon_separates_proxy_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two workspaces behind one account host get two daemons, each pinned to its own."""
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR
-
     captured: dict[str, object] = {}
-    killed: list[int] = []
     _patch_daemon_spawn(monkeypatch, tmp_path, captured)
-    monkeypatch.setattr(cli, "_pid_is_recorded_daemon", lambda record: cli._pid_alive(record.pid))
-    monkeypatch.setattr(cli, "_pid_alive", lambda pid: True)
-    monkeypatch.setattr(cli.os, "kill", lambda pid, sig: killed.append(pid))
-
-    _select_workspace(monkeypatch, "111")
-    _ensure_host_daemon(_ACCOUNT_SERVER)
-    _select_workspace(monkeypatch, "222")
-    _ensure_host_daemon(_ACCOUNT_SERVER)
-
+    monkeypatch.setattr(cli, "_daemon_owner_is_live", lambda record: True)
+    first, second = "https://proxy.example/team-a", "https://proxy.example/team-b"
+    for server in (first, second, first):
+        _ensure_host_daemon(server)
     calls = captured["calls"]
     assert isinstance(calls, list)
-    assert [proc.env[PINNED_DATABRICKS_ORG_ENV_VAR] for proc in calls] == [
-        f"{_ACCOUNT_SERVER}?o=111",
-        f"{_ACCOUNT_SERVER}?o=222",
-    ]
-    assert cli._find_daemon_record(f"{_ACCOUNT_SERVER}?o=111") is not None
-    assert cli._find_daemon_record(f"{_ACCOUNT_SERVER}?o=222") is not None
-    assert killed == []
-
-
-def test_foreground_records_use_the_bare_server_url() -> None:
-    """Records keyed by workspace still send requests to the bare server URL."""
-    target = f"{_ACCOUNT_SERVER}?o=111"
-    foreground = cli._foreground_daemon_record(
-        target=target, server_url=_ACCOUNT_SERVER, host_id="host_abc"
-    )
-    assert foreground.server_url == _ACCOUNT_SERVER
-    assert cli._daemon_base_url(foreground) == _ACCOUNT_SERVER
-
-    assert cli._record_probed_through(foreground, target).server_url == _ACCOUNT_SERVER
-
-
-def test_resolving_a_workspace_server_pins_the_cli(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """``?o=`` pins the CLI once, at resolution."""
-    from triune.cli_auth import pinned_databricks_org_id, store_databricks_org_id
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    store_databricks_org_id(_ACCOUNT_SERVER, "222")
-
-    cli._resolve_server_url(f"{_ACCOUNT_SERVER}?o=111")
-
-    assert pinned_databricks_org_id(_ACCOUNT_SERVER) == "111"
-    # A concurrent launch rewriting the shared record no longer moves this command.
-    store_databricks_org_id(_ACCOUNT_SERVER, "333")
-    assert cli._selected_org_id(_ACCOUNT_SERVER) == "111"
-
-
-def test_apps_url_with_a_stored_org_keeps_its_url_only_key(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Only the workspace API mount fronts several workspaces; an app keeps its old key."""
-    from triune.cli_auth import store_databricks_auth
-
-    monkeypatch.setattr("triune.cli_auth._token_file_path", lambda: tmp_path / "auth_tokens.json")
-    app = "https://myapp-1.aws.databricksapps.com"
-    store_databricks_auth(app, "https://dbc-1.cloud.databricks.com", org_id="123")
-
-    assert cli._normalize_daemon_target(app) == app
-    assert cli._selected_org_id(app) is None
-
-
-def test_mixed_case_server_gets_the_same_workspace_key_and_pin() -> None:
-    """The CLI's expected key and the spawned daemon's pin must name one workspace."""
-    from triune.cli_auth import PINNED_DATABRICKS_ORG_ENV_VAR, pin_databricks_org_id
-
-    server = "https://ACCT.example.com/api/2.0/triune"
-    pin_databricks_org_id(server, "111")
-
-    assert cli._normalize_daemon_target(server).endswith("?o=111")
-    assert cli._build_host_daemon_env(server_url=server)[PINNED_DATABRICKS_ORG_ENV_VAR].endswith(
-        "?o=111"
-    )
+    assert [proc.args[-1] for proc in calls] == [first, second]
+    for server in (first, second):
+        record = cli._find_daemon_record(server)
+        assert record is not None
+        assert cli._daemon_base_url(record) == server

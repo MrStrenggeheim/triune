@@ -109,7 +109,7 @@ def record_account_runtime(account_home: Path | None, default_bridge: Path) -> N
 def account_auth_env_unset(harness: str) -> list[str]:
     """Exclude ambient provider settings that can override a native login."""
     if harness == "codex-native":
-        prefixes = ("OPENAI_", "DATABRICKS_")
+        prefixes = ("OPENAI_",)
         keys = ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN")
     else:
         prefixes = ("ANTHROPIC_", "CLAUDE_CODE_USE_")

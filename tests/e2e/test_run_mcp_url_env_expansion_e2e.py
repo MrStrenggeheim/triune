@@ -143,7 +143,7 @@ def _run_env(home: Path, mock_llm_server_url: str, *, mcp_base_url: str | None) 
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("TRIUNE_", "DATABRICKS_"))
+        if not key.startswith("TRIUNE_")
         and key.upper() not in _PROXY_VARS
         and key != "RUNNER_SERVER_URL"
     }

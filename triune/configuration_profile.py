@@ -9,7 +9,13 @@ from typing import Annotated, Self
 
 from pydantic import Field, StrictBool, StrictStr, field_validator, model_validator
 
-from triune.preference_sync import Name, PreferenceNamespace, ProtocolModel, Version
+from triune.preference_sync import (
+    Name,
+    PreferenceNamespace,
+    ProtocolModel,
+    Version,
+    validate_model_preference,
+)
 from triune.preferences import PreferenceKey, PreferenceKind
 
 MAX_CONFIGURATION_BYTES = 12000
@@ -81,8 +87,14 @@ class PortableConfiguration(ProtocolModel):
             }
         )
 
+    def check_model_destinations(self) -> None:
+        """Check model settings before persisting a snapshot or applying it locally."""
+        validate_model_preference(self.model)
+        validate_model_preference(self.opencode_model)
+
     def apply_to(self, config: Mapping[str, object]) -> dict[str, object]:
         """Replace only portable defaults, retaining local commands and credentials."""
+        self.check_model_destinations()
         result = deepcopy(dict(config))
         for key in ("model", "opencode_model"):
             value = getattr(self, key)
@@ -123,3 +135,9 @@ class ConfigurationSave(ProtocolModel):
     identity: PreferenceNamespace
     expected_revision: Version
     configuration: PortableConfiguration
+
+    @field_validator("configuration")
+    @classmethod
+    def check_write(cls, value: PortableConfiguration) -> PortableConfiguration:
+        value.check_model_destinations()
+        return value

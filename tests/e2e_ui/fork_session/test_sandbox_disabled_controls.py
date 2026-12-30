@@ -2,7 +2,7 @@
 """Unsupported sandbox actions stay discoverable without reaching write APIs.
 
 The local server and transcript are real; only the managed source metadata is
-patched because the isolated test environment has no Databricks sandbox providers.
+patched because the isolated test environment has no configured sandbox providers.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def _patch_sandbox(page: Page, session_id: str, provider: str) -> None:
                 "hosts": [
                     {
                         "host_id": "host_sandbox",
-                        "name": "Arclet",
+                        "name": "Project sandbox",
                         "owner": "local",
                         "status": "online",
                         "sandbox_provider": provider,
@@ -124,7 +124,7 @@ def test_sandbox_fork_and_switch_host_disabled(
     assistant = page.locator('[data-testid="message-bubble"][data-role="assistant"]')
     expect(assistant).to_have_count(1, timeout=60_000)
 
-    sandbox_provider = "arclet"
+    sandbox_provider = "modal"
     _patch_sandbox(page, session_id, sandbox_provider)
     writes: list[str] = []
     page.on(

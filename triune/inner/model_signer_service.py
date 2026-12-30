@@ -32,17 +32,13 @@ from .egress.rules import parse_rules
 from .model_auth import (
     PROVIDER_AUTH_REQUIRED,
     ProviderAuthRequired,
-    mint_ucode_token,
 )
-from .model_credential import CredentialLifecycle
 from .model_egress import FrozenModelRoute
 from .model_signing import SigningRejected, reconstruct_signed_request
 
 _CONFIG_KEYS = frozenset({"binding_id", "endpoint", "routes"})
-_UCODE_CONFIG_KEYS = _CONFIG_KEYS | {"auth_profile"}
 _ROUTE_KEYS = frozenset({"method", "host", "path"})
 _TEST_BINDING = "test-fake-provider-v1"
-_UCODE_BINDING = "databricks-ucode-v1"
 _MAX_CONFIG_BYTES = 64 * 1024
 _MAX_HEADER_BYTES = 64 * 1024
 _MAX_HEADER_LINE_BYTES = 8 * 1024
@@ -82,11 +78,6 @@ _RESPONSE_ALLOWED_HEADERS = frozenset(
         "x-request-id",
     }
 )
-_UCODE_MAX_CACHE_AGE_SECONDS = 5 * 60.0
-_UCODE_REFRESH_SKEW_SECONDS = 30.0
-_UCODE_MIN_REFRESH_INTERVAL_SECONDS = 2.0
-_UCODE_BACKOFF_BASE_SECONDS = 2.0
-_UCODE_BACKOFF_MAX_SECONDS = 30.0
 _E2E_MARKER = "BROKERED_E2E_OK upstream_saw_signer_only_fake_bearer=true"
 _VALIDATION_BEARER = "request-validation-only"
 _T = TypeVar("_T")
@@ -850,7 +841,7 @@ def _fake_responses_payload(
     return body, b"text/event-stream"
 
 
-def _load_config(fd: int) -> tuple[str, FrozenModelRoute, str | None]:
+def _load_config(fd: int) -> tuple[str, FrozenModelRoute]:
     with os.fdopen(fd, "rb", closefd=True) as stream:
         raw = stream.read(_MAX_CONFIG_BYTES + 1)
     if len(raw) > _MAX_CONFIG_BYTES:
@@ -859,10 +850,9 @@ def _load_config(fd: int) -> tuple[str, FrozenModelRoute, str | None]:
     if not isinstance(payload, dict):
         raise ValueError("signer config fields are invalid")
     binding_id = payload.get("binding_id")
-    expected_keys = _UCODE_CONFIG_KEYS if binding_id == _UCODE_BINDING else _CONFIG_KEYS
-    if set(payload) != expected_keys:
+    if set(payload) != _CONFIG_KEYS:
         raise ValueError("signer config fields are invalid")
-    if binding_id not in (_TEST_BINDING, _UCODE_BINDING):
+    if binding_id != _TEST_BINDING:
         raise ValueError("provider binding is unavailable")
     endpoint = urlsplit(str(payload["endpoint"]))
     routes = payload["routes"]
@@ -890,8 +880,7 @@ def _load_config(fd: int) -> tuple[str, FrozenModelRoute, str | None]:
         or route.path != f"{endpoint_prefix}/responses"
     ):
         raise ValueError("signer authority must be exact POST trusted /responses")
-    auth_profile = str(payload["auth_profile"]) if binding_id == _UCODE_BINDING else None
-    return str(binding_id), route, auth_profile
+    return str(binding_id), route
 
 
 def _pick_relay_port() -> int:
@@ -916,30 +905,9 @@ def _remove_owned_directory(path: Path | None, identity: tuple[int, int] | None)
 
 
 async def _run(config_fd: int) -> int:
-    binding_id, route, auth_profile = _load_config(config_fd)
-    credential_lifecycle: CredentialLifecycle | None = None
-    if binding_id == _UCODE_BINDING:
-        assert auth_profile is not None
-        host = f"https://{route.host}"
-        credential_lifecycle = CredentialLifecycle(
-            helper=lambda: mint_ucode_token(host=host, profile=auth_profile),
-            auth_required=lambda: ProviderAuthRequired.for_authority(host, auth_profile),
-            max_cache_age_s=_UCODE_MAX_CACHE_AGE_SECONDS,
-            refresh_skew_s=_UCODE_REFRESH_SKEW_SECONDS,
-            min_refresh_interval_s=_UCODE_MIN_REFRESH_INTERVAL_SECONDS,
-            backoff_base_s=_UCODE_BACKOFF_BASE_SECONDS,
-            backoff_max_s=_UCODE_BACKOFF_MAX_SECONDS,
-        )
-        await credential_lifecycle.start()
-        fake_bearer_token = None
-    else:
-        fake_bearer_token = f"fake-provider-bearer-{secrets.token_urlsafe(32)}"
-    try:
-        private_dir = Path(tempfile.mkdtemp(prefix="triune-model-signer-private-")).resolve()
-    except BaseException:
-        if credential_lifecycle is not None:
-            await credential_lifecycle.close()
-        raise
+    binding_id, route = _load_config(config_fd)
+    fake_bearer_token = f"fake-provider-bearer-{secrets.token_urlsafe(32)}"
+    private_dir = Path(tempfile.mkdtemp(prefix="triune-model-signer-private-")).resolve()
     public_dir: Path | None = None
     private_identity: tuple[int, int] | None = None
     public_identity: tuple[int, int] | None = None
@@ -967,7 +935,7 @@ async def _run(config_fd: int) -> int:
                     reader,
                     writer,
                     route=route,
-                    bearer_token=fake_bearer_token or "",
+                    bearer_token=fake_bearer_token,
                 ),
                 "127.0.0.1",
                 0,
@@ -978,7 +946,6 @@ async def _run(config_fd: int) -> int:
             route=route,
             placeholder=placeholder,
             bearer_token=fake_bearer_token,
-            credential_source=credential_lifecycle,
             ca_cert_path=ca_cert,
             ca_key_path=ca_key,
             ca_bundle_path=ca_bundle,
@@ -1001,8 +968,6 @@ async def _run(config_fd: int) -> int:
     finally:
         if relay is not None:
             await relay.stop()
-        if credential_lifecycle is not None:
-            await credential_lifecycle.close()
         if provider is not None:
             provider.close()
             await provider.wait_closed()

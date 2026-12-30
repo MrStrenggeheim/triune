@@ -6,7 +6,7 @@ an explicitly selected model (``triune run <polly> --model
 claude-sonnet-4-6``), polly's brain dispatches a sub-agent WITHOUT an explicit
 ``args.model`` (polly's worker configs pin no model), and the user then finds
 the sub-agent running on a *different* model than the one they selected — in
-the reporter's Databricks environment the workers silently landed on the
+the reported deployment the workers silently landed on the
 provider's default Opus endpoint while the UI showed Sonnet.
 
 Two scenarios:
@@ -129,9 +129,6 @@ def _run_polly_with_selected_model(
 def _mock_requests(mock_llm_server_url: str) -> list[dict[str, Any]]:
     """
     Fetch every request body the mock LLM captured.
-
-    This is the test's stand-in for the report's "Databricks Unity Gateway
-    metrics" view: which models actually received provider traffic.
 
     :param mock_llm_server_url: Mock LLM server base URL.
     :returns: Captured request bodies.

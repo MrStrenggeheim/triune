@@ -13,11 +13,11 @@ The provider-agnostic step implementations live in
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 import click
 
-from triune.cli_invocation import cli_invocation
 from triune.inner import ui
 from triune.onboarding.sandboxes import (
     SandboxHostLauncher,
@@ -110,29 +110,16 @@ def _require_cli_bootstrap(launcher: SandboxHostLauncher) -> SandboxLauncher:
 
 
 def _normalize_server_url(server_url: str) -> str:
-    """
-    Validate and normalize a ``--server`` value.
+    """Validate the full server URL before provisioning or shipping wheels."""
+    from triune.util.server_url import ServerUrl
 
-    Validation runs at the CLI boundary so a malformed URL fails
-    BEFORE any sandbox work — without it, a scheme-less value (e.g.
-    ``//myapp.databricksapps.com``, a paste artifact) sails through
-    provisioning, wheel build, and ship, and only explodes at the
-    final in-sandbox ``triune login`` step.
-
-    :param server_url: Raw ``--server`` value, e.g.
-        ``"https://myapp-123.aws.databricksapps.com/"``.
-    :returns: The URL without its trailing slash (a trailing slash
-        breaks server-side URL joins).
-    :raises click.ClickException: If the value does not start with
-        ``http://`` or ``https://``.
-    """
-    normalized = server_url.rstrip("/")
-    if not normalized.startswith(("http://", "https://")):
+    try:
+        return ServerUrl(api_base=server_url).api_base
+    except ValueError as exc:
         raise click.ClickException(
-            f"--server must be a full URL including the scheme, e.g. "
-            f"https://{normalized.lstrip('/')} — got {server_url!r}."
-        )
-    return normalized
+            "--server must be a full URL including the scheme, without credentials "
+            "or a query selector, e.g. https://triune.example.com."
+        ) from exc
 
 
 def _print_ready_banner(provider: str, sandbox_id: str, server_url: str) -> None:
@@ -150,14 +137,14 @@ def _print_ready_banner(provider: str, sandbox_id: str, server_url: str) -> None
     from triune.util.server_url import display_server_url
 
     ui.kv("Sandbox", f"{sandbox_id}  (provider: {provider})")
-    # Display form (workspace /triune URL); the suggested command below
-    # keeps the wire URL — both round-trip, but the command is what runs.
     ui.kv("Server", display_server_url(server_url))
     ui.console.print()
+    click.echo("If sign-in is required, run this inside the sandbox first.")
+    click.echo(f"  triune login {shlex.quote(server_url)}\n")
     click.echo("To register the sandbox as a host with your server:")
     click.echo(
-        f"  triune sandbox connect --provider {provider} --sandbox-id {sandbox_id} "
-        f"--server {server_url}\n"
+        f"  triune sandbox connect --provider {shlex.quote(provider)} "
+        f"--sandbox-id {shlex.quote(sandbox_id)} --server {shlex.quote(server_url)}\n"
     )
 
 
@@ -181,9 +168,8 @@ def sandbox() -> None:
                Free-tier (Tier 1/2) orgs only reach allowlisted
                domains, so `connect` needs an allowlisted --server
                (see deploy/daytona/README.md).
-      islo     Uses the built-in HTTP client. Needs ISLO_API_KEY
-               (and optionally ISLO_BASE_URL for non-default API
-               endpoints).
+      islo     Install `triune[islo]` and set ISLO_API_KEY.
+               Set ISLO_BASE_URL only for a custom endpoint.
 
     For provider-side sandbox lifecycle (list / status / delete /
     start / stop), use the provider's own CLI or dashboard directly
@@ -224,32 +210,19 @@ def sandbox() -> None:
     default=None,
     help="Path to the Triune checkout.",
 )
-@click.option(
-    "--no-auth",
-    "skip_auth",
-    is_flag=True,
-    default=False,
-    # Databricks-flow option — hidden from --help pending removal.
-    hidden=True,
-    help=(
-        "Skip the in-sandbox server login. Providers that can't "
-        "forward the callback port (e.g. modal) skip it automatically."
-    ),
-)
 def sandbox_create(
     provider: str,
     sandbox_id: str | None,
     sandbox_name: str | None,
     server_url: str,
     repo_root: Path | None,
-    skip_auth: bool,
 ) -> None:
     """
     Provision a sandbox and ship Triune into it.
 
     Builds wheels from your local checkout and installs them in the sandbox.
-    Providers with local port forwarding also run ``triune login`` inside
-    the sandbox, with the browser step on this machine.
+    For servers requiring sign-in, run ``triune login <url>`` in the sandbox
+    before connecting.
 
     After this finishes, run ``triune sandbox connect`` to register
     the sandbox as a host with your server.
@@ -257,75 +230,18 @@ def sandbox_create(
     from triune.onboarding.sandboxes import (
         DEFAULT_SANDBOX_NAME,
         bootstrap_sandbox_host,
-        derive_workspace,
     )
 
     app_url = _normalize_server_url(server_url)
     launcher = _require_cli_bootstrap(get_launcher(provider, server_url=app_url))
-    # The in-sandbox login only exists for providers that can forward
-    # the browser's callback port — others skip it automatically, no
-    # --no-auth acknowledgement required.
-    if not launcher.capabilities.local_port_forward:
-        skip_auth = True
     sandbox_id = bootstrap_sandbox_host(
         launcher,
         sandbox_id=sandbox_id,
         sandbox_name=sandbox_name or DEFAULT_SANDBOX_NAME,
         server_url=app_url,
-        workspace=derive_workspace(app_url) if not skip_auth else None,
         repo_root=_resolve_repo_root(repo_root),
-        skip_auth=skip_auth,
     )
     _print_ready_banner(provider, sandbox_id, app_url)
-
-
-@sandbox.command("auth", hidden=True)
-@click.option(
-    "--provider",
-    type=click.Choice(available_providers()),
-    required=True,
-    help="Sandbox provider to use.",
-)
-@click.option(
-    "--sandbox-id", "sandbox_id", required=True, help="Sandbox to re-authenticate inside."
-)
-@click.option(
-    "--server",
-    "server_url",
-    required=True,
-    help=(
-        "Server URL to log the sandbox in to. The in-sandbox "
-        f"`{cli_invocation()} login` infers the fronting Databricks workspace "
-        "from it automatically."
-    ),
-)
-def sandbox_auth(
-    provider: str,
-    sandbox_id: str,
-    server_url: str,
-) -> None:
-    """
-    Run the server login inside the sandbox (``triune login``).
-
-    Use this when the runner inside the sandbox starts failing because
-    its cached OAuth grant expired (~90 days). Strictly faster than
-    ``triune sandbox create --sandbox-id`` because it skips wheel
-    build / ship / pip install — it only re-authenticates.
-    """
-    from triune.onboarding.sandboxes import derive_workspace, login_app_oauth_in_sandbox
-
-    app_url = _normalize_server_url(server_url)
-    workspace = derive_workspace(app_url)
-    launcher = _require_cli_bootstrap(get_launcher(provider, server_url=app_url))
-    login_app_oauth_in_sandbox(
-        launcher,
-        sandbox_id,
-        server_url=app_url,
-        workspace=workspace,
-    )
-    ui.console.print()
-    ui.success("Sandbox logged in.")
-    ui.console.print()
 
 
 @sandbox.command("connect")
@@ -361,9 +277,8 @@ def sandbox_connect(
     """
     Register the sandbox as a host with your server.
 
-    Runs ``triune host --server <url>`` inside the sandbox — the
-    host resolves its own credentials (a stored ``triune login``
-    token or ambient Databricks credentials). The remote command holds a
+    Runs ``triune host --server <url>`` using the sandbox's own credentials.
+    The remote command holds a
     WebSocket open until interrupted — Ctrl-C tears down the
     foreground transport and the remote process.
 

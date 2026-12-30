@@ -7,7 +7,6 @@ import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -139,13 +138,11 @@ class TriuneBridgeListenerTest {
 
     private fun serverSelectionListener(
         pickerRequests: MutableList<Unit> = mutableListOf(),
-        switchCalls: MutableList<String> = mutableListOf(),
         setupCalls: MutableList<Unit> = mutableListOf(),
     ) = TriuneBridgeListener(
         notifications = NativeNotificationManager(context),
         blobSaver = BlobSaver(context),
         onServerPickerRequested = { pickerRequests.add(Unit) },
-        onSwitchServer = { switchCalls.add(it) },
         onOpenServerSetup = { setupCalls.add(Unit) },
     )
 
@@ -164,24 +161,6 @@ class TriuneBridgeListenerTest {
     }
 
     @Test
-    fun `workspace bridge alone exposes and dispatches local sign out`() {
-        var signOuts = 0
-        val workspace =
-            TriuneBridgeListener(
-                notifications = NativeNotificationManager(context),
-                blobSaver = BlobSaver(context),
-                onSignOut = { signOuts++ },
-            )
-
-        workspace.handle("""{"method":"signOut"}""")
-        listener.handle("""{"method":"signOut"}""")
-
-        assertEquals(1, signOuts)
-        assertTrue(NativeBridgeScript.source(managesWorkspace = true).contains("signOut()"))
-        assertFalse(NativeBridgeScript.source.contains("signOut()"))
-    }
-
-    @Test
     fun `every bridge forwards signOutOfServer for the shell to answer`() {
         var requests = 0
         val wired =
@@ -191,6 +170,8 @@ class TriuneBridgeListenerTest {
                 onSignOutOfServer = { requests++ },
             )
 
+        wired.handle("""{"method":"signOut"}""")
+        assertEquals(0, requests)
         wired.handle("""{"method":"signOutOfServer"}""")
 
         assertEquals(1, requests)
@@ -200,14 +181,10 @@ class TriuneBridgeListenerTest {
     }
 
     @Test
-    fun `switchServer forwards the URL and drops an empty or missing one`() {
-        val switchCalls = mutableListOf<String>()
-        val wired = serverSelectionListener(switchCalls = switchCalls)
-
+    fun `a guessed server cannot trigger native setup or selection`() {
+        val setup = mutableListOf<Unit>()
+        val wired = serverSelectionListener(setupCalls = setup)
         wired.handle("""{"method":"switchServer","url":"https://other.example.test"}""")
-        wired.handle("""{"method":"switchServer","url":""}""")
-        wired.handle("""{"method":"switchServer"}""")
-
-        assertEquals(listOf("https://other.example.test"), switchCalls)
+        assertTrue(setup.isEmpty())
     }
 }

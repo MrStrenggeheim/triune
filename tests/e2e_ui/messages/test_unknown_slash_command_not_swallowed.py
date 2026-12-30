@@ -63,8 +63,6 @@ def test_unknown_slash_command_is_not_swallowed(
     set_fallback_mock_llm(mock_llm_server_url, "default", token)
     set_fallback_mock_llm(mock_llm_server_url, _CLAUDE_MOCK_MODEL, token)
 
-    # The body doubles as an echo instruction so the test also passes against
-    # a real LLM backend (the fixture uses one when LLM_API_KEY is set).
     _send(
         page,
         f"{_UNKNOWN_COMMAND} Reply with exactly this token and nothing else: {token}",

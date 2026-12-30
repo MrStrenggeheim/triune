@@ -3,10 +3,7 @@
 // `node --test` (no extra deps). Covers the pure redirect matcher and the
 // onBeforeRedirect wiring against a fake webRequest.
 //
-// The real signal (from a live expired Databricks SSO session): every API
-// call gets a 303 redirect to the gate's `login.html`. The shell reloads the
-// window on that so the gate can re-challenge, since a desktop user has no
-// address bar to refresh manually.
+// A login redirect prompts the shell to reload the affected window.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -18,7 +15,7 @@ describe("isLoginRedirect", () => {
     assert.equal(
       isLoginRedirect({
         statusCode: 303,
-        redirectURL: "https://dbc-x.cloud.databricks.com/login.html?next_url=%2Fajax-api%2F2.0",
+        redirectURL: "https://team.example/login.html?next_url=%2Fv1%2F2.0",
       }),
       true,
     );
@@ -26,23 +23,20 @@ describe("isLoginRedirect", () => {
 
   it("matches other 3xx codes to the login page", () => {
     assert.equal(
-      isLoginRedirect({ statusCode: 302, redirectURL: "https://ws.databricks.com/login.html" }),
+      isLoginRedirect({ statusCode: 302, redirectURL: "https://team.example/login.html" }),
       true,
     );
   });
 
-  it("matches a managed workspace's /login and /login/sso bounce", () => {
-    // The real signal on a managed workspace: an expired session redirects to
-    // /login or /login/sso (not login.html).
+  it("matches redirects to /login and /login/sso", () => {
     assert.equal(
-      isLoginRedirect({ statusCode: 302, redirectURL: "https://ws.cloud.databricks.com/login" }),
+      isLoginRedirect({ statusCode: 302, redirectURL: "https://team.example/login" }),
       true,
     );
     assert.equal(
       isLoginRedirect({
         statusCode: 303,
-        redirectURL:
-          "https://ws.cloud.databricks.com/login/sso?accountId=abc&next_url=%2Ftriune&ssoType=OPENID_CONNECT",
+        redirectURL: "https://team.example/login/sso?next_url=%2F",
       }),
       true,
     );
@@ -51,14 +45,14 @@ describe("isLoginRedirect", () => {
   it("ignores a redirect that is not to the login page", () => {
     // An ordinary same-origin API-to-API redirect must be left alone.
     assert.equal(
-      isLoginRedirect({ statusCode: 303, redirectURL: "https://ws.databricks.com/ajax-api/2.0/x" }),
+      isLoginRedirect({ statusCode: 303, redirectURL: "https://team.example/v1/x" }),
       false,
     );
   });
 
   it("ignores non-redirect status codes", () => {
     assert.equal(
-      isLoginRedirect({ statusCode: 200, redirectURL: "https://ws.databricks.com/login.html" }),
+      isLoginRedirect({ statusCode: 200, redirectURL: "https://team.example/login.html" }),
       false,
     );
   });
@@ -74,7 +68,7 @@ describe("isLoginRedirect", () => {
     assert.equal(
       isLoginRedirect({
         statusCode: 303,
-        redirectURL: "https://ws.databricks.com/x?p=/login.html",
+        redirectURL: "https://team.example/x?p=/login.html",
       }),
       false,
     );
@@ -96,9 +90,9 @@ function fakeSession() {
 
 describe("registerSessionExpiryReload", () => {
   const LOGIN_REDIRECT = {
-    url: "https://ws.databricks.com/ajax-api/2.0/triune/v1/sessions",
+    url: "https://team.example/v1/sessions",
     statusCode: 303,
-    redirectURL: "https://ws.databricks.com/login.html?next_url=%2Fajax-api",
+    redirectURL: "https://team.example/login.html?next_url=%2Fv1",
   };
 
   it("reloads the connected origin on a login redirect", () => {
@@ -106,13 +100,13 @@ describe("registerSessionExpiryReload", () => {
     const reloaded = [];
     registerSessionExpiryReload(
       ses,
-      (origin) => origin === "https://ws.databricks.com",
+      (origin) => origin === "https://team.example",
       (origin) => reloaded.push(origin),
     );
 
     ses.emit(LOGIN_REDIRECT);
 
-    assert.deepEqual(reloaded, ["https://ws.databricks.com"]);
+    assert.deepEqual(reloaded, ["https://team.example"]);
   });
 
   it("ignores a login redirect for an origin no window is connected to", () => {
@@ -139,9 +133,9 @@ describe("registerSessionExpiryReload", () => {
     );
 
     ses.emit({
-      url: "https://ws.databricks.com/ajax-api/2.0/x",
+      url: "https://team.example/v1/x",
       statusCode: 303,
-      redirectURL: "https://ws.databricks.com/ajax-api/2.0/y",
+      redirectURL: "https://team.example/v1/y",
     });
 
     assert.deepEqual(reloaded, []);

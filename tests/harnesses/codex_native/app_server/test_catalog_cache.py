@@ -32,7 +32,7 @@ async def test_codex_launch_catalog_reads_the_store_then_probes_once(
         codex_native_app_server,
         "resolve_native_codex_launch",
         lambda *, model, spec=None: codex_native_app_server.NativeCodexLaunch(
-            config_overrides=['model_provider="openai"'], model=model, profile=None
+            config_overrides=['model_provider="openai"'], model=model
         ),
     )
     calls: list[int] = []
@@ -69,9 +69,7 @@ def _catalog_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> NativeCo
     monkeypatch.setattr(
         codex_native_app_server, "resolve_native_codex_launch", _unexpected_resolution
     )
-    return NativeCodexLaunch(
-        config_overrides=['model_provider="spec_provider"'], model=None, profile=None
-    )
+    return NativeCodexLaunch(config_overrides=['model_provider="spec_provider"'], model=None)
 
 
 @pytest.mark.skipif(
@@ -392,16 +390,16 @@ def test_mark_launch_default_prefers_triune_default_over_codex_default() -> None
 
     rows = [
         {"id": "gpt-6-astra", "isDefault": True},
-        {"id": "system.ai.gpt-5-6-sol"},
+        {"id": "gpt-5.6-sol"},
     ]
 
     assert mark_launch_default(rows, None) == [
         {"id": "gpt-6-astra"},
-        {"id": "system.ai.gpt-5-6-sol", "isDefault": True},
+        {"id": "gpt-5.6-sol", "isDefault": True},
     ]
     assert mark_launch_default(rows, "gpt-6-astra") == [
         {"id": "gpt-6-astra", "isDefault": True},
-        {"id": "system.ai.gpt-5-6-sol"},
+        {"id": "gpt-5.6-sol"},
     ]
 
 
@@ -445,7 +443,7 @@ async def test_codex_launch_catalog_is_stale_reads_the_default_shape(
         codex_native_app_server,
         "resolve_native_codex_launch",
         lambda *, model, spec=None: codex_native_app_server.NativeCodexLaunch(
-            config_overrides=[], model=model, profile=None
+            config_overrides=[], model=model
         ),
     )
     fingerprint = codex_native_app_server.codex_catalog_fingerprint(
@@ -487,7 +485,7 @@ def _default_codex_launch() -> Any:
     """A bare ``model=None`` launch shape for fingerprinting."""
     from triune.harnesses.codex_native import app_server as codex_native_app_server
 
-    return codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None, profile=None)
+    return codex_native_app_server.NativeCodexLaunch(config_overrides=[], model=None)
 
 
 @pytest.mark.skipif(

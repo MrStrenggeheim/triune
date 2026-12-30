@@ -17,8 +17,7 @@ What breaks if this fails:
   governed-analytics surface stops being a curated allow-list),
 - the S3 Tables server gains ``--allow-write`` (the read-only guarantee the
   README makes is broken),
-- the agent silently pins a model (re-coupling it to one provider — a
-  Databricks-only id would 404 on a plain Anthropic / OpenAI key),
+- the agent pins a model and loses provider portability,
 - a sub-agent appears (this is deliberately a single agent, not an orchestrator).
 """
 
@@ -48,13 +47,13 @@ def aws_analyst_spec() -> AgentSpec:
 def test_aws_analyst_name_and_harness(aws_analyst_spec: AgentSpec) -> None:
     """
     The agent is named ``aws_analyst`` and runs on the claude-sdk harness with
-    no pinned model or profile, so it inherits whatever Claude provider the user
+    no pinned model or credentials, so it inherits whatever Claude provider the user
     configured. Re-introducing a pin would re-couple the recipe to one provider.
     """
     assert aws_analyst_spec.name == "aws_analyst"
     assert aws_analyst_spec.executor.config.get("harness") == "claude-sdk"
     assert aws_analyst_spec.executor.model is None
-    assert aws_analyst_spec.executor.profile is None
+    assert aws_analyst_spec.executor.auth is None
 
 
 def test_aws_analyst_is_single_agent(aws_analyst_spec: AgentSpec) -> None:

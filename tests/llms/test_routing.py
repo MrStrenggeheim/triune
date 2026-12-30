@@ -54,10 +54,6 @@ from triune.llms.routing import RoutedModel, infer_harness_from_model, parse_mod
             RoutedModel(provider="vertex", model="gemini-2.5-pro"),
         ),
         (
-            "databricks/my-endpoint",
-            RoutedModel(provider="databricks", model="my-endpoint"),
-        ),
-        (
             "moonshot/kimi-k2-instruct",
             RoutedModel(provider="moonshot", model="kimi-k2-instruct"),
         ),
@@ -85,7 +81,6 @@ def test_parse_with_provider_prefix(
         "gemini-2.5-flash",
         "grok-2",
         "deepseek-chat",
-        "databricks-gpt-5-4",
     ],
 )
 def test_parse_without_prefix_defaults_to_openai(bare_model: str) -> None:
@@ -105,15 +100,7 @@ def test_unknown_provider_raises() -> None:
 @pytest.mark.parametrize(
     ("model", "expected_harness"),
     [
-        # Databricks-hosted Claude → claude-sdk harness; these are the
-        # models that triggered the original routing bug (Responses API
-        # passthrough 400s for Claude).
-        ("databricks-claude-sonnet-4", "claude-sdk"),
-        ("databricks-claude-sonnet-4-6", "claude-sdk"),
-        # Anthropic-prefixed models also need claude-sdk.
         ("anthropic/claude-sonnet-4-20250514", "claude-sdk"),
-        # Databricks-hosted GPT and plain OpenAI models → openai-agents.
-        ("databricks-gpt-5-4", "openai-agents"),
         ("openai/gpt-5.4", "openai-agents"),
         ("gpt-5.4", "openai-agents"),
         # xAI / Grok models -- provider prefix required.

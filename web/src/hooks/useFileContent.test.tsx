@@ -20,7 +20,7 @@ vi.mock("@/store/chatStore", () => ({
 }));
 vi.mock("@/lib/host", async (importOriginal) => ({
   ...(await importOriginal<typeof HostModule>()),
-  isDatabricksWorkspace: vi.fn(() => false),
+  isHostRoutingEnabled: vi.fn(() => false),
 }));
 vi.mock("@/lib/nativeBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof NativeBridgeModule>()),
@@ -29,7 +29,7 @@ vi.mock("@/lib/nativeBridge", async (importOriginal) => ({
 }));
 
 import { useSessionHostOnline, useSessionRunnerOnline } from "@/hooks/RunnerHealthProvider";
-import { isDatabricksWorkspace } from "@/lib/host";
+import { isHostRoutingEnabled } from "@/lib/host";
 import { isAndroidShell, isIOSShell } from "@/lib/nativeBridge";
 import { useChatStore } from "@/store/chatStore";
 import {
@@ -310,7 +310,7 @@ describe("downloadWorkspaceFile", () => {
   });
 
   it.each([
-    ["the managed embed", isDatabricksWorkspace],
+    ["a sharded deployment", isHostRoutingEnabled],
     ["the iOS shell", isIOSShell],
     ["the Android shell", isAndroidShell],
   ])("fetches the bytes through the app's transport in %s", async (_label, predicate) => {
@@ -354,7 +354,7 @@ describe("downloadWorkspaceFile", () => {
     vi.restoreAllMocks();
   });
   it("propagates fetch errors to the caller", async () => {
-    vi.mocked(isDatabricksWorkspace).mockReturnValueOnce(true);
+    vi.mocked(isHostRoutingEnabled).mockReturnValueOnce(true);
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 404,
@@ -411,7 +411,7 @@ describe("useFileContent gating", () => {
   it.skip("fetches an absolute file path by its bare path plus base=host", async () => {
     // A file opened while browsing OUTSIDE the workspace has an absolute path.
     // It must be requested WITHOUT a leading "%2F" (which a reverse proxy such
-    // as the Databricks Apps front door would merge away) and named
+    // as a proxy would merge away) and named
     // `base=host` -- otherwise it is looked up by its bare name under the
     // workspace root and 404s (the regression this covers).
     onlineMock.mockReturnValue(true);

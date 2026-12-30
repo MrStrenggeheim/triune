@@ -1,3 +1,4 @@
+# Modified for Triune.
 """E2E test: "fork and explore alternatives" user journey (mock LLM).
 
 Exercises the realistic workflow of forking a session to explore a
@@ -77,7 +78,6 @@ def test_fork_explore_alternatives_journey(
         name=f"fork-explore-{uuid.uuid4().hex[:6]}",
         harness="openai-agents",
         model=model,
-        profile="",
         prompt="You are a terse assistant. Remember codewords and repeat them when asked.",
         mock_llm_base_url=f"{mock_llm_server_url}/v1",
     )

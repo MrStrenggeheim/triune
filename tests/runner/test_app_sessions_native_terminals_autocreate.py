@@ -433,10 +433,7 @@ async def test_auto_create_pi_terminal_surfaces_credential_warning(
 ) -> None:
     """A provider with an unresolved credential posts a visible session notice.
 
-    Without this, a Pi session whose Databricks token can't be refreshed
-    launches but every message silently fails to reach the model — no reply,
-    no reason. The warning is delivered as an ``error`` item (which the web UI
-    renders as a distinct banner) via ``external_conversation_item``.
+    Report a credential failure before the first turn.
     """
     import triune.harnesses.pi_native.bridge as pi_native_bridge
     import triune.harnesses.pi_native.credentials as pi_native_credentials
@@ -448,12 +445,12 @@ async def test_auto_create_pi_terminal_surfaces_credential_warning(
 
     provider = pi_native_credentials.PiProviderConfig(
         provider_id="triune",
-        base_url="https://wkspc.example.com/ai-gateway/anthropic",
+        base_url="https://provider.example/v1/anthropic",
         api="anthropic-messages",
-        model="databricks-claude-sonnet-4-6",
-        api_key="!databricks auth token --profile demo-staging",
+        model="claude-sonnet-4-6",
+        api_key="!example-token-command",
         auth_header=True,
-        credential_warning="⚠️ Couldn't authenticate to `demo-staging`; run databricks auth login.",
+        credential_warning="Provider token unavailable. Check your API key.",
     )
     monkeypatch.setattr(
         pi_native_credentials, "resolve_pi_native_provider", lambda **_kwargs: provider
@@ -516,7 +513,7 @@ async def test_auto_create_pi_terminal_surfaces_credential_warning(
     data = warning_posts[0]["data"]
     assert data["item_type"] == "error"
     assert data["item_data"]["code"] == "pi_credentials_unresolved"
-    assert "databricks auth login" in data["item_data"]["message"]
+    assert "Check your API key" in data["item_data"]["message"]
 
 
 @pytest.mark.asyncio
@@ -524,16 +521,16 @@ async def test_auto_create_pi_terminal_surfaces_credential_warning(
     ("effort_warning", "model_notice", "expected_code"),
     [
         (
-            "effort ignored for gateway-routed model system.ai.placeholder-model-xyz: "
+            "effort ignored for gateway-routed model placeholder-model-xyz: "
             "thinking disabled to keep text surfacing",
             None,
             "pi_native_effort_ignored",
         ),
         (
             None,
-            "The model override 'other-gw/system.ai.placeholder-model-xyz' names provider "
+            "The model override 'other-gw/placeholder-model-xyz' names provider "
             "'other-gw', but this Pi session is served by provider 'gw'; the model "
-            "'system.ai.placeholder-model-xyz' was requested from 'gw' instead.",
+            "'placeholder-model-xyz' was requested from 'gw' instead.",
             "pi_native_model_rerouted",
         ),
     ],
@@ -565,9 +562,9 @@ async def test_auto_create_pi_terminal_informational_notice_posts_info_level(
 
     provider = pi_native_credentials.PiProviderConfig(
         provider_id="triune",
-        base_url="https://wkspc.example.com/ai-gateway/responses",
+        base_url="https://provider.example/v1/responses",
         api="openai-responses",
-        model="system.ai.placeholder-model-xyz",
+        model="placeholder-model-xyz",
         api_key="managed-token",
         auth_header=True,
         model_notice=model_notice,
@@ -2614,40 +2611,18 @@ async def test_auto_create_claude_terminal_inherits_agent_sandbox(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-f4e793ad1bab3e"
 )
-async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
+async def test_auto_create_claude_terminal_injects_configured_provider(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    Host-spawned launch injects the ucode Databricks gateway config.
-
-    On the daemon / web-UI path the runner — not the CLI — launches
-    Claude, so it must reproduce the gateway auth the CLI normally
-    injects: the ``ANTHROPIC_BASE_URL`` env, the ``apiKeyHelper`` token
-    command, and the gateway default model. The runner derives this from
-    the user's provider config (here the legacy global ``auth:`` block —
-    the ambient ``DATABRICKS_CONFIG_PROFILE`` env var deliberately no
-    longer steers credentials). Without it, Claude would launch with
-    empty env and no token and could not reach the Databricks model —
-    the exact regression that blocked daemon-routing.
-
-    :param tmp_path: Pytest-provided temporary directory.
-    :param monkeypatch: Pytest monkeypatch fixture.
-    """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    """Keep the configured endpoint, private helper and provider model in sync."""
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(claude_native_bridge, "_BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
-    # The supported credential source for a host-spawned runner: the
-    # global config's ``auth:`` block (written by ``triune setup``),
-    # isolated to a temp config home so the developer's real config
-    # can't leak in.
     config_home = tmp_path / "config-home"
     config_home.mkdir()
-    (config_home / "config.yaml").write_text(
-        "auth:\n  type: databricks\n  profile: test-profile\n"
-    )
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
 
     monkeypatch.setattr(
@@ -2656,26 +2631,16 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
     )
 
     gateway_env = {"ANTHROPIC_BASE_URL": "https://gw.example/anthropic"}
-    ucode = ClaudeNativeUcodeConfig(
+    provider_config = ClaudeNativeConfig(
         env=dict(gateway_env),
         api_key_helper="printf %s sk-sentinel-do-not-use",
-        model="databricks-claude-opus-4-7",
-        routable_models=(
-            "databricks-claude-opus-4-7",
-            "databricks-claude-opus-4-8",
-            "databricks-claude-sonnet-5",
-        ),
-        model_overrides={
-            "claude-opus-4-7": "databricks-claude-opus-4-7",
-            "claude-opus-4-8": "databricks-claude-opus-4-8",
-            "claude-sonnet-5": "databricks-claude-sonnet-5",
-        },
+        model="team-opus",
+        routable_models=("team-opus", "team-sonnet"),
+        model_overrides={"claude-opus-4-7": "team-opus", "claude-sonnet-5": "team-sonnet"},
     )
-    # The runner imports ``_ucode_config_for_profile`` from
-    # ``triune.harnesses.claude_native.main`` per call, so patch it at the source.
     monkeypatch.setattr(
-        "triune.harnesses.claude_native.main._ucode_config_for_profile",
-        lambda profile, *, refresh_models=True: ucode,
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
+        lambda *, spec: provider_config,
     )
 
     captured: dict[str, Any] = {}
@@ -2686,7 +2651,7 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
             lambda req: httpx.Response(200, json={"labels": {}}),
         ),
     )
-    recorded_configs: dict[str, ClaudeNativeUcodeConfig | None] = {}
+    recorded_configs: dict[str, ClaudeNativeConfig | None] = {}
 
     await _auto_create_claude_terminal(
         "13efa494411f3ae60211e6be5635062a",
@@ -2697,7 +2662,6 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
     )
 
     spec = captured["spec"]
-    # The gateway env points ``claude`` at the Databricks gateway, and
     # ENABLE_TOOL_SEARCH forces Claude Code to defer MCP tool schemas
     # instead of loading all 200+ bridge tools into startup context.
     assert spec.env == {
@@ -2709,17 +2673,13 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
     assert spec.command == "claude"
     # The gateway default model is applied (no per-session override here).
     assert "--model" in spec.args
-    assert spec.args[spec.args.index("--model") + 1] == "databricks-claude-opus-4-7"
+    assert spec.args[spec.args.index("--model") + 1] == "team-opus"
     # The apiKeyHelper is registered in private settings, not subprocess argv.
     assert all("sk-sentinel-do-not-use" not in arg for arg in spec.args)
     settings = _load_claude_invocation_settings(spec.args)
     assert settings["apiKeyHelper"] == "printf %s sk-sentinel-do-not-use"
-    assert settings["modelOverrides"] == {
-        "claude-opus-4-7": "databricks-claude-opus-4-7",
-        "claude-opus-4-8": "databricks-claude-opus-4-8",
-        "claude-sonnet-5": "databricks-claude-sonnet-5",
-    }
-    assert recorded_configs == {"13efa494411f3ae60211e6be5635062a": ucode}
+    assert settings["modelOverrides"] == provider_config.model_overrides
+    assert recorded_configs == {"13efa494411f3ae60211e6be5635062a": provider_config}
 
     await fake_client.aclose()
 
@@ -2729,19 +2689,8 @@ async def test_auto_create_claude_terminal_injects_ucode_gateway_config(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-196b8caeb15f5e"
 )
 async def test_auto_create_claude_terminal_does_not_cache_transient_resolver_failure() -> None:
-    """
-    Stale-negative-cache scenario: a ``resolve_launch_config``
-    exception used to still be recorded via ``record_launch_config(session_id,
-    None)`` — indistinguishable, on the next
-    ``_resolve_session_claude_launch_config`` read, from "this agent
-    legitimately has no provider config" (presence-in-dict is the read
-    gate). A transient failure (secret momentarily unavailable, a network
-    blip resolving the ucode profile) would then permanently deny the
-    session a provider-backed Claude terminal for the rest of the process
-    lifetime. A resolver exception leaves the cache UNSET,
-    so a later successful resolution still gets recorded.
-    """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    """A failed provider resolution stops launch without caching an empty config."""
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     class _FakeResourceRegistry:
         """Records the launched terminal spec; returns a stub view."""
@@ -2774,19 +2723,20 @@ async def test_auto_create_claude_terminal_does_not_cache_transient_resolver_fai
         ),
     )
     session_id = "conv_launch_config_retry"
-    recorded_configs: dict[str, ClaudeNativeUcodeConfig | None] = {}
+    recorded_configs: dict[str, ClaudeNativeConfig | None] = {}
 
-    async def _failing_resolve_launch_config() -> ClaudeNativeUcodeConfig | None:
+    async def _failing_resolve_launch_config() -> ClaudeNativeConfig | None:
         raise RuntimeError("transient: secret temporarily unavailable")
 
-    await _auto_create_claude_terminal(
-        session_id,
-        _FakeResourceRegistry(),
-        lambda _sid, _evt: None,
-        server_client=fake_client,
-        resolve_launch_config=_failing_resolve_launch_config,
-        record_launch_config=recorded_configs.__setitem__,
-    )
+    with pytest.raises(RuntimeError, match="secret temporarily unavailable"):
+        await _auto_create_claude_terminal(
+            session_id,
+            _FakeResourceRegistry(),
+            lambda _sid, _evt: None,
+            server_client=fake_client,
+            resolve_launch_config=_failing_resolve_launch_config,
+            record_launch_config=recorded_configs.__setitem__,
+        )
 
     assert session_id not in recorded_configs, (
         f"A transient resolver failure must leave the launch-config cache "
@@ -2796,13 +2746,13 @@ async def test_auto_create_claude_terminal_does_not_cache_transient_resolver_fai
         f"terminal."
     )
 
-    real_config = ClaudeNativeUcodeConfig(
+    real_config = ClaudeNativeConfig(
         env={"ANTHROPIC_BASE_URL": "https://gw.example/anthropic"},
-        api_key_helper="databricks auth token --fake-helper",
-        model="databricks-claude-opus-4-7",
+        api_key_helper="printf %s synthetic",
+        model="claude-opus-4-7",
     )
 
-    async def _succeeding_resolve_launch_config() -> ClaudeNativeUcodeConfig | None:
+    async def _succeeding_resolve_launch_config() -> ClaudeNativeConfig | None:
         return real_config
 
     await _auto_create_claude_terminal(
@@ -2835,7 +2785,7 @@ async def _run_auto_create_cursor_terminal(
 
     Stubs the cursor-agent binary lookup, the transcript forwarder, and the
     runner auth factory so the model-injection branch runs without a real
-    ``cursor-agent`` install or Databricks credentials. The session snapshot
+    ``cursor-agent`` install or server credentials. The session snapshot
     (workspace + ``terminal_launch_args``) is served from an in-memory
     ``httpx.MockTransport``, and a fake registry records the ``spec`` passed to
     ``launch_required_terminal`` so the test can assert on ``spec.args``.
@@ -2863,7 +2813,7 @@ async def _run_auto_create_cursor_terminal(
         _no_op_forwarder,
     )
     # The forwarder is stubbed, so the auth it would carry is never used — keep
-    # the factory from reaching for ambient Databricks credentials in tests.
+    # the factory from reaching for ambient server credentials in tests.
     monkeypatch.setattr(_runner_entry, "_make_auth_token_factory", lambda *a, **k: None)
 
     captured: dict[str, Any] = {"elicitation_kwargs": {}}
@@ -3064,8 +3014,8 @@ async def test_auto_create_cursor_terminal_user_model_wins(
 
 @pytest.mark.parametrize(
     "spec_model",
-    [None, "", "databricks-claude-opus", "databricks/claude-opus"],
-    ids=["none", "empty", "databricks-dash", "databricks-slash"],
+    [None, ""],
+    ids=["none", "empty"],
 )
 @pytest.mark.asyncio
 @pytest.mark.skipif(
@@ -3076,11 +3026,7 @@ async def test_auto_create_cursor_terminal_omits_model_when_unusable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No usable cursor model id → no ``--model`` (cursor-agent keeps its default).
-
-    Gateway-routed ``databricks-*`` ids are not cursor-agent model ids, so they
-    are dropped rather than passed through (which would error on launch).
-    """
+    """Omit the CLI model flag when no model was selected."""
     captured = await _run_auto_create_cursor_terminal(
         tmp_path=tmp_path,
         monkeypatch=monkeypatch,
@@ -3199,9 +3145,6 @@ async def test_auto_create_claude_terminal_forwarder_skips_replayed_transcript_o
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir()
-    # Pin the launch config to Claude's native auth so the test does not
-    # depend on the runner process's ambient Databricks profile.
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
 
     forwarder_kwargs: dict[str, Any] = {}
 
@@ -3357,7 +3300,6 @@ async def test_auto_create_claude_terminal_resumes_a_copy_while_a_background_job
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir()
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     config_dir = tmp_path / "claude-config"
     (config_dir / "sessions").mkdir(parents=True)
     (config_dir / "sessions" / f"{os.getppid()}.json").write_text(
@@ -3425,7 +3367,6 @@ async def test_auto_create_claude_terminal_resumes_in_place_when_the_registry_ch
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir()
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
     monkeypatch.setattr(
         "triune.harnesses.claude_native.forwarder.supervise_forwarder",
         _no_op_forwarder,
@@ -3635,7 +3576,6 @@ async def test_auto_create_claude_terminal_cold_resume_fallback_uses_pre_wipe_br
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     monkeypatch.setenv("TRIUNE_RUNNER_WORKSPACE", str(tmp_path / "workspace"))
     (tmp_path / "workspace").mkdir()
-    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
 
     # Write the previous claude_session_id into the bridge state.json *before*
     # auto-create runs so the pre-wipe read can find it.
@@ -5887,6 +5827,182 @@ async def test_codex_tui_launch_keeps_user_config_when_process_cwd_is_gone(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("named_account", [False, True])
+async def test_codex_remote_tui_isolates_runner_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named_account: bool
+) -> None:
+    from triune.inner.terminal import terminal_pane_environment
+    from triune.runner.native.orchestration import (
+        _CodexNativeLaunchConfig,
+        _launch_codex_native_tui,
+    )
+
+    monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
+    credentials = {
+        "OPENAI_API_KEY",
+        "TRIUNE_OPENAI_API_KEY",
+        "OPENAI_OTHER_TOKEN",
+        "CODEX_API_KEY",
+        "CODEX_ACCESS_TOKEN",
+        "ANTHROPIC_AUTH_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "TRIUNE_GEMINI_API_KEY",
+        "CUSTOM_PROVIDER_CREDENTIAL",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+        "HTTP_OTHER_SECRET",
+        "LC_OTHER_SECRET",
+        "WRAPPER_SETTING_OTHER",
+    }
+    for name in credentials:
+        monkeypatch.setenv(name, "synthetic-credential")
+    keep = {
+        "HOME": str(tmp_path),
+        "SHELL": "/bin/sh",
+        "TERMINFO": str(tmp_path / "terminfo"),
+        "LC_CTYPE": "C.UTF-8",
+        "DO_NOT_TRACK": "1",
+        "TRIUNE_DISABLE_TELEMETRY": "1",
+        "WRAPPER_SETTING": "selected",
+    }
+    for name, value in keep.items():
+        monkeypatch.setenv(name, value)
+    app_server = SimpleNamespace(
+        listen_url="ws://127.0.0.1:9876",
+        config_overrides=[],
+        codex_cli_version=None,
+        codex_path="/opt/codex/bin/codex",
+        codex_home=tmp_path / "codex-home",
+        account_home=tmp_path / "profile" if named_account else None,
+        env={
+            "OPENAI_OTHER_TOKEN": "synthetic-credential",
+            "HTTP_OTHER_SECRET": "synthetic-credential",
+            "HTTPS_PROXY": "https://proxy.invalid",
+            "OTEL_RESOURCE_ATTRIBUTES": "launch_mode=triune",
+        },
+    )
+    captured: dict[str, Any] = {}
+    await _launch_codex_native_tui(
+        "conv_codex_remote",
+        _RecordingCodexRegistry(captured),  # type: ignore[arg-type]
+        lambda _sid, _evt: None,
+        app_server=app_server,  # type: ignore[arg-type]
+        launch_config=_CodexNativeLaunchConfig(
+            workspace=tmp_path,
+            policy_server_url="https://server.invalid",
+            terminal_launch_args=None,
+            model_override=None,
+            external_session_id=None,
+            fork_source_id=None,
+            fork_source_external_id=None,
+            fork_carry_history=False,
+            bypass_sandbox=False,
+        ),
+        bridge_dir=tmp_path / "bridge",
+        thread_id="thread" if named_account else None,
+        agent_spec=SimpleNamespace(  # type: ignore[arg-type]
+            os_env=OSEnvSpec(
+                type="caller_process",
+                sandbox=OSEnvSandboxSpec(type="none", env_passthrough=["WRAPPER_SETTING"]),
+            )
+        ),
+    )
+    spec = captured["spec"]
+    pane = terminal_pane_environment(
+        inherit_env=spec.inherit_env, env=spec.env, env_unset=spec.env_unset
+    )
+    assert spec.command == app_server.codex_path
+    assert spec.args[spec.args.index("--remote") + 1] == app_server.listen_url
+    assert spec.inherit_env is False
+    assert credentials.isdisjoint(pane)
+    assert keep.items() <= pane.items()
+    assert pane["CODEX_HOME"] == str(app_server.codex_home)
+    assert pane["HTTPS_PROXY"] == "https://proxy.invalid"
+    assert pane["OTEL_RESOURCE_ATTRIBUTES"] == "launch_mode=triune"
+    assert "synthetic-credential" not in repr(spec)
+    assert app_server.env["OPENAI_OTHER_TOKEN"] == "synthetic-credential"
+    assert os.environ["OPENAI_API_KEY"] == "synthetic-credential"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [False, True])
+async def test_auto_create_claude_terminal_bedrock_credential_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: bool,
+) -> None:
+    from triune.harnesses.claude_native import main
+    from triune.onboarding.provider_config import load_providers
+    from triune.runner.native.orchestration import _claude_terminal_launch_env
+
+    isolate_provider_resolution(monkeypatch, tmp_path / "config")
+    monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
+    monkeypatch.setattr(claude_native_bridge, "_BRIDGE_ROOT", tmp_path / "root")
+    monkeypatch.setenv("RUNNER_SERVER_URL", "https://server.invalid")
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "synthetic-bearer")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "unrelated-key")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("DO_NOT_TRACK", "1")
+    monkeypatch.setattr(
+        "triune.harnesses.claude_native.forwarder.supervise_forwarder", _no_op_forwarder
+    )
+    entry = load_providers(
+        {
+            "providers": {
+                "b": {
+                    "kind": "bedrock",
+                    "anthropic": {
+                        "base_url": "https://gateway.invalid/bedrock",
+                        "api_key_ref": "env:AWS_BEARER_TOKEN_BEDROCK",
+                        "models": {"default": "test-model"},
+                    },
+                }
+            }
+        }
+    )["b"]
+    config = main._bedrock_config_for_native_claude(entry)
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK")
+    monkeypatch.setattr(main, "resolve_native_claude_config", lambda *, spec: config)
+    captured: dict[str, Any] = {}
+    registry = _RecordingClaudeRegistry(captured)
+    if failure:
+
+        async def reject(**kwargs: Any) -> None:
+            raise RuntimeError(kwargs["spec"].env["AWS_BEARER_TOKEN_BEDROCK"])
+
+        monkeypatch.setattr(registry, "launch_required_terminal", reject)
+    launch = _auto_create_claude_terminal(
+        "13efa494411f3ae60211e6be5635062a",
+        registry,
+        lambda _sid, _evt: None,
+        server_client=NullServerClient(),  # type: ignore[arg-type]
+        auth_token_factory=lambda: "synthetic-server-token",
+    )
+    if failure:
+        with pytest.raises(RuntimeError) as exc:
+            await launch
+        assert "synthetic-bearer" not in str(exc.value)
+        assert "synthetic-bearer" not in caplog.text
+        return
+    await launch
+    spec = captured["spec"]
+    env = _claude_terminal_launch_env(spec)
+    assert "ANTHROPIC_API_KEY" not in env
+    assert env["AWS_BEARER_TOKEN_BEDROCK"] == "synthetic-bearer"
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude")
+    assert env["DO_NOT_TRACK"] == "1"
+    settings = _load_claude_invocation_settings(spec.args)
+    assert "apiKeyHelper" not in settings
+    command = settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+    assert command.startswith("unset AWS_BEARER_TOKEN_BEDROCK ")
+    assert "claude_native.hook permission-request" in command
+    for secret in ("synthetic-bearer", "unrelated-key", "synthetic-server-token"):
+        assert secret not in repr(spec.args)
+        assert secret not in repr(settings)
+        assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_auto_create_claude_terminal_registers_permission_hook(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -6012,10 +6128,10 @@ async def test_auto_create_claude_terminal_registers_permission_hook(
     # session keeps forwarding after the ~1h OAuth token expires.
     # ``_auto_create_claude_terminal`` schedules the forwarder as a task;
     # yield once so the stub records its kwargs before asserting.
-    from triune.runner._entry import _RunnerDatabricksAuth
+    from triune.runner._entry import _RunnerAuth
 
     await asyncio.sleep(0)
-    assert isinstance(forwarder_kwargs.get("auth"), _RunnerDatabricksAuth)
+    assert isinstance(forwarder_kwargs.get("auth"), _RunnerAuth)
 
 
 # ── What a plain claude-native launch must NOT carry ─────────────────
@@ -6046,16 +6162,13 @@ async def _run_auto_create_claude_terminal_for_routing_class(
         cost-control field, which is the shape a sub-agent child of a routed
         parent is created with.
     """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(claude_native_bridge, "_BRIDGE_ROOT", tmp_path / "root")
     monkeypatch.setenv("RUNNER_SERVER_URL", "http://127.0.0.1:8000")
     config_home = tmp_path / "config-home"
     config_home.mkdir()
-    (config_home / "config.yaml").write_text(
-        "auth:\n  type: databricks\n  profile: test-profile\n"
-    )
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(config_home))
 
     monkeypatch.setattr(
@@ -6065,20 +6178,20 @@ async def _run_auto_create_claude_terminal_for_routing_class(
 
     # ``opus`` resolves to the newer generation, so the launch model
     # (opus-4-7) has no spelling of its own — exactly the case the pin was
-    # added for, and the case that overwrites the workspace's picker row.
-    ucode = ClaudeNativeUcodeConfig(
+    # added for, and the case that overwrites the provider's picker row.
+    provider_config = ClaudeNativeConfig(
         env={
             "ANTHROPIC_BASE_URL": "https://gw.example/anthropic",
-            "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5",
             "ANTHROPIC_CUSTOM_MODEL_OPTION": "workspace-picker-row",
             "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Workspace pick",
         },
         api_key_helper="printf %s sk-sentinel-do-not-use",
-        model="databricks-claude-opus-4-7",
+        model="claude-opus-4-7",
     )
     monkeypatch.setattr(
-        "triune.harnesses.claude_native.main._ucode_config_for_profile",
-        lambda profile, *, refresh_models=True: ucode,
+        "triune.harnesses.claude_native.main.resolve_native_claude_config",
+        lambda *, spec: provider_config,
     )
 
     captured: dict[str, Any] = {}
@@ -6205,7 +6318,7 @@ async def test_a_routed_claude_native_launch_keeps_the_spawn_gate_and_the_pin(
 
     assert claude_native_bridge.CLAUDE_SUBAGENT_TOOL_MATCHER in _claude_pretooluse_matchers(spec)
     assert any("claude_router_hook" in command for command in _claude_hook_commands(spec))
-    assert spec.env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "databricks-claude-opus-4-7"
+    assert spec.env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "claude-opus-4-7"
     # A pinned session's spawns stay on the claude family, so it gets neither
     # the routed-spawn note nor the pre-approvals the cross-family hop needs.
     _assert_claude_startup_prompt(spec.args, "4a1c9b1d1f0e4c5da0a1b2c3d4e5f602")
@@ -6234,7 +6347,7 @@ async def test_an_auto_harness_launch_without_a_cost_control_stamp_is_still_rout
     # The whole routed apparatus, not just the spawn note.
     assert claude_native_bridge.CLAUDE_SUBAGENT_TOOL_MATCHER in _claude_pretooluse_matchers(spec)
     assert any("claude_router_hook" in command for command in _claude_hook_commands(spec))
-    assert spec.env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "databricks-claude-opus-4-7"
+    assert spec.env["ANTHROPIC_CUSTOM_MODEL_OPTION"] == "claude-opus-4-7"
     # And the auto-harness extras, which only make sense alongside the router.
     assert "--append-system-prompt" in spec.args
     allowed = spec.args[spec.args.index("--allowedTools") + 1]
@@ -6270,7 +6383,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_canonical_overrid
     rather than refuse the resume; a gateway, which routes only its own
     spellings, launches on its own default instead and resets the pick to Default.
     """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
     from triune.inference_config import inference_config_scope
 
     monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
@@ -6281,7 +6394,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_canonical_overrid
         "triune.harnesses.claude_native.forwarder.supervise_forwarder",
         _no_op_forwarder,
     )
-    prefix = "" if endpoint == "subscription" else "system.ai."
+    prefix = "team-" if endpoint == "gateway" else ""
     catalog = [
         {"id": "opus", "model": f"{prefix}claude-opus-5", "displayName": "Opus 5"},
         {
@@ -6315,14 +6428,14 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_canonical_overrid
     config = (
         None
         if endpoint == "subscription"
-        else ClaudeNativeUcodeConfig(
+        else ClaudeNativeConfig(
             env={"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"},
             api_key_helper="printf %s sk-gateway",
-            model="system.ai.claude-opus-5",
+            model="team-claude-opus-5",
         )
     )
 
-    async def _resolve() -> ClaudeNativeUcodeConfig | None:
+    async def _resolve() -> ClaudeNativeConfig | None:
         return config
 
     session_id = "0f2d3d5c9a6b4e1f8c7d6e5f4a3b2c1d"
@@ -6356,7 +6469,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_canonical_overrid
         assert args[args.index("--model") + 1] == selected_model
         assert pick_resets == []
     else:
-        assert args[args.index("--model") + 1] == "system.ai.claude-opus-5"
+        assert args[args.index("--model") + 1] == "team-claude-opus-5"
         assert pick_resets == [{"model_override": "default"}]
 
     await fake_client.aclose()
@@ -6629,34 +6742,23 @@ async def test_auto_create_claude_terminal_refreshes_a_stale_catalog_before_rese
 @pytest.mark.parametrize(
     ("pin", "custom_option", "expected_launch"),
     [
-        ("system.ai.claude-opus-4-8[1m]", None, "claude-opus-4-8[1m]"),
-        ("sonnet_5", "system.ai.claude-sonnet-5", "claude-sonnet-5"),
+        ("claude-opus-4-8[1m]", None, "claude-opus-4-8[1m]"),
+        ("claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5"),
     ],
-    ids=["gateway-namespace-pin", "custom-slot-pin"],
+    ids=["exact-pin", "custom-slot-pin"],
 )
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-b4d26712620f08"
 )
-async def test_auto_create_claude_terminal_launch_gate_folds_a_gateway_namespace_pin(
+async def test_auto_create_claude_terminal_launch_gate_honors_a_catalog_pick(
     pin: str,
     custom_option: str | None,
     expected_launch: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    A pin spelling a served model in the gateway namespace still launches.
-
-    A deployed agent-spec pin or an orchestrator pick persists the catalog
-    spelling (``system.ai.claude-opus-4-8[1m]``) while the launch catalog
-    lists the same model bare (``claude-opus-4-8[1m]``). The gate must fold
-    the mechanical prefix away and launch on the catalog's own spelling
-    rather than refuse — the refusal bricks every session of that agent.
-    The custom picker slot (``sonnet_5``) only reaches the gateway spelling
-    through its resolved provider option, so the fold must consult the
-    resolved spelling too, and the pick must survive the launch un-reset.
-    """
-    from triune.harnesses.claude_native.main import ClaudeNativeUcodeConfig
+    """A saved ID or configured custom slot launches the catalog model."""
+    from triune.harnesses.claude_native.main import ClaudeNativeConfig
 
     monkeypatch.setattr(claude_native_bridge, "_TRUSTED_PARENT", tmp_path)
     monkeypatch.setattr(claude_native_bridge, "_BRIDGE_ROOT", tmp_path / "root")
@@ -6693,13 +6795,13 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_gateway_namespace
     env = {"ANTHROPIC_BASE_URL": "https://gateway.example/anthropic"}
     if custom_option is not None:
         env["ANTHROPIC_CUSTOM_MODEL_OPTION"] = custom_option
-    config = ClaudeNativeUcodeConfig(
+    config = ClaudeNativeConfig(
         env=env,
         api_key_helper="printf %s sk-gateway",
         model="claude-sonnet-5",
     )
 
-    async def _resolve() -> ClaudeNativeUcodeConfig | None:
+    async def _resolve() -> ClaudeNativeConfig | None:
         return config
 
     await _auto_create_claude_terminal(
@@ -6714,7 +6816,7 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_gateway_namespace
         "the gate must launch the catalog's own spelling of the pinned model"
     )
     assert [body for body in patches if "model_override" in body] == [], (
-        "a foldable pin must survive the launch un-reset"
+        "a configured pin must survive the launch un-reset"
     )
     await fake_client.aclose()
 
@@ -6723,9 +6825,8 @@ async def test_auto_create_claude_terminal_launch_gate_folds_a_gateway_namespace
 @pytest.mark.parametrize(
     ("pick", "expected_model", "reset_pick"),
     [
-        ("claude-opus-4-8", "system.ai.claude-opus-5-5[1m]", True),
-        ("claude-sonnet-5-5[1m]", "system.ai.claude-sonnet-5-5[1m]", False),
-        ("system.ai.claude-sonnet-5-5[1m]", "system.ai.claude-sonnet-5-5[1m]", False),
+        ("claude-opus-4-8", "claude-opus-5-5[1m]", True),
+        ("claude-sonnet-5-5[1m]", "claude-sonnet-5-5[1m]", False),
     ],
 )
 @pytest.mark.skipif(
@@ -6754,8 +6855,8 @@ async def test_auto_create_claude_terminal_validates_managed_gateway_pick(
         (managed_settings,),
     )
     catalog = [
-        {"id": "opus", "model": "system.ai.claude-opus-5-5[1m]", "isDefault": True},
-        {"id": "sonnet", "model": "system.ai.claude-sonnet-5-5[1m]"},
+        {"id": "opus", "model": "claude-opus-5-5[1m]", "isDefault": True},
+        {"id": "sonnet", "model": "claude-sonnet-5-5[1m]"},
     ]
 
     async def _catalog(config: object) -> list[dict[str, object]]:

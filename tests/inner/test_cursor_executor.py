@@ -5,7 +5,7 @@ The cursor harness drives the Cursor Python SDK (``cursor-sdk``). The SDK is
 replaced with an injected fake module (so no real bridge subprocess, API key, or
 network is needed), letting us exercise the ``SDKMessage`` → ExecutorEvent
 mapping, the ``custom_tools`` tool bridge into ``_tool_executor``,
-persistent-agent reuse across turns, the ``databricks-*`` model fallback, and
+persistent-agent reuse across turns, model selection, and
 the failure/lifecycle paths. Live end-to-end coverage (a real cursor model
 invoking a bridged tool) lives in the gated e2e test.
 """
@@ -222,10 +222,8 @@ def _tool(
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-3ddd7114d5ad27"
 )
-def test_resolve_model_drops_databricks_and_defaults_to_auto_smart() -> None:
+def test_resolve_model_defaults_to_auto_smart() -> None:
     assert _resolve_model("gpt-5") == "gpt-5"
-    assert _resolve_model("databricks-claude-sonnet-4-6") == "auto-smart"
-    assert _resolve_model("databricks/kimi") == "auto-smart"
     assert _resolve_model(None) == "auto-smart"
     assert _resolve_model("auto") == "auto-smart"
 
@@ -327,24 +325,11 @@ async def test_catalog_resolution_never_blocks_auto_select_or_degrades_loudly() 
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-bb0e2ee2407ab5"
 )
-def test_resolve_model_warns_when_dropping_a_pinned_model(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Dropping an explicit (non-cursor) model must warn, not whisper at debug —
-    otherwise a user who pinned a non-Cursor model has no idea it was ignored."""
-    import logging
+def test_resolve_model_rejects_retired_selection() -> None:
+    from triune.errors import TriuneError
 
-    with caplog.at_level(logging.WARNING, logger="triune.inner.cursor_executor"):
-        assert _resolve_model("databricks-claude-opus-4-8") == "auto-smart"
-    assert any(
-        r.levelno == logging.WARNING and "not a Cursor model" in r.getMessage()
-        for r in caplog.records
-    )
-    # No warning when there was no explicit model to honor.
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="triune.inner.cursor_executor"):
-        assert _resolve_model(None) == "auto-smart"
-    assert not caplog.records
+    with pytest.raises(TriuneError, match="Unsupported model route"):
+        _resolve_model("databricks/old")
 
 
 @pytest.mark.skipif(
@@ -618,14 +603,17 @@ async def test_session_restart_on_system_prompt_change(monkeypatch: pytest.Monke
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-61428776b3894e"
 )
-async def test_databricks_model_resolved_to_auto_smart(monkeypatch: pytest.MonkeyPatch) -> None:
-    state = _install_fake_sdk(monkeypatch, [{"messages": [_assistant("ok")], "result": "ok"}])
-    executor = CursorExecutor(model="databricks-claude-sonnet-4-6", api_key="crsr_x")
+async def test_retired_model_never_starts_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    from triune.errors import TriuneError
+
+    state = _install_fake_sdk(monkeypatch, [])
+    executor = CursorExecutor(model="databricks/old", api_key="crsr_x")
     try:
-        _ = [e async for e in executor.run_turn([_user("hi")], [], "SYS")]
+        with pytest.raises(TriuneError, match="Unsupported model route"):
+            _ = [e async for e in executor.run_turn([_user("hi")], [], "SYS")]
     finally:
         await executor.close()
-    assert state["create_models"] == ["auto-smart"]
+    assert state["create_models"] == []
 
 
 @pytest.mark.parametrize(
@@ -1097,12 +1085,15 @@ async def test_custom_tool_execute_surfaces_coroutine_exception_as_iserror() -> 
 async def test_setup_failure_closes_client_and_drops_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = _install_fake_sdk(monkeypatch, [], create_exc=RuntimeError("bad CURSOR_API_KEY"))
+    state = _install_fake_sdk(
+        monkeypatch, [], create_exc=RuntimeError("bad CURSOR_API_KEY crsr_bad")
+    )
     executor = CursorExecutor(api_key="crsr_bad")
     events = [e async for e in executor.run_turn([_user("hi")], [], "SYS")]
 
     errors = [e for e in events if isinstance(e, ExecutorError)]
     assert len(errors) == 1 and "bad CURSOR_API_KEY" in errors[0].message
+    assert "crsr_bad" not in errors[0].message
     assert "conv1" not in executor._session_states  # session dropped
     # The launched bridge client was torn down via aclose() → no orphaned bridge.
     assert state["closed"] == 1
