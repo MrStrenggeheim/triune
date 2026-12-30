@@ -8755,9 +8755,21 @@ async function backfillOnReconnect(
   if (history.status === "rejected") throw history.reason;
   const session = metadata.value;
   const page = history.value;
-  // Reconciliation owns this read, not another view's shared metadata query.
-  if (!bootstrap && queryClient.getQueryData(["session", id]) === cacheBeforeFetch)
-    queryClient.setQueryData(["session", id], session);
+  // Bootstrap owns its shared query. A live turn change can invalidate the
+  // session without replacing its cached value, so check both before publishing.
+  if (
+    !bootstrap &&
+    sameTurnState(stateBeforeFetch, get()) &&
+    queryClient.getQueryData(["session", id]) === cacheBeforeFetch
+  ) {
+    // Keep the queue gate aligned with the native turn retained by reconnectStatusPatch.
+    // A steer receipt is not a newer turn that should block the queue after idle.
+    const snapshot =
+      session.status === "running" && isSteerWrapper(stateBeforeFetch, session.activeResponseId)
+        ? { ...session, activeResponseId: responseBeforeFetch?.responseId }
+        : session;
+    queryClient.setQueryData(["session", id], snapshot);
+  }
   if (session.usageIncluded === false) void hydrateSessionUsage(id);
 
   // Page backwards until the fetched window reaches the pre-gap transcript

@@ -69,7 +69,7 @@ it("keeps a stale tab's repeated Stop scoped while a successor runs in another t
   expect(stale.get().queuedMessages).toEqual(queued);
 });
 
-it("releases the next draft when a native turn consumes a steer across reconnect", async () => {
+async function reconnectWithSteer() {
   vi.resetModules();
   vi.stubGlobal("WebSocket", undefined);
   const { bindConversationForTest, handleSessionEvent, initChatStore, startStreamPump } =
@@ -88,6 +88,8 @@ it("releases the next draft when a native turn consumes a steer across reconnect
   });
   const posts: string[] = [];
   const stream = new TransformStream<Uint8Array, Uint8Array>();
+  let reconnecting = false;
+  let release!: () => void;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const path = String(url).split("?")[0]!;
     if (path.endsWith("/events")) {
@@ -96,20 +98,40 @@ it("releases the next draft when a native turn consumes a steer across reconnect
     }
     if (path.endsWith("/stream"))
       return new Response(stream.readable, { headers: { "Content-Type": "text/event-stream" } });
-    if (path.endsWith("/items")) return Response.json({ data: [], has_more: false });
-    if (path === "/v1/sessions/" + id)
+    if (path.endsWith("/queued-messages")) return Response.json({ data: [] });
+    if (path.endsWith("/items")) {
+      const item = {
+        id: "gap",
+        response_id: "codex_first",
+        type: "message",
+        role: "user",
+        user_authored: true,
+        status: "completed",
+        content: [{ type: "input_text", text: "original" }],
+      };
+      return Response.json({ data: [item], has_more: false });
+    }
+    if (path === "/v1/sessions/" + id) {
+      if (reconnecting) {
+        reconnecting = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
       return Response.json({
         id,
         status: "running",
         active_response_id: "resp_steer",
         last_total_tokens: 123,
       });
+    }
     throw new Error("Unexpected request " + url);
   });
   get().enqueueMessage("next");
   get().enqueueMessage("steer");
   get().steerMessage(get().queuedMessages[1]!.queueId);
   await vi.waitFor(() => expect(posts).toEqual(["steer"]));
+  reconnecting = true;
   const pump = startStreamPump(id, controller, set, get, new Set(), true);
   onTestFinished(async () => {
     controller.abort();
@@ -117,26 +139,74 @@ it("releases the next draft when a native turn consumes a steer across reconnect
     await pump;
     client.clear();
   });
-  await vi.waitFor(() => expect(get().tokensUsed).toBe(123));
+  await vi.waitFor(() => expect(release).toBeDefined());
+  async function finishReconnect() {
+    release();
+    // History still merges when live events have superseded the status snapshot.
+    await vi.waitFor(() => expect(get().blocks.some((b) => b.ctx.itemId === "gap")).toBe(true));
+  }
+  const status = (value: "running" | "idle", responseId: string) =>
+    handleSessionEvent({ type: "session_status", conversationId: id, status: value, responseId });
+  const consumeSteer = () =>
+    handleSessionEvent(
+      {
+        type: "session_input_consumed",
+        itemId: "native_steer",
+        clearedPendingId: "pending_1",
+        itemType: "message",
+        data: {
+          role: "user",
+          user_authored: true,
+          content: [{ type: "input_text", text: "steer" }],
+        },
+      },
+      id,
+    );
+  return { client, get, posts, finishReconnect, status, consumeSteer };
+}
+
+it("releases the next draft when a native turn consumes a steer across reconnect", async () => {
+  const { client, get, posts, finishReconnect, status, consumeSteer } = await reconnectWithSteer();
+  await finishReconnect();
+  expect(get().tokensUsed).toBe(123);
   expect(get().activeResponse?.responseId).toBe("codex_first");
-  handleSessionEvent(
-    {
-      type: "session_input_consumed",
-      itemId: "native_steer",
-      clearedPendingId: "pending_1",
-      itemType: "message",
-      data: { role: "user", user_authored: true, content: [{ type: "input_text", text: "steer" }] },
-    },
-    id,
-  );
+  expect(client.getQueryData(["session", id])).toMatchObject({
+    status: "running",
+    activeResponseId: "codex_first",
+  });
+  expect(client.getQueryState(["session", id])?.dataUpdateCount).toBe(1);
+  consumeSteer();
   get().maybeFlushQueuedHead();
   expect(get().queuedMessages.map((message) => message.text)).toEqual(["next"]);
-  handleSessionEvent({
-    type: "session_status",
-    conversationId: id,
-    status: "idle",
-    responseId: "codex_first",
-  });
+  status("idle", "codex_first");
   get().maybeFlushQueuedHead();
   await vi.waitFor(() => expect(posts).toEqual(["steer", "next"]));
+});
+
+it.each(["before", "after"])(
+  "ignores delayed steer metadata arriving %s a live successor finishes",
+  async (timing) => {
+    const { client, get, posts, finishReconnect, status, consumeSteer } =
+      await reconnectWithSteer();
+    status("running", "codex_next");
+    consumeSteer();
+    if (timing === "before") await finishReconnect();
+    get().maybeFlushQueuedHead();
+    expect(get().queuedMessages.map((message) => message.text)).toEqual(["next"]);
+    status("idle", "codex_next");
+    if (timing === "after") await finishReconnect();
+    expect(get().activeResponse).toMatchObject({ responseId: "codex_next", state: "completed" });
+    expect.soft(client.getQueryData(["session", id])).toBeUndefined();
+    get().maybeFlushQueuedHead();
+    get().maybeFlushQueuedHead();
+    await vi.waitFor(() => expect(posts).toEqual(["steer", "next"]));
+  },
+);
+
+it("preserves a newer session cache write during steer recovery", async () => {
+  const { client, finishReconnect } = await reconnectWithSteer();
+  const newer = client.setQueryData(["session", id], { id, status: "idle" });
+  await finishReconnect();
+  expect(client.getQueryData(["session", id])).toBe(newer);
+  expect(client.getQueryState(["session", id])?.dataUpdateCount).toBe(1);
 });
