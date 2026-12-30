@@ -4,9 +4,11 @@
 import functools
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
+from triune.errors import ErrorCode, TriuneError
 from triune.host import harness_startup as startup
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="requires /usr/bin/env and sh")
@@ -118,6 +120,35 @@ def _real_env_supports_long_split_string() -> bool:
     return probe.returncode == 0
 
 
+_BUNDLED_SPLIT = ["-iS", "A=1 /usr/bin/printenv"]
+_UNSET_FIRST = ["-S", "${UNSET_NAME} A=1 /usr/bin/printenv"]
+_UNSET_MIDDLE = ["-S", "A=1 ${UNSET_NAME}${UNSET_NAME} B=2 /usr/bin/printenv"]
+_REPEATED_CHDIR = ["-C", "link", "-C", "sub", "/bin/pwd"]
+_GNU_FORMS = [_BUNDLED_SPLIT, _UNSET_FIRST, _UNSET_MIDDLE, _REPEATED_CHDIR]
+
+
+@pytest.fixture
+def wrapper_env(args, tmp_path):
+    """Keep common inputs on the system env and test GNU-only forms with Ubuntu's GNU env."""
+    if args in _GNU_FORMS and os.access("/usr/bin/gnuenv", os.X_OK):
+        executable = tmp_path / "env"
+        executable.symlink_to("/usr/bin/gnuenv")
+        return str(executable)
+    return "/usr/bin/env"
+
+
+@pytest.mark.parametrize("args", _GNU_FORMS)
+def test_uutils_rejects_incompatible_wrappers_before_trust_seeding(args, monkeypatch):
+    """Both selectors must abort instead of seeding the fallback environment or cwd."""
+    # Use the real Ubuntu provider when present and simulate its file identity elsewhere.
+    if Path("/usr/bin/env").resolve() != Path("/usr/lib/cargo/bin/coreutils/env"):
+        monkeypatch.setattr(startup, "_UUTILS_ENV", Path("/usr/bin/env"))
+    for selector in (startup.env_wrapper_environment, startup.env_wrapper_chdir):
+        with pytest.raises(TriuneError) as error:
+            selector("env", args, {"PATH": "/usr/bin:/bin"})
+        assert error.value.code == ErrorCode.INVALID_INPUT
+
+
 # The rows print with printenv because a wrapper that runs another env is not modeled.
 @pytest.mark.parametrize(
     "args",
@@ -131,7 +162,7 @@ def _real_env_supports_long_split_string() -> bool:
         ["-S", "A=1 /usr/bin/printenv"],
         ["-S", "- A='x y' /usr/bin/printenv"],
         ["-S", "-u KEEP A=1 /usr/bin/printenv"],
-        ["-iS", "A=1 /usr/bin/printenv"],
+        _BUNDLED_SPLIT,
         ["--split-string=-u KEEP A=1 /usr/bin/printenv"],
         ["--split-string", "-u KEEP A=1 /usr/bin/printenv"],
         ["-C", "/", "A=1", "/usr/bin/printenv"],
@@ -139,29 +170,30 @@ def _real_env_supports_long_split_string() -> bool:
         ["-S", 'A="${KEEP} x" /usr/bin/printenv'],
         ["-S", "A='${KEEP}' /usr/bin/printenv"],
         ["-S", "A=${UNSET_NAME}z /usr/bin/printenv"],
-        ["-S", "${UNSET_NAME} A=1 /usr/bin/printenv"],
-        ["-S", "A=1 ${UNSET_NAME}${UNSET_NAME} B=2 /usr/bin/printenv"],
+        _UNSET_FIRST,
+        _UNSET_MIDDLE,
         ["-S", "A=x\tB=y\nC=z /usr/bin/printenv"],
         ["-S", "A=/tmp/a\u00a0b /usr/bin/printenv"],
         ["-S", "A=x\u00a0#y /usr/bin/printenv"],
         ["-S", "A=x\x1cB=y /usr/bin/printenv"],
+        ["-i", "-S", "A=1 /usr/bin/printenv"],
     ],
 )
-def test_env_wrapper_environment_matches_real_env(args):
+def test_env_wrapper_environment_matches_real_env(args, wrapper_env):
     """The modeled wrapper environment equals what the real ``env`` passes on."""
     if args[0].startswith("--split-string") and not _real_env_supports_long_split_string():
         pytest.skip("/usr/bin/env lacks --split-string")
     if args[0] == "-C" and not _real_env_supports_chdir():
         pytest.skip("/usr/bin/env lacks -C")
     base = {"PATH": "/usr/bin:/bin", "KEEP": "kept", "A": "old"}
-    wrapper = startup.env_wrapper_environment("/usr/bin/env", args, base)
+    wrapper = startup.env_wrapper_environment(wrapper_env, args, base)
     assert wrapper is not None
     expected = dict(base) if wrapper.inherit else {}
     for name in wrapper.unset:
         expected.pop(name, None)
     expected.update(wrapper.variables)
     process = subprocess.run(
-        ["/usr/bin/env", *args], env=base, capture_output=True, text=True, check=True
+        [wrapper_env, *args], env=base, capture_output=True, text=True, check=True
     )
     # ``splitlines`` would also split on separators such as U+001C inside values.
     lines = process.stdout.removesuffix("\n").split("\n")
@@ -212,20 +244,21 @@ def test_env_split_string_keeps_a_word_only_for_set_variables():
         ["--chdir=link", "/bin/pwd"],
         ["-iC", "sub", "/bin/pwd"],
         ["-S", "-C sub /bin/pwd"],
-        # env applies only the last -C, relative to the starting directory.
-        ["-C", "link", "-C", "sub", "/bin/pwd"],
+        # GNU env applies only the last -C, relative to the starting directory.
+        _REPEATED_CHDIR,
     ],
 )
-def test_env_wrapper_chdir_matches_real_env(tmp_path, args):
+def test_env_wrapper_chdir_matches_real_env(tmp_path, args, wrapper_env):
     """The modeled ``--chdir`` directory is where the real ``env`` runs the command."""
     if not _real_env_supports_chdir():
         pytest.skip("/usr/bin/env lacks -C/--chdir")
     (tmp_path / "sub").mkdir()
-    (tmp_path / "link").symlink_to(tmp_path / "sub")
-    chdir = startup.env_wrapper_chdir("/usr/bin/env", args)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "other")
+    chdir = startup.env_wrapper_chdir(wrapper_env, args)
     assert chdir is not None
     process = subprocess.run(
-        ["/usr/bin/env", *args], cwd=tmp_path, env={}, capture_output=True, text=True, check=True
+        [wrapper_env, *args], cwd=tmp_path, env={}, capture_output=True, text=True, check=True
     )
     assert process.stdout.strip() == str((tmp_path / chdir).resolve())
 
