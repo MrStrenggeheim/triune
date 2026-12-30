@@ -1635,7 +1635,13 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
     assert retry.status_code == 202, retry.text
     assert store.get_item(target_id, message_id).response_id == RETAINED_PEER_FAILURE_RESPONSE_ID
     assert (await retry_receipt(uuid4().hex)).status_code == 404
+    # Hold the runner handoff while inspecting the queued receipt. The test
+    # advances it to submitted and confirmed explicitly below.
+    scheduled = []
     with monkeypatch.context() as patch:
+        patch.setattr(
+            startup, "schedule_delivery", lambda app, sid, item: scheduled.append((sid, item.id))
+        )
         published = []
         patch.setattr(
             sessions.session_stream,
@@ -1645,6 +1651,7 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
         selected = await retry_receipt(message_id)
     assert selected.status_code == 202, selected.text
     assert selected.json()["delivery_state"] == "queued"
+    assert scheduled == [(target_id, message_id)]
     assert {
         (session_id, event["conversation_id"], event["message_id"], event["delivery_state"])
         for session_id, event in published
@@ -1671,6 +1678,7 @@ async def test_retained_peer_failure_replay_and_retry_respect_atomic_capacity(
     assert store.transition_pending_input(
         target_id, message_id, expected="in_progress", status="incomplete"
     )
+    assert (await send(message_id)).json()["delivery_state"] == "unknown"
     confirmed = await auth_client.post(path + "/events", headers=target_headers, json=echo)
     assert confirmed.status_code == 202 and confirmed.json()["item_id"] == message_id, (
         confirmed.text
