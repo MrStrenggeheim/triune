@@ -30,7 +30,8 @@ final class DeepLinkTests: XCTestCase {
     XCTAssertEqual(
       DeepLink.parse(URL(string: "triune://SERVER.test:443/c/session")!)?.origin,
       "https://server.test")
-    XCTAssertNil(DeepLink.parse(URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback")!))
+    XCTAssertNil(
+      DeepLink.parse(URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback")!))
   }
 
   @MainActor

@@ -27,13 +27,16 @@ final class OidcCredentialsTests: XCTestCase {
     XCTAssertEqual(
       Set(query.keys),
       ["native_redirect_uri", "native_state", "code_challenge", "code_challenge_method"])
-    XCTAssertEqual(query["native_redirect_uri"], "io.github.mrstrenggeheim.triune.ios:/oauth/callback")
+    XCTAssertEqual(
+      query["native_redirect_uri"], "io.github.mrstrenggeheim.triune.ios:/oauth/callback")
     XCTAssertEqual(query["code_challenge_method"], "S256")
     let state = try XCTUnwrap(query["native_state"] ?? nil)
     XCTAssertNotNil(state.range(of: "^[A-Za-z0-9._~-]{1,256}$", options: .regularExpression))
     let challenge = try XCTUnwrap(query["code_challenge"] ?? nil)
     XCTAssertEqual(challenge.count, 43)
-    XCTAssertTrue(browser.callback.matchesURL(URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback")!))
+    XCTAssertTrue(
+      browser.callback.matchesURL(
+        URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback")!))
     XCTAssertFalse(browser.callback.matchesURL(URL(string: "triune:/oauth/callback")!))
 
     browser.complete([("code", "the-code"), ("state", state)])

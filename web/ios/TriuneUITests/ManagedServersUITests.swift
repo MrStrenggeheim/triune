@@ -55,7 +55,8 @@ final class ManagedServersUITests: XCTestCase {
     let server = try MockHTTPServer { _, _ in
       (
         200, ["content-type": "text/html"],
-        Data("""
+        Data(
+          """
           <html><body>\(marker)
           <script>window.triuneNative.setColorScheme("system");</script>
           </body></html>

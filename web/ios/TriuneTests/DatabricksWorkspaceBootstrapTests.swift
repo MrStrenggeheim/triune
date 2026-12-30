@@ -254,7 +254,8 @@ final class DatabricksWorkspaceBootstrapTests: XCTestCase {
 
   func testDNSFailurePreservesTheLocalizedError() {
     let error = URLError(.cannotFindHost)
-    XCTAssertEqual(TriuneWebView.Coordinator.workspaceErrorMessage(error), error.localizedDescription)
+    XCTAssertEqual(
+      TriuneWebView.Coordinator.workspaceErrorMessage(error), error.localizedDescription)
   }
 
   func testSilentRecoveryDoesNotPresentBrowserWhenGrantIsMissing() async throws {

@@ -1646,7 +1646,9 @@ struct TriuneWebView: UIViewRepresentable {
       guard let scheme = url.scheme?.lowercased() else { return }
       if ServerURL.storeRelease, ["http", "https"].contains(scheme),
         !ServerURL.permitsTransport(url, storeRelease: true)
-      { return }
+      {
+        return
+      }
       if ["http", "https", "mailto"].contains(scheme) {
         UIApplication.shared.open(url)
         return

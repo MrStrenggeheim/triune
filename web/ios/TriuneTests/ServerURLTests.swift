@@ -186,8 +186,9 @@ final class AppDeviceSupportTests: XCTestCase {
     XCTAssertEqual(bundle.bundleIdentifier, "io.github.mrstrenggeheim.triune.ios")
     XCTAssertEqual(bundle.bundleIdentifier, OidcCredentials.callbackScheme)
     XCTAssertEqual(OidcCredentials.redirectURI, OidcCredentials.callbackScheme + ":/oauth/callback")
-    let types = try XCTUnwrap(bundle.object(forInfoDictionaryKey: "CFBundleURLTypes")
-      as? [[String: Any]])
+    let types = try XCTUnwrap(
+      bundle.object(forInfoDictionaryKey: "CFBundleURLTypes")
+        as? [[String: Any]])
     let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
     XCTAssertEqual(schemes, ["triune"])
     let conversation = URL(string: "triune://server.example.test/c/demo")!

@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class WebAuthenticationBrowserTests: XCTestCase {
   private let authorizeURL = URL(string: "https://triune.example.com/auth/login?state=s")!
-  private let callbackURL = URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=c&state=s")!
+  private let callbackURL = URL(
+    string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=c&state=s")!
   private var sessions: [FakeWebAuthenticationSession] = []
   private var startResult = true
   private var onStart: (() -> Void)?
@@ -30,7 +31,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
     XCTAssertTrue(browser.isPresenting)
 
     session.completion(callbackURL, nil)
-    session.completion(URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=late")!, nil)
+    session.completion(
+      URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=late")!, nil)
 
     let url = try await task.value
     XCTAssertEqual(url, callbackURL)
@@ -41,7 +43,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
     startResult = false
     do {
       _ = try await browser.callbackURL(
-        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"), anchor: anchor())
+        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"),
+        anchor: anchor())
       XCTFail("Expected start failure")
     } catch {
       XCTAssertEqual(error as? WebAuthenticationBrowserError, .unavailable)
@@ -53,7 +56,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
     let first = try await present()
     do {
       _ = try await browser.callbackURL(
-        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"), anchor: anchor())
+        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"),
+        anchor: anchor())
       XCTFail("Expected single-flight rejection")
     } catch {
       XCTAssertEqual(error as? WebAuthenticationBrowserError, .inProgress)
@@ -90,7 +94,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
     await assertCancelled(first)
 
     let second = try await present()
-    oldSession.completion(URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=stale")!, nil)
+    oldSession.completion(
+      URL(string: "io.github.mrstrenggeheim.triune.ios:/oauth/callback?code=stale")!, nil)
     sessions[1].completion(callbackURL, nil)
     let url = try await second.value
     XCTAssertEqual(url, callbackURL)
@@ -109,7 +114,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
     let task = Task { [browser, authorizeURL] in
       withUnsafeCurrentTask { $0?.cancel() }
       return try await browser.callbackURL(
-        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"), anchor: anchor)
+        for: authorizeURL, callback: .customScheme("io.github.mrstrenggeheim.triune.ios"),
+        anchor: anchor)
     }
     await assertCancelled(task)
     XCTAssertTrue(sessions.isEmpty)
@@ -117,7 +123,8 @@ final class WebAuthenticationBrowserTests: XCTestCase {
 
   /// Starts a presentation and waits until its session has started.
   private func present(
-    callback: ASWebAuthenticationSession.Callback = .customScheme("io.github.mrstrenggeheim.triune.ios")
+    callback: ASWebAuthenticationSession.Callback = .customScheme(
+      "io.github.mrstrenggeheim.triune.ios")
   ) async throws -> Task<URL, Error> {
     let anchor = try anchor()
     let started = expectation(description: "session started")

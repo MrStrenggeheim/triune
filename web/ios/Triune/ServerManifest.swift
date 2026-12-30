@@ -139,7 +139,8 @@ struct ServerManifest: Equatable {
 
   private static func disclosureName(_ name: String) -> Bool {
     // JavaScript Array.from counts Unicode scalars, including individual combining marks.
-    name.unicodeScalars.count <= 100 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    name.unicodeScalars.count <= 100
+      && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && name.range(of: #"[\p{C}\p{Zl}\p{Zp}]"#, options: .regularExpression) == nil
   }
 

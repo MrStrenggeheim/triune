@@ -49,12 +49,14 @@ final class ServerManifestTests: XCTestCase {
 
   private func checkStore(
     _ expected: Bool, version: Any = 1, auth: Any = ["mode": "accounts"],
-    profile: Any = ServerManifestTests.liveProfile, file: StaticString = #filePath, line: UInt = #line
+    profile: Any = ServerManifestTests.liveProfile, file: StaticString = #filePath,
+    line: UInt = #line
   ) throws {
     let data = try Self.storeBody(version: version, auth: auth, profile: profile)
     let manifest = ServerManifest.parse(data, serverURL: URL(string: "https://server.example")!)
     XCTAssertEqual(
-      manifest.allowsConnection(storeRelease: true), expected, String(decoding: data, as: UTF8.self),
+      manifest.allowsConnection(storeRelease: true), expected,
+      String(decoding: data, as: UTF8.self),
       file: file, line: line)
     XCTAssertTrue(manifest.allowsConnection(storeRelease: false), file: file, line: line)
   }
@@ -287,7 +289,8 @@ final class ServerManifestTests: XCTestCase {
       let server = try MockHTTPServer { _, _ in (status, headers, body) }
       defer { withExtendedLifetime(server) {} }
       let manifest = try await ServerManifest.fetch(for: server.url)
-      XCTAssertEqual(manifest.allowsConnection(storeRelease: true), expected, "\(status) \(headers)")
+      XCTAssertEqual(
+        manifest.allowsConnection(storeRelease: true), expected, "\(status) \(headers)")
     }
   }
 

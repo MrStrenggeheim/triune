@@ -64,7 +64,8 @@ enum DatabricksOAuthError: Error, Equatable, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .invalidClientID: "Databricks workspace sign-in is unavailable in this build. Enter a self-hosted Triune address."
+    case .invalidClientID:
+      "Databricks workspace sign-in is unavailable in this build. Enter a self-hosted Triune address."
     case .invalidRedirectURL: "Databricks workspace sign-in requires a configured HTTPS callback."
     case .invalidWorkspace: "Databricks OAuth requires an HTTPS workspace URL."
     case .randomGenerationFailed: "Could not prepare secure sign-in. Please try again."

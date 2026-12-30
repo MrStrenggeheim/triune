@@ -118,7 +118,8 @@ final class ManagedConfigurationTests: XCTestCase {
   func testEmptyDeclarativeListKeepsClassicServers() throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-a9a8898f145480")
     let classic = try decode(["serverUrls": ["https://server.test"]])
-    XCTAssertEqual(TriuneManagedConfiguration.resolve(declarative: .empty, legacy: classic), classic)
+    XCTAssertEqual(
+      TriuneManagedConfiguration.resolve(declarative: .empty, legacy: classic), classic)
   }
 
   func testAbsentDeclarativeConfigurationKeepsClassicServers() throws {

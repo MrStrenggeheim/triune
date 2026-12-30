@@ -95,7 +95,8 @@ struct TriuneManagedConfiguration: Decodable, Equatable {
   private static func invalidURL() -> Failure {
     Failure(
       code: invalidURLCode,
-      message: "Enter a valid self-hosted server address without credentials or private parameters.")
+      message: "Enter a valid self-hosted server address without credentials or private parameters."
+    )
   }
 
   /// The defaults key a management service writes for classic (non-declarative)

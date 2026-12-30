@@ -60,7 +60,8 @@ struct DatabricksWebContext: Sendable {
 
   static func contextIdentity(for url: URL) -> String {
     do {
-      return try resolve(url)?.storeIdentifier.uuidString ?? serverStoreIdentifier(for: url).uuidString
+      return try resolve(url)?.storeIdentifier.uuidString
+        ?? serverStoreIdentifier(for: url).uuidString
     } catch {
       return "invalid-workspace:" + urlFingerprint(url)
     }
