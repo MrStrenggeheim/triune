@@ -701,7 +701,7 @@ queue_table = Table(
     TriuneBase.metadata,
     Column("workspace_id", BigInteger, primary_key=True),
     Column("conversation_id", Uuid16(), primary_key=True),
-    Column("payload", Text, nullable=False),
+    Column("payload", Text().with_variant(LONGTEXT(), "mysql"), nullable=False),
     ForeignKeyConstraint(
         ["workspace_id", "conversation_id"],
         ["triune_conversation_metadata.workspace_id", "triune_conversation_metadata.id"],
@@ -1031,8 +1031,8 @@ class SqlConversationItem(ConversationBase):
     # ITEM_TYPE). The store converts to/from the string name at the
     # row↔entity boundary.
     type: Mapped[int] = mapped_column(SmallInteger)
-    data: Mapped[str] = mapped_column(Text)
-    search_text: Mapped[str] = mapped_column(Text)
+    data: Mapped[str] = mapped_column(Text().with_variant(LONGTEXT(), "mysql"))
+    search_text: Mapped[str] = mapped_column(Text().with_variant(LONGTEXT(), "mysql"))
     created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     __table_args__ = (

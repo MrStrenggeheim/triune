@@ -523,6 +523,7 @@ def get_or_create_conversation_engine(conv_uri: str) -> Engine:
 def _ensure_conversation_tables(engine: Engine) -> None:
     """Create AP tables (conversations, conversation_items, conversation_labels) if absent."""
     from triune.db.db_models import ConversationBase
+    from triune.db.message_text import ensure_message_text_capacity
     from triune.db.sidebar_order import ensure_sidebar_order_schema
 
     with query_name_scope("triune.database.ensure_conversation_schema"):
@@ -538,6 +539,7 @@ def _ensure_conversation_tables(engine: Engine) -> None:
             with engine.begin() as connection:
                 ConversationBase.metadata.create_all(bind=connection, checkfirst=True)
                 ensure_sidebar_order_schema(connection)
+                ensure_message_text_capacity(connection, include_queue=False)
         ensure_fts_table(engine)
 
 

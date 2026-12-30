@@ -142,7 +142,7 @@ def test_reference_scopes_do_not_substitute_or_truncate(conversation_store):
 @pytest.mark.asyncio
 async def test_reference_send_checks_revoked_source_and_destination(conversation_store):
     store = conversation_store
-    permissions = SqlAlchemyPermissionStore(str(store._engine.url))
+    permissions = SqlAlchemyPermissionStore(store.storage_location)
     for user in ("alice", "bob"):
         permissions.ensure_user(user)
     source, destination = store.create_conversation(), store.create_conversation()
@@ -210,7 +210,7 @@ async def test_reference_routes_include_authorized_children_and_disclose_exact_c
     )
 
     store = conversation_store
-    permissions = SqlAlchemyPermissionStore(str(store._engine.url))
+    permissions = SqlAlchemyPermissionStore(store.storage_location)
     for user in ("alice", "bob"):
         permissions.ensure_user(user)
     parent = store.create_conversation(title="Parent", agent_id="a" * 32)

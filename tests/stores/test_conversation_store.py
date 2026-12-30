@@ -9824,6 +9824,36 @@ def test_sidebar_order_advances_only_on_new_visible_final_answers(
     assert store.get_conversation(first.id).sidebar_updated_at == 400
 
 
+def test_sidebar_roots_require_a_visible_parent_in_the_same_workspace(
+    conversation_store: SqlAlchemyConversationStore, db_uri: str
+) -> None:
+    from triune.stores.conversation_store import pinned_label_key
+
+    viewer = "alice@example.com"
+    parent = conversation_store.create_conversation(agent_id="a" * 32)
+    child = conversation_store.create_conversation(agent_id="a" * 32)
+    conversation_store.move_subchat(child.id, parent.id)
+    perms = _acl_perms(db_uri)
+    perms.grant(viewer, child.id, 4)
+    with workspace_scope(42):
+        conversation_store.create_conversation(conversation_id=parent.id, agent_id="a" * 32)
+        perms.ensure_user(viewer)
+        perms.grant(viewer, parent.id, 4)
+
+    def roots(*, owned_by: str | None = None) -> set[str]:
+        page = conversation_store.list_conversations(
+            sidebar_roots=True, accessible_by=viewer, owned_by=owned_by, pinned_owner=viewer
+        )
+        return {row.id for row in page.data}
+
+    assert roots() == {child.id}
+    perms.grant(viewer, parent.id, 1)
+    assert roots() == {parent.id}
+    assert roots(owned_by=viewer) == {child.id}
+    conversation_store.set_labels(child.id, {pinned_label_key(viewer): "123"})
+    assert roots() == {parent.id, child.id}
+
+
 @pytest.mark.parametrize("store_fixture", ["conversation_store", "split_db_conversation_store"])
 def test_root_sidebar_placement_preserves_provenance(request, store_fixture):
     from triune.entities.subchat import (

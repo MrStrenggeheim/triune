@@ -149,7 +149,7 @@ def test_message_search_pages_all_messages_not_history_window(store, monkeypatch
 @pytest.mark.parametrize("include_titles", [False, True])
 def test_message_search_acl_cursor_binding_and_revocation(store, include_titles) -> None:
     search = partial(store.search_messages, include_titles=include_titles)
-    perms = SqlAlchemyPermissionStore(str(store._engine.url))
+    perms = SqlAlchemyPermissionStore(store.storage_location)
     for user in ("alice", "bob"):
         perms.ensure_user(user)
     owned = store.create_conversation(title="needle", agent_id="a" * 32)
