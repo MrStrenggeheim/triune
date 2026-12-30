@@ -1,17 +1,9 @@
 // Modified for Triune.
-// The onboarding card, animated blob panel and Triune mark.
-//
-// Ported from the design handoff, with `motion` replaced by CSS transitions
-// (see AnimatedTriunePanel.css) so we add no animation-library dependency —
-// the card/panel resize between onboarding steps via width/height transitions.
-// The background is BlobGraphic (pure-CSS floating blobs), also dependency-free.
-//
-// The onboarding flow owns the current step and passes the per-step dimensions;
-// changing width/height/panelHeight animates to the next value.
+// The flow owns the card and panel heights. CSS handles transitions between steps.
 
 import type { CSSProperties, ReactNode } from "react";
 import { TriuneLogo } from "@/components/TriuneLogo";
-import BlobGraphic from "./BlobGraphic";
+import { TriuneBackdrop } from "./TriuneBackdrop";
 import "./AnimatedTriunePanel.css";
 
 // Fixed card width + logo size — the flow only varies height/panelHeight per
@@ -58,7 +50,7 @@ export function AnimatedTriunePanel({
       aria-label="Triune onboarding"
     >
       <div className="triune-animated-panel" style={{ height: panelHeight, ...maskStyle }}>
-        <BlobGraphic />
+        <TriuneBackdrop />
 
         {bandContent != null ? (
           <div className="triune-panel-band-content">{bandContent}</div>

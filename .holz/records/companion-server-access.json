@@ -1,0 +1,34 @@
+{
+  "id": "companion-server-access",
+  "type": "decision",
+  "title": "Explain the companion server and ask before AI chat",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Private, named-account servers with sharing off in the iOS and Android store companion. Covers connection, unavailable disclosure, launch consent, refusal and General settings.",
+  "body": "S01 connects an existing account over trusted HTTPS. Keep saved addresses on the device and private from the loaded page. Offer Privacy and Support once the publisher has configured both destinations.\n\nS02 blocks workspace entry when the disclosure is unavailable or malformed. Explain the problem and offer retry or a different server.\n\nS03 identifies the operator, account, server and AI recipients before chat or pending local sends. Link the privacy policy. Ask for this launch, allow refusal and let the user reconsider.\n\nS04 repeats recipients and policy in General alongside Withdraw permission and Report content. Withdrawal pauses new activity on this device. It cannot recall data or cancel accepted server work.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/ios/Triune/ConnectView.swift",
+    "web/android/app/src/main/java/io/github/mrstrenggeheim/triune/android/ConnectActivity.kt",
+    "web/platform-assets/mobile-site.json",
+    "web/src/mobile/MobileCompanionGate.tsx",
+    "web/src/mobile/useMobilePermission.ts",
+    "web/src/mobile/CompanionSettings.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "companion-content-reports",
+    "companion-public-pages",
+    "companion-review-demo",
+    "check-companion-privacy"
+  ],
+  "exceptions": [
+    "The native connection screens are sketches. They establish no device verification or platform menu styling.",
+    "Reload or a changed disclosure can require renewed consent. Preserve identity checks and platform connection restrictions."
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-companion-privacy"
+  }
+}

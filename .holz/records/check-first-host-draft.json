@@ -1,0 +1,31 @@
+{
+  "id": "check-first-host-draft",
+  "type": "scenario",
+  "title": "Keep the first draft through host setup",
+  "body": "Cancel setup, reconnect and check that the draft survives discovery and the transition to normal host controls. Inspect the visible credit and Import spacing separately.",
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/shell/WorkspaceSelectionDialog.tsx",
+    "web/src/shell/ConnectHostInstructions.tsx",
+    "web/src/components/PoweredByTriune.tsx",
+    "web/src/shell/NewChatDialog.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/shell/NewChatDialog.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "keeps the first draft through host discovery"
+  ],
+  "links": [
+    "first-draft-host-and-footer"
+  ]
+}

@@ -53,6 +53,10 @@ export function SettingsLabel({
                 aria-label={`About ${label}`}
                 data-testid={testId}
                 className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground md:hidden"
+                onFocus={(event) => {
+                  // A tap can focus after pointerup, before click toggles the help.
+                  if (!event.currentTarget.matches(":focus-visible")) event.preventDefault();
+                }}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();

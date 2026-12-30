@@ -1,7 +1,21 @@
 // Modified for Triune.
-import type { CSSProperties, ReactNode } from "react";
+import {
+  createContext,
+  type CSSProperties,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { cn } from "@/lib/utils";
+
+/** A route can retain positions for its own history entries, including lazy pages. */
+export const PageScrollHistory = createContext<{
+  entry: string;
+  positions: Map<string, number>;
+  initialTop?: number;
+} | null>(null);
 
 /**
  * The single scroll primitive for routed pages. It owns the one thing every
@@ -52,6 +66,32 @@ export function PageScroll({
   className,
   "data-testid": testId,
 }: PageScrollProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const history = useContext(PageScrollHistory);
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!history || !element) return;
+    const { entry, positions } = history;
+    const top = positions.get(entry) ?? history.initialTop;
+    // Keep the browser from shifting the restored offset while overlay scrollbars mount.
+    const anchor = element.style.overflowAnchor;
+    let frame = 0;
+    if (top !== undefined) {
+      element.style.overflowAnchor = "none";
+      element.scrollTop = top;
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          element.style.overflowAnchor = anchor;
+        });
+      });
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      element.style.overflowAnchor = anchor;
+      positions.set(entry, element.scrollTop);
+    };
+  }, [history]);
+
   // Padding is composed from the shared inset vars rather than the old fixed
   // `pt-14 py-8`, so the bottom always clears the native bar + home indicator
   // and the top always clears the header + notch — the bug those magic numbers
@@ -66,6 +106,7 @@ export function PageScroll({
 
   return (
     <div
+      ref={viewport}
       data-testid={testId}
       className={cn("min-h-0 w-full flex-1 overflow-y-auto", className)}
       style={style}

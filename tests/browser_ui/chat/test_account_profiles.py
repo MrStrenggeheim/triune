@@ -661,7 +661,7 @@ def _assert_account_summary(trigger: Locator, models: Locator, name: str) -> Non
         else:
             expect(checked).to_have_text(name)
         return
-    expect(trigger).to_have_text(f"Account: {name}")
+    expect(trigger).to_have_accessible_name(f"Account or agent: {name}")
     expect(trigger).to_have_attribute("aria-expanded", "false")
     assert box(trigger)["y"] + box(trigger)["height"] <= box(models)["y"]
 
@@ -755,16 +755,13 @@ def _assert_picker_layout(
     last = rows.get_by_text("Model 31", exact=True)
     expect(search).to_be_in_viewport()
     expect(footer).to_be_in_viewport()
-    if not touch:
-        bounds = [
-            box(menu.locator(f'[data-config-column="{name}"]'))
-            for name in ("account", "model", "reasoning")
-        ]
-        for left, right in pairwise(bounds):
-            assert left["x"] + left["width"] <= right["x"] + TOLERANCE
-            assert left["y"] == pytest.approx(right["y"], abs=TOLERANCE)
-        assert bounds[0]["y"] + bounds[0]["height"] <= box(footer)["y"]
-        record_property(f"{surface}_columns", json.dumps(bounds))
+    columns = ("model", "reasoning") if touch else ("account", "model", "reasoning")
+    bounds = [box(menu.locator(f'[data-config-column="{name}"]')) for name in columns]
+    for left, right in pairwise(bounds):
+        assert left["x"] + left["width"] <= right["x"] + TOLERANCE
+        assert left["y"] == pytest.approx(right["y"], abs=TOLERANCE)
+    assert bounds[0]["y"] + bounds[0]["height"] <= box(footer)["y"]
+    record_property(f"{surface}_columns", json.dumps(bounds))
     _capture(page, output_path, f"{surface}-top")
     # The shared overlay thumb grows to 10px on hover and sits 2px from the edge.
     check = rows.locator(
@@ -1641,8 +1638,8 @@ def test_legacy_host_keeps_model_picker_launch_and_usage(
     _activate(picker, touch)
     expect(page.get_by_test_id("new-chat-landing-agent-models")).to_be_visible()
     if touch:
-        expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_text(
-            "Account: Codex"
+        expect(page.get_by_test_id("new-chat-landing-accounts-trigger")).to_have_accessible_name(
+            "Account or agent: Codex"
         )
     _capture(page, output_path, "legacy-picker")
     expect(page.locator('[data-account-id]:not([data-account-id="default"])')).to_have_count(0)

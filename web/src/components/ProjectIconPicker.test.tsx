@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { ProjectLandingIcon } from "./ProjectIconPicker";
+import { NewProjectButton } from "@/shell/NewProjectButton";
 import { createProject, updateProjectConfig } from "@/lib/projectsApi";
 import type { ProjectConfig } from "@/lib/projectsApi";
 
@@ -64,6 +65,31 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it("keeps the name and icon when closing the picker and retrying a failed creation", async () => {
+  const client = new QueryClient();
+  const onCreated = vi.fn();
+  createMock.mockRejectedValueOnce(new Error("Name already in use"));
+  render(
+    <QueryClientProvider client={client}>
+      <NewProjectButton onCreated={onCreated} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByTestId("new-project"));
+  const field = screen.getByRole("textbox");
+  fireEvent.change(field, { target: { value: "Work" } });
+  fireEvent.click(screen.getByTestId("new-project-icon"));
+  fireEvent.click(await screen.findByTestId("pick-fire"));
+  fireEvent.click(screen.getByTestId("new-project-confirm"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(onCreated).not.toHaveBeenCalled();
+  expect(field).toHaveValue("Work");
+  expect(screen.getByTestId("new-project-icon")).toHaveTextContent("🔥");
+  fireEvent.change(field, { target: { value: "Work notes" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+  expect(createMock).toHaveBeenLastCalledWith("Work notes", { icon: "🔥" });
+});
 
 describe("ProjectLandingIcon", () => {
   // TRIUNE-FULL-AUDIT-d521bdd127c4de

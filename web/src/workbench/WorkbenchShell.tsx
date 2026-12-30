@@ -185,6 +185,11 @@ const VIEW_TYPES: { kind: WorkbenchViewKind; label: string; icon: typeof FolderS
   { kind: "logs", label: "Logs", icon: ListIcon },
 ];
 
+interface PaneOpenRequest {
+  paneId: string;
+  onComplete?: (opened: boolean) => void;
+}
+
 const NEW_VIEW_ACTIONS = [
   ["new-chat", "New Session"],
   ["open-files", "Finder"],
@@ -512,6 +517,7 @@ function WorkbenchShellBody({
   }, []);
   const [locationRequest, setLocationRequest] = useState<{
     select: (workspace: WorkbenchWorkspace) => void;
+    cancel: () => void;
   } | null>(null);
   const guards = useRef(new Map<string, Set<FileNavigationGuard>>());
   const [explorerSearch, setExplorerSearch] = useState<{
@@ -579,6 +585,11 @@ function WorkbenchShellBody({
   }, [closedEntries, dock.scopeKey, dock.layoutOwner, dock.layout.panes]);
   const dockRef = useRef(dock);
   dockRef.current = dock;
+  const openCommandPalette = useCallback((viewId?: string) => {
+    setSessionsOnly(false);
+    setPaletteSource(dockRef.current.layout.views.find((view) => view.id === viewId));
+    setPaletteOpen(true);
+  }, []);
   const openedFileLink = useRef<{ href: string; key: string } | null>(null);
   const fileLinkSettingsReturn = useRef<string | null>(null);
   const closeSettings = useCallback(() => {
@@ -1022,7 +1033,7 @@ function WorkbenchShellBody({
     },
     [canvasChatPlacement, openConversationAt],
   );
-  const openPaneOverride = useRef<string | undefined>(undefined);
+  const openPaneOverride = useRef<PaneOpenRequest | undefined>(undefined);
   const [openMenuPaneId, setOpenMenuPaneId] = useState<string | null>(null);
   const [emptyViewMenuOpen, setEmptyViewMenuOpen] = useState(false);
   useEffect(() => {
@@ -1040,9 +1051,11 @@ function WorkbenchShellBody({
     [ensureVisible],
   );
   const newChat = useCallback(() => {
-    const paneId = openPaneOverride.current;
-    if (paneId) createPaneChat({ paneId });
-    else navigate("/");
+    const target = openPaneOverride.current;
+    if (target) {
+      createPaneChat({ paneId: target.paneId });
+      target.onComplete?.(true);
+    } else navigate("/");
   }, [createPaneChat, navigate]);
   const fileOpenGeneration = useRef(0);
   const openView = useCallback(
@@ -1056,6 +1069,7 @@ function WorkbenchShellBody({
         previewTab?: true;
       },
     ) => {
+      const { paneId: requestedPane, onComplete } = openPaneOverride.current ?? {};
       if (request.kind === "canvas") {
         if (!canvasEnabled || !activeRef.current) return;
         const current = dockRef.current;
@@ -1063,8 +1077,7 @@ function WorkbenchShellBody({
           ? dockPaneForView(current.layout, request.sourceViewId)
           : undefined;
         if (request.sourceViewId && !origin) return;
-        const paneId =
-          options?.paneId ?? openPaneOverride.current ?? options?.originPaneId ?? origin?.id;
+        const paneId = options?.paneId ?? requestedPane ?? options?.originPaneId ?? origin?.id;
         const viewId = randomUUID();
         current.setLayout((layout) =>
           openCanvasTab(
@@ -1079,6 +1092,7 @@ function WorkbenchShellBody({
           ),
         );
         ensureVisible();
+        onComplete?.(true);
         return;
       }
       if (request.kind === "conversation" && request.conversationId) {
@@ -1087,7 +1101,7 @@ function WorkbenchShellBody({
           ? dockPaneForView(current.layout, request.sourceViewId)
           : undefined;
         if (request.sourceViewId && !origin) return;
-        const paneId = options?.paneId ?? openPaneOverride.current;
+        const paneId = options?.paneId ?? requestedPane;
         const placement = paneId
           ? { paneId }
           : filePlacement(
@@ -1148,7 +1162,7 @@ function WorkbenchShellBody({
             }
           : {}),
       };
-      const overridePane = options?.paneId ?? openPaneOverride.current;
+      const overridePane = options?.paneId ?? requestedPane;
       const eligible = previewTabKinds.has(captured.kind);
       const temporary =
         eligible && options?.previewTab && !overridePane && options?.beside === undefined;
@@ -1343,6 +1357,7 @@ function WorkbenchShellBody({
               if (!stillCurrent()) return;
               dockRef.current.focusView(existing.id);
               ensureVisible();
+              onComplete?.(true);
             };
             if (
               resource.focusAgentId ||
@@ -1397,6 +1412,7 @@ function WorkbenchShellBody({
           placement,
         );
         ensureVisible();
+        onComplete?.(true);
       };
       const resolve = async (selected?: WorkbenchWorkspace) => {
         if (!stillCurrent()) return;
@@ -1437,7 +1453,16 @@ function WorkbenchShellBody({
         }
         if (!stillCurrent()) return;
         if (needsFiles && !workspace) {
-          setLocationRequest({ select: launch });
+          let chosen = false;
+          setLocationRequest({
+            select(chosenWorkspace) {
+              chosen = true;
+              launch(chosenWorkspace);
+            },
+            cancel() {
+              if (!chosen) onComplete?.(false);
+            },
+          });
           return;
         }
         if (captured.kind === "terminal" && !captured.terminalId) {
@@ -1462,9 +1487,10 @@ function WorkbenchShellBody({
         } else add({ ...captured, ...(workspace ? { workspace } : {}) });
       };
       const launch = (selected?: WorkbenchWorkspace) => {
-        void resolve(selected).catch((error) =>
-          toast.error(error instanceof Error ? error.message : "Could not open view"),
-        );
+        void resolve(selected).catch((error) => {
+          onComplete?.(false);
+          toast.error(error instanceof Error ? error.message : "Could not open view");
+        });
       };
       launch();
     },
@@ -1514,7 +1540,7 @@ function WorkbenchShellBody({
   const openFocused = useCallback(
     (kind: WorkbenchViewKind) => {
       const current = dockRef.current.layout;
-      const clicked = current.panes.find((pane) => pane.id === openPaneOverride.current);
+      const clicked = current.panes.find((pane) => pane.id === openPaneOverride.current?.paneId);
       const source = clicked
         ? current.views.find((view) => view.id === clicked.selectedViewId)
         : invocationView;
@@ -2609,11 +2635,7 @@ function WorkbenchShellBody({
                   <WorkbenchAppBar
                     sidebarOpen={sidebarOpen}
                     onToggleSidebar={toggleSidebar}
-                    onSearch={() => {
-                      setSessionsOnly(false);
-                      setPaletteSource(focusedView);
-                      setPaletteOpen(true);
-                    }}
+                    onSearch={() => openCommandPalette(focusedView?.id)}
                     onBackFromSettings={
                       inSettings &&
                       (!sidebarOpen || search.open) &&
@@ -2652,6 +2674,8 @@ function WorkbenchShellBody({
                       inert={!showDock}
                     >
                       <DockWorkspace
+                        onMobileSearch={mobileViewport ? openCommandPalette : undefined}
+                        onLayoutPreset={dock.applyPreset}
                         onViewportChange={onViewportChange}
                         fullScreenDraft={!!dock.draft && !dock.draft.expanded && !openMenuPaneId}
                         observeConversations
@@ -2659,8 +2683,8 @@ function WorkbenchShellBody({
                         openActions={newViewActions}
                         openMenuPaneId={openMenuPaneId}
                         onOpenMenuPaneChange={setOpenMenuPaneId}
-                        onOpenAction={(paneId, action) => {
-                          openPaneOverride.current = paneId;
+                        onOpenAction={(paneId, action, onComplete) => {
+                          openPaneOverride.current = { paneId, onComplete };
                           try {
                             action.run();
                           } finally {
@@ -2770,7 +2794,10 @@ function WorkbenchShellBody({
               {active && (
                 <OpenLocationDialog
                   open={locationRequest !== null}
-                  onClose={() => setLocationRequest(null)}
+                  onClose={() => {
+                    locationRequest?.cancel();
+                    setLocationRequest(null);
+                  }}
                   onSelect={(workspace) => {
                     const request = locationRequest;
                     setLocationRequest(null);

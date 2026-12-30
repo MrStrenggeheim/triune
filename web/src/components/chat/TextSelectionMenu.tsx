@@ -13,6 +13,7 @@ import { getEmbedRoot } from "@/lib/host";
 
 export const textSelectionMenuClassName =
   "selectionmenu slim-scrollbar fixed z-50 overflow-auto rounded-md bg-background! text-foreground shadow-menu ring-1 ring-border";
+export const selectionMenuGap = "calc(var(--list-gap) * 2)";
 
 export interface TextSelectionAction {
   label: string;
@@ -51,14 +52,15 @@ export function useSelectionPosition(
         }
       }
       const bottom = Math.min(edge, top + height);
-      const gap = "calc(var(--list-gap) * 2)";
       menu.style.maxWidth = `${width}px`;
-      menu.style.maxHeight = card ? `max(0px, ${bottom - top}px - ${gap})` : `${height}px`;
+      menu.style.maxHeight = card
+        ? `min(var(--selection-max-height, 100vh), max(0px, ${bottom - top}px - ${selectionMenuGap}))`
+        : `${height}px`;
       const rect = menu.getBoundingClientRect();
       const anchorX = card ? card.left + (card.width - rect.width) / 2 : x;
       menu.style.left = `${Math.max(left, Math.min(anchorX, left + width - rect.width))}px`;
       menu.style.top = card
-        ? `max(${top}px, ${bottom - rect.height}px - ${gap})`
+        ? `max(${top}px, ${bottom - rect.height}px - ${selectionMenuGap})`
         : `${Math.max(top, bottom - rect.height)}px`;
     };
     const observer = new ResizeObserver(position);
@@ -83,6 +85,7 @@ export function TextSelectionMenu({
   x,
   y,
   chatSurface,
+  onMenu,
   actions,
   onClose,
   ...props
@@ -90,6 +93,7 @@ export function TextSelectionMenu({
   x: number;
   y: number;
   chatSurface?: HTMLElement;
+  onMenu?: (menu: HTMLDivElement | null) => void;
   actions: TextSelectionAction[];
   onClose: () => void;
 }) {
@@ -97,6 +101,10 @@ export function TextSelectionMenu({
   const [activeIndex, setActiveIndex] = useState(0);
 
   useSelectionPosition(menuRef, x, y, chatSurface);
+  useLayoutEffect(() => {
+    onMenu?.(menuRef.current);
+    return () => onMenu?.(null);
+  }, [onMenu]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

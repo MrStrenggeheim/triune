@@ -3,10 +3,61 @@ import { useScopedConversationId } from "./conversationScope";
 import { QuoteDestinationMenu } from "./QuoteDestinationMenu";
 import type { QuoteSource } from "@/lib/contextReferences";
 import type { ReplyQuoteAnchor } from "@/lib/replyDraft";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ContextReferenceNavigationContext } from "@/lib/contextReferenceNavigation";
 import { CornerUpLeftIcon, MessagesSquareIcon } from "lucide-react";
-import { TextSelectionMenu, type TextSelectionAction } from "./TextSelectionMenu";
+import { selectionMenuGap, TextSelectionMenu, type TextSelectionAction } from "./TextSelectionMenu";
+
+// The menu lives in a portal. Only move the button inside the selected transcript.
+function useSelectionClearance(
+  containerRef: React.RefObject<HTMLElement | null>,
+  menu: HTMLElement | null,
+) {
+  useLayoutEffect(() => {
+    const pane = containerRef.current?.querySelector<HTMLElement>(".chat-scroll-fade");
+    if (!pane || !menu) return;
+    // Measure the picker outside its opening scale animation.
+    const surface = menu.closest("[data-radix-popper-content-wrapper]") ?? menu;
+    const position = () => {
+      const button = pane.querySelector<HTMLElement>("[data-jump-to-latest]");
+      if (!button) {
+        menu.style.removeProperty("--selection-max-height");
+        return;
+      }
+      // Always compare with the resting position, including after a resize.
+      button.style.bottom = "";
+      const rest = button.getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      const room = bounds.height - rest.height;
+      // On very short panes the arrow can sit flush at the top. Keep the menu ring clear.
+      const limit = `calc(${room}px - ${selectionMenuGap} - 1px)`;
+      if (menu.style.getPropertyValue("--selection-max-height") !== limit)
+        menu.style.setProperty("--selection-max-height", limit);
+      const popup = surface.getBoundingClientRect();
+      if (
+        popup.left < rest.right &&
+        popup.right > rest.left &&
+        popup.top < rest.bottom &&
+        popup.bottom > rest.top
+      ) {
+        button.style.bottom = `min(${room}px, ${bounds.bottom - popup.top}px + ${selectionMenuGap})`;
+      }
+    };
+    const resize = new ResizeObserver(position);
+    resize.observe(surface);
+    resize.observe(pane);
+    // The button may first appear when scrolling with text already selected.
+    const changes = new MutationObserver(position);
+    changes.observe(pane, { childList: true });
+    changes.observe(surface, { attributeFilter: ["style"] });
+    position();
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      pane.querySelector<HTMLElement>("[data-jump-to-latest]")?.style.removeProperty("bottom");
+    };
+  }, [containerRef, menu]);
+}
 
 export function SelectionPopup({
   containerRef,
@@ -27,6 +78,8 @@ export function SelectionPopup({
   >(null);
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null);
   const selectedTextRef = useRef<string>("");
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  useSelectionClearance(containerRef, menu);
 
   const updatePopup = useCallback(() => {
     if (document.activeElement?.closest("[data-text-selection-menu]")) return;
@@ -116,7 +169,11 @@ export function SelectionPopup({
         y={destinationSource.y}
         intent={destinationSource.intent}
         chatSurface={chatSurface}
-        onClose={() => setDestinationSource(null)}
+        onMenu={setMenu}
+        onClose={() => {
+          setMenu(null);
+          setDestinationSource(null);
+        }}
       />
     );
   if (!popupPos) return null;
@@ -164,6 +221,12 @@ export function SelectionPopup({
       },
     });
   return (
-    <TextSelectionMenu {...popupPos} chatSurface={chatSurface} actions={actions} onClose={close} />
+    <TextSelectionMenu
+      {...popupPos}
+      chatSurface={chatSurface}
+      onMenu={setMenu}
+      actions={actions}
+      onClose={close}
+    />
   );
 }

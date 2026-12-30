@@ -10,6 +10,7 @@ import {
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  BellIcon,
   ChevronLeftIcon,
   CircleStopIcon,
   DownloadIcon,
@@ -23,6 +24,7 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  SearchIcon,
   ShareIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -105,6 +107,7 @@ interface HeaderConversationMenuProps {
   viewItems?: ReactNode;
   /** Mobile workspace-rail entries (Files · Agents · Shells · Logs). */
   workspaceItems?: ReactNode;
+  onSearch?: () => void;
   onMenuCloseAutoFocus?: (event: Event) => void;
 }
 
@@ -219,6 +222,7 @@ export function HeaderConversationMenu({
   onAgentInfo,
   viewItems = null,
   workspaceItems = null,
+  onSearch,
   onMenuCloseAutoFocus,
 }: HeaderConversationMenuProps) {
   const navigate = useNavigate();
@@ -572,6 +576,28 @@ export function HeaderConversationMenu({
                 <PresenceAvatars />
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              {onSearch && (
+                <>
+                  <DropdownMenuItem className={itemClass} onSelect={onSearch}>
+                    <SearchIcon />
+                    Search or run a command
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={cn(itemClass, "min-[360px]:hidden")}
+                    onSelect={() =>
+                      document
+                        .querySelector<HTMLButtonElement>(
+                          ".workbench-app-bar [data-notification-bell]",
+                        )
+                        ?.click()
+                    }
+                  >
+                    <BellIcon />
+                    Notifications
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
             </>
           )}
           {projectPickerOpen ? (

@@ -201,6 +201,7 @@ export const ConversationScrollButton = ({
   className,
   hasNewer = false,
   onClick,
+  onPointerDown,
   onTouchStart,
   onTouchEnd,
   ...props
@@ -217,7 +218,7 @@ export const ConversationScrollButton = ({
     (hasNewer || !isAtBottom) && (
       <Button
         className={cn(
-          "absolute bottom-4 left-[50%] translate-x-[-50%] rounded-full",
+          "absolute bottom-4 left-[50%] z-40 translate-x-[-50%] rounded-full transition",
           // Keep the fill OPAQUE on hover. The outline variant's hover (bg-muted)
           // is a translucent black wash (--muted is #0000000f), so over the chat
           // content behind it the button reads as transparent on hover. Hover
@@ -227,7 +228,14 @@ export const ConversationScrollButton = ({
           className,
         )}
         aria-label="Jump to latest"
+        data-jump-to-latest
         onClick={activate}
+        onPointerDown={(event) => {
+          onPointerDown?.(event);
+          // Dismissing a selection on press can move the button before release.
+          if (event.currentTarget.style.bottom && event.pointerType === "mouse")
+            event.currentTarget.setPointerCapture(event.pointerId);
+        }}
         onTouchStart={(event) => {
           onTouchStart?.(event);
           tap.current = event.touches.length === 1 ? event.touches[0] : undefined;

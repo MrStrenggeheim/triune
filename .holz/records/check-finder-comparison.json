@@ -1,0 +1,28 @@
+{
+  "id": "check-finder-comparison",
+  "type": "scenario",
+  "title": "Identify the active Finder comparison before and after a switch",
+  "body": "Verify the compact control’s accessible description and open menu expose the selected range. Switch to Chat and verify the previous range disappears.",
+  "files": [
+    "web/src/shell/DiffComparisonControls.tsx",
+    "web/src/shell/DiffComparisonControls.test.tsx",
+    "web/src/shell/FilesPanel.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/shell/DiffComparisonControls.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "exposes the active Finder comparison"
+  ],
+  "links": [
+    "external-comparison-picker"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "embedded-theme-guidance",
+  "type": "decision",
+  "title": "Explain host-controlled light and dark mode in embedded Appearance",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Embedded Settings → Appearance → Theme explanation and Help on phone and desktop, in light and dark modes.",
+  "body": "S14 says the host app controls light and dark mode. Use generic host wording and offer the host’s appearance settings only when it supplies a link.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/components/SettingsLabel.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "appearance-color-theme",
+    "appearance-custom-theme-roles",
+    "mobile-settings-controls"
+  ],
+  "exceptions": [
+    "Standalone Triune keeps its theme controls. Do not apply a particular host’s name to all embeddings."
+  ]
+}

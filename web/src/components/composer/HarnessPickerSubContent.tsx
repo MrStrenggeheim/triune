@@ -16,6 +16,7 @@ const CONFIG_SUBMENU_CLASS_NAME =
   "composer-agent-menu composer-agent-config-menu max-h-[min(clamp(20rem,40vh,36rem),var(--radix-dropdown-menu-content-available-height))] max-w-[calc(100vw-2rem)] overflow-y-auto p-2";
 
 export const PickerInteractionContext = createContext<{
+  composer: boolean;
   pointerInteraction: boolean;
   showInitialSelection: boolean;
   onPointerInteraction: () => void;

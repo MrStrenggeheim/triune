@@ -1,0 +1,29 @@
+{
+  "id": "check-companion-privacy",
+  "type": "scenario",
+  "title": "Check disclosure changes, refusal, withdrawal and reporting",
+  "body": "Use the component’s synthetic transport. Check that a stale grant cannot resume activity, only authored report fields are sent and only an acknowledged, non-demo report hides an answer reversibly. Native connection screens require separate device checks.",
+  "files": [
+    "web/src/mobile/MobileCompanionGate.tsx",
+    "web/src/mobile/useMobilePermission.ts",
+    "web/src/mobile/CompanionSettings.tsx",
+    "web/src/mobile/ReportDialog.tsx",
+    "web/src/mobile/MobileCompanionGate.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/mobile/MobileCompanionGate.test.tsx",
+    "--maxWorkers=1"
+  ],
+  "links": [
+    "companion-server-access",
+    "companion-content-reports"
+  ]
+}

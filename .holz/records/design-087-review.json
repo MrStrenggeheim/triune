@@ -1,0 +1,40 @@
+{
+  "id": "design-087-review",
+  "type": "reference",
+  "title": "DESIGN-087 owner review of phone, desktop and companion surfaces",
+  "status": "specified",
+  "createdAt": "2026-12-30",
+  "scope": "Owner responses to the 35 cards in review 185f6b3ce5 on 2026-12-30.",
+  "source": "artifacts/approval-085/Triune-approval.html · SHA-256 b5736f994feef118f7be23bc7406198119fdaa33564c9c0a6e58553f915b95cc",
+  "body": "Follow each linked choice within its named surface and state. The owner’s amendments take precedence over the pictured alternatives. The separate Jump to latest request accompanies this review.\n\nThe review combines captures and sketches. It establishes neither a measured production baseline nor blanket approval of the wider design packet. Preserve previous exceptions outside each change. Publication requires a separate instruction.",
+  "evidence": [
+    "The navigation, forms, composer, landing, desktop and store manifests in artifacts/approval-085 identify each card’s source and compared images.",
+    "DESIGN-087 implementation comparisons use 02605008f3951f78dd88082675c511421e89737c as the starting revision. Local synthetic evidence in artifacts/design-087/*/README.md describes the individual fixtures and their limits."
+  ],
+  "links": [
+    "mobile-workbench-headers",
+    "mobile-title-views",
+    "chat-search-entry",
+    "mobile-settings-controls",
+    "mobile-landscape-composer",
+    "mobile-comfortable-actions",
+    "mobile-project-dialog",
+    "first-draft-host-and-footer",
+    "composer-model-menu",
+    "external-question-receipt-details",
+    "external-settings-back",
+    "triune-search-results",
+    "triune-density-mobile-tabs",
+    "external-comparison-picker",
+    "companion-server-access",
+    "companion-content-reports",
+    "companion-review-demo",
+    "companion-public-pages",
+    "triune-brand-surfaces",
+    "companion-future-concepts",
+    "embedded-theme-guidance",
+    "external-mobile-select-and-selection",
+    "triune-scoped-approvals",
+    "triune-whole-app-review"
+  ]
+}

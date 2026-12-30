@@ -1,0 +1,34 @@
+{
+  "id": "check-search-return",
+  "type": "scenario",
+  "title": "Restore chat search scope or the interrupted draft",
+  "body": "Check mobile cancellation and return from a result. On desktop check caret and backward selection after Escape, including an automatic jump. Confirm that selection from the palette does not redirect typing to the old draft.",
+  "files": [
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/ContextSearchSidebar.tsx",
+    "web/src/shell/contextSearchSidebar.css",
+    "web/src/hooks/useContextSearchController.ts",
+    "web/src/shell/CommandPalette.tsx",
+    "web/src/shell/contextSearch/draftFocus.ts",
+    "web/src/hooks/useContextSearchController.test.tsx",
+    "web/src/shell/CommandPalette.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/hooks/useContextSearchController.test.tsx",
+    "src/shell/CommandPalette.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "keeps the query and scope when returning|returns Escape to the original draft|restores the interrupted caret"
+  ],
+  "links": [
+    "chat-search-entry"
+  ]
+}

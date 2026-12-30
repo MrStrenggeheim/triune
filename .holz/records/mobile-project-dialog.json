@@ -1,0 +1,28 @@
+{
+  "id": "mobile-project-dialog",
+  "type": "decision",
+  "title": "Keep New project actions and its icon picker on screen",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "New project form on short phones and the icon picker opened from that form.",
+  "body": "M11 keeps Cancel and Create together below the scrolling form. Center the icon picker within the available area. Show seven icons per row at the reviewed 320 px width. Preserve the typed project name through icon selection or dismissal.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/shell/NewProjectButton.tsx",
+    "web/src/components/ProjectIconPicker.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "external-project-navigation",
+    "triune-popup-geometry",
+    "check-new-project-retry"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-new-project-retry"
+  },
+  "exceptions": [
+    "This choice does not set a global emoji grid or change the project landing page."
+  ]
+}

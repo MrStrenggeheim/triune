@@ -5,7 +5,7 @@
   "status": "active",
   "action": "adopt",
   "createdAt": "2026-12-22",
-  "source": "Owner approval on 2026-12-22 for preview/current based on 186f4f8734ff55b05d7b07f5f8cd5bf5916c530a. Owner direction on 2026-12-23 for model and effort IDs, ordering and refusal handling against preview/current 8880b2adc. Owner direction on 2026-12-24 against preview/current d4c7fd830 joins account, harness and agent choice in this popup and removes the separate harness and agent picker.",
+  "source": "Owner approval on 2026-12-22 for preview/current based on 186f4f8734ff55b05d7b07f5f8cd5bf5916c530a. Owner direction on 2026-12-23 for model and effort IDs, ordering and refusal handling against preview/current 8880b2adc. Owner direction on 2026-12-24 against preview/current d4c7fd830 joins account, harness and agent choice in this popup and removes the separate harness and agent picker. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
   "scope": "New-chat and existing-chat composer model pills in Triune.",
   "aliases": [
     "model picker",
@@ -16,7 +16,7 @@
     "harness picker",
     "agent picker"
   ],
-  "body": "Open one compact desktop menu with three columns: accounts and agents, Model, and Reasoning. List every account with the icon of its harness first, then the configured agents. Choosing an account also chooses its harness, so there is no separate harness or agent picker. Choosing an agent brings its account, model, reasoning, speed and permissions. In an open chat, switch account or harness in place. Say why when only a fork is possible. Use the same list for automations, agent defaults and Settings → General → New chats. Show models available to the selected account and only reasoning levels supported by the selected model. Keep Search models pinned above the scrolling model list. Fix the footer below the columns with the Standard / Fast segmented control on the left and the permission mode dropdown on the right. Use existing eligibility, disabled states and confirmations for each control. Apply choices without a separate Apply action. Preserve keyboard shortcuts and use shared Triune tokens for light, dark and Custom themes.\n\nIn both composers, keep harness model and effort IDs and catalog order through selection, shortcut cycling and reopening. Treat an explicitly empty effort list as authoritative. Keep literal choices separate from reset. Preserve unavailable choices visibly and explain a refusal with a safe next step.",
+  "body": "Open one compact desktop menu with three columns: accounts and agents, Model, and Reasoning. List every account with the icon of its harness first, then the configured agents. Choosing an account also chooses its harness, so there is no separate harness or agent picker. Choosing an agent brings its account, model, reasoning, speed and permissions. In an open chat, switch account or harness in place. Say why when only a fork is possible. Use the same list for automations, agent defaults and Settings → General → New chats. Show models available to the selected account and only reasoning levels supported by the selected model. Keep Search models pinned above the scrolling model list. Fix the footer below the columns with the Standard / Fast segmented control on the left and the permission mode dropdown on the right. Use existing eligibility, disabled states and confirmations for each control. Apply choices without a separate Apply action. Preserve keyboard shortcuts and use shared Triune tokens for light, dark and Custom themes.\n\nIn both composers, keep harness model and effort IDs and catalog order through selection, shortcut cycling and reopening. Treat an explicitly empty effort list as authoritative. Keep literal choices separate from reset. Preserve unavailable choices visibly and explain a refusal with a safe next step.\n\nFor M13 on phones, label the top row Account or agent on the left and show the current choice on the right. Keep the existing account and agent list and Back action. Below the row, put Model and Reasoning side by side, each in a single vertical list. This amendment replaces the stacked sections and multi-column reasoning grid pictured in the sketch.",
   "exceptions": [
     "Use shared-dropdown-rows for Account, Model, Reasoning and permission choices. Keep the existing segmented speed control and search field treatments.",
     "Keep the phone page flow and Back behavior.",
@@ -32,7 +32,9 @@
     "web/src/components/composer/ComposerConfigSections.tsx",
     "feature-map/composer.md",
     "web/src/hooks/useComposerTargets.ts",
-    "web/src/components/ExecutionDefaultsFields.tsx"
+    "web/src/components/ExecutionDefaultsFields.tsx",
+    "web/src/components/composer/HarnessPicker.css",
+    "web/src/components/composer/HarnessPickerSubContent.tsx"
   ],
   "links": [
     "shared-dropdown-rows",
@@ -41,10 +43,9 @@
     "triune-composer-selectors",
     "triune-theme-states",
     "appearance-custom-theme-roles",
-    "render-harness-accounts"
+    "render-harness-accounts",
+    "design-087-review",
+    "composer-choice-columns"
   ],
-  "check": {
-    "kind": "scenario",
-    "id": "render-harness-accounts"
-  }
+  "check": {"kind": "scenario", "id": "render-harness-accounts"}
 }

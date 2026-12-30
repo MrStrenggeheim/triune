@@ -5,9 +5,16 @@
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.browser_ui.chat._geometry_helpers import DESKTOP, PHONE, open_live
-from tests.browser_ui.chat.session_contract import ChatSessionContract
+from tests.browser_ui.chat._geometry_helpers import (
+    DESKTOP,
+    PHONE,
+    open_live,
+    scroll_to_distance_from_bottom,
+    settled_geometry,
+)
+from tests.browser_ui.chat.session_contract import ChatSessionContract, message_item
 from tests.browser_ui.chat.test_bottom_spacing23 import record_tail_geometry
+from tests.browser_ui.chat.test_recovery_activity_contract import _complete, _native_message
 from tests.browser_ui.chat.test_session_navigation_history import _positioned_history
 from tests.browser_ui.chat.test_transcript_motion import _finish, _record
 from tests.browser_ui.chat.test_unified_workspace import WorkspaceJourney
@@ -25,6 +32,73 @@ def _append(chat: ChatSessionContract, index: int) -> None:
             },
         }
     )
+
+
+@pytest.mark.only_browser("chromium")
+@pytest.mark.browser_context_args(is_mobile=True, has_touch=True)
+@pytest.mark.parametrize("position", ["earlier", "preview", "plain", "bottom"])
+def test_phone_answer_commit_and_fold(
+    page: Page, chat_session_contract: ChatSessionContract, position: str
+) -> None:
+    chat = chat_session_contract
+    chat.harness = "codex-native"
+    page.add_init_script("localStorage.setItem('triune:fold-assistant-narration', 'true')")
+    turn = "review"
+    question = message_item("question", "user", "Review the plan", response_id=turn)
+    earlier = _native_message("earlier", "Earlier result.\n\n" * 24, "prior", "final_answer")
+    chat.set_items([question, earlier])
+    open_live(page, chat, PHONE)
+    pane = page.locator(".transcript-hide-native-scrollbar")
+    assert record_tail_geometry(page, scroll_to_bottom=False)["settled"]
+
+    def read(item_id: str) -> float:
+        scroll_to_distance_from_bottom(page, 180)
+        settled_geometry(page)
+        section = pane.locator(f'[data-search-item-id="{item_id}"]')
+        expect(section).to_be_in_viewport()
+        return section.evaluate("el => el.getBoundingClientRect().top")
+
+    if position == "earlier":
+        anchor = read("earlier")
+    chat.emit_busy(turn)
+    work = []
+    if position != "plain":
+        progress = _native_message("work", "Preparing the review.\n\n" * 8, turn, "commentary")
+        work.append(progress)
+        chat.emit({"event": "response.output_item.done", "data": {"item": progress}})
+    text = "\n\n".join(f"Check {i} on the phone." for i in range(32))
+    answer = _native_message("answer", text, turn, "final_answer")
+    chat.emit(
+        {
+            "event": "response.output_text.delta",
+            "data": {"message_id": answer["stream_message_id"], "index": 0, "delta": text},
+        }
+    )
+    expect(pane.locator('[data-search-item-id="live:native-answer"]')).to_contain_text("Check 31")
+    if position != "earlier":
+        assert record_tail_geometry(page, scroll_to_bottom=False)["settled"]
+    if position in ("preview", "plain"):
+        anchor = read("live:native-answer")
+    chat.set_items([answer, *work, question, earlier])
+    chat.emit({"event": "response.output_item.done", "data": {"item": answer}})
+    _complete(chat, turn)
+    if work:
+        expect(pane.get_by_test_id("turn-worked-fold")).to_have_attribute("data-state", "closed")
+    expect(pane.locator('[data-search-item-id="answer"]')).to_contain_text("Check 31")
+    for phase in ("fold", "next"):
+        if phase == "next":
+            chat.emit_busy("next")
+            _append(chat, 0)
+            expect(pane.locator('[data-search-item-id="live:tail"]')).to_contain_text("Line 0")
+        if position == "bottom":
+            assert record_tail_geometry(page, scroll_to_bottom=False)["settled"]
+        else:
+            settled_geometry(page)
+            item_id = "earlier" if position == "earlier" else "answer"
+            section = pane.locator(f'[data-search-item-id="{item_id}"]')
+            assert section.evaluate("el => el.getBoundingClientRect().top") == pytest.approx(
+                anchor, abs=1
+            )
 
 
 @pytest.mark.only_browser("chromium")

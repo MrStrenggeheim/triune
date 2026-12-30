@@ -153,6 +153,43 @@ html[data-electron-mac] .unified-workbench .sidebar-header-row {
     padding-bottom: calc(var(--list-gap, 4px) * 2);
   }
 }
+
+/* Short landscape phones have room for labels, but only one resting line. */
+@media (min-width: 768px) and (max-height: 480px) and (pointer: coarse) {
+  .unified-workbench .chat-composer-form {
+    --landscape-action-size: var(--list-row-min-height);
+    padding-bottom: calc(var(--list-gap) * 2);
+  }
+  [data-list-density="compact"] .unified-workbench .chat-composer-form {
+    --landscape-action-size: 2rem;
+  }
+  .unified-workbench .chat-composer-form :is([data-composer-card], textarea.composer-input-text) {
+    min-height: 0;
+  }
+  /* Size from the current line height even before the first edit after rotation. */
+  @supports (field-sizing: content) {
+    .unified-workbench .chat-composer-form textarea.composer-input-text:not([aria-hidden]) {
+      field-sizing: content;
+      height: auto !important;
+    }
+  }
+  .unified-workbench .chat-composer-form [data-inline-mention-editor] {
+    min-height: 1lh;
+  }
+  /* Keep Send in view as long drafts scroll. Quoted drafts scroll the input area. */
+  .unified-workbench .chat-composer-form [data-composer-input-area].overflow-y-auto,
+  .unified-workbench
+    .chat-composer-form
+    [data-composer-input-area]:not(.overflow-y-auto)
+    :is(textarea, [data-inline-mention-editor]) {
+    max-height: 25dvh;
+  }
+  .unified-workbench .chat-composer-form [data-composer-action-row] button {
+    min-height: var(--landscape-action-size);
+    min-width: var(--landscape-action-size);
+  }
+}
+
 .unified-workbench .conversations-sidebar {
   --sidebar: var(--workspace-chrome);
   --sidebar-active: var(--workspace-selected);

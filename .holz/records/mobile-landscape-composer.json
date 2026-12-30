@@ -1,0 +1,25 @@
+{
+  "id": "mobile-landscape-composer",
+  "type": "decision",
+  "title": "Start a short landscape phone draft at one line",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Chat composer on short landscape phones in Compact and Comfortable, including widths that otherwise use desktop spacing.",
+  "body": "M09 starts the empty editor at one line and lets it grow with the draft. Keep workspace and model names visible when they fit. Reclaim vertical space without changing the controls or their hit areas.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/workbench/workbenchShell.css"
+  ],
+  "links": [
+    "design-087-review",
+    "triune-composer-selectors",
+    "compact-mobile-composer-actions",
+    "mobile-comfortable-actions",
+    "triune-deferred-layout-work"
+  ],
+  "exceptions": [
+    "Preserve taller and desktop layouts and the safe area. The sketch’s example gains do not set fixed heights."
+  ]
+}

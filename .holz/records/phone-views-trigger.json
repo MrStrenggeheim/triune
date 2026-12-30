@@ -1,0 +1,14 @@
+{
+  "id": "phone-views-trigger",
+  "type": "component",
+  "title": "Current chat title in the phone workbench",
+  "role": "Open Views without intercepting ancestor links",
+  "file": "web/src/workbench/ConversationView.tsx",
+  "selector": "[aria-label=\"Conversation ancestry\"] button[aria-haspopup=\"dialog\"]",
+  "files": [
+    "web/src/workbench/MobileViewsSheet.tsx"
+  ],
+  "links": [
+    "mobile-title-views"
+  ]
+}

@@ -1,9 +1,12 @@
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { OperationStatus } from "@/components/ui/loading";
 // Modified for Triune.
+import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import { usePanelEscapeClose } from "@/hooks/usePanelEscapeClose";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeftIcon, SearchIcon, XIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ArrowLeftIcon, ChevronDownIcon, SearchIcon, XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,21 +14,30 @@ import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmente
 import { cn } from "@/lib/utils";
 import { useContextSearch } from "./ContextSearchContext";
 import { searchHitKey, targetKey } from "./contextSearch/types";
-import { SharedSearchResultRow, MessageSearchFilterControl } from "./SharedSearchResultRow";
+import {
+  SharedSearchResultRow,
+  MessageSearchFilterControl,
+  searchResultDate,
+} from "./SharedSearchResultRow";
+import "./contextSearchSidebar.css";
 
 const rowClass = "w-full min-w-0 rounded-md px-2 py-2 text-left text-ui hover:bg-accent";
 
 export function ContextSearchSidebar() {
   const search = useContextSearch();
+  const mobile = useIsMobileViewport();
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [keyboardSelection, setKeyboardSelection] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
   const open = search?.open ?? false;
   const focusRequest = search?.focusRequest;
   usePanelEscapeClose(open, search?.close, { scope: root, capture: true });
   useEffect(() => {
     if (open) input.current?.focus({ preventScroll: true });
+    else setFiltersOpen(false);
   }, [open, focusRequest]);
   useEffect(
     () => setKeyboardSelection(""),
@@ -60,13 +72,16 @@ export function ContextSearchSidebar() {
       ? `message:${search.highlightTarget.conversationId}:${search.highlightTarget.itemId}`
       : (keys[0] ?? ""));
   const loading = !search.queryReady || search.messages.isFetching;
+  const allChats = search.scope === "all";
+  const filterCount =
+    Number(search.messageFilter !== "all") + Number(allChats && search.includeArchived);
 
   return (
     <section
       ref={root}
       aria-label="Chat search"
       data-testid="context-search-sidebar"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className="context-search-sidebar flex min-h-0 min-w-0 flex-1 flex-col"
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
@@ -76,8 +91,8 @@ export function ContextSearchSidebar() {
         }
       }}
     >
-      <div className="shrink-0 space-y-3 px-3 pt-2 pb-3">
-        <div className="flex items-center justify-between text-ui font-medium">
+      <div className="context-search-controls flex shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
+        <div className="context-search-heading flex items-center justify-between text-ui font-medium">
           <span>Search</span>
           <HeaderActionButton
             type="button"
@@ -140,7 +155,7 @@ export function ContextSearchSidebar() {
             </TooltipButton>
           )}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="context-search-scope flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>Search in</span>
           <SegmentedControl
             aria-label="Search scope"
@@ -155,6 +170,7 @@ export function ContextSearchSidebar() {
               <SegmentedControlItem
                 key={scope}
                 label={label}
+                noninteractiveTooltip
                 active={search.scope === scope}
                 disabled={scope === "current" && !search.activeSessionId}
                 onClick={() => search.setScope(scope)}
@@ -163,20 +179,37 @@ export function ContextSearchSidebar() {
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            tooltip={false}
+            className="context-search-toggle hidden px-1 text-xs text-foreground"
+            aria-label={filterCount ? `Filters, ${filterCount} active` : "Filters"}
+            aria-expanded={filtersOpen}
+            aria-controls={filtersId}
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            Filters
+            {filterCount > 0 && <Badge className="size-4 p-0 text-[11px]">{filterCount}</Badge>}
+            <ChevronDownIcon className={cn("size-3", filtersOpen && "rotate-180")} />
+          </Button>
         </div>
-        <MessageSearchFilterControl
-          value={search.messageFilter}
-          onChange={search.setMessageFilter}
-        />
-        {search.scope === "all" && (
-          <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-            <Checkbox
-              checked={search.includeArchived}
-              onCheckedChange={(checked) => search.setIncludeArchived(checked === true)}
-            />
-            Include archived sessions
-          </label>
-        )}
+        <div id={filtersId} className="context-search-filters contents" data-expanded={filtersOpen}>
+          <MessageSearchFilterControl
+            value={search.messageFilter}
+            onChange={search.setMessageFilter}
+          />
+          {allChats && (
+            <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox
+                checked={search.includeArchived}
+                onCheckedChange={(checked) => search.setIncludeArchived(checked === true)}
+              />
+              Include archived sessions
+            </label>
+          )}
+        </div>
       </div>
       <div
         ref={results}
@@ -209,9 +242,19 @@ export function ContextSearchSidebar() {
                   "my-0.5 border border-transparent disabled:opacity-50",
                   selected && "border-primary/25 bg-accent",
                 )}
-                tooltip={hit.kind === "chat" ? "Open chat" : "Open matching message"}
+                tooltip={
+                  <span data-noninteractive-tooltip>
+                    {allChats ? (hit.title ?? "Untitled chat") : "Open matching message"}
+                  </span>
+                }
+                tooltipDescription={allChats ? searchResultDate(hit) : undefined}
               >
-                <SharedSearchResultRow hit={hit} query={search.settledQuery} scope={search.scope} />
+                <SharedSearchResultRow
+                  hit={hit}
+                  query={search.settledQuery}
+                  scope={search.scope}
+                  compactTime={allChats && !mobile}
+                />
               </TooltipButton>
             );
           })}

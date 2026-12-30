@@ -1,0 +1,31 @@
+{
+  "id": "companion-content-reports",
+  "type": "decision",
+  "title": "Keep companion reports private and acknowledge confirmed delivery",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Report content and answer reporting in the store companion, including failure, retry, receipt and local visibility.",
+  "body": "S05 sends the selected category and optional authored comment. Never attach chat text, account details or a message ID automatically. Keep the comment on failure and offer Retry. Explain the risk of a duplicate if acknowledgement was lost.\n\nS06 shows a receipt only after the report service acknowledges delivery. Hide the reported answer on this device for the launch and offer Show answer.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/mobile/ReportDialog.tsx",
+    "web/src/mobile/MobileCompanionGate.tsx",
+    "web/src/mobile/CompanionSettings.tsx",
+    "web/src/components/chat/chatBubbleParts.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "companion-server-access",
+    "companion-review-demo",
+    "check-companion-privacy"
+  ],
+  "exceptions": [
+    "The operator handles the signed-in request. Local hiding makes no moderation or deletion claim.",
+    "The demo simulates and discards reports. It does not confirm delivery or hide the answer."
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-companion-privacy"
+  }
+}

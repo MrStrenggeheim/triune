@@ -123,7 +123,7 @@ it.skip("shows manual instructions without an installer and detects the CLI afte
   fireEvent.click(screen.getByRole("button", { name: "Install Triune" }));
   expect(screen.getByRole("link", { name: "Installation instructions" })).toHaveAttribute(
     "href",
-    "https://github.com/MrStrenggeheim/triune#quick-start",
+    "https://github.com/MrStrenggeheim/triune#run-on-your-machine",
   );
   expect(screen.queryByRole("button", { name: "Continue anyway" })).not.toBeInTheDocument();
   expect(installCli).not.toHaveBeenCalled();

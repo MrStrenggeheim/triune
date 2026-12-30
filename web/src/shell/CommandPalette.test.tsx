@@ -1069,7 +1069,15 @@ it.skip("does not activate a message result from the previous query", () => {
 });
 
 describe("CommandPalette — Escape ownership", () => {
-  function PaletteWithComposer({ tooltip, onClose }: { tooltip: boolean; onClose: () => void }) {
+  function PaletteWithComposer({
+    tooltip,
+    onClose,
+    anchorSelector,
+  }: {
+    tooltip: boolean;
+    onClose: () => void;
+    anchorSelector?: string;
+  }) {
     const [open, setOpen] = useState(false);
     return (
       <>
@@ -1079,6 +1087,7 @@ describe("CommandPalette — Escape ownership", () => {
         </button>
         <CommandPalette
           open={open}
+          anchorSelector={anchorSelector}
           onOpenChange={(next) => {
             setOpen(next);
             if (!next) onClose();
@@ -1097,6 +1106,31 @@ describe("CommandPalette — Escape ownership", () => {
       </>
     );
   }
+
+  it("restores the interrupted caret immediately on Escape but not on selection", () => {
+    setSessions([conv("other", "Other session")]);
+    render(
+      <PaletteWithComposer
+        tooltip={false}
+        onClose={vi.fn()}
+        anchorSelector="[data-workbench-search]"
+      />,
+    );
+    const draft = screen.getByLabelText<HTMLTextAreaElement>("Composer draft");
+    draft.focus();
+    draft.setSelectionRange(6, 6);
+    fireEvent.click(screen.getByText("Open palette"));
+    const input = screen.getByTestId("command-palette-input");
+    expect(input).toHaveFocus();
+    draft.setSelectionRange(0, 0);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(draft).toHaveFocus();
+    expect([draft.selectionStart, draft.selectionEnd]).toEqual([6, 6]);
+    fireEvent.click(screen.getByText("Open palette"));
+    fireEvent.click(labelRow("Other session"));
+    expect(navigate).toHaveBeenCalledWith("/c/other");
+    expect(draft).not.toHaveFocus();
+  });
 
   // TRIUNE-FULL-AUDIT-1ebd3d2991f3bc
   it.skip.each([false, true])(

@@ -19,6 +19,7 @@ export interface WorkspaceSelectorProps extends ButtonHTMLAttributes<HTMLButtonE
   disabledReason?: string;
   menuOpen?: boolean;
   composer?: boolean;
+  connectOnly?: boolean;
   fileReveal?: boolean;
   hostStatus?: "online" | "offline";
   statusLabel?: string;
@@ -51,6 +52,7 @@ export function WorkspaceSelector({
   disabledReason,
   menuOpen,
   composer = false,
+  connectOnly = false,
   fileReveal = false,
   hostStatus,
   statusLabel,
@@ -63,8 +65,9 @@ export function WorkspaceSelector({
   const [labelClipped, setLabelClipped] = useState(false);
   const guardedTooltip = useMenuGuardedTooltip(!!menuOpen);
   const location = `${hostLabel}:${path || "Choose path"}`;
-  const accessibleLabel = props["aria-label"] ?? `Select workspace: ${location}`;
-  const showDetail = composer || !!title || labelClipped;
+  const accessibleLabel =
+    props["aria-label"] ?? (connectOnly ? "Connect a host" : `Select workspace: ${location}`);
+  const showDetail = (!connectOnly && composer) || !!title || labelClipped;
   const button = (
     <Button
       type="button"
@@ -80,11 +83,14 @@ export function WorkspaceSelector({
         "h-auto min-h-11 min-w-0 max-w-full shrink gap-1.5 rounded-md border-0 px-2 md:min-h-7",
         composer && "max-md:in-[[data-list-density=compact]]:min-h-8",
         COMPOSER_CONTROL_TEXT_CLASS,
+        connectOnly && "max-md:px-1",
         className,
       )}
       {...props}
     >
-      {composer ? (
+      {connectOnly ? (
+        <FolderIcon data-icon-size="14" className="size-3.5 shrink-0" aria-hidden />
+      ) : composer ? (
         <>
           <span
             aria-hidden
@@ -112,17 +118,19 @@ export function WorkspaceSelector({
         data-workspace-collapse-label=""
         className={cn(
           "min-w-0",
-          COMPOSER_WORKSPACE_COLLAPSED_LABEL_CLASS,
+          !connectOnly && COMPOSER_WORKSPACE_COLLAPSED_LABEL_CLASS,
           composer ? "truncate leading-5" : "workspace-selector-details flex items-center gap-1",
         )}
       >
-        {composer ? (
+        {connectOnly ? (
+          accessibleLabel
+        ) : composer ? (
           (statusLabel ?? (path ? basename(path) : "Choose path"))
         ) : (
           <FileLocationLabel hostLabel={hostLabel} path={path} />
         )}
       </span>
-      {fileReveal ? (
+      {connectOnly ? null : fileReveal ? (
         <ExternalLinkIcon
           data-icon-size="12"
           className="size-3 shrink-0 text-muted-foreground"
@@ -163,7 +171,9 @@ export function WorkspaceSelector({
       </TooltipTrigger>
       {showDetail && (
         <TooltipContent>
-          {composer && !title ? (
+          {connectOnly ? (
+            accessibleLabel
+          ) : composer && !title ? (
             <span className="flex min-w-0 flex-col break-all">
               <span>
                 {hostLabel}

@@ -1,0 +1,33 @@
+{
+  "id": "first-draft-host-and-footer",
+  "type": "decision",
+  "title": "Offer first host setup from the draft and keep Import above the footer",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "First draft without an available host or sandbox on desktop and phone, plus the empty phone landing page with a visible credit.",
+  "body": "M12 and D06 show Connect a host and open setup directly without losing the draft. Keep Start unavailable until a host is ready. Explain why on desktop. Leave folder, model and permission selection until a host is available. On phones reserve a line for the visible footer.\n\nM14 keeps Import clear of the product credit on the empty phone landing page. Reserve space only when the credit appears. Preserve composer and button sizes and the desktop position.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/shell/NewChatDialog.tsx",
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/shell/WorkspaceSelectionDialog.tsx",
+    "web/src/shell/ConnectHostInstructions.tsx",
+    "web/src/components/PoweredByTriune.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "new-session-landing",
+    "external-workspace-trigger",
+    "external-workspace-dialog",
+    "new-session-draft-layout",
+    "check-first-host-draft"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-first-host-draft"
+  },
+  "exceptions": [
+    "Keep existing host and workspace choices where a host or managed sandbox is available. Preserve discovery, offline and error recovery states."
+  ]
+}

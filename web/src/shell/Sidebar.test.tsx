@@ -905,12 +905,19 @@ describe("Sidebar session list", () => {
     });
   });
 
-  it("temporarily removes the sidebar Search entry without invoking its handler", () => {
+  it("opens Search inside the mobile drawer without dismissing it", () => {
     mockConversations(THREE_TYPE_CONVERSATIONS);
     const onOpenSearch = vi.fn();
-    renderSidebar(true, "/", onOpenSearch);
-    expect(screen.queryByTestId("sidebar-search-button")).toBeNull();
-    expect(onOpenSearch).not.toHaveBeenCalled();
+    const onClose = vi.fn();
+    const media = mockSidebarViewport(true);
+    try {
+      renderSidebar(true, "/", onOpenSearch, undefined, [], onClose);
+      fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
+      expect(onOpenSearch).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      media.mockRestore();
+    }
   });
 
   it.each([false, true])("reopens Settings after leaving Appearance (mobile %s)", (mobile) => {

@@ -1386,11 +1386,7 @@ function SidebarImpl({
               <SidebarNavAction
                 asChild={false}
                 className="group/sidebar-search relative"
-                onClick={() => {
-                  onOpenSearch();
-                  if (isMobileViewport()) onClose();
-                }}
-
+                onClick={onOpenSearch}
                 aria-keyshortcuts={commandAriaShortcut("find") || undefined}
                 componentId="sidebar.search"
               >

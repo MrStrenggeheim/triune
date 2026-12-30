@@ -9,13 +9,14 @@ import { ContentSkeleton } from "@/components/ui/loading";
 
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { applyCustomTheme, readCustomTheme } from "./lib/customTheme";
+import { applyThemePalette, readThemePalette } from "./lib/themePalette";
 import type { Runner } from "./pages/onboarding/RunnerStep";
 import { ServerSelectorV2, type ServerSelectorV2Setup } from "./pages/onboarding/ServerSelectorV2";
 import { maybeMockSetup } from "./pages/onboarding/mockSetup";
 import "./index.css";
 
 const DEFAULT_URL = "http://localhost:6767";
-const CLOUD_DOCS_URL = "https://github.com/MrStrenggeheim/triune#deployment";
 
 /** The `triuneSetup` preload bridge (see electron/src/preload.js). */
 interface TriuneSetup {
@@ -324,9 +325,6 @@ export function BridgeSetupApp() {
         ?.copyText(text)
         .catch(() => {});
     },
-    // Cloud deploy docs open in the real browser: window.open on this file://
-    // page is routed out by the shell's popup policy, not opened in-window.
-    onCloudSetup: () => window.open(CLOUD_DOCS_URL, "_blank", "noopener"),
     // Revert to the classic setup page; the shell persists it and reloads.
     onSwitchToLegacy: () => {
       setupBridge()
@@ -374,4 +372,8 @@ export function BridgeSetupApp() {
 }
 
 const container = document.getElementById("server-selector-v2-root");
-if (container) createRoot(container).render(<SetupApp />);
+if (container) {
+  applyCustomTheme(readCustomTheme());
+  applyThemePalette(readThemePalette());
+  createRoot(container).render(<SetupApp />);
+}

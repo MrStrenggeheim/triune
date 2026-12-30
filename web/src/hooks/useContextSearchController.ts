@@ -7,6 +7,7 @@ import {
 } from "./useMessageSearch";
 import { useStableCallback } from "./useStableCallback";
 import { useShallowStable } from "./useShallowStable";
+import { captureSearchDraft } from "@/shell/contextSearch/draftFocus";
 import {
   occurrenceKey,
   occurrenceTarget,
@@ -59,12 +60,14 @@ export function useContextSearchController({
   const targetRef = useRef(highlightTarget);
   targetRef.current = highlightTarget;
   const previousSidebarOpen = useRef<boolean | null>(null);
+  const restoreDraft = useRef<ReturnType<typeof captureSearchDraft>>(null);
   const requestId = useRef(0);
   const activationId = useRef(0);
   const pendingResult = useRef<ContextSearchTarget | null>(null);
   const pendingNavigation = useRef<{ destination: string; origin?: string } | null>(null);
   const previousSession = useRef(activeSessionId);
   if (previousSession.current !== activeSessionId) {
+    restoreDraft.current = null;
     const pending = pendingNavigation.current;
     if (
       !pending ||
@@ -94,6 +97,7 @@ export function useContextSearchController({
 
   useEffect(() => {
     if (owner === identity) return;
+    restoreDraft.current = null;
     setOwner(identity);
     setMessageFilterState("all");
     setIncludeArchivedState(false);
@@ -116,6 +120,8 @@ export function useContextSearchController({
 
   const openSearch = useCallback(
     (initialScope: ContextSearchScope = "all") => {
+      const draft = captureSearchDraft();
+      if (!open || draft) restoreDraft.current = draft;
       if (!open) {
         previousSidebarOpen.current = sidebarOpen;
         setScopeState(initialScope === "current" && !activeSessionId ? "all" : initialScope);
@@ -140,9 +146,13 @@ export function useContextSearchController({
     autoJumped.current = "";
     activationId.current += 1;
     pendingResult.current = null;
-    if (previousSidebarOpen.current !== null) setSidebarOpen(previousSidebarOpen.current);
+    const mobile = isMobile();
+    if (previousSidebarOpen.current !== null)
+      setSidebarOpen(!mobile && previousSidebarOpen.current);
     previousSidebarOpen.current = null;
-  }, [setSidebarOpen]);
+    if (!mobile) restoreDraft.current?.();
+    restoreDraft.current = null;
+  }, [isMobile, setSidebarOpen]);
 
   const setQuery = useCallback((value: string) => {
     setQueryState(value);
@@ -188,6 +198,7 @@ export function useContextSearchController({
 
   const openResult = useCallback(
     (target: ContextSearchTarget, value: string, filter = messageFilter) => {
+      restoreDraft.current = null;
       if (!open) previousSidebarOpen.current = sidebarOpen;
       const selected = structuredClone(target);
       activationId.current += 1;
@@ -287,6 +298,7 @@ export function useContextSearchController({
       const apply = () => {
         if (applied || !relevant()) return;
         applied = true;
+        if (explicit && focusComposer) restoreDraft.current = null;
         pendingNavigation.current = null;
         setHighlightTarget({ ...selected, requestId: ++requestId.current });
         setUnavailable(null);
@@ -391,6 +403,7 @@ export function useContextSearchController({
         `/c/${encodeURIComponent(id)}`,
         () => {
           if (!relevant()) return;
+          restoreDraft.current = null;
           pendingNavigation.current = null;
           if (isMobile()) setSidebarOpen(false);
         },

@@ -2,19 +2,28 @@
   "id": "render-composer-catalog",
   "type": "scenario",
   "title": "Select harness-supplied models and reasoning levels in both composers",
-  "body": "Use the built SPA and isolated session fixtures. Select a model with a provider-qualified ID and a new reasoning level. Reopen the picker and verify that the exact choices persist. Refuse a live effort change and verify that the applied choice remains visible with an actionable notification.",
+  "body": "Use the built SPA and isolated session fixtures. Select a model with a provider-qualified ID and a new reasoning level. Reopen the picker and verify that the exact choices persist. Refuse a live effort change and verify that the applied choice remains visible with an actionable notification.\nIn both new and existing chats at phone and desktop widths, check model and reasoning rows run down one column each, the footer stays reachable and unsupported choices disappear.",
   "files": [
     "web/src/pages/ChatPage.tsx",
     "web/src/shell/NewChatDialog.tsx",
     "web/src/lib/codexNativeModels.ts",
     "web/src/lib/sessionsApi.ts",
     "web/src/store/chatStore.ts",
-    "tests/browser_ui/chat/test_native_start_picker.py"
+    "tests/browser_ui/chat/test_native_start_picker.py",
+    "web/src/components/composer/ComposerConfigSections.tsx",
+    "web/src/components/composer/HarnessPicker.css"
   ],
   "command": [
-    "heavy-job", "--", ".venv/bin/python", "-m", "pytest", "-q",
-    "--browser-ui-skip-build", "tests/browser_ui/chat/test_native_start_picker.py::test_native_picker_preserves_catalog_and_rejects_unapplied_effort",
-    "tests/browser_ui/chat/test_native_start_picker.py::test_codex_picker_switches_incompatible_effort_atomically"
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_native_start_picker.py::test_native_picker_preserves_catalog_and_rejects_unapplied_effort",
+    "tests/browser_ui/chat/test_native_start_picker.py::test_codex_picker_switches_incompatible_effort_atomically",
+    "tests/browser_ui/chat/test_native_start_picker.py::test_codex_speed_and_reasoning"
   ],
   "links": ["composer-model-menu"]
 }

@@ -4,19 +4,21 @@
   "status": "specified",
   "title": "Keep question receipts and option capacity truthful",
   "scope": "Pending, answered, expired, secret, declined and cancelled question batches",
-  "body": "Use one attributed receipt per submitted batch with synchronized question and answer pagination. Omit pagination for a single question. Shorten Question x of y to x of y in a cramped collapsed header. Keep answer-only expanded bodies, redacted secrets and distinct unanswered, declined and cancelled states. A declined batch reads Question declined and shows the question muted on the answer line and in full when expanded. Leave accepted option capacity to the provider and active interface.\nAfter a full restart ends an unanswered question, show Expired · unanswered with no active controls. Let the agent ask again. Preserve genuine answers and restore the controls if the original request is reoffered.",
-  "source": "QUESTION-ANSWER-BODY-4, ANSWERED-CARD-31, question capacity review and DECLINE-036 (2026-12-24). Owner decision for QUESTION-065 on 2026-12-27 after the 0.1.10 restart at bc9698d14.",
+  "body": "Use one attributed receipt per submitted batch with synchronized question and answer pagination. Omit pagination for a single question. Shorten Question x of y to x of y in a cramped collapsed header. Keep answer-only expanded bodies, redacted secrets and distinct unanswered, declined and cancelled states. A declined batch reads Question declined and shows the question muted on the answer line and in full when expanded. Leave accepted option capacity to the provider and active interface.\nAfter a full restart ends an unanswered question, show Expired · unanswered with no active controls. Let the agent ask again. Preserve genuine answers and restore the controls if the original request is reoffered.\n\nM15 keeps status and pager together on narrow answered batch cards. Show the topic and question just below, with the answer on its own line when collapsed. Preserve a readable topic even if a long question ends in an ellipsis. Keep the expanded body for the answer.",
+  "source": "QUESTION-ANSWER-BODY-4, ANSWERED-CARD-31, question capacity review and DECLINE-036 (2026-12-24). Owner decision for QUESTION-065 on 2026-12-27 after the 0.1.10 restart at bc9698d14. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
   "files": [
     "web/src/components/blocks/AskUserQuestionForm.tsx",
     "web/src/components/blocks/QuestionBatchCard.tsx",
     "web/src/components/blocks/ApprovalCard.tsx",
     "web/src/store/chatStore.ts",
-    "feature-map/composer.md"
+    "feature-map/composer.md",
+    "web/src/components/blocks/questionBatchCard.css"
   ],
   "exceptions": [
     "A legacy preview can truncate while structured input remains complete.",
     "Secret request defaults cannot affect displayed receipt identity.",
     "A connection failure alone cannot establish expiration or a verdict.",
     "A standalone link that cannot distinguish an old answer from a missing question must use neutral text."
-  ]
+  ],
+  "links": ["design-087-review", "triune-question-popups"]
 }

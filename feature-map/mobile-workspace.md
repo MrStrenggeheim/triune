@@ -33,17 +33,25 @@ References to drawer pages and the Workspace button below describe the legacy ha
 
 ## How to get to it (user POV)
 
-Select an answer in a main chat or subchat on a touch device.
+Scroll up until **Jump to latest** appears, then select text in a main chat or subchat on a touch device.
 Reply, Ask subchat and Send to should sit centered above the highest task, question or queued message shelf.
 With no shelf, the toolbar clears the composer by the same gap as the bottom gutter.
 Open Send to and focus Find chat to check placement as the keyboard opens.
+Check that **Jump to latest** clears the toolbar in that pane and returns to its usual position when you clear the selection.
+Select again and tap the arrow once to reach the latest message.
 Check both densities and confirm the system still offers its selection actions.
+
+Tap the current chat title to open [Views](../.holz/records/check-phone-views.json).
+Switch views, pin and unpin a view, close it or change the layout.
+In a split, tap the visible view for the destination pane and check **Open in** before choosing a new view.
+Check that the application bar and tab strip retain their separate plus buttons and that ancestor links still navigate.
 
 In the docked application bar, tap the plus labeled **Open view** for the shared view menu.
 Choose **Finder** to browse the workspace, switch to **Changes**, or select **Search content**.
 Tap a file to open a viewer tab.
 Use **Orchestration** to see agents and shells, **Pull Requests** to review a pull request, and **Terminal** to create the first manual shell.
 Use **Conversation actions** for chat management such as Rename.
+Find **Search or run a command** there too, along with **Notifications** on narrow phones.
 Open and dismiss navigation to check the selected view, then switch tabs and reload.
 Use Appearance to switch between Comfortable and Compact density.
 

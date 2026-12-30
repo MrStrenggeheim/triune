@@ -504,6 +504,34 @@ function installUpdateBridge(config: UpdateConfig = DEFAULT_UPDATE_CONFIG) {
 }
 
 describe("SettingsPage", () => {
+  it("starts each desktop section at the top and restores each visit on Back and Forward", async () => {
+    const user = userEvent.setup();
+    renderPage("/settings/general");
+    const directory = screen.getByRole("navigation", { name: "Settings sections" });
+    const detail = screen.getByRole("region", { name: "Settings detail" });
+    const pane = () => detail.firstElementChild!;
+    directory.scrollTop = 42;
+    pane().scrollTop = 917;
+    await user.click(screen.getByTestId("settings-nav-appearance"));
+    expect(pane().scrollTop).toBe(0);
+    const appearance = pane();
+    appearance.scrollTop = 570;
+    await user.click(screen.getByTestId("settings-nav-appearance"));
+    expect(pane()).toBe(appearance);
+    expect(appearance.scrollTop).toBe(0);
+    pane().scrollTop = 360;
+    await user.click(screen.getByTestId("settings-nav-general"));
+    expect(pane().scrollTop).toBe(0);
+    await user.click(screen.getByText("Browser Back"));
+    expect(pane().scrollTop).toBe(360);
+    await user.click(screen.getByText("Browser Back"));
+    expect(pane().scrollTop).toBe(917);
+    await user.click(screen.getByText("Browser Forward"));
+    expect(pane().scrollTop).toBe(360);
+    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBe(directory);
+    expect(directory.scrollTop).toBe(42);
+  });
+
   it("restores the mobile directory and its scroll position on Back and Forward", async () => {
     mocks.isMobile = true;
     const user = userEvent.setup();
@@ -1103,6 +1131,22 @@ describe("SettingsPage", () => {
     for (const [key, value] of Object.entries(legacy))
       expect(localStorage.getItem(key)).toBe(value);
     expect(readSessionWorkspaceState("file")).toEqual(saved);
+  });
+
+  it("explains the narrow Beside fallback without changing the saved destination", () => {
+    const narrow = { ...window.matchMedia(""), matches: true };
+    vi.spyOn(window, "matchMedia").mockReturnValue(narrow);
+    localStorage.setItem("triune:file-opening", "beside");
+    renderPage("/settings/appearance");
+    const beside = screen.getByTestId("file-opening-beside");
+    const group = screen.getByRole("radiogroup", { name: "Open new views" });
+    const status = within(group.parentElement!).getByRole("status");
+    expect(status).toHaveTextContent(/Beside opens a tab/);
+    expect(beside).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem("triune:file-opening")).toBe("beside");
+    fireEvent.keyDown(beside, { key: "ArrowDown" });
+    expect(screen.getByTestId("file-opening-split")).toHaveFocus();
+    expect(status).toHaveTextContent(/split below/);
   });
 
   // TRIUNE-FULL-AUDIT-e529e2afc0bf75

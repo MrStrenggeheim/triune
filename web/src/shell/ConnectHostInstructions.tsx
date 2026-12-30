@@ -49,18 +49,29 @@ export function ConnectHostDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
-        data-testid="connect-host-dialog"
-      >
-        <DialogHeader>
-          <DialogTitle>Connect a host</DialogTitle>
-          <DialogDescription>
-            Run this on the machine you want to use, then pick it from the host list.
-          </DialogDescription>
-        </DialogHeader>
-        <ConnectHostInstructions serverUrl={getCliServerUrl()} />
-      </DialogContent>
+      <ConnectHostDialogContent />
     </Dialog>
+  );
+}
+
+export function ConnectHostDialogContent({
+  onCloseAutoFocus,
+}: {
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  return (
+    <DialogContent
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg [&_code]:break-normal [&_code]:wrap-anywhere"
+      data-testid="connect-host-dialog"
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      <DialogHeader>
+        <DialogTitle>Connect a host</DialogTitle>
+        <DialogDescription>
+          Run this on the machine you want to use, then pick it from the host list.
+        </DialogDescription>
+      </DialogHeader>
+      <ConnectHostInstructions serverUrl={getCliServerUrl()} />
+    </DialogContent>
   );
 }

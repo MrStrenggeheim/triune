@@ -115,6 +115,34 @@ async function chooseCommit(field: string, subject: string) {
 }
 
 describe("DiffComparisonControls", () => {
+  it("exposes the active Finder comparison before choosing a different mode", async () => {
+    const { changed } = setup(
+      { compact: true },
+      { ...DEFAULT_DIFF_COMPARISON, source: "range", base: "release", target: "main" },
+    );
+    const trigger = screen.getByRole("button", { name: "Diff comparison" });
+    expect(trigger).toHaveAccessibleDescription(/release → main/);
+    const menu = await openMenu();
+    expect(menu).toHaveTextContent("release → main");
+    openChoices("Git");
+    fireEvent.click(row("Compare two commits"));
+    const dialog = await screen.findByRole("dialog", { name: "Compare two commits" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Base commit" }), {
+      target: { value: "staging" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Compare" }));
+    expect(await openMenu()).toHaveTextContent("staging → main");
+    expect(row("Git")).not.toHaveTextContent("staging → main");
+    expect(row("Git")).toHaveAccessibleDescription(/Uncommitted/);
+    fireEvent.click(row("Git"));
+    expect(changed).toHaveBeenLastCalledWith(DEFAULT_DIFF_COMPARISON);
+    expect(await openMenu()).not.toHaveTextContent("staging → main");
+    fireEvent.click(row("Chat"));
+    expect(changed).toHaveBeenLastCalledWith({ ...DEFAULT_DIFF_COMPARISON, source: "agent" });
+    expect(trigger).toHaveAccessibleDescription(/last 20 turns/i);
+    expect(await openMenu()).not.toHaveTextContent("release → main");
+  });
+
   it("navigates through two groups without applying a selection", async () => {
     const { changed } = setup();
     await openMenu();
@@ -213,18 +241,25 @@ describe("DiffComparisonControls", () => {
       },
     ];
     const { changed } = setup(
-      { turnResult: { turns, turn_id: "human-first", requested_turn_id: "response-alias" } },
+      {
+        compact: true,
+        turnResult: { turns, turn_id: "human-first", requested_turn_id: "response-alias" },
+      },
       { ...DEFAULT_DIFF_COMPARISON, source: "last-turn", turnId: "response-alias" },
     );
     expect(screen.getByRole("button", { name: "Diff comparison" })).toHaveTextContent(
       "Revise the opening line",
     );
-    await openMenu();
+    expect(await openMenu()).toHaveTextContent("Revise the opening line");
+    expect(row("Chat")).not.toHaveTextContent("Revise the opening line");
+    expect(row("Chat")).toHaveAccessibleDescription(/last 20 turns/);
     openChoices("Chat");
     expect(row("Revise the opening line")).toHaveTextContent("Selected");
     expect(screen.queryByText(/agent_turn_id|response-alias/)).toBeNull();
     fireEvent.click(row("Review the final paragraph"));
     expect(changed.mock.calls[0][0].turnId).toBe("human-second");
+    expect(await openMenu()).toHaveTextContent("Review the final paragraph");
+    expect(row("Chat")).not.toHaveTextContent("Review the final paragraph");
   });
 
   it("uses human-readable fallback labels for missing or attachment-only prompts", async () => {

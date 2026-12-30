@@ -1,0 +1,18 @@
+{
+  "id": "new-session-landing",
+  "type": "component",
+  "title": "New session landing page",
+  "role": "Start a draft, choose a workspace or import sessions",
+  "file": "web/src/shell/NewChatDialog.tsx",
+  "selector": "[data-testid=new-chat-landing]",
+  "files": [
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/shell/WorkspaceSelectionDialog.tsx",
+    "web/src/shell/ConnectHostInstructions.tsx",
+    "web/src/components/PoweredByTriune.tsx"
+  ],
+  "links": [
+    "first-draft-host-and-footer",
+    "new-session-draft-layout"
+  ]
+}

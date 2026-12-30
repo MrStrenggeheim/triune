@@ -1,0 +1,31 @@
+{
+  "id": "render-companion-demo",
+  "type": "scenario",
+  "title": "Exercise consent and simulated reporting in the local companion demo",
+  "body": "Use a matching compiled SPA with loopback-only browser traffic and simulated iOS and Android shell markers. Decline, allow, try both commands, simulate a report and return from the notice. This does not exercise native devices.",
+  "files": [
+    "deploy/mobile-review/test_browser.py",
+    "deploy/mobile-review/review.py",
+    "web/src/mobile/MobileCompanionGate.tsx",
+    "web/src/mobile/CompanionSettings.tsx",
+    "web/src/mobile/ReportDialog.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "deploy/mobile-review",
+    "-p",
+    "test_browser.py",
+    "-k",
+    "test_mobile_consent"
+  ],
+  "links": [
+    "companion-review-demo"
+  ]
+}

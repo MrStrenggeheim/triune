@@ -24,6 +24,7 @@ export function QuoteDestinationMenu({
   x,
   y,
   chatSurface,
+  onMenu,
   onClose,
   intent = "pick",
 }: {
@@ -31,6 +32,7 @@ export function QuoteDestinationMenu({
   x: number;
   y: number;
   chatSurface?: HTMLElement;
+  onMenu?: (menu: HTMLDivElement | null) => void;
   onClose: () => void;
   intent?: "pick" | "subchat";
 }) {
@@ -247,10 +249,13 @@ export function QuoteDestinationMenu({
         className={`${textSelectionMenuClassName} static w-80 max-w-[calc(100vw-1rem)] gap-0 p-2`}
         style={{
           maxHeight: chatSurface
-            ? "var(--radix-popover-content-available-height)"
+            ? "min(var(--selection-max-height, 100vh), var(--radix-popover-content-available-height))"
             : "calc(100vh - 16px)",
         }}
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (event.target instanceof HTMLDivElement) onMenu?.(event.target);
+        }}
         onInteractOutside={() => {
           restoreFocus.current = false;
         }}

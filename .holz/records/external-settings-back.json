@@ -6,9 +6,9 @@
   "createdAt": "2026-12-24",
   "title": "Navigate mobile Settings one level at a time and return to the workspace",
   "scope": "Settings directory, section routes, direct links and workspace return on phones and desktop",
-  "body": "On phones, open /settings as a list of sections only. Selecting a section replaces the list with its page and one header. Back from a section returns to the list at its previous scroll position. Open direct section links immediately with their query parameters intact. Preserve browser Back and Forward through visited pages. Avoid duplicate headers, section dropdowns and jump links between the list and content.\n\nKeep the desktop directory beside the selected page, with General as the default. The workspace Back control replaces the Settings entry and restores the preceding workbench view. Escape may close Settings even with a field focused if the current interaction leaves the key unhandled.",
+  "body": "On phones, open /settings as a list of sections only. Selecting a section replaces the list with its page and one header. Back from a section returns to the list at its previous scroll position. Open direct section links immediately with their query parameters intact. Preserve browser Back and Forward through visited pages. Avoid duplicate headers, section dropdowns and jump links between the list and content.\n\nKeep the desktop directory beside the selected page, with General as the default. The workspace Back control replaces the Settings entry and restores the preceding workbench view. Escape may close Settings even with a field focused if the current interaction leaves the key unhandled.\n\nUnder D02 on desktop, choosing a section from the directory starts its content at the heading, even when revisiting it. Leave the directory in place. Browser Back and Forward restore each visit’s position. Preserve direct links to specific settings.",
   "exceptions": ["Back inside the + Add harness dialog returns to the filtered harness list. Cancel ends the active sign-in attempt."],
-  "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526. Owner direction for mobile Settings hierarchy on 2026-12-24 against preview/current 752fdfe56.",
+  "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526. Owner direction for mobile Settings hierarchy on 2026-12-24 against preview/current 752fdfe56. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
   "files": [
     "web/src/App.tsx",
     "web/src/workbench/WorkbenchShell.tsx",
@@ -16,9 +16,15 @@
     "web/src/pages/SettingsPage.tsx",
     "web/src/shell/settingsNav.tsx",
     "feature-map/preferences.md",
-    "feature-map/unified-workspace.md"
+    "feature-map/unified-workspace.md",
+    "web/src/components/PageScroll.tsx"
   ],
-  "links": ["harness-gallery-and-new-session-controls", "render-settings-navigation"],
+  "links": [
+    "harness-gallery-and-new-session-controls",
+    "render-settings-navigation",
+    "design-087-review",
+    "check-settings-controls"
+  ],
   "check": {"kind": "scenario", "id": "render-settings-navigation"},
   "evidence": [
     "Source implementation and historical delivery record."

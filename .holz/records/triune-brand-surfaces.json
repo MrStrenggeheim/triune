@@ -1,0 +1,33 @@
+{
+  "id": "triune-brand-surfaces",
+  "type": "decision",
+  "title": "Use the Triune mark on Google Play, in setup and in VS Code",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Google Play listing artwork, phone and desktop sign-in, invitation, setup and import in light and dark modes, and VS Code package and activity icons.",
+  "body": "S09 uses the shared violet three-stroke mark on an intentional full-bleed navy #1E2742 Google Play icon. Illustrate the connection between a conversation and a workspace checklist in the feature graphic. Keep actual device screenshots separate.\n\nS10 uses the shared mark in sign-in, invitation, setup and import. Retain the existing sizes and operator overrides. The owner likes the soft hero style and wants original Triune artwork based on the three strokes, with accurately parallel edges.\n\nS11 uses violet for the VS Code package icon and the editor theme’s foreground for the small activity mark.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/platform-assets/play/icon.html",
+    "web/platform-assets/play/feature.html",
+    "web/public/triune-logo.svg",
+    "web/src/components/TriuneLogo.tsx",
+    "web/src/pages/onboarding/AuthCardShell.tsx",
+    "web/src/components/onboarding/AnimatedTriunePanel.tsx",
+    "web/src/components/onboarding/ImportContextModal.tsx",
+    "web/src/components/onboarding/TriuneBackdrop.tsx",
+    "editors/vscode/media/triune-icon.png",
+    "editors/vscode/media/triune-icon.svg"
+  ],
+  "links": [
+    "design-087-review",
+    "external-platform-mark",
+    "triune-whole-app-review"
+  ],
+  "exceptions": [
+    "Navy applies to the Play icon only. Keep the shared mark’s construction and app palette intact.",
+    "The soft hero is a direction. The new glass artwork itself and the broader design packet remain proposals.",
+    "The VS Code frame in the comparison is a sketch. Only the extension icons are in scope."
+  ]
+}

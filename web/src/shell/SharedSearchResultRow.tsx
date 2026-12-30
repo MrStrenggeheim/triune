@@ -2,6 +2,8 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 import type { ReactNode } from "react";
+import { useNowSelector } from "@/hooks/useNow";
+import { relativeTime } from "@/lib/relativeTime";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import type {
   ContextSearchScope,
@@ -93,14 +95,22 @@ export function MessageSearchExcerpt({ hit }: { hit: MessageSearchHit }): ReactN
   );
 }
 
+export function searchResultDate(hit: MessageSearchHit) {
+  const date = hit.created_at == null ? null : new Date(hit.created_at * 1000);
+  if (!date || !Number.isFinite(date.getTime())) return undefined;
+  return date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+}
+
 export function SharedSearchResultRow({
   hit,
   query,
   scope = "all",
+  compactTime = false,
 }: {
   hit: MessageSearchHit;
   query: string;
   scope?: ContextSearchScope;
+  compactTime?: boolean;
 }) {
   const title = hit.title ?? "Untitled chat";
   const sender =
@@ -112,34 +122,41 @@ export function SharedSearchResultRow({
         : hit.role === "user"
           ? "External input"
           : hit.role || "Chat");
-  const date = hit.created_at == null ? null : new Date(hit.created_at * 1000);
+  const date = searchResultDate(hit);
+  const timestamp = (hit.created_at ?? 0) * 1000;
+  const time = useNowSelector((now) => relativeTime(timestamp, now.getTime()), {
+    enabled: compactTime && !!date,
+  });
   return (
     <span
       className="block min-w-0 flex-1 text-left text-ui"
       data-search-result={hit.kind ?? "message"}
     >
       <span className="flex min-w-0 items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate">
+        <span className="flex min-w-0 flex-1 items-baseline">
           {scope !== "current" && (
-            <>
-              <span>
+            <span dir="rtl" className="min-w-0 truncate text-left">
+              <bdi dir="auto">
                 {hit.kind === "chat" ? (
                   <SearchExcerpt text={title} query={query} ranges={hit.title_ranges} />
                 ) : (
                   title
                 )}
-              </span>
-              :{" "}
-            </>
+              </bdi>
+            </span>
           )}
-          <span>{sender}</span>
+          <span className={scope === "current" ? "truncate" : "max-w-[45%] shrink-0 truncate"}>
+            {scope !== "current" && ": "}
+            {sender}
+          </span>
         </span>
-        {date && Number.isFinite(date.getTime()) && (
+        {date && (
           <time
-            dateTime={date.toISOString()}
+            dateTime={new Date(timestamp).toISOString()}
+            aria-label={compactTime ? date : undefined}
             className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
           >
-            {date.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+            {compactTime ? time : date}
           </time>
         )}
       </span>
@@ -173,6 +190,7 @@ export function MessageSearchFilterControl({
         <SegmentedControlItem
           key={filter.value}
           label={filter.tooltip}
+          noninteractiveTooltip
           aria-label={filter.label}
           active={value === filter.value}
           onClick={() => onChange(filter.value)}

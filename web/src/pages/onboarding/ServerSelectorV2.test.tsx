@@ -1,10 +1,13 @@
 // Modified for Triune.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import logoAsset from "@/assets/triune-logo.svg";
 import { ServerSelectorV2, type ServerSelectorV2Setup } from "./ServerSelectorV2";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function makeSetup(over: Partial<ServerSelectorV2Setup> = {}): ServerSelectorV2Setup {
   return {
@@ -15,7 +18,6 @@ function makeSetup(over: Partial<ServerSelectorV2Setup> = {}): ServerSelectorV2S
     onStartLocal: vi.fn().mockResolvedValue({ ok: true }),
     onCopy: vi.fn(),
     onCheckServer: vi.fn().mockResolvedValue({ status: "ok" }),
-    onCloudSetup: vi.fn(),
     onSwitchToLegacy: vi.fn(),
     ...over,
   };
@@ -26,6 +28,19 @@ function openPresetDropdown() {
 }
 
 describe("ServerSelectorV2", () => {
+  it("opens only the project and its issue tracker from the landing footer", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<ServerSelectorV2 setup={makeSetup()} />);
+    const footer = within(screen.getByRole("contentinfo"));
+    expect(footer.getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(footer.getByRole("button", { name: "GitHub" }));
+    fireEvent.click(footer.getByRole("button", { name: "Community" }));
+    expect(open.mock.calls).toEqual([
+      ["https://github.com/MrStrenggeheim/triune", "_blank", "noopener"],
+      ["https://github.com/MrStrenggeheim/triune/issues", "_blank", "noopener"],
+    ]);
+  });
+
   it("replaces the landing mark with the harness band during local setup", () => {
     render(<ServerSelectorV2 setup={makeSetup()} />);
     expect(screen.getByRole("img", { name: "Triune" })).toHaveAttribute("src", logoAsset);
@@ -164,6 +179,31 @@ describe("ServerSelectorV2", () => {
     render(<ServerSelectorV2 setup={makeSetup()} />);
     fireEvent.click(screen.getByRole("button", { name: /join your team/i }));
     expect(screen.getByLabelText("Server URL")).toBeInTheDocument();
+  });
+
+  it("links Remote server setup guide to the SSH instructions from Join your team", () => {
+    render(<ServerSelectorV2 setup={makeSetup()} />);
+    fireEvent.click(screen.getByRole("button", { name: /join your team/i }));
+    const guide = screen.getByRole("link", { name: "Remote server setup guide" });
+    expect(guide).toHaveAttribute(
+      "href",
+      "https://github.com/MrStrenggeheim/triune#run-on-a-remote-server-ssh",
+    );
+    expect(guide).toHaveAttribute("target", "_blank");
+  });
+
+  it("links Installation instructions to local setup when automatic installation is unavailable", () => {
+    const setup = makeSetup({ installed: false, installSupported: false });
+    render(<ServerSelectorV2 setup={setup} />);
+    fireEvent.click(screen.getByRole("button", { name: /get started locally/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Install Triune" }));
+    const instructions = screen.getByRole("link", { name: "Installation instructions" });
+    expect(instructions).toHaveAttribute(
+      "href",
+      "https://github.com/MrStrenggeheim/triune#run-on-your-machine",
+    );
+    expect(instructions).toHaveAttribute("target", "_blank");
+    expect(setup.onStartLocal).not.toHaveBeenCalled();
   });
 
   // TRIUNE-FULL-AUDIT-6f67ed2d54ca41

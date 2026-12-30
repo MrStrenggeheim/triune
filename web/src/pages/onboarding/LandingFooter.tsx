@@ -1,61 +1,41 @@
 // Modified for Triune.
-// Landing-screen footer: app/community links + a "Maintained by" note. Links
-// open in the user's real browser (window.open on the file:// page is routed
-// out by the shell's popup policy, same as the Cloud-docs button).
+// The shell routes window.open on the file:// page to the user's browser.
 
 import GithubMono from "@lobehub/icons/es/Github/components/Mono";
-import type { ReactNode } from "react";
+import { MessagesSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AndroidGlyph, AppleGlyph, DiscordGlyph } from "@/pages/onboarding/brandGlyphs";
 
-const LINKS: { key: string; label: string; icon: ReactNode; href: string }[] = [
+const LINKS = [
   {
-    key: "ios",
-    label: "iOS App",
-    icon: <AppleGlyph />,
-    href: "https://github.com/MrStrenggeheim/triune",
-  },
-  {
-    key: "android",
-    label: "Android App",
-    icon: <AndroidGlyph />,
-    href: "https://github.com/MrStrenggeheim/triune",
-  },
-  {
-    key: "github",
     label: "GitHub",
-    icon: <GithubMono size={16} />,
+    icon: <GithubMono size={16} aria-hidden />,
     href: "https://github.com/MrStrenggeheim/triune",
   },
   {
-    key: "discord",
     label: "Community",
-    icon: <DiscordGlyph />,
-    href: "https://github.com/MrStrenggeheim/triune/discussions",
+    icon: <MessagesSquare size={16} aria-hidden />,
+    href: "https://github.com/MrStrenggeheim/triune/issues",
   },
 ];
 
 export function LandingFooter() {
   return (
-    <div className="fixed inset-x-0 bottom-4 flex flex-wrap items-center justify-center gap-1 text-muted-foreground">
+    <footer className="flex min-h-12 flex-wrap content-end items-center justify-center gap-1 text-center text-muted-foreground">
       {LINKS.map((link) => (
         <Button
-          key={link.key}
+          key={link.href}
           variant="ghost"
           size="sm"
-          className="whitespace-nowrap"
           onClick={() => window.open(link.href, "_blank", "noopener")}
         >
           {link.icon}
           {link.label}
         </Button>
       ))}
-      <span aria-hidden className="text-muted-foreground">
+      <span aria-hidden className="hidden sm:inline">
         •
       </span>
-      <span className="whitespace-nowrap px-2 text-base text-muted-foreground">
-        Maintained by the Triune community
-      </span>
-    </div>
+      <span className="px-2 text-base">Maintained by the Triune community</span>
+    </footer>
   );
 }

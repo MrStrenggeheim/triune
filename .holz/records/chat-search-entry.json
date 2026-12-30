@@ -1,0 +1,34 @@
+{
+  "id": "chat-search-entry",
+  "type": "decision",
+  "title": "Start chat search in one tap and resume the draft on desktop cancellation",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Phone sidebar Search and its short-screen layout, desktop chat Find and command palette dismissal.",
+  "body": "M03 keeps the phone drawer open and focuses the query on the first tap. Dismiss on result selection or cancellation. Returning from a result restores query and scope.\n\nM04 puts Back beside the query on short screens. Keep Current chat and All chats visible. Collapse Filters with the active count and let the user expand it to change the message filter or archive inclusion.\n\nD01 restores the interrupted desktop draft and its caret or selection on Escape from chat search or the command palette.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/shell/Sidebar.tsx",
+    "web/src/shell/ContextSearchSidebar.tsx",
+    "web/src/shell/contextSearchSidebar.css",
+    "web/src/hooks/useContextSearchController.ts",
+    "web/src/shell/CommandPalette.tsx",
+    "web/src/shell/contextSearch/draftFocus.ts"
+  ],
+  "links": [
+    "design-087-review",
+    "chat-search-drawer",
+    "external-contextual-find",
+    "triune-search-results",
+    "triune-search-reveal",
+    "check-search-return"
+  ],
+  "exceptions": [
+    "Opening a result transfers focus to its destination. Keep file, editor and terminal Find ownership and existing filter reset rules."
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-search-return"
+  }
+}

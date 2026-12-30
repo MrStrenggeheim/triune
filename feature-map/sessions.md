@@ -181,6 +181,12 @@ returns to the Settings menu.
 offer pin, fork, rename, mark as unread or read, add to project (or move
 session), archive or unarchive, and delete.
 
+**New project:** in the Projects header, activate **New project** by keyboard or touch.
+Enter a **Project name**, open **Choose project icon** and dismiss the picker without losing the name.
+On a short phone screen, check that the picker fits and **Cancel** and **Create** stay reachable below the scrolling form.
+Choose an icon and try an unavailable name.
+Check that the error is announced and [retry with a corrected name](../.holz/records/check-new-project-retry.json) without choosing the icon again.
+
 **Project folder:** right-click its header or open its three-dot menu, then
 choose Rename project, Archive project or Restore project.
 The Projects header's Filter projects menu toggles Show archived projects independently of session filtering.

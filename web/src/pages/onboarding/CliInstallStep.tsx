@@ -37,7 +37,7 @@ export function CliInstallStep({
       </p>
       <Button asChild variant="outline">
         <a
-          href="https://github.com/MrStrenggeheim/triune#quick-start"
+          href="https://github.com/MrStrenggeheim/triune#run-on-your-machine"
           target="_blank"
           rel="noreferrer"
         >

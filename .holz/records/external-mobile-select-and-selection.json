@@ -3,12 +3,14 @@
   "type": "decision",
   "status": "authorized",
   "title": "Keep safe-area Select placement and native selection actions",
-  "scope": "Mobile item-aligned menus and transcript selection actions",
-  "body": "Keep the selected item aligned with its trigger when the popup fits inside the app's safe area. If it would overlap system chrome, scroll the menu and place it above or below the trigger. On coarse pointers, center Reply, Ask subchat and Send to over the selected chat’s composer, above its highest visible shelf or the card when empty. Use the mobile composer gutter (twice --list-gap) and track shelf, keyboard and viewport changes, including in the Send to picker. Preserve native selection actions.",
-  "source": "POPUP-SAFE-AREA-36 and SELECTION-MENU-TOUCH-36. Owner directed completion of MENU-047 on 2026-12-27 against d0cb67d15.",
+  "scope": "Mobile item-aligned menus, transcript selection actions and clearance for Jump to latest on touch and desktop.",
+  "body": "Keep the selected item aligned with its trigger when the popup fits inside the app's safe area. If it would overlap system chrome, scroll the menu and place it above or below the trigger. On coarse pointers, center Reply, Ask subchat and Send to over the selected chat’s composer, above its highest visible shelf or the card when empty. Use the mobile composer gutter (twice --list-gap) and track shelf, keyboard and viewport changes, including in the Send to picker. Preserve native selection actions.\n\nWhen the Jump to latest arrow and selected-text menu appear together, keep them clear of each other and independently usable in the selected transcript. Restore the arrow’s normal placement when the menu clears. Preserve the existing pointer-specific anchors and leave other panes alone.",
+  "source": "POPUP-SAFE-AREA-36 and SELECTION-MENU-TOUCH-36. Owner directed completion of MENU-047 on 2026-12-27 against d0cb67d15. DESIGN-087 selection follow-up · Owner decision on 2026-12-30 for review 185f6b3ce5.",
   "files": [
     "feature-map/tooltips.md",
-    "feature-map/mobile-workspace.md"
+    "feature-map/mobile-workspace.md",
+    "web/src/components/chat/SelectionPopup.tsx",
+    "web/src/components/ai-elements/conversation.tsx"
   ],
   "exceptions": [
     "The owner rejected suppressing the OS menu; retain Copy, Look Up and Translate.",
@@ -17,7 +19,10 @@
   ],
   "links": [
     "text-selection-menu",
-    "render-mobile-selection"
+    "render-mobile-selection",
+    "design-087-review",
+    "transcript-viewport",
+    "transcript-streaming-follow"
   ],
   "check": {
     "kind": "scenario",

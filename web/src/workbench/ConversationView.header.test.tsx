@@ -1,13 +1,21 @@
 // Modified for Triune.
 import { Profiler, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { FolderSearchIcon } from "lucide-react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConversationView } from "./ConversationView";
 import { BubbleView } from "@/components/chat/chatBubbleParts";
 import type { Bubble } from "@/lib/renderItems";
 import { DockWorkspace, type DockWorkspaceProps } from "./DockWorkspace";
-import { addDockView, createDockLayout, resizeDockSplit, type DockView } from "./dockLayout";
+import {
+  addDockView,
+  arrangeDockViews,
+  createDockLayout,
+  resizeDockSplit,
+  type DockView,
+} from "./dockLayout";
 import { WorkbenchProvider } from "./WorkbenchContext";
 import { CapturedFileActions } from "./CapturedFileActions";
 
@@ -63,6 +71,99 @@ afterEach(() => {
   sessionDisplay.labels = {};
   cleanup();
   document.body.innerHTML = "";
+});
+
+it("routes phone title actions to the chosen pane and discards interrupted choices", async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const chat = {
+    id: "chat",
+    title: "Chat A",
+    kind: "conversation",
+    resource: { conversationId: "chat" },
+  };
+  const file = { id: "note", title: "notes.py", kind: "preview", resource: { path: "notes.py" } };
+  const initial = createDockLayout([chat]);
+  const split = arrangeDockViews(initial, "rows");
+  const finder = { id: "open-files", label: "Finder", icon: FolderSearchIcon, run: vi.fn() };
+  const open = vi.fn<NonNullable<DockWorkspaceProps["onOpenAction"]>>();
+  const pin = vi.fn();
+  const guard = vi.fn().mockResolvedValue(false);
+  const update = vi.fn<DockWorkspaceProps["onLayoutChange"]>();
+  const renderDock = (layout = split, mobile = true) => (
+    <QueryClientProvider client={client}>
+      <DockWorkspace
+        layout={layout}
+        onLayoutChange={update}
+        onMobileSearch={mobile ? vi.fn() : undefined}
+        onPinView={pin}
+        onBeforeClose={guard}
+        openActions={[finder]}
+        onOpenAction={open}
+        renderView={(view, state) =>
+          view.id === chat.id ? <ConversationView conversationId="chat" {...state} /> : <p>File</p>
+        }
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(renderDock());
+  const trigger = () =>
+    within(screen.getByRole("navigation", { name: "Conversation ancestry" })).getByRole("button", {
+      name: "Chat A",
+    });
+  const sheet = () => within(screen.getByRole("dialog", { name: "Views" }));
+  const action = (name: string | RegExp) => sheet().getByRole("button", { name });
+  await user.click(trigger());
+  await user.click(action(/Empty.*Bottom pane/));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger()).toHaveFocus());
+  expect(open).not.toHaveBeenCalled();
+  await user.click(trigger());
+  await user.click(action("Finder"));
+  expect(open).toHaveBeenLastCalledWith(split.panes[0].id, finder, expect.any(Function));
+  act(() => open.mock.calls[0][2]!(false));
+  expect(trigger()).toHaveFocus();
+  await user.click(trigger());
+  await user.click(action(/Empty.*Bottom pane/));
+  await user.click(action("Finder"));
+  expect(open).toHaveBeenLastCalledWith(split.panes[1].id, finder, expect.any(Function));
+  expect(finder.run).not.toHaveBeenCalled();
+  const files = { id: "files", title: "Project files", kind: "files", resource: {} };
+  const opened = addDockView(split, files, { paneId: split.panes[1].id });
+  rerender(renderDock(opened));
+  act(() => open.mock.calls[1][2]!(true));
+  const finderTab = () => screen.getByRole("tab", { name: files.title });
+  expect(finderTab()).toHaveFocus();
+  rerender(renderDock(createDockLayout([chat, file])));
+  await user.click(trigger());
+  await user.click(action("Pin notes.py"));
+  expect(pin).toHaveBeenCalledWith(file.id);
+  expect(action("Pin notes.py")).toHaveFocus();
+  await user.click(action("Close notes.py"));
+  expect(guard).toHaveBeenCalledWith(file);
+  await waitFor(() => expect(trigger()).toHaveFocus());
+  expect(update).not.toHaveBeenCalled();
+  const switchToFinder = async (layout: typeof initial) => {
+    rerender(renderDock(layout));
+    update.mockImplementation((next) => {
+      rerender(renderDock(typeof next === "function" ? next(layout) : next));
+    });
+    trigger().focus();
+    await user.keyboard("{Enter}");
+    action(/^Project files/).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(finderTab()).toHaveFocus());
+    expect(finderTab().closest(".dock-pane")).toHaveAttribute("data-focused", "true");
+  };
+  await switchToFinder(arrangeDockViews(createDockLayout([chat, file, files]), "rows"));
+  await switchToFinder(createDockLayout([chat, files]));
+  rerender(renderDock(initial));
+  await user.click(trigger());
+  rerender(renderDock(initial, false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Chat A" })).toBeNull();
+  rerender(renderDock(initial));
+  expect(trigger()).toHaveAttribute("aria-expanded", "false");
 });
 
 // TRIUNE-FULL-AUDIT-e9d9b78e456ae9

@@ -1,0 +1,26 @@
+{
+  "id": "companion-public-pages",
+  "type": "decision",
+  "title": "Separate on-device controls from operator requests in companion help",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Mobile companion Privacy, Support and Deletion pages and preview states.",
+  "body": "S08 gives each page a dedicated destination and explains what a user can do on the device and what requires the server operator. Distinguish the publisher, operator and model services. Preserve preview warnings and inactive contact details until the publisher, contacts and retention terms are confirmed.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "deploy/mobile-site/privacy.html",
+    "deploy/mobile-site/support.html",
+    "deploy/mobile-site/deletion.html",
+    "deploy/mobile-site/page.html",
+    "deploy/mobile-site/build_site.py"
+  ],
+  "links": [
+    "design-087-review",
+    "companion-server-access",
+    "companion-content-reports"
+  ],
+  "exceptions": [
+    "Approval covers the pages’ design. It does not finalize public details, approve the wider site proposal or authorize publication."
+  ]
+}

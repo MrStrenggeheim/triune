@@ -1,0 +1,34 @@
+{
+  "id": "check-settings-controls",
+  "type": "scenario",
+  "title": "Exercise touch Help, the Beside fallback and Settings history",
+  "body": "Verify a touch click leaves Help open, the narrow explanation preserves the selected destination and history restores scroll. Inspect checkmarks and font field geometry in the browser.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/components/SettingsLabel.tsx",
+    "web/src/components/theme/CardRadioGroup.tsx",
+    "web/src/workbench/dockViewport.ts",
+    "web/src/components/PageScroll.tsx",
+    "web/src/components/SettingsLabel.test.tsx",
+    "web/src/pages/SettingsPage.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/components/SettingsLabel.test.tsx",
+    "src/pages/SettingsPage.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "keeps help open through touch|explains the narrow Beside fallback|starts each desktop section at the top|restores the mobile directory"
+  ],
+  "links": [
+    "mobile-settings-controls",
+    "external-settings-back"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "mobile-workbench-headers",
+  "type": "decision",
+  "title": "Phone header composition remains open",
+  "status": "pending",
+  "action": "defer",
+  "createdAt": "2026-12-30",
+  "scope": "Single chats, complex tool headers and split views in the phone workbench.",
+  "body": "M01 remains pending a revised comparison covering complex and split headers. No row count is approved. Preserve the current headers and existing access to Search, Open, tabs, Usage and notifications while the choice is open.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/workbench/WorkbenchAppBar.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/ConversationView.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "mobile-title-views",
+    "triune-header-geometry",
+    "triune-search-and-open-placement",
+    "triune-density-mobile-tabs"
+  ]
+}

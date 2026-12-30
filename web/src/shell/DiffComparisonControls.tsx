@@ -71,7 +71,7 @@ const latestCommitLabel = "Latest commit";
 const groups = {
   Git: { label: "Git", Icon: GitCompareIcon, detail: "Uncommitted changes" },
   Chat: { label: "Chat", Icon: MessageSquareIcon, detail: "Edits from the last 20 turns" },
-} as const;
+};
 const gitActions = [
   ["since", "Since…", HistoryIcon],
   ["commit", "Single commit…", GitCommitHorizontalIcon],
@@ -162,6 +162,8 @@ export function DiffComparisonControls({
   const choices = useCommitChoices(commitUrl, !!activeEditor);
   const group: ComparisonGroup =
     value.source === "last-turn" || value.source === "agent" ? "Chat" : "Git";
+  // Finder's top-level rows apply defaults, even when a specific revision or turn is active.
+  const selectedMode = compact && value.source !== "git" && value.source !== "agent" ? null : group;
   const Icon = groups[group].Icon;
   const selectedId =
     value.turnId && turnResult?.requested_turn_id === value.turnId
@@ -308,19 +310,13 @@ export function DiffComparisonControls({
             variant="ghost"
             size="sm"
             aria-label="Diff comparison"
-            aria-description={label}
+            aria-description={compact ? selectionDescription : label}
             tooltip="Compare changes"
             tooltipDescription={selectionDescription}
             className="h-7 min-w-0 max-w-44 gap-1 px-1.5 text-xs"
           >
             <Icon className="size-3.5 shrink-0" />
-            <span
-              className={cn(
-                "min-w-0 truncate",
-                compact && (!value.turnId || value.source !== "last-turn") && "max-w-16",
-                compact && "@max-[440px]/filespanel:max-w-16",
-              )}
-            >
+            <span className={cn("min-w-0 truncate", compact && "@max-[500px]/filespanel:hidden")}>
               {label}
             </span>
             <ChevronDownIcon className="size-3 shrink-0" />
@@ -340,6 +336,15 @@ export function DiffComparisonControls({
             }
           }}
         >
+          {!mobilePage && !selectedMode && (
+            <>
+              <DropdownMenuLabel className="whitespace-normal wrap-anywhere">
+                Current comparison
+                <span className="block font-normal text-foreground">{selectionDescription}</span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+            </>
+          )}
           {mobilePage ? (
             <>
               <DropdownMenuItem
@@ -357,9 +362,13 @@ export function DiffComparisonControls({
             (["Git", "Chat"] as const).map((name) => (
               <ComparisonFlyout
                 key={name}
-                mode={groups[name]}
+                mode={
+                  compact && selectedMode === name
+                    ? { ...groups[name], detail: selectionDescription }
+                    : groups[name]
+                }
                 mobile={mobile}
-                selected={group === name}
+                selected={selectedMode === name}
                 disabled={name === "Chat" && (!sessionId || isTempConvId(sessionId))}
                 open={flyout === name}
                 onOpenChange={(next) =>
@@ -446,7 +455,9 @@ function ModeRow({
       <mode.Icon className="size-4 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="block">{mode.label}</span>
-        <span className="block text-xs whitespace-normal text-muted-foreground">{mode.detail}</span>
+        <span className="block text-xs whitespace-normal wrap-anywhere text-muted-foreground">
+          {mode.detail}
+        </span>
       </span>
       {selected && <CheckIcon className="size-3.5" />}
     </>

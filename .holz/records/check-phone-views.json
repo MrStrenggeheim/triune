@@ -1,0 +1,32 @@
+{
+  "id": "check-phone-views",
+  "type": "scenario",
+  "title": "Select a pane from the phone title and cancel an unused destination",
+  "body": "Exercise a split, return focus on Escape, refuse a close and switch out of phone mode. Header row counts are outside this check.",
+  "files": [
+    "web/src/workbench/ConversationView.tsx",
+    "web/src/workbench/MobileViewsSheet.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/OpenViewMenu.tsx",
+    "web/src/shell/HeaderConversationMenu.tsx",
+    "web/src/workbench/ConversationView.header.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/workbench/ConversationView.header.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "routes phone title actions to the chosen pane"
+  ],
+  "links": [
+    "mobile-title-views"
+  ]
+}

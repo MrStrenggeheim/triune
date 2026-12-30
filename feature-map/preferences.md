@@ -331,7 +331,8 @@ Use `tests/browser_ui/chat/test_unified_workspace.py::test_settings_back_preserv
 | Phone, section | One header and the selected page replace the list. Use **Back to Settings** to return to the same list position. |
 | Phone, direct link | Open `/settings/accounts?host=one#profiles` and verify the redirect to `/settings/harnesses?host=one#profiles` retains the query and fragment and offers **Back to Settings**. |
 | Phone, browser history | From the list open **Appearance**. Browser Back restores the list and Forward reopens Appearance. |
-| Desktop | The directory stays beside **General** on entry and beside **Appearance** after selection. |
+| Desktop, directory | From **General**, open **Appearance**, scroll and reselect it to return to its heading without moving the directory. |
+| Desktop, browser history | Scroll again, select **General** and use browser Back and Forward to [restore each visit’s position](../.holz/records/check-settings-controls.json). |
 
 Leave Settings using the [workspace Back control](./unified-workspace.md) and check that the draft survives.
 

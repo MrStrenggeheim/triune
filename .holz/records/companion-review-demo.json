@@ -1,0 +1,30 @@
+{
+  "id": "companion-review-demo",
+  "type": "decision",
+  "title": "Offer a temporary scripted companion demo",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Isolated store review demonstration and its local privacy notice.",
+  "body": "S07 uses a temporary paper-plane chat with two sample commands, plan and tip. Label the scripted replies and explain that simulated reports are discarded. Keep the notice within the demonstration and provide a way back.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "deploy/mobile-review/review.py",
+    "deploy/mobile-review/README.md",
+    "web/src/mobile/MobileCompanionGate.tsx",
+    "web/src/mobile/ReportDialog.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "companion-server-access",
+    "companion-content-reports",
+    "render-companion-demo"
+  ],
+  "exceptions": [
+    "Keep real accounts, AI providers, files and real reporting out of this fixture. It covers only the demonstrated flow and does not approve publishing an endpoint."
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "render-companion-demo"
+  }
+}

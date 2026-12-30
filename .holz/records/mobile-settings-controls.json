@@ -1,0 +1,33 @@
+{
+  "id": "mobile-settings-controls",
+  "type": "decision",
+  "title": "Keep Help, layout choices and typography controls usable on narrow phones",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Phone Settings in General → Terminal and Appearance, including enlarged text and edited fields.",
+  "body": "M05 opens Help with one tap and keeps the explanation open until dismissal. Let an outside tap dismiss it. Move the terminal clipboard menu below its label when space is tight.\n\nM06 explains the current width’s behavior above four compact Open new views rows, each with a diagram and caption. Keep Beside selected when it falls back to opening a tab.\n\nM07 reserves space for the checkmark in both startup choices. Give Continue last session more width than New chat and stack the buttons when larger type needs it.\n\nM08 gives each interface and code font family field the full row until edited. Fit Reset on its right without shrinking the type or field height.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/components/SettingsLabel.tsx",
+    "web/src/components/theme/CardRadioGroup.tsx",
+    "web/src/workbench/dockViewport.ts"
+  ],
+  "links": [
+    "design-087-review",
+    "settings-phone-fields",
+    "triune-search-and-open-placement",
+    "external-settings-back",
+    "compact-workbench-split",
+    "triune-tooltips-scroll-surfaces",
+    "check-settings-controls"
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-settings-controls"
+  },
+  "exceptions": [
+    "These layout changes preserve stored preferences and the separate desktop directory. The review specifies no new global type scale or target size."
+  ]
+}

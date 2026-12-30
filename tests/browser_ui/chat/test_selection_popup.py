@@ -5,6 +5,7 @@
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.browser_ui.chat._geometry_helpers import PHONE, box, open_live
 from tests.browser_ui.chat.session_contract import ChatSessionContract, list_payload, message_item
 from tests.browser_ui.chat.test_pending_question_recovery import _question
 from tests.browser_ui.chat.test_unified_workspace import WorkspaceJourney, _view
@@ -28,6 +29,42 @@ def _expect_position(page: Page, card: Locator, menu: Locator) -> None:
         }""",
         arg=[card.element_handle(), menu.element_handle()],
         timeout=4000,
+    )
+
+
+@pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+def test_jump_with_selected_text(page: Page, chat_session_contract: ChatSessionContract) -> None:
+    chat_session_contract.seed_transcript(10)
+    open_live(page, chat_session_contract, PHONE)
+    pane = page.locator(".transcript-hide-native-scrollbar")
+    answer = page.get_by_text("Turn 9 response", exact=False)
+    latest = page.get_by_role("button", name="Jump to latest")
+    menu = page.get_by_role("menu", name="Selected text")
+    expect(answer).to_be_attached()
+    pane.hover()
+    page.mouse.wheel(0, -350)
+    expect(latest).to_be_visible()
+    rest = box(latest)
+    answer.evaluate("el => getSelection().selectAllChildren(el)")
+    _expect_position(page, page.locator("[data-composer-card]"), menu)
+    raised = box(latest)
+    assert raised["y"] + raised["height"] < box(menu)["y"]
+    page.evaluate("getSelection().collapseToStart()")
+    expect(menu).to_have_count(0)
+    assert box(latest) == pytest.approx(rest)
+
+    answer.evaluate("el => getSelection().selectAllChildren(el)")
+    expect(menu).to_be_visible()
+    page.set_viewport_size({"width": 320, "height": 360})
+    _expect_position(page, page.locator("[data-composer-card]"), menu)
+    raised = box(latest)
+    assert box(pane)["y"] <= raised["y"] < box(menu)["y"] - raised["height"]
+    pane.evaluate("el => el.scrollTop -= 80")
+    latest.tap()
+    expect(latest).to_have_count(0)
+    page.wait_for_function(
+        "el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1",
+        arg=pane.element_handle(),
     )
 
 

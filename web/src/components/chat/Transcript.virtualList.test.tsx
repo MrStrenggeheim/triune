@@ -9,13 +9,14 @@ import {
   type TranscriptReaderRestoreRequest,
 } from "@/lib/transcriptReaderCheckpoint";
 import { ResourceViewIdContext } from "@/lib/panelFolder";
+import * as chatScroll from "@/lib/chatScrollPreference";
 import { createRef } from "react";
 import type * as ReactVirtualModule from "@tanstack/react-virtual";
 import type { StickToBottomContext } from "use-stick-to-bottom";
 import { claimTranscriptScrollOwner } from "@/hooks/useTranscriptDisclosureAnchor";
 import { measureElement, useVirtualizer } from "@tanstack/react-virtual";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { childSessionsQueryKey } from "@/hooks/useChildSessions";
 import { MemoryRouter } from "react-router-dom";
@@ -610,6 +611,67 @@ function messageList(bubbles: Bubble[], showsWorking: boolean, sessionIdle: bool
 function actionFooter(button: HTMLElement): HTMLElement {
   return button.parentElement!.parentElement!;
 }
+
+it("holds only the text displacement inside a resized row and yields to explicit navigation", () => {
+  vi.spyOn(chatScroll, "useChatScrollPreference").mockReturnValue("stay");
+  let resizeRow!: () => void;
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(element: Element) {
+        if (element.hasAttribute("data-bubble-key")) resizeRow = () => this.callback([], this);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const pane = document.createElement("div");
+  Object.defineProperties(pane, {
+    clientHeight: { value: 400 },
+    scrollHeight: { value: 1600 },
+  });
+  pane.scrollTop = 500;
+  pane.getBoundingClientRect = () => new DOMRect(0, 0, 390, 400);
+  const tree = () => list(false, pane, vi.fn(), false, [assistantBubble]);
+  const view = render(tree());
+  const row = view.container.querySelector<HTMLElement>("[data-bubble-key]")!;
+  const answer = row.querySelector<HTMLElement>("[data-search-item-id]")!;
+  let workHeight = 250;
+  row.getBoundingClientRect = () => new DOMRect(0, 200 - pane.scrollTop, 390, workHeight + 800);
+  answer.getBoundingClientRect = () => new DOMRect(0, 200 - pane.scrollTop + workHeight, 390, 800);
+  fireEvent.scroll(pane);
+
+  const reads = vi.spyOn(answer, "getBoundingClientRect");
+  const scans = vi.spyOn(row, "querySelectorAll");
+  fireEvent.scroll(pane);
+  view.rerender(tree());
+  expect(reads).not.toHaveBeenCalled();
+  expect(scans).not.toHaveBeenCalled();
+
+  workHeight = 40;
+  resizeRow();
+  expect(pane.scrollTop).toBe(290);
+  pane.scrollTop -= 60;
+  fireEvent.scroll(pane);
+  workHeight = 100;
+  resizeRow();
+  expect(pane.scrollTop).toBe(290);
+  const release = claimTranscriptScrollOwner(pane);
+  try {
+    workHeight = 250;
+    resizeRow();
+    expect(pane.scrollTop).toBe(290);
+  } finally {
+    release();
+  }
+});
 
 // TRIUNE-FULL-AUDIT-a8cc1dfed4a0c4
 it.skip("remeasures scrollMargin when task padding changes without changing bubbles", async () => {

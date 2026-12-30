@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
+/* Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune). */
+
+@media (max-width: 767.98px) {
+  /* Measure the room left below navigation and above the keyboard inset. */
+  .context-search-sidebar {
+    container: chat-search / size;
+  }
+
+  @container chat-search (max-height: 370px) {
+    .context-search-controls {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: var(--list-gap);
+      padding-block: var(--list-gap);
+      max-height: 100%;
+      overflow-y: auto;
+    }
+
+    .context-search-heading {
+      margin-inline-start: -6px;
+    }
+
+    .context-search-heading > span,
+    .context-search-scope > span,
+    .context-search-filters[data-expanded="false"] {
+      display: none;
+    }
+
+    .context-search-scope,
+    .context-search-filters > * {
+      grid-column: 1 / -1;
+    }
+
+    .context-search-scope {
+      gap: 4px;
+    }
+
+    .context-search-toggle {
+      display: inline-flex;
+      margin-inline-end: -4px;
+    }
+
+    .context-search-toggle,
+    .context-search-filters label,
+    .context-search-scope {
+      min-height: var(--list-row-min-height);
+    }
+
+    .context-search-filters [data-slot="segmented-control"] {
+      margin-block: calc((var(--list-row-min-height) - 24px) / 2);
+    }
+
+    /* Leave the shared segmented face unchanged inside its touch target. */
+    .context-search-controls [data-slot="segmented-control"] button::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      min-height: var(--list-row-min-height);
+    }
+  }
+
+  @container chat-search (max-height: 370px) and (max-width: 294px) {
+    .context-search-scope [data-slot="segmented-control"] button {
+      padding-inline: 4px;
+    }
+
+    .context-search-toggle {
+      gap: 2px;
+    }
+  }
+}

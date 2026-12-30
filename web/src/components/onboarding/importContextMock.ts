@@ -13,7 +13,7 @@ const CLAUDE_SKILLS = [
   "debug-ci-failures-job",
   "debug-ci-failures-pr",
   "debug-pipeline",
-  "deploy-triune-databricks",
+  "deploy-preview",
   "dev-productivity-survey",
 ];
 const CODEX_SKILLS = ["code-review", "fix-lint", "ship"];
@@ -22,13 +22,13 @@ const pluginSkills = (plugin: string, count: number) =>
 
 export const MOCK_IMPORT_CONTEXT: ImportContext = {
   credentials: [
-    { harness: "claude", source: "Databricks Unity Gateway" },
-    { harness: "codex", source: "Databricks (dbc-a5d4177a-49dc)" },
+    { harness: "claude", source: "Studio" },
+    { harness: "codex", source: "Sandbox" },
     { harness: "cursor", source: "Signed in" },
   ],
   mcps: [
     { id: "cursor:confluence", name: "confluence", harness: "cursor" },
-    { id: "claude:databricks-v2", name: "databricks-v2", harness: "claude" },
+    { id: "claude:project-notes", name: "project-notes", harness: "claude" },
     { id: "codex:github", name: "github", harness: "codex" },
     { id: "cursor:glean", name: "glean", harness: "cursor" },
     { id: "cursor:google", name: "google", harness: "cursor" },

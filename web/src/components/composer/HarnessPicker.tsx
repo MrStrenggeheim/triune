@@ -181,6 +181,7 @@ export function HarnessPicker({
   }, [open]);
   const interaction = useMemo(
     () => ({
+      composer: trigger.menuFeedback === "composer",
       pointerInteraction,
       showInitialSelection: open && pointerInteraction && !hasMenuInteraction,
       onPointerInteraction: () => {
@@ -199,6 +200,7 @@ export function HarnessPicker({
       },
     }),
     [
+      trigger.menuFeedback,
       open,
       pointerInteraction,
       hasMenuInteraction,

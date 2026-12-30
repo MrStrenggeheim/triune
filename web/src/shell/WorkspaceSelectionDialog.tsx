@@ -14,7 +14,7 @@ import {
 import { useHosts, type Host } from "@/hooks/useHosts";
 import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { cn } from "@/lib/utils";
-import { ConnectHostDialog } from "./ConnectHostInstructions";
+import { ConnectHostDialog, ConnectHostDialogContent } from "./ConnectHostInstructions";
 import {
   WorkspacePicker,
   isNavigablePath,
@@ -39,6 +39,7 @@ export interface WorkspaceSelectionDialogProps {
   open: boolean;
   /** The control that opened this instance, when opened by a user. */
   returnFocusTo?: HTMLButtonElement | null;
+  connectOnly?: boolean;
   onOpenChange: (open: boolean) => void;
   hostId: string | null;
   initialPath?: string;
@@ -84,8 +85,34 @@ export function WorkspaceSelectionDialog(props: WorkspaceSelectionDialogProps) {
   );
 }
 
-function WorkspaceSelectionContent({
-  returnFocusTo,
+function WorkspaceSelectionContent(props: WorkspaceSelectionDialogProps) {
+  const { returnFocusTo } = props;
+  const openingUrl = useRef(returnFocusTo?.ownerDocument.URL);
+  // A host refresh must not replace the open instructions or a draft folder choice.
+  const [connectOnly] = useState(props.connectOnly);
+  function onCloseAutoFocus(event: Event) {
+    if (!returnFocusTo) return;
+    event.preventDefault();
+    const doc = returnFocusTo.ownerDocument;
+    if (
+      doc.URL === openingUrl.current &&
+      doc.activeElement === doc.body &&
+      returnFocusTo.isConnected &&
+      !returnFocusTo.matches(":disabled") &&
+      !returnFocusTo.closest('[hidden], [inert], [aria-hidden="true"]')
+    ) {
+      returnFocusTo.focus({ preventScroll: true });
+    }
+  }
+  return connectOnly ? (
+    <ConnectHostDialogContent onCloseAutoFocus={onCloseAutoFocus} />
+  ) : (
+    <WorkspacePickerContent {...props} onCloseAutoFocus={onCloseAutoFocus} />
+  );
+}
+
+function WorkspacePickerContent({
+  onCloseAutoFocus,
   hostId,
   initialPath,
   initialWorktreeDraft,
@@ -106,8 +133,7 @@ function WorkspaceSelectionContent({
   busy = false,
   children,
   closeOnConfirm = true,
-}: WorkspaceSelectionDialogProps) {
-  const openingUrl = useRef(returnFocusTo?.ownerDocument.URL);
+}: WorkspaceSelectionDialogProps & { onCloseAutoFocus: (event: Event) => void }) {
   const [connectOpen, setConnectOpen] = useState(false);
   const hostsQuery = useHosts({ refetchOnFocus: connectOpen });
   const hosts = suppliedHosts ?? hostsQuery.data ?? [];
@@ -161,20 +187,7 @@ function WorkspaceSelectionContent({
       showCloseButton={false}
       className="flex h-[min(36rem,calc(100dvh-2rem))] max-w-[min(64rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-lg p-0 sm:max-w-[min(64rem,calc(100vw-2rem))]"
       data-testid="workspace-selection-dialog"
-      onCloseAutoFocus={(event) => {
-        if (!returnFocusTo) return;
-        event.preventDefault();
-        const doc = returnFocusTo.ownerDocument;
-        if (
-          doc.URL === openingUrl.current &&
-          doc.activeElement === doc.body &&
-          returnFocusTo.isConnected &&
-          !returnFocusTo.matches(":disabled") &&
-          !returnFocusTo.closest('[hidden], [inert], [aria-hidden="true"]')
-        ) {
-          returnFocusTo.focus({ preventScroll: true });
-        }
-      }}
+      onCloseAutoFocus={onCloseAutoFocus}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         const content = event.currentTarget as HTMLElement;

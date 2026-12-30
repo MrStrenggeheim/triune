@@ -47,7 +47,7 @@ import { ownServerName } from "@/lib/serverNames";
 import "../../../electron/src/url.js";
 
 const DEFAULT_LOCAL = "http://localhost:6767";
-const CREATE_SERVER_URL = "https://github.com/MrStrenggeheim/triune";
+const REMOTE_SETUP_URL = "https://github.com/MrStrenggeheim/triune#run-on-a-remote-server-ssh";
 // A URL pointing at the loopback interface is a local install.
 const LOCAL_HOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i;
 
@@ -495,11 +495,19 @@ export function ServerSelectStep({
               <ArrowLeft className="size-4" />
               Back
             </Button>
-            {/* No submit here — Join lives in the input row. This is the
-                escape hatch to spin up a server instead. */}
-            <Button variant="ghost" asChild size="lg">
-              <a href={CREATE_SERVER_URL} target="_blank" rel="noreferrer">
-                Create server
+            <Button
+              variant="ghost"
+              asChild
+              size="lg"
+              className="h-auto min-h-9 shrink text-center whitespace-normal"
+            >
+              <a
+                href={REMOTE_SETUP_URL}
+                aria-label="Remote server setup guide"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Setup guide
                 <SquareArrowOutUpRight className="size-4" aria-hidden />
               </a>
             </Button>

@@ -4,11 +4,13 @@
   "status": "authorized",
   "title": "Use scoped comparison defaults and shared flyouts",
   "scope": "Finder Changes and File Viewer comparison controls on desktop and phone",
-  "body": "Apply row defaults directly; open deeper choices from hover, Right Arrow or the disclosure on touch. Show the triggering human text for turns and commit subject above muted SHA/time; put Compare two commits at the end of the revision flyout. Current Git defaults to Uncommitted and Chat to the last 20 human prompts; Latest follows HEAD while an explicit range holds its base.",
-  "source": "CHANGES-COMPARISON-PICKER; current Git/Chat behavior documented after integration",
+  "body": "Apply row defaults directly; open deeper choices from hover, Right Arrow or the disclosure on touch. Show the triggering human text for turns and commit subject above muted SHA/time; put Compare two commits at the end of the revision flyout. Current Git defaults to Uncommitted and Chat to the last 20 human prompts; Latest follows HEAD while an explicit range holds its base.\n\nD05 gives the location priority in a narrow desktop Finder pane. Collapse the comparison trigger to its icon and arrow. Show the full comparison on hover, keyboard focus and in the open menu. This treatment is specific to Finder and leaves the File Viewer trigger unchanged.",
+  "source": "CHANGES-COMPARISON-PICKER; current Git/Chat behavior documented after integration. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
   "files": [
     "feature-map/workspace-diffs.md",
-    "web/src/shell/DiffComparisonControls.tsx"
+    "web/src/shell/DiffComparisonControls.tsx",
+    "web/src/shell/FilesPanel.tsx",
+    "web/src/shell/WorkspaceSelector.tsx"
   ],
   "evidence": [
     "Owner accepted turn and revision flyouts, compare dialog and phone layout."
@@ -17,5 +19,12 @@
     "Older captures without an exact input link keep their labels.",
     "Captured comparisons retain the source chat and omit proven net reverts.",
     "Explain when repository context makes a choice unavailable."
-  ]
+  ],
+  "links": [
+    "design-087-review",
+    "external-workspace-toolbar",
+    "finder-comparison-trigger",
+    "check-finder-comparison"
+  ],
+  "check": {"kind": "scenario", "id": "check-finder-comparison"}
 }

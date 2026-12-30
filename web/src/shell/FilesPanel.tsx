@@ -860,7 +860,7 @@ function FilesPanelContent({
         onRevealFile={revealFileInTree}
       >
         {/* Shared folder scope and actions for Files and Changes. */}
-        <WorkspaceControlHeader>
+        <WorkspaceControlHeader className="@max-[500px]/filespanel:[&_.workspace-selector-details>span]:basis-auto">
           {locationControls ??
             (!hideLocation && workingDir && workspaceRoot && (
               <BrowseLocationBar

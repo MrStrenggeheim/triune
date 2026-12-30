@@ -14,6 +14,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -44,6 +45,7 @@ import { Pin, PlusIcon } from "lucide-react";
 import { CloseButton } from "@/components/CloseButton";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { EmptyDockPane, OpenViewMenu } from "./OpenViewMenu";
+import { MobileViewNavigation, MobileViewsSheet, type ViewsRequest } from "./MobileViewsSheet";
 import { middleClickHandlers } from "@/lib/middleClick";
 import { cloneDragFace, TAB_MOUSE_SENSOR_OPTIONS } from "@/lib/dragFace";
 import { reorderOffset } from "@/lib/reorderMotion";
@@ -80,6 +82,7 @@ import {
   type DockLayoutUpdate,
   type DockPane,
   type DockPlacement,
+  type DockPreset,
   type DockView,
   type SplitEdge,
 } from "./dockLayout";
@@ -111,7 +114,13 @@ export interface DockWorkspaceProps {
   /** A standalone landing composer has no tab strip until another view opens. */
   fullScreenDraft?: boolean;
   openActions?: WorkbenchOpenAction[];
-  onOpenAction?: (paneId: string, action: WorkbenchOpenAction) => void;
+  onOpenAction?: (
+    paneId: string,
+    action: WorkbenchOpenAction,
+    onComplete?: (opened: boolean) => void,
+  ) => void;
+  onMobileSearch?: (viewId: string) => void;
+  onLayoutPreset?: (preset: DockPreset) => void;
   openMenuPaneId?: string | null;
   onOpenMenuPaneChange?: (paneId: string | null) => void;
   layout: DockLayout;
@@ -294,6 +303,8 @@ function DockSurface(props: DockWorkspaceProps) {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState<string[]>([]);
+  const [viewsRequest, setViewsRequest] = useState<ViewsRequest>();
+  const [viewsFocus, setViewsFocus] = useState<{ request: ViewsRequest; applied: boolean }>();
   const pending = useRef(new Set<string>());
   const [resize, setResize] = useState<{
     tree: DockLayout["tree"];
@@ -334,9 +345,9 @@ function DockSurface(props: DockWorkspaceProps) {
   }, [closing, root]);
 
   const close = async (id: string) => {
-    if (pending.current.has(id)) return;
+    if (pending.current.has(id)) return false;
     const view = latest.current.layout.views.find((item) => item.id === id);
-    if (!view) return;
+    if (!view) return false;
     const button = document.activeElement;
     if (button instanceof HTMLElement && button.matches(".dock-tab-close:focus-visible")) {
       keyboardClose.current = { id, button, pane: button.closest(".dock-pane") };
@@ -345,17 +356,17 @@ function DockSurface(props: DockWorkspaceProps) {
     setClosing([...pending.current]);
     setError(null);
     try {
-      if (latest.current.onCloseView) await latest.current.onCloseView(id);
-      else {
-        const allowed = !latest.current.onBeforeClose || (await latest.current.onBeforeClose(view));
-        if (!allowed || !alive.current) return;
-        latest.current.onLayoutChange((current) => {
-          const target = current.views.find((item) => item.id === id);
-          return target && sameDockResource(view, target) ? closeDockView(current, id) : current;
-        });
-      }
+      if (latest.current.onCloseView) return await latest.current.onCloseView(id);
+      const allowed = !latest.current.onBeforeClose || (await latest.current.onBeforeClose(view));
+      if (!allowed || !alive.current) return false;
+      latest.current.onLayoutChange((current) => {
+        const target = current.views.find((item) => item.id === id);
+        return target && sameDockResource(view, target) ? closeDockView(current, id) : current;
+      });
+      return true;
     } catch (cause) {
       if (alive.current) setError(cause instanceof Error ? cause.message : String(cause));
+      return false;
     } finally {
       pending.current.delete(id);
       if (alive.current) setClosing([...pending.current]);
@@ -544,6 +555,33 @@ function DockSurface(props: DockWorkspaceProps) {
           .flatMap((pane) => (pane.selectedViewId ? [pane.selectedViewId] : [])),
   );
   const selectedChats = new Map<string, boolean>();
+  const showViews =
+    !!props.onMobileSearch &&
+    !!viewsRequest &&
+    viewsRequest.owner === props.layoutKey &&
+    visibleIds.has(viewsRequest.viewId);
+  useLayoutEffect(() => {
+    if (!showViews && viewsRequest) setViewsRequest(undefined);
+  }, [showViews, viewsRequest]);
+  // The dialog can unmount before an open or a dirty-file guard finishes.
+  useEffect(() => {
+    if (!viewsFocus) return;
+    setViewsFocus(undefined);
+    const { request, applied } = viewsFocus;
+    if (showViews || props.active === false || request.owner !== props.layoutKey) return;
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest('[role="dialog"][data-state="closed"]'))
+      return;
+    if (!applied && request.trigger.isConnected && !request.trigger.closest("[hidden], [inert]")) {
+      request.trigger.focus({ preventScroll: true });
+      return;
+    }
+    root
+      ?.querySelector<HTMLElement>(
+        '.dock-pane[data-focused="true"] .dock-tab[aria-selected="true"]',
+      )
+      ?.focus();
+  }, [viewsFocus, showViews, props.active, props.layoutKey, root]);
   if (props.observeConversations) {
     for (const viewId of visibleIds) {
       const view = allViews.get(viewId);
@@ -614,6 +652,18 @@ function DockSurface(props: DockWorkspaceProps) {
           </div>
         )}
         <div ref={canvasRef} className="dock-canvas">
+          {showViews && (
+            <MobileViewsSheet
+              request={viewsRequest}
+              dock={props}
+              size={size}
+              closing={closing}
+              onCloseView={close}
+              onSelect={select}
+              onDismiss={() => setViewsRequest(undefined)}
+              onComplete={(applied) => setViewsFocus({ request: viewsRequest, applied })}
+            />
+          )}
           {geometry.panes.map((rect) => {
             if (props.fullScreenDraft) return null;
             const pane = layout.panes.find((item) => item.id === rect.key)!;
@@ -677,6 +727,10 @@ function DockSurface(props: DockWorkspaceProps) {
                   id={`${prefix}-view-${view.id}`}
                   view={view}
                   paneId={pane?.id}
+                  layoutKey={props.layoutKey}
+                  onRequestViews={setViewsRequest}
+                  onMobileSearch={props.onMobileSearch}
+                  viewsOpen={showViews && viewsRequest.viewId === view.id}
                   visible={visible}
                   focused={visible && focused}
                   style={rectStyle(compact ? fullRect : rect, !props.fullScreenDraft)}
@@ -736,6 +790,10 @@ function DockSurface(props: DockWorkspaceProps) {
 function DockViewSlot({
   id,
   paneId,
+  layoutKey,
+  onRequestViews,
+  onMobileSearch,
+  viewsOpen,
   view,
   visible,
   focused,
@@ -747,6 +805,10 @@ function DockViewSlot({
 }: {
   id: string;
   paneId?: string;
+  layoutKey?: string;
+  onRequestViews: (request: ViewsRequest) => void;
+  onMobileSearch: DockWorkspaceProps["onMobileSearch"];
+  viewsOpen: boolean;
   view: DockView;
   visible: boolean;
   focused: boolean;
@@ -756,6 +818,18 @@ function DockViewSlot({
   onFocus: () => void;
   renderView: DockWorkspaceProps["renderView"];
 }) {
+  const navigation = useMemo(
+    () =>
+      onMobileSearch && visible
+        ? {
+            expanded: viewsOpen,
+            open: (trigger: HTMLButtonElement) =>
+              onRequestViews({ viewId: view.id, owner: layoutKey, trigger }),
+            search: () => onMobileSearch(view.id),
+          }
+        : null,
+    [layoutKey, onMobileSearch, onRequestViews, view.id, viewsOpen, visible],
+  );
   const setElement = useCallback(
     (element: HTMLDivElement | null) => {
       element?.toggleAttribute("inert", !visible);
@@ -780,7 +854,9 @@ function DockViewSlot({
       onPointerDownCapture={onFocus}
       onFocusCapture={onFocus}
     >
-      <DockViewResource view={view} visible={visible} focused={focused} renderView={renderView} />
+      <MobileViewNavigation.Provider value={navigation}>
+        <DockViewResource view={view} visible={visible} focused={focused} renderView={renderView} />
+      </MobileViewNavigation.Provider>
     </div>
   );
 }
@@ -832,7 +908,7 @@ function DockPaneChrome({
   onOpenMenuPaneChange,
 }: {
   openActions?: WorkbenchOpenAction[];
-  onOpenAction?: (paneId: string, action: WorkbenchOpenAction) => void;
+  onOpenAction?: DockWorkspaceProps["onOpenAction"];
   openMenuPaneId?: string | null;
   onOpenMenuPaneChange?: (paneId: string | null) => void;
   prefix: string;

@@ -125,40 +125,92 @@
   }
 }
 
+.config-panel:has(> [data-mobile-composer]) {
+  overflow-y: auto;
+}
+
+.config-columns[data-mobile-composer] {
+  /* Leave room for search and at least one choice above the keyboard. */
+  &:has([data-model-list]:not(:empty)) {
+    min-height: 8rem;
+  }
+
+  [data-config-column="reasoning"] {
+    min-width: min(9rem, 45%);
+    scroll-padding-top: 28px;
+
+    [data-harness-menu-section-label] {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background-color: var(--card-solid);
+      background-color: rgb(from var(--popover) r g b / 1);
+    }
+  }
+
+  [role="menuitemcheckbox"] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Keep the optional SDK list above both columns. */
+  &:has([data-config-column="account"] + [data-config-column]) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(min(9rem, 45%), 2fr);
+    grid-template-rows: auto minmax(8rem, 1fr);
+
+    [data-config-column="account"] {
+      grid-column: 1 / -1;
+      max-height: 10rem;
+      padding-inline: 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    [data-config-column="account"] + [data-config-column] {
+      border-left: none;
+      padding-left: 0;
+
+      &:last-child {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+}
+
 @media (max-width: 610px) {
-  .config-columns {
+  .config-columns:not([data-mobile-composer]) {
     flex-direction: column;
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
 
-  [data-config-column] {
-    flex: none;
-    max-height: 10rem;
-    padding-inline: 0;
-  }
+    [data-config-column] {
+      flex: none;
+      max-height: 10rem;
+      padding-inline: 0;
+    }
 
-  [data-config-column] + [data-config-column] {
-    border-left: none;
-    border-top: 1px solid var(--border);
-  }
+    [data-config-column] + [data-config-column] {
+      border-left: none;
+      border-top: 1px solid var(--border);
+    }
 
-  [data-config-column="model"] {
-    flex: 1 0 auto;
-    max-height: none;
-  }
+    [data-config-column="model"] {
+      flex: 1 0 auto;
+      max-height: none;
+    }
 
-  [data-model-list] {
-    flex: 1 0 auto;
-    max-height: 11rem;
-  }
+    [data-model-list] {
+      flex: 1 0 auto;
+      max-height: 11rem;
+    }
 
-  [data-config-column]:not([data-config-column="model"]) > div {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+    [data-config-column]:not([data-config-column="model"]) > div {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 
-  [data-config-column] > div > :not([role="menuitemcheckbox"]) {
-    grid-column: 1 / -1;
+    [data-config-column] > div > :not([role="menuitemcheckbox"]) {
+      grid-column: 1 / -1;
+    }
   }
 }

@@ -105,11 +105,11 @@ describe("ImportContextModal – harness tabs", () => {
   it.skip("shows the credential line and read-only asset lists with details", () => {
     renderModal();
 
-    expect(screen.getByText("Databricks Unity Gateway")).toBeTruthy();
+    expect(screen.getByText("Studio")).toBeTruthy();
     expect(screen.getAllByText("Detected")).toHaveLength(1);
     expect(assetTabNames()).toEqual(["MCPs 5", "Skills 10", "Plugins 3"]);
 
-    expect(rowNames("MCPs")).toEqual(["databricks-v2", "jira", "safe", "web-search", "figma"]);
+    expect(rowNames("MCPs")).toEqual(["project-notes", "jira", "safe", "web-search", "figma"]);
     expect(screen.getByText("figma plugin · mcp.figma.com")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByText("Select all")).toBeNull();
@@ -122,17 +122,10 @@ describe("ImportContextModal – harness tabs", () => {
 
   // TRIUNE-FULL-AUDIT-25c576c5451316
   it.skip("switches to Codex and omits the empty Plugins type", () => {
-    renderModal({
-      ...MOCK_IMPORT_CONTEXT,
-      credentials: MOCK_IMPORT_CONTEXT.credentials.map((credential) =>
-        credential.harness === "codex"
-          ? { ...credential, source: "Databricks (dbc-00000001-0001)" }
-          : credential,
-      ),
-    });
+    renderModal();
     switchHarness("Codex");
 
-    expect(screen.getByText("Databricks (dbc-00000001-0001)")).toBeTruthy();
+    expect(screen.getByText("Sandbox")).toBeTruthy();
     expect(assetTabNames()).toEqual(["MCPs 2", "Skills 3"]);
     expect(rowNames("MCPs")).toEqual(["github", "web_search"]);
   });
@@ -212,7 +205,7 @@ describe("ImportContextModal – empty states", () => {
     renderModal({ ...MOCK_IMPORT_CONTEXT, mcps: [], skills: [], plugins: [] });
 
     expect(harnessTabs()).toHaveLength(3);
-    expect(screen.getByText("Databricks Unity Gateway")).toBeTruthy();
+    expect(screen.getByText("Studio")).toBeTruthy();
     expect(screen.getByText("No MCPs, skills, or plugins detected")).toBeTruthy();
     expect(assetTabNames()).toEqual([]);
   });

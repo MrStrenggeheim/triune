@@ -54,6 +54,7 @@ import {
 } from "./contextSearch/types";
 
 import { useContextSearch } from "./ContextSearchContext";
+import { captureSearchDraft } from "./contextSearch/draftFocus";
 
 export type { CommandPaletteFileTarget } from "@/workbench/paletteCommands";
 
@@ -203,12 +204,22 @@ export function CommandPalette({
     return () => clearTimeout(timer);
   }, [query]);
 
-  const close = (): void => onOpenChange(false);
+  const restoreDraft = useRef<ReturnType<typeof captureSearchDraft>>(null);
+  // Return typing immediately, before the dialog's exit animation finishes.
+  useLayoutEffect(() => {
+    if (open) return;
+    restoreDraft.current?.();
+    restoreDraft.current = null;
+  }, [open]);
+  const close = (): void => {
+    restoreDraft.current = null;
+    onOpenChange(false);
+  };
   const dismissOnEscape = (event: KeyboardEvent | React.KeyboardEvent): void => {
     event.preventDefault();
     event.stopPropagation();
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
-    if (!isImeCompositionKeyEvent({ nativeEvent })) close();
+    if (!isImeCompositionKeyEvent({ nativeEvent })) onOpenChange(false);
   };
   const serverInfo = useServerInfo();
   const isAdmin = useIsAdmin();
@@ -497,6 +508,9 @@ export function CommandPalette({
       )}
       <DialogContent
         data-command-palette=""
+        onOpenAutoFocus={() => {
+          restoreDraft.current = isMobile ? null : captureSearchDraft();
+        }}
         overlay={!anchorSelector}
         aria-describedby={undefined}
         onPointerDownOutside={(event) => {

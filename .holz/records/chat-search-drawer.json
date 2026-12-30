@@ -1,0 +1,16 @@
+{
+  "id": "chat-search-drawer",
+  "type": "component",
+  "title": "Contextual chat search sidebar",
+  "role": "Edit a chat query, change its scope and filters, or open a match",
+  "file": "web/src/shell/ContextSearchSidebar.tsx",
+  "selector": "[data-testid=context-search-sidebar]",
+  "files": [
+    "web/src/shell/contextSearchSidebar.css",
+    "web/src/shell/SharedSearchResultRow.tsx"
+  ],
+  "links": [
+    "chat-search-entry",
+    "triune-search-results"
+  ]
+}

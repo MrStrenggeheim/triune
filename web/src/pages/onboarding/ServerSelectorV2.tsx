@@ -119,8 +119,6 @@ export interface ServerSelectorV2Setup {
   onCopy: (text: string) => void;
   /** Advisory reachability probe for a just-added server URL. */
   onCheckServer: (url: string) => Promise<ServerCheckResult>;
-  /** Open the Cloud deploy docs in the user's browser. */
-  onCloudSetup: () => void;
   /** Revert to the classic (legacy) setup page. */
   onSwitchToLegacy: () => void;
   /** Disable "Switch to legacy" — the env var pins the selector on, so it can't
@@ -345,10 +343,9 @@ export function ServerSelectorV2({ setup }: { setup: ServerSelectorV2Setup }) {
 
   return (
     <div
-      // Center the card in the space above the fixed footer: pb reserves the
-      // footer's band so the card never reaches it, and overflow-auto only
-      // kicks in when the viewport is too short for the card itself.
-      className="grid min-h-screen place-items-center overflow-auto p-6 pb-20"
+      // Preserve the card's center above the footer. Below the desktop window's
+      // minimum height, let the page scroll instead of clipping the step.
+      className="grid min-h-screen grid-cols-1 grid-rows-[1fr_auto] place-items-center gap-4 px-6 pt-6 pb-4 [@media(max-height:599px)]:[&>.triune-card]:max-h-none!"
       style={{ background: "var(--onboarding-wizard-background)" }}
     >
       {/* Top-right cog: settings for this setup surface. no-drag so it's

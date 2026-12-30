@@ -1,0 +1,22 @@
+{
+  "id": "companion-future-concepts",
+  "type": "decision",
+  "title": "Limit companion alerts and Share to Triune to visual concepts",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Future mobile companion notification preferences, lock-screen example and system share draft review, in light and dark sketches only.",
+  "body": "S12 depicts opt-in alerts for a ready reply or approval request. Hide titles and message text by default and show the intended return to the correct conversation after unlocking.\n\nS13 depicts reviewing an attachment, confirming the server and conversation and opening an unsent draft in Triune. The concept keeps the transfer on the device until the user chooses Send.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [],
+  "links": [
+    "design-087-review",
+    "external-completion-notifications",
+    "companion-server-access"
+  ],
+  "scopeMode": "concept",
+  "exceptions": [
+    "Visual direction only. Neither sketch authorizes implementation, permission prompts, enrollment, token creation, push transmission, sharing, data transfer or publication.",
+    "Keep existing notification behavior and permissions unchanged."
+  ]
+}

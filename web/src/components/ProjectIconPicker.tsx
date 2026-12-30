@@ -18,30 +18,60 @@ import { useUpdateProjectConfig } from "@/hooks/useConversations";
 import type { ProjectConfig } from "@/lib/projectsApi";
 import { cn } from "@/lib/utils";
 
-// Both the picker component and its dataset are dynamically imported so they
-// stay out of the initial bundle and off the static graph (tests that render a
-// closed picker never touch the emoji JSON, which Node refuses under vitest).
-const Picker = lazy(() => import("@emoji-mart/react"));
-const loadEmojiData = async () => (await import("@emoji-mart/data")).default;
+// Load both together. emoji-mart mutates its category list on initialization,
+// so overlapping async data callbacks can insert "Frequently used" twice.
+const Picker = lazy(async () => {
+  const [{ default: EmojiMart }, { default: data }] = await Promise.all([
+    import("@emoji-mart/react"),
+    import("@emoji-mart/data"),
+  ]);
+  return {
+    default: function LoadedPicker({
+      onSelect,
+      perLine,
+    }: {
+      onSelect: (native: string) => void;
+      perLine: number;
+    }) {
+      const mode = useResolvedThemeMode();
+      return (
+        <EmojiMart
+          data={data}
+          onEmojiSelect={(emoji: { native: string }) => onSelect(emoji.native)}
+          theme={mode}
+          navPosition="top"
+          previewPosition="none"
+          skinTonePosition="none"
+          maxFrequentRows={2}
+          perLine={perLine}
+          autoFocus
+        />
+      );
+    },
+  };
+});
 
 /** A themed emoji-mart picker. Calls `onSelect` with the chosen unicode glyph. */
-export function EmojiPicker({ onSelect }: { onSelect: (native: string) => void }) {
-  const mode = useResolvedThemeMode();
+export function EmojiPicker({
+  onSelect,
+  width,
+}: {
+  onSelect: (native: string) => void;
+  width?: number;
+}) {
+  // Reserve 28px of picker chrome and two 8px viewport insets around 36px cells.
+  const perLine = width ? Math.max(1, Math.min(8, Math.floor((width - 44) / 36))) : 8;
   return (
     <Suspense
-      fallback={<ContentSkeleton label="Loading icons…" className="h-[420px] w-[352px]" rows={8} />}
+      fallback={
+        <ContentSkeleton
+          label="Loading icons…"
+          className="h-[var(--emoji-picker-height,420px)] w-[316px] max-w-[calc(100vw-1rem)]"
+          rows={8}
+        />
+      }
     >
-      <Picker
-        data={loadEmojiData}
-        onEmojiSelect={(emoji: { native: string }) => onSelect(emoji.native)}
-        theme={mode}
-        navPosition="top"
-        previewPosition="none"
-        skinTonePosition="none"
-        maxFrequentRows={2}
-        perLine={8}
-        autoFocus
-      />
+      <Picker onSelect={onSelect} perLine={perLine} />
     </Suspense>
   );
 }

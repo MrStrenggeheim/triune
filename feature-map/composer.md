@@ -100,9 +100,11 @@ and steers messages while the agent is busy.
   Run the [transcript motion scenario](../.holz/records/render-transcript-streaming-follow.json) against the matching build and use these steps for remaining manual cases.
   In a long chat with folded tool calls, scroll up repeatedly with a wheel and then a phone flick.
   Earlier turns should load before the top, keep their order and hold the visible line when you stop.
-  Tap **Jump to latest** during a flick or an earlier-page request, then wait for a reply.
+  Tap **Jump to latest** once during a flick or an earlier-page request, then wait for a reply.
   The latest reply should stay visible in Follow, including after a small nudge within the bottom threshold.
-  Scroll deliberately away and check that later output leaves the same line in view.
+  On a phone, let a streaming preview become the saved answer as the work above it folds.
+  Check that Follow keeps the bottom visible through the next reply.
+  Repeat while reading higher in the preview or an earlier turn and check that the same line stays in place.
   Use the [paging](../tests/browser_ui/chat/test_transcript_history_paging.py), [moving jump](../tests/browser_ui/chat/test_jump_to_latest.py) and [Follow](../tests/browser_ui/chat/test_follow_bottom.py) scenarios.
 - `wrap-preferences`: chat code/text, tool/command input and tool/command output remember independent word-wrap choices across reloads.
 - `file-annotations`: Ask in chat from a file selection adds a source-annotated quote to the current draft without sending it.
@@ -146,6 +148,8 @@ and steers messages while the agent is busy.
   open and does not reappear when the picker closes.
 - `pill-opens-config`: in a new or existing chat, click the model pill to open the [composer model menu](../.holz/records/composer-model-menu.json).
   On desktop, check **Account → Model → Reasoning** in adjacent columns where available.
+  On a phone, open **Account or agent** and use **Back** to return without changing the current choice.
+  Check that **Model** and **Reasoning** appear side by side as single vertical lists when both are available.
   Choose an [eligible account](harness-accounts.md), search its models, then select a model and check that only supported reasoning levels appear.
   Scroll a long catalog and verify **Search models** stays visible above the list and the footer stays fixed.
   Where supported, switch **Standard / Fast** on the left and open the permission mode dropdown on the right.
@@ -197,7 +201,7 @@ and steers messages while the agent is busy.
 - `effort-terminal-mirror`: an effort change typed in the Codex terminal shows
   in the composer, and a composer pick is not reverted by later terminal turns.
 - `new-session-controls`: The new-session composer and open chats share one popup for account, agent, model, reasoning, speed and permissions. There is no separate harness or agent picker.
-  Accounts come first, each with its harness icon, then the configured agents. On phones, each list opens on its own page.
+  Accounts come first, each with its harness icon, then the configured agents.
   The button of a new session names the model and account, or the chosen agent and its model.
   When a native model catalog offers Auto, check the selection on a fresh chat with no stored model choice.
   Pick another model and confirm the explicit choice survives a catalog refresh and is used at launch.
@@ -430,6 +434,10 @@ Ordinary drafts still send in order, including on clients that keep their queue 
 
 **New-session composer** (landing page, or New session):
 
+- With no hosts or alternative launch options, type a draft and choose **Connect a host** to open setup directly.
+  Cancel and [check the draft](../.holz/records/check-first-host-draft.json) and disabled **Start** button.
+  On desktop, check that the composer explains why a host is required.
+  Connect a host and confirm the draft survives as workspace, model and permission controls appear.
 - Write a prompt or attach a file before choosing a working directory. Hover
   or focus disabled Start to see what is missing; click, tap, or press Enter to
   keep the tooltip open. Click elsewhere or press Escape to dismiss it. Choose
@@ -503,8 +511,8 @@ Ordinary drafts still send in order, including on clients that keep their queue 
 message, with a native target): the same model, effort, and permission mode
 pickers, seeded from the source session when its harness family is kept.
 
-**Mobile** (either composer on a phone-sized viewport): the same controls with
-collapsed labels.
+**Mobile** (either composer): check that labels collapse where space is tight.
+In an open chat on a short landscape phone, type a longer draft and check that the editor grows from one line.
 
 **Subchat** (from an existing session): choose **+ → New subchat** for a draft, or type `/side <message>` to open the subchat and send its first message.
 Typing only `/side` opens an empty subchat.

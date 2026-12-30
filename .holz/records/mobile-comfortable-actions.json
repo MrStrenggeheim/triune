@@ -1,0 +1,25 @@
+{
+  "id": "mobile-comfortable-actions",
+  "type": "decision",
+  "title": "Keep the current Comfortable composer and reply actions",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Phone Comfortable density, composer controls and actions beneath messages.",
+  "body": "M10 keeps the existing control targets and direct message actions. The owner declined enlarging the controls and replacing the reply actions with labeled Copy and More buttons. Keep Fork and Copy link directly accessible.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/components/composer/ChatComposer.tsx",
+    "web/src/shell/WorkspaceSelector.tsx",
+    "web/src/components/chat/chatBubbleParts.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "compact-mobile-composer-actions",
+    "triune-composer-selectors",
+    "mobile-landscape-composer"
+  ],
+  "exceptions": [
+    "Compact retains its own target exception. The separate landscape spacing change still applies."
+  ]
+}

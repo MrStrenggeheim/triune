@@ -1023,6 +1023,85 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   );
 
   const wrapperRef = useRef<HTMLDivElement>(null);
+  // Worked and the answer share a virtual row. Hold just the distance
+  // inside it, leaving preceding rows and reader input to the scroller.
+  const refreshTextAnchor = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    const list = wrapperRef.current;
+    if (!list || !scrollEl || !visible || disableVirtualization) return;
+    let anchor:
+      { row: HTMLElement; section: HTMLElement; offset: number; height: number } | undefined;
+    const canHold = () =>
+      !(followAtBottom && !ctxRef.current.state.escapedFromLock) &&
+      !restoringRef.current &&
+      !hasTranscriptScrollOwner(scrollEl);
+    const clear = () => {
+      anchor = undefined;
+      observer.disconnect();
+    };
+    const read = () => {
+      if (!canHold()) return clear();
+      const top = scrollEl.scrollTop;
+      const item = virtualizerRef.current.getVirtualItemForOffset(top);
+      if (!item) return clear();
+      const within = top - item.start;
+      if (
+        anchor?.section.isConnected &&
+        anchor.row.dataset.bubbleKey === item.key &&
+        within >= anchor.offset &&
+        within < anchor.offset + anchor.height
+      )
+        return;
+      clear();
+      const row = list.querySelector<HTMLElement>(`[data-index="${item.index}"][data-bubble-key]`);
+      if (!row) return;
+      const sections = row.querySelectorAll<HTMLElement>(
+        "[data-response-stable-id] [data-search-item-id]",
+      );
+      if (!sections.length) return;
+      const start = row.getBoundingClientRect().top;
+      for (const section of sections) {
+        const bounds = section.getBoundingClientRect();
+        if (!bounds.height || bounds.bottom - start <= within) continue;
+        anchor = { row, section, offset: bounds.top - start, height: bounds.height };
+        observer.observe(row);
+        return;
+      }
+    };
+    const observer = new ResizeObserver(() => {
+      if (!anchor || !canHold()) return clear();
+      if (!anchor.section.isConnected) {
+        const id = anchor.section.dataset.searchItemId!;
+        const replacement = anchor.row.querySelector<HTMLElement>(
+          `[data-search-item-id="${CSS.escape(id)}"]`,
+        );
+        if (!replacement?.isConnected) return read();
+        anchor.section = replacement;
+      }
+      const bounds = anchor.section.getBoundingClientRect();
+      anchor.height = bounds.height;
+      const offset = bounds.top - anchor.row.getBoundingClientRect().top;
+      const shift = offset - anchor.offset;
+      if (Math.abs(shift) >= 0.5) {
+        const before = scrollEl.scrollTop;
+        scrollEl.scrollTop += shift;
+        // Carry fractional pixels across frames of the collapse.
+        anchor.offset += scrollEl.scrollTop - before;
+      }
+    });
+    // A committed answer replaces the preview with a new item ID.
+    refreshTextAnchor.current = () => {
+      if (!anchor?.section.isConnected) read();
+    };
+    scrollEl.addEventListener("scroll", read, { passive: true });
+    read();
+    return () => {
+      refreshTextAnchor.current = undefined;
+      observer.disconnect();
+      scrollEl.removeEventListener("scroll", read);
+    };
+  }, [scrollEl, visible, disableVirtualization, followAtBottom, conversationId]);
+  useLayoutEffect(() => refreshTextAnchor.current?.(), [bubbles]);
   // The list isn't the scroll container's first child — indicators, padding,
   // and the task tracker sit above it — so its top offset feeds the virtualizer
   // as scrollMargin. Without it every row's computed `start` is shifted and the
@@ -1221,6 +1300,9 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
         return false;
       // The follow lock yields on upward input even while the reader is still near the end.
       if (followAtBottom && ctxRef.current.state.isAtBottom) return false;
+      // The final row cannot precede a reader row. On preview promotion its
+      // new key can otherwise move the reader by the entire estimate error.
+      if (item.index === bubblesRef.current.length - 1) return false;
       const reader = resizeReaderRef.current;
       if (reader && performance.now() < reader.deadline) {
         const index = bubblesRef.current.findIndex((bubble) => {
@@ -1603,6 +1685,23 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   const cancelPendingScroll = useCallback(() => virtualizerRef.current.cancelScroll(), []);
 
   const totalSize = virtualizer.getTotalSize();
+  // Keep the last frame's height through intermediate commits. Removing a
+  // preview before inserting its answer can otherwise clamp scrollTop, even
+  // when the replacement has the same height but a different row key.
+  useLayoutEffect(() => {
+    const list = wrapperRef.current;
+    if (!list || disableVirtualization || !visible) return;
+    const frame = requestAnimationFrame(() => {
+      list.style.minHeight = `${totalSize}px`;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [totalSize, disableVirtualization, visible, conversationId]);
+  useLayoutEffect(() => {
+    const list = wrapperRef.current;
+    return () => {
+      list?.style.removeProperty("min-height");
+    };
+  }, [disableVirtualization, visible, conversationId]);
   const range = virtualizer.range;
   const virtualItems = virtualizer.getVirtualItems();
   const firstItem = virtualItems[0];

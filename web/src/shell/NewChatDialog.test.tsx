@@ -1997,42 +1997,73 @@ describe("NewChatLandingScreen initial picker loading", () => {
     },
   );
 
-  it.each(["no connected hosts", "a missing remembered host"])(
-    "does not wait forever on disabled model queries with %s",
-    (scenario) => {
-      if (scenario === "a missing remembered host") {
-        localStorage.setItem("triune:last-host-choice", "host_missing");
-      } else mockHosts([]);
-      mockModelQueries(() => pendingModels);
-      renderLanding();
+  it("keeps the first draft through host discovery, setup cancellation and connection", async () => {
+    mockHosts(undefined);
+    mockModelQueries(() => pendingModels);
+    renderLanding();
+    const input = screen.getByTestId("new-chat-landing-input");
+    const trigger = screen.getByTestId("new-chat-landing-workspace-chip");
+    expect(trigger).toBeDisabled();
+    expect(trigger).not.toHaveAccessibleName("Connect a host");
 
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
-        expect.stringContaining("No host selected"),
-      );
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeEnabled();
-      expect(screen.getByTestId("new-chat-landing-workspace-chip")).not.toHaveTextContent(
-        "No host selected",
-      );
-      expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
-      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName(
-        "No host selected",
-      );
-      expect(screen.getByTestId("new-chat-landing-agent-select")).toBeDisabled();
-      expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
-        "Permission mode: No host selected",
-      );
-      expect(screen.getByTestId("new-chat-landing-permission-chip")).not.toHaveTextContent(
-        "No host selected",
-      );
-      expect(screen.getByTestId("new-chat-landing-permission-chip")).toBeDisabled();
-      expect(useHostModelOptionsMock).toHaveBeenCalledWith(
-        null,
-        "claude-native",
-        false,
-        expect.any(Object),
-      );
-    },
-  );
+    mockHosts([], { isFetching: true });
+    editDraft("Review");
+    expect(trigger).not.toHaveAccessibleName("Connect a host");
+
+    mockHosts([]);
+    editDraft("Review the changes");
+    expect(trigger).toHaveAccessibleName("Connect a host");
+    expect(screen.getByTestId("new-chat-landing-submit")).toBeDisabled();
+    expect(screen.queryByTestId("new-chat-landing-agent-select")).toBeNull();
+    expect(screen.queryByTestId("new-chat-landing-permission-chip")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByTestId("connect-host-command"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(input).toHaveValue("Review the changes");
+
+    fireEvent.click(trigger);
+    mockHosts([host("online", 1)]);
+    editDraft("Review the changes today");
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByTestId("connect-host-command"));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(input).toHaveValue("Review the changes today");
+    openWorkspacePicker();
+    expect(screen.getByTestId("workspace-selection-host-host_1")).toBeEnabled();
+  });
+
+  it("does not wait forever on disabled model queries with a missing remembered host", () => {
+    localStorage.setItem("triune:last-host-choice", "host_missing");
+    mockModelQueries(() => pendingModels);
+    renderLanding();
+
+    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toHaveAccessibleName(
+      expect.stringContaining("No host selected"),
+    );
+    expect(screen.getByTestId("new-chat-landing-workspace-chip")).toBeEnabled();
+    expect(screen.getByTestId("new-chat-landing-workspace-chip")).not.toHaveTextContent(
+      "No host selected",
+    );
+    expect(screen.queryByTestId("new-chat-landing-branch-chip")).toBeNull();
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveAccessibleName(
+      "No host selected",
+    );
+    expect(screen.getByTestId("new-chat-landing-agent-select")).toBeDisabled();
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).toHaveAccessibleName(
+      "Permission mode: No host selected",
+    );
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).not.toHaveTextContent(
+      "No host selected",
+    );
+    expect(screen.getByTestId("new-chat-landing-permission-chip")).toBeDisabled();
+    expect(useHostModelOptionsMock).toHaveBeenCalledWith(
+      null,
+      "claude-native",
+      false,
+      expect.any(Object),
+    );
+  });
 
   it("does not wait on disabled host model probes for a managed sandbox", () => {
     mockHosts([]);
@@ -9174,7 +9205,7 @@ describe("NewChatLandingScreen agent picker (phone)", () => {
     openPicker();
     const menu = screen.getByRole("menu");
     expect(agentRow("a2")).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Account:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Account or agent:/ }));
     fireEvent.click(getAgentRow("a2"));
     expect(screen.getAllByRole("menu")).toEqual([menu]);
     expect(await screen.findByRole("menuitemcheckbox", { name: "GPT-5.6" })).toBeVisible();

@@ -1,0 +1,28 @@
+{
+  "id": "check-new-project-retry",
+  "type": "scenario",
+  "title": "Keep the chosen project icon and name through a failed create",
+  "body": "Choose an icon, encounter an unavailable name, correct the name and retry. The fixture checks retained form state. Check viewport fit separately.",
+  "files": [
+    "web/src/shell/NewProjectButton.tsx",
+    "web/src/components/ProjectIconPicker.tsx",
+    "web/src/components/ProjectIconPicker.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/components/ProjectIconPicker.test.tsx",
+    "--maxWorkers=1",
+    "-t",
+    "keeps the name and icon when closing the picker"
+  ],
+  "links": [
+    "mobile-project-dialog"
+  ]
+}

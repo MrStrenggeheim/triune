@@ -10,6 +10,7 @@ import {
   writeFileOpening,
 } from "@/lib/fileOpeningPreferences";
 import { useStartupDestination, writeStartupDestination } from "@/lib/startupPreferences";
+import { COMPACT_DOCK_WIDTH } from "@/workbench/dockViewport";
 import { useShowSubchatCounts, writeShowSubchatCounts } from "@/lib/subchatCountPreference";
 import {
   DEFAULT_LIST_DENSITY,
@@ -93,7 +94,7 @@ import {
   ChevronLeftIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { PageScroll } from "@/components/PageScroll";
+import { PageScroll, PageScrollHistory } from "@/components/PageScroll";
 import { SettingsGroup } from "@/components/SettingsGroup";
 import { CompanionSettings } from "@/mobile/CompanionSettings";
 import { ServerUpdateSettings } from "./settings/ServerUpdates";
@@ -324,8 +325,15 @@ export function SettingsPage() {
   const hasAuthSession = info !== "loading" && info.login_url !== null;
   const { section, harness, hostId, agentId, redirectTo } = useSettingsRoute();
   const mobile = useIsMobileViewport();
-  const { pathname, search, hash, state } = useLocation();
+  const { pathname, search, hash, state, key } = useLocation();
+  const positions = useRef(new Map<string, number>());
   const nested = !!(harness || hostId || agentId);
+  // Desktop directory links can reuse the current viewport. Leave targeted links to the section.
+  const initialTop = !mobile && !nested && !search && !hash ? 0 : undefined;
+  const scrollHistory = useMemo(
+    () => ({ entry: key, positions: positions.current, initialTop }),
+    [key, initialTop],
+  );
   const showList = mobile && !nested && /\/settings\/?$/.test(pathname);
   const listScroll = useRef(0);
   const navigate = useNavigate();
@@ -477,7 +485,9 @@ export function SettingsPage() {
                 Settings
               </Button>
             )}
-            {content}
+            <PageScrollHistory.Provider key={section} value={scrollHistory}>
+              {content}
+            </PageScrollHistory.Provider>
           </div>
         )}
       </div>
@@ -551,15 +561,17 @@ function ThemeSubsection({
   labelId,
   title,
   helper,
+  className,
   children,
 }: {
   labelId: string;
   title: string;
   helper: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3">
+    <div className={cn("flex flex-col gap-3", className)}>
       <SettingsLabel label={title} labelId={labelId} description={helper} />
       {children}
     </div>
@@ -913,13 +925,27 @@ const fileOpeningHints: Record<FileOpeningMode, string> = {
   reuse: "Use a matching pane, or the current pane",
 };
 
+const compactOpeningHints: Record<FileOpeningMode, string> = {
+  same: "Add a tab to the current pane.",
+  beside: "Open side by side on wider screens.",
+  split: "Split below when there’s room.",
+  reuse: "Use a matching pane if available.",
+};
+
+const compactOpeningStatus: Record<FileOpeningMode, string> = {
+  same: "New views open as tabs here.",
+  beside: "At this width, Beside opens a tab.",
+  split: "New views split below when there’s room. Otherwise they open as tabs.",
+  reuse: "New views use a matching pane or the current pane.",
+};
+
 function FileOpeningSchematic({ mode }: { mode: FileOpeningMode }) {
   const panes = mode === "same" ? 1 : mode === "split" ? 3 : 2;
   const destination = mode === "same" ? 0 : 1;
   return (
     <span
       aria-hidden="true"
-      className="flex h-18 w-full gap-1 rounded-md border border-border bg-background p-1"
+      className="flex h-18 w-full gap-1 rounded-md border border-border bg-background p-1 max-md:order-first max-md:row-span-2 max-md:h-12"
     >
       {Array.from({ length: panes }, (_, index) => {
         const target = index === destination;
@@ -934,7 +960,7 @@ function FileOpeningSchematic({ mode }: { mode: FileOpeningMode }) {
           >
             <span
               className={cn(
-                "flex h-3 shrink-0 items-end gap-0.5 border-b px-1",
+                "flex h-3 shrink-0 items-end gap-0.5 border-b px-1 max-md:px-0.5",
                 target ? "border-primary/30 bg-primary/10" : "border-border bg-muted",
               )}
             >
@@ -943,7 +969,7 @@ function FileOpeningSchematic({ mode }: { mode: FileOpeningMode }) {
               )}
               {target && <span className="h-1.5 w-4 rounded-t-sm bg-primary" />}
             </span>
-            <span className="flex flex-1 flex-col gap-1 p-1.5">
+            <span className="flex flex-1 flex-col gap-1 p-1.5 max-md:gap-0.5 max-md:p-1">
               {[0, 1, 2].map((line) => (
                 <span
                   key={line}
@@ -997,6 +1023,7 @@ function StartupDestinationControl() {
     <ThemeSubsection
       title="On startup"
       labelId={id}
+      className="@container"
       helper="Choose what opens when you launch Triune."
     >
       <CardRadioGroup
@@ -1008,7 +1035,8 @@ function StartupDestinationControl() {
           { value: "continue" as const, testId: "startup-continue", body: "Continue last session" },
           { value: "new" as const, testId: "startup-new", body: "New chat" },
         ]}
-        cardClassName="min-w-0 p-2.5 text-left"
+        className="grid-cols-1 @min-[17.5em]:grid-cols-[1.15fr_1fr] @min-[32em]:grid-cols-2"
+        cardClassName="min-w-0 p-2.5 pr-7 text-left max-md:min-h-11"
       />
     </ThemeSubsection>
   );
@@ -1017,12 +1045,24 @@ function StartupDestinationControl() {
 function FileOpeningControl() {
   const value = useFileOpening();
   const id = useId();
+  const compactWidth = useMemo(() => window.matchMedia(`(max-width: ${COMPACT_DOCK_WIDTH}px)`), []);
+  const [compact, setCompact] = useState(compactWidth.matches);
+  useEffect(() => {
+    const update = () => setCompact(compactWidth.matches);
+    compactWidth.addEventListener("change", update);
+    return () => compactWidth.removeEventListener("change", update);
+  }, [compactWidth]);
   return (
     <ThemeSubsection
       title="Open new views"
       labelId={id}
       helper="Choose where files and tools open when you haven’t picked a destination pane."
     >
+      {compact && (
+        <div role="status" className="text-sm text-muted-foreground">
+          {compactOpeningStatus[value]}
+        </div>
+      )}
       <CardRadioGroup
         layout="gallery"
         labelledBy={id}
@@ -1036,13 +1076,13 @@ function FileOpeningControl() {
               <span className="w-full pr-5 text-ui font-bold">{fileOpeningLabels[mode]}</span>
               <FileOpeningSchematic mode={mode} />
               <span className="text-xs font-normal text-muted-foreground">
-                {fileOpeningHints[mode]}
+                {compact ? compactOpeningHints[mode] : fileOpeningHints[mode]}
               </span>
             </>
           ),
         }))}
-        className="md:grid-cols-4"
-        cardClassName="min-w-0 gap-2 p-2.5 text-left"
+        className="max-md:grid-cols-1 md:grid-cols-4"
+        cardClassName="min-w-0 gap-2 p-2.5 text-left max-md:grid max-md:grid-cols-[4rem_minmax(0,1fr)] max-md:items-center max-md:gap-x-2.5 max-md:gap-y-0 max-md:p-2"
       />
     </ThemeSubsection>
   );
@@ -1304,14 +1344,14 @@ function AppearanceSection() {
           <SettingsGroup title="Interface typography" testId="settings-group-interface-type">
             <UiFontSizeControl />
             <div className="mt-4 border-t border-border pt-4">
-              <UiFontFamilyControl />
+              <FontFamilyControl kind="ui" />
             </div>
           </SettingsGroup>
 
           <SettingsGroup title="Code typography" testId="settings-group-code-type">
             <UiCodeFontSizeControl />
             <div className="mt-4 border-t border-border pt-4">
-              <UiCodeFontFamilyControl />
+              <FontFamilyControl kind="code" />
             </div>
             <div className="mt-4 border-t border-border pt-4">
               <UiCodeFontWeightControl />
@@ -1949,7 +1989,7 @@ function TerminalClipboardControl() {
   };
 
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 max-md:flex-col">
       <div className="min-w-0 flex-1">
         <SettingsLabel
           label="Copying from terminals"
@@ -1979,7 +2019,7 @@ function TerminalClipboardControl() {
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
           data-testid="terminal-clipboard-preference-select"
-          className="w-48 shrink-0"
+          className="w-full shrink-0 md:w-48"
         >
           <SelectValue />
         </SelectTrigger>
@@ -2239,63 +2279,70 @@ function UiFontSizeControl() {
   );
 }
 
-/**
- * UI font family picker. Free-text (Cursor-style): type any font installed on
- * this device; blank means "System default", which falls back to the existing
- * --font-sans stack. Applies live and persists on every change via the
- * --ui-font-family variable (see lib/uiFontPreferences.ts). Like the size
- * control it stays visible when embedded — a per-device readability pref that
- * doesn't conflict with host theming.
- */
-function UiFontFamilyControl() {
-  const [family, setFamily] = useState(() => readUiFontFamily());
+/** Keep desktop inputs aligned with the size steppers and mobile Reset after the field. */
+function FontFamilyControl({ kind }: { kind: "ui" | "code" }) {
+  const ui = kind === "ui";
+  const mobile = useIsMobileViewport();
+  const [family, setFamily] = useState(ui ? readUiFontFamily : readCodeFontFamily);
+  const defaultFamily = ui ? UI_FONT_FAMILY_DEFAULT : CODE_FONT_FAMILY_DEFAULT;
+  const isDefault = family.trim() === defaultFamily;
+  const label = ui ? "Font family" : "Code font family";
 
-  const update = useCallback((next: string) => {
+  function update(next: string) {
     setFamily(next);
-    writeUiFontFamily(next);
-    applyUiFontFamily(next);
-  }, []);
+    if (ui) {
+      writeUiFontFamily(next);
+      applyUiFontFamily(next);
+    } else {
+      writeCodeFontFamily(next);
+    }
+  }
 
-  const isDefault = family.trim() === UI_FONT_FAMILY_DEFAULT;
+  const reset = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-testid={`${kind}-font-family-reset`}
+      disabled={isDefault}
+      className={cn("h-9", isDefault && "invisible max-md:hidden")}
+      onClick={() => update(defaultFamily)}
+      componentId={`settings.appearance.${kind}_font_family_reset`}
+    >
+      Reset
+    </Button>
+  );
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      {/* Take the remaining width (and let the longer description wrap within
-          this column) so the input stays inline instead of dropping to its own
-          row — matches the font-size row's alignment. */}
       <SettingsLabel
-        label="Font family"
+        label={label}
         className="flex-1"
-        description="Use any font installed on this device. Leave blank for the system default."
+        description={
+          ui
+            ? "Use any font installed on this device. Leave blank for the system default."
+            : "Font for the code editor and terminal. Leave blank for the default."
+        }
       />
-      {/* Reset sits left of the input so the input is the rightmost element and
-          its right edge lines up flush with the font-size stepper above.
-          `invisible` (not removed) at the default keeps the row from shifting. */}
-      <div role="group" aria-label="Font family" className="flex shrink-0 items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="ui-font-family-reset"
-          disabled={isDefault}
-          className={cn("h-9", isDefault && "invisible")}
-          onClick={() => update(UI_FONT_FAMILY_DEFAULT)}
-          componentId="settings.appearance.ui_font_family_reset"
-        >
-          Reset
-        </Button>
+      <div
+        role="group"
+        aria-label={label}
+        className="flex w-full min-w-0 items-center gap-2 md:w-auto"
+      >
+        {!mobile && reset}
         <Input
           type="text"
-          aria-label="UI font family"
-          data-testid="ui-font-family-input"
-          placeholder="System default"
+          aria-label={ui ? "UI font family" : label}
+          data-testid={`${kind}-font-family-input`}
+          placeholder={ui ? "System default" : "Editor default"}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
-          className="h-9 w-56"
+          className="h-9 flex-1 md:w-56 md:flex-none"
           value={family}
           onChange={(e) => update(e.target.value)}
         />
+        {mobile && reset}
       </div>
     </div>
   );
@@ -2395,62 +2442,6 @@ function UiCodeFontSizeControl() {
         >
           <PlusIcon className="ui-icon" />
         </StepperButton>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Code font family picker. Free-text (Cursor-style): type any monospace font
- * installed on this device; blank means the editor/terminal default (the shared
- * mono stack). Applies live and persists on every change via the code-font
- * pub/sub (see lib/codeFontPreferences.ts). Mirrors UiFontFamilyControl.
- */
-function UiCodeFontFamilyControl() {
-  const [family, setFamily] = useState(() => readCodeFontFamily());
-
-  const update = useCallback((next: string) => {
-    setFamily(next);
-    writeCodeFontFamily(next);
-  }, []);
-
-  const isDefault = family.trim() === CODE_FONT_FAMILY_DEFAULT;
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <SettingsLabel
-        label="Code font family"
-        className="flex-1"
-        description="Font for the code editor and terminal. Leave blank for the default."
-      />
-      {/* Reset sits left of the input so the input's right edge lines up flush
-          with the size stepper above. `invisible` (not removed) at the default
-          keeps the row from shifting. */}
-      <div role="group" aria-label="Code font family" className="flex shrink-0 items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="code-font-family-reset"
-          disabled={isDefault}
-          className={cn("h-9", isDefault && "invisible")}
-          onClick={() => update(CODE_FONT_FAMILY_DEFAULT)}
-          componentId="settings.appearance.code_font_family_reset"
-        >
-          Reset
-        </Button>
-        <Input
-          type="text"
-          aria-label="Code font family"
-          data-testid="code-font-family-input"
-          placeholder="Editor default"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          className="h-9 w-56"
-          value={family}
-          onChange={(e) => update(e.target.value)}
-        />
       </div>
     </div>
   );

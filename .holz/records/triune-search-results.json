@@ -10,7 +10,18 @@
   ],
   "source": "https://github.com/MrStrenggeheim/triune/blob/d4ab14b24172cce5236dc3e74bbc03efb5a80559/design-system/triune/MASTER.md#L399-L409",
   "links": [
-    "triune-search-reveal"
+    "triune-search-reveal",
+    "design-087-review",
+    "chat-search-drawer",
+    "external-contextual-find",
+    "render-search-results"
   ],
-  "body": "## Search results and navigation\n\nSidebar search and the palette's message/chat results reuse one authorized query and two-line result component, ordered newest first with stable ties.\nThe header contains ChatName: SenderName and right-aligned date/time; current-chat scope omits ChatName.\nThe second line is one highlighted excerpt; title hits highlight the chat title and preview its latest message.\nDo not insert chat-group headings, harness badges or action results into sidebar message/chat search; preserve dedicated palette commands.\n\nReuse the existing segmented toggle for All / Final / User with canonical explanatory tooltips.\nAll searches eligible chat history; Final includes user messages and confirmed final agent replies; User contains user messages only.\nIndex/render source identity and adapter finality govern filtering and exact occurrence navigation.\n\n"
+  "body": "## Search results and navigation\n\nSidebar search and the palette's message/chat results reuse one authorized query and two-line result component, ordered newest first with stable ties.\nThe header contains ChatName: SenderName and right-aligned date/time; current-chat scope omits ChatName.\nThe second line is one highlighted excerpt; title hits highlight the chat title and preview its latest message.\nDo not insert chat-group headings, harness badges or action results into sidebar message/chat search; preserve dedicated palette commands.\n\nReuse the existing segmented toggle for All / Final / User with canonical explanatory tooltips.\nAll searches eligible chat history; Final includes user messages and confirmed final agent replies; User contains user messages only.\nIndex/render source identity and adapter finality govern filtering and exact occurrence navigation.\n\nD03 preserves the distinguishing title ending and sender beside a shorter timestamp in the desktop All chats sidebar. Reveal the full title and date on hover or keyboard focus. Preserve the command palette’s own timestamp treatment and the Current chat omission.",
+  "files": [
+    "web/src/shell/SharedSearchResultRow.tsx",
+    "web/src/shell/ContextSearchSidebar.tsx",
+    "web/src/shell/CommandPalette.tsx"
+  ],
+  "check": {"kind": "scenario", "id": "render-search-results"},
+  "evidence": ["DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5."]
 }

@@ -1,0 +1,26 @@
+{
+  "id": "render-search-results",
+  "type": "scenario",
+  "title": "Compare search results and filters in the sidebar and palette",
+  "body": "Check the title and sender, accessible date, highlights and excerpt across scopes. Exercise the filters, palette commands and exact match navigation. The trigger tooltip and visible title endings need separate visual inspection.",
+  "files": [
+    "web/src/shell/SharedSearchResultRow.tsx",
+    "web/src/shell/ContextSearchSidebar.tsx",
+    "web/src/shell/CommandPalette.tsx",
+    "tests/browser_ui/chat/test_search_results.py"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    ".venv/bin/python",
+    "-m",
+    "pytest",
+    "-q",
+    "--browser-ui-skip-build",
+    "tests/browser_ui/chat/test_search_results.py::test_unified_search_results_filters_and_commands"
+  ],
+  "links": [
+    "triune-search-results",
+    "chat-search-drawer"
+  ]
+}

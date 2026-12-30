@@ -42,7 +42,7 @@ def _assert_rows(
             kind: row.dataset.searchResult,
             header: header.firstElementChild.textContent.trim(),
             timestamp: time?.dateTime,
-            date: time?.textContent,
+            date: time?.getAttribute('aria-label') ?? time?.textContent,
             excerpt: excerpt.textContent,
             matches: marks.map(mark => mark.textContent),
             singleLine: getComputedStyle(excerpt).whiteSpace === 'nowrap'

@@ -3,7 +3,16 @@ import { WorkspaceControlHeader } from "@/components/ui/workspace-control-header
 import { conversationDisplayLabel } from "@/shell/sidebarNav";
 // Modified for Triune.
 import { memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRightIcon, ShareIcon, InfoIcon, GitForkIcon, SquareIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ShareIcon,
+  InfoIcon,
+  GitForkIcon,
+  SquareIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { MobileViewNavigation } from "./MobileViewsSheet";
 import { ScopedConversationSurface } from "./ScopedConversationSurface";
 import { ScopedConversationTerminal } from "./ScopedConversationTerminal";
 import { ViewModeToggle } from "@/shell/ViewModeToggle";
@@ -63,7 +72,24 @@ export function conversationBranchSource(
 function BreadcrumbTitle({ id, fallback }: { id: string; fallback: string }) {
   // Automatic naming can reach the tab's list row before the session snapshot.
   const row = useContext(SidebarDataContext)?.loadedRows.find((item) => item.id === id);
-  return row?.title || fallback;
+  const navigation = useContext(MobileViewNavigation);
+  const title = <span className="min-w-0 truncate">{row?.title || fallback}</span>;
+  if (!navigation) return title;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-(--list-row-min-height) min-w-11 shrink gap-1 border-0 px-0 text-sm"
+      aria-haspopup="dialog"
+      aria-expanded={navigation.expanded}
+      aria-description="Switch or open views"
+      onClick={(event) => navigation.open(event.currentTarget)}
+    >
+      {title}
+      <ChevronDownIcon aria-hidden data-icon-size="custom" className="size-3" />
+    </Button>
+  );
 }
 
 function Ancestor({ id, seen }: { id: string; seen: string[] }) {
@@ -151,6 +177,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
 }) {
   const useChatStore = useConversationChatStore();
   const onShelfMenuCloseAutoFocus = useComposerShelfMenuCloseAutoFocus();
+  const navigation = useContext(MobileViewNavigation);
   const { session, error } = useSession(conversationId);
   const sessionTitle =
     session && conversationDisplayLabel({ ...session, labels: session.labels ?? {} });
@@ -298,15 +325,13 @@ const ConversationViewContent = memo(function ConversationViewContent({
         className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-sm"
       >
         {parent && <Ancestor id={parent} seen={[conversationId]} />}
-        <span className="min-w-0 truncate">
-          {sessionTitle != null ? (
-            <BreadcrumbTitle id={conversationId} fallback={sessionTitle} />
-          ) : error ? (
-            "Conversation unavailable"
-          ) : (
-            <ContentSkeleton label="Loading conversation…" rows={1} className="w-32 p-0" />
-          )}
-        </span>
+        {sessionTitle != null ? (
+          <BreadcrumbTitle id={conversationId} fallback={sessionTitle} />
+        ) : error ? (
+          <span className="min-w-0 truncate">Conversation unavailable</span>
+        ) : (
+          <ContentSkeleton label="Loading conversation…" rows={1} className="w-32 p-0" />
+        )}
       </nav>
       {session && (
         <ConversationHeaderStatus
@@ -323,6 +348,7 @@ const ConversationViewContent = memo(function ConversationViewContent({
       <ViewModeToggle hotkeyEnabled={focused} alwaysVisible toolbar />
       {conversation && (
         <HeaderConversationMenu
+          onSearch={navigation?.search}
           conversation={conversation}
           currentProject={session?.projectId ?? null}
           canShare={canShare}

@@ -25,6 +25,35 @@ const hit: MessageSearchHit = {
 afterEach(cleanup);
 
 describe("shared search result row", () => {
+  it("keeps the complete title, sender and accessible timestamp with a shorter visible time", () => {
+    const title = "Plan the spring workshop · materials";
+    const created = Math.floor(Date.now() / 1000) - 600;
+    const { container } = render(
+      <SharedSearchResultRow
+        hit={{
+          ...hit,
+          kind: "chat",
+          title,
+          title_ranges: [{ start: 16, end: 24 }],
+          created_at: created,
+          ranges: [],
+        }}
+        query="workshop"
+        compactTime
+      />,
+    );
+    expect(container).toHaveTextContent(title + ": Research agent");
+    expect(container.querySelector("mark")).toHaveTextContent("workshop");
+    const time = container.querySelector("time");
+    expect(time).toHaveTextContent("10m");
+    expect(time).toHaveAccessibleName(
+      new Date(created * 1000).toLocaleString(undefined, {
+        dateStyle: "short",
+        timeStyle: "short",
+      }),
+    );
+  });
+
   // TRIUNE-FULL-AUDIT-591f9e69a7e22e
   it.skip.each(["all", "current"] as const)(
     "uses one sender/date header and one excerpt in %s scope",

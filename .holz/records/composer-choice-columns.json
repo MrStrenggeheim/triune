@@ -1,0 +1,17 @@
+{
+  "id": "composer-choice-columns",
+  "type": "component",
+  "title": "Model and Reasoning lists in the composer",
+  "role": "Choose a model and an available effort in new and open chats",
+  "file": "web/src/components/composer/ComposerConfigSections.tsx",
+  "selector": "[data-config-column=\"model\"], [data-config-column=\"reasoning\"]",
+  "files": [
+    "web/src/components/composer/HarnessPicker.css",
+    "web/src/components/composer/HarnessPicker.tsx"
+  ],
+  "links": [
+    "composer-model-menu",
+    "render-harness-accounts",
+    "render-composer-catalog"
+  ]
+}

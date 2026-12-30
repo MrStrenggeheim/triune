@@ -7,7 +7,7 @@ import { ContentSkeleton, OperationStatus } from "@/components/ui/loading";
 import type { ReactNode } from "react";
 import { ArrowRight, Check, XIcon } from "lucide-react";
 import { TriuneLogo } from "@/components/TriuneLogo";
-import BlobGraphic from "@/components/onboarding/BlobGraphic";
+import { TriuneBackdrop } from "@/components/onboarding/TriuneBackdrop";
 import {
   BRAND_HARNESSES,
   type BrandHarness,
@@ -36,11 +36,11 @@ import { Link } from "@/lib/routing";
 export type ImportHarness = BrandHarness;
 export type ImportContext = HarnessInventoryContext;
 
-/** Harness icons → Triune, over the onboarding blob graphic. */
+/** Harness icons → Triune over the shared setup backdrop. */
 function ImportBand() {
   return (
     <div className="relative h-[200px] max-h-[25vh] shrink-0 overflow-hidden">
-      <BlobGraphic />
+      <TriuneBackdrop />
       <div className="absolute inset-0 flex items-center justify-center gap-5" aria-hidden="true">
         <div className="flex -space-x-1">
           {BRAND_HARNESSES.map((harness) => (
@@ -207,13 +207,13 @@ function HarnessPanel({
           <TabsList
             aria-label="Asset type"
             variant="pill"
-            className="w-full shrink-0 justify-start gap-1 rounded-none border-b border-border p-1.5"
+            className="w-full shrink-0 flex-wrap justify-start gap-1 rounded-none border-b border-border p-1.5 @max-[17em]:gap-0.5"
           >
             {lists.map((list) => (
               <TabsTrigger
                 key={list.kind}
                 value={list.kind}
-                className="h-7 flex-none gap-1 px-2.5 text-xs"
+                className="h-7 flex-none gap-1 px-2.5 text-xs @max-[17em]:px-1"
               >
                 {list.label}{" "}
                 <span className="text-muted-foreground/70 tabular-nums">{list.rows.length}</span>
@@ -320,16 +320,16 @@ function ImportContextBody({
       <Tabs
         defaultValue={harnesses[0]}
         componentId="onboarding.import.tabs"
-        className="mt-5 min-h-48 flex-1 gap-0"
+        className="@container mt-5 min-h-48 flex-1 gap-0"
       >
         <TabsList
           aria-label="Harness"
           variant="line"
-          className="h-9 w-full shrink-0 justify-start gap-4 rounded-none border-b border-border p-0"
+          className="h-9 w-full shrink-0 justify-start gap-4 rounded-none border-b border-border p-0 @max-[16em]:gap-1"
         >
           {harnesses.map((harness) => (
             <TabsTrigger key={harness} value={harness} className="flex-none gap-1.5 px-0">
-              <span aria-hidden="true" className="flex">
+              <span aria-hidden="true" className="flex @max-[22em]:hidden">
                 <HarnessBrandIcon harness={harness} size={14} />
               </span>
               {harnessDisplayName(harness)}

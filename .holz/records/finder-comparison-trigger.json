@@ -1,0 +1,15 @@
+{
+  "id": "finder-comparison-trigger",
+  "type": "component",
+  "title": "Comparison selector in the Finder toolbar",
+  "role": "Inspect the selected comparison alongside the current location",
+  "file": "web/src/shell/DiffComparisonControls.tsx",
+  "selector": "[aria-label=\"Diff comparison\"]",
+  "files": [
+    "web/src/shell/FilesPanel.tsx"
+  ],
+  "links": [
+    "external-comparison-picker",
+    "external-workspace-toolbar"
+  ]
+}

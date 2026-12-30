@@ -23,6 +23,7 @@ export function SegmentedControlItem({
   iconOnly = false,
   shortcut,
   tooltipSide = "top",
+  noninteractiveTooltip,
   className,
   children,
   ...props
@@ -32,10 +33,11 @@ export function SegmentedControlItem({
   iconOnly?: boolean;
   shortcut?: TooltipShortcut;
   tooltipSide?: ComponentProps<typeof TooltipContent>["side"];
+  noninteractiveTooltip?: boolean;
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
+    <Tooltip disableHoverableContent={noninteractiveTooltip}>
       <TooltipTrigger asChild>
         <span className="inline-flex">
           <Button
@@ -52,7 +54,11 @@ export function SegmentedControlItem({
           </Button>
         </span>
       </TooltipTrigger>
-      <TooltipContent side={tooltipSide} shortcut={shortcut}>
+      <TooltipContent
+        side={tooltipSide}
+        shortcut={shortcut}
+        data-noninteractive-tooltip={noninteractiveTooltip || undefined}
+      >
         {label}
       </TooltipContent>
     </Tooltip>

@@ -15,7 +15,6 @@ Find in a file, folder or conversation follows the last clicked or focused regio
 - `bounded-service`: authorized message-level results use cancellation, bounded source windows and pagination, with loading, empty and actionable retry states; closed or unmounted content is revealed rather than marked unavailable.
 - `results`: sidebar and palette share newest-first rows, ChatName: SenderName and date/time, one highlighted excerpt, and no harness badges or intervening chat headings.
 - `message-types`: All searches message history; Final includes human inputs and confirmed final agent replies; User includes human inputs only.
-- `mobile`: Search reuses navigation; selecting a result dismisses the drawer while retaining the compact bar.
 
 ## How to get to it (user POV)
 
@@ -24,9 +23,17 @@ Find in a file, folder or conversation follows the last clicked or focused regio
 - In sidebar All chats, turn on **Include archived sessions** to add archived title and message matches to the current results.
 - Closing search resets the checkbox. Current chat can always search the open archived conversation.
 - Click the query summary in the compact bar to reopen or focus the sidebar query without resetting the scope.
+- On a phone, tap **Search** once and type in the open drawer.
+  On a short screen, find the back arrow beside the query and switch between **Current chat** and **All chats** with **Filters** collapsed.
+  Expand **Filters** to change the message type or include archived sessions in **All chats**.
+  Collapse **Filters** and check the active count.
+  Open a result to dismiss the drawer, then tap the compact bar’s query to recover the same search and scope.
 - Click a message result, or use Enter in Current chat and Previous/Next in the bar, to reveal an occurrence.
 - Click the Explorer and press Ctrl/Cmd+F to open folder content search; interact with a file preview and use the same shortcut for file find.
 - Press Escape with focus inside Search, or use either Close control, to restore navigation.
+- On desktop, select text in a draft and open chat search or the command palette.
+  Press Escape and type to [replace the selection](../.holz/records/check-search-return.json).
+  Repeat with just the caret, then open a result and check that focus follows the destination.
 
 ## Driving it with the repro environment
 

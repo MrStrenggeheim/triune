@@ -294,19 +294,21 @@ def test_codex_speed_and_reasoning(
     fast.click()
     expect(fast).to_have_attribute("aria-pressed", "true")
     _capture(page, output_path, "fast-high")
-    # A two-model catalog should end within one row of the next section.
-    last = page.locator("[data-model-list]").get_by_role("menuitemcheckbox").last
-    reasoning = page.locator('[data-config-column="reasoning"]')
-    following = reasoning if width == 390 else footer
-    bottom = box(last)["y"] + box(last)["height"]
-    if width == 1440:
-        final_effort = reasoning.get_by_role("menuitemcheckbox").last
-        bottom = max(bottom, box(final_effort)["y"] + box(final_effort)["height"])
-    gap = box(following)["y"] - bottom
+    # Each list runs down one column and the taller list ends just above the footer.
+    bottom = 0.0
+    for selector in ("[data-model-list]", '[data-config-column="reasoning"]'):
+        rows = page.locator(selector).get_by_role("menuitemcheckbox")
+        previous = box(rows.first)
+        for index in range(1, rows.count()):
+            current = box(rows.nth(index))
+            assert current["y"] >= previous["y"] + previous["height"] - TOLERANCE
+            previous = current
+        bottom = max(bottom, previous["y"] + previous["height"])
+    gap = box(footer)["y"] - bottom
     record_property(
         "compact", json.dumps({"gap": gap, "menu": box(page.locator("[data-config-columns]"))})
     )
-    assert 0 <= gap <= box(last)["height"], gap
+    assert 0 <= gap <= box(high)["height"], gap
     if surface == "new":
         page.keyboard.press("Escape")
         page.get_by_test_id("new-chat-landing-input").fill("Inspect the repository")

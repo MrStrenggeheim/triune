@@ -8,6 +8,18 @@ import { SettingsGroup } from "./SettingsGroup";
 afterEach(cleanup);
 
 describe("SettingsLabel", () => {
+  it("keeps help open through touch focus and click until dismissed", async () => {
+    render(<SettingsLabel label="Layout" description="Where new views open" />);
+    const trigger = screen.getByRole("button", { name: "About Layout" });
+    fireEvent.pointerDown(trigger, { pointerType: "touch" });
+    fireEvent.pointerUp(trigger, { pointerType: "touch" });
+    fireEvent.focus(trigger);
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Where new views open");
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   // TRIUNE-FULL-AUDIT-0ff1c052642fcd
   it.skip("moves mobile help into an inline tooltip while retaining the desktop description", async () => {
     render(

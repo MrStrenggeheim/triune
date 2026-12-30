@@ -31,8 +31,11 @@ Follow [Unified workspace](unified-workspace.md) for those entry points; older r
 
 - In the file viewer, use the three-dot menu → Copy link to file to share the current file and view.
 
-- Desktop: open Workspace → Files or Changes and use Diff comparison in the combined path/control header.
-- Phone: use the right sidebar toggle to open Workspace, choose Files or Changes, then open Diff comparison in that panel's path row.
+- Open **Finder** → **Files** or **Changes** and use **Diff comparison** beside the path.
+  Narrow the desktop pane until only the comparison icon and arrow remain.
+  Hover or focus the button, then open it to [confirm the active comparison](../.holz/records/check-finder-comparison.json) before switching.
+- In the legacy Workspace panel, choose Files or Changes and use Diff comparison in the path row.
+  On phones, open Workspace with the right sidebar toggle.
 - Any text file viewer: choose Show diff in its toolbar or More actions, then use the same comparison dropdown.
 - Git offers Uncommitted, Since…, Single commit… and Compare two commits…. The three revision dialogs apply only on Compare.
 - In Single commit or the range’s Target commit field, choose Latest commit to follow HEAD or a specific commit row to pin it.

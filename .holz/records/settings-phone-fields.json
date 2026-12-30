@@ -1,0 +1,16 @@
+{
+  "id": "settings-phone-fields",
+  "type": "component",
+  "title": "Terminal and Appearance fields on phones",
+  "role": "Inspect Help, choose a startup or opening mode, or reset a font",
+  "file": "web/src/pages/SettingsPage.tsx",
+  "selector": "[data-testid=terminal-clipboard-preference-select], [data-testid=fold-assistant-narration-toggle], [data-testid^=\"file-opening-\"], [data-testid^=\"startup-\"], [data-testid$=\"-font-family-input\"]",
+  "files": [
+    "web/src/components/SettingsLabel.tsx",
+    "web/src/components/theme/CardRadioGroup.tsx",
+    "web/src/workbench/dockViewport.ts"
+  ],
+  "links": [
+    "mobile-settings-controls"
+  ]
+}

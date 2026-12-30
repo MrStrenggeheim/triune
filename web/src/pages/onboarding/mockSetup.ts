@@ -151,7 +151,6 @@ export function maybeMockSetup(params: URLSearchParams): ServerSelectorV2Setup |
       // The local install is down unless localRunning=1; everything else is up.
       return { status: isLocalInstall(url) && !localServerRunning ? "unreachable" : "ok" };
     },
-    onCloudSetup: () => log("onCloudSetup"),
     onSwitchToLegacy: () => log("onSwitchToLegacy"),
     // Browser mock: apply the scheme with the .dark class so the toggle is
     // visibly real in the vite preview (the real shell drives nativeTheme).

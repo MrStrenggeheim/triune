@@ -1,0 +1,36 @@
+{
+  "id": "mobile-title-views",
+  "type": "decision",
+  "title": "Open Views from the current chat title on a phone",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-30",
+  "scope": "Phone chat title, Views sheet and conversation More menu in both densities, including a split.",
+  "body": "M02 approves a title action that opens Views. Offer switching, pinning, unpinning, closing, opening a view and changing the layout. Let the user choose the destination pane in a split. Keep commands under More, include Notifications there on narrow phones and leave attachment actions beside the message.",
+  "source": "DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "files": [
+    "web/src/workbench/ConversationView.tsx",
+    "web/src/workbench/MobileViewsSheet.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/OpenViewMenu.tsx",
+    "web/src/shell/HeaderConversationMenu.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "phone-views-trigger",
+    "dock-tab-actions",
+    "compact-workbench-split",
+    "mobile-workbench-headers",
+    "triune-dock-pinning-and-resize",
+    "check-phone-views"
+  ],
+  "exceptions": [
+    "Keep ancestor navigation separate. The title action does not authorize removing the tab strip or the existing plus buttons while header placement is pending.",
+    "Use existing pane availability, pinning, close guards and layout actions. The review sets no numeric breakpoint for Notifications."
+  ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-phone-views"
+  }
+}

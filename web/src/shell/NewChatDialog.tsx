@@ -55,6 +55,7 @@ import {
 } from "@/lib/codexApprovalOptions";
 import {
   ChatComposer,
+  COMPOSER_COLLAPSED_LABEL_CLASS,
   COMPOSER_COLUMN_WIDTH,
   COMPOSER_WORKSPACE_COLLAPSED_LABEL_CLASS,
   ComposerFeedbackRow,
@@ -1943,6 +1944,8 @@ function LandingComposer({
   const {
     data: hosts,
     isLoading: hostsLoading,
+    isFetching: hostsFetching,
+    isFetchedAfterMount: hostsRefreshed,
     isError: hostsError,
   } = useHosts({ refetchOnFocus: true });
 
@@ -2174,9 +2177,10 @@ function LandingComposer({
           : managedSandboxesEnabled || (hosts ?? []).some((host) => host.status === "online")));
   const noExecutionTargetSelected =
     !sandboxSelected && selectedHostId === null && !executionTargetSelectionPending;
-  // Desktop-shell host status for THIS machine (null outside Electron), so the
-  // picker can tag the current machine and offer to auto-connect it.
-  const [desktopHost, setDesktopHost] = useState<HostIdentity | null>(null);
+  // Keep the manual setup shortcut out of the way until Electron reports local enrollment.
+  const [desktopHost, setDesktopHost] = useState<HostIdentity | null | undefined>(() =>
+    isElectronShell() ? undefined : null,
+  );
   // The runner picked during desktop onboarding, preselected once it's online.
   const onboardingHost = useOnboardingRunnerHost(hosts);
   // Applied (or given up) once, after the first prefill; later resets use the usual defaults.
@@ -5051,6 +5055,19 @@ function LandingComposer({
     setWorkspaceReadyTarget(workspaceDataLoading ? null : workspaceTarget);
   }, [workspaceDataLoading, workspaceTarget]);
   const workspaceLoading = workspaceDataLoading || workspaceSettling;
+  const hasWorkspaceHostActions =
+    managedSandboxesEnabled || showDisabledSandboxWithDocs || showConnectThisMachine;
+  // Wait for the first refresh of a cached empty list, then keep setup stable during polling.
+  const connectOnly =
+    noExecutionTargetSelected &&
+    hosts?.length === 0 &&
+    (!hostsFetching || hostsRefreshed) &&
+    !hostsError &&
+    !workspaceLoading &&
+    !hasWorkspaceHostActions &&
+    desktopHost !== undefined &&
+    !onboardingHost.pending &&
+    !connectingThisMachine;
   // A drafted branch needs the discovery result unless the repository is
   // already verified; the always-use-worktree default needs it to seed one.
   const worktreeRequestPending =
@@ -5193,7 +5210,9 @@ function LandingComposer({
                   : !sandboxSelected && selectedHostId && selectedHost?.status !== "online"
                     ? "Selected host is unavailable. Reconnect it or choose another host."
                     : !sandboxSelected && (!selectedHostId || !workspaceValid)
-                      ? "Please choose a host and working directory"
+                      ? connectOnly
+                        ? "Connect a host to start a session"
+                        : "Please choose a host and working directory"
                       : configuredAgentUnavailable && selectedAgent == null
                         ? projectParam !== "" && prefillConfig?.agentId
                           ? "This project's configured agent is unavailable — pick an agent to continue"
@@ -6231,8 +6250,6 @@ function LandingComposer({
     </span>
   );
 
-  const hasWorkspaceHostActions =
-    managedSandboxesEnabled || showDisabledSandboxWithDocs || showConnectThisMachine;
   const renderWorkspaceHostActions = (draftHostId: string | null) => (
     <>
       {managedSandboxesEnabled
@@ -6551,6 +6568,7 @@ function LandingComposer({
                       onInterim={dictation.replaceInterim}
                     />
                     <WorkspaceSelector
+                      connectOnly={connectOnly}
                       hostLabel={hostLabel}
                       menuOpen={workspacePickerTrigger !== null}
                       composer
@@ -6815,7 +6833,7 @@ function LandingComposer({
                       </div>
                     )}
 
-                    {!showPickerApproval && approvalControl}
+                    {!connectOnly && !showPickerApproval && approvalControl}
 
                     {/* The session's project membership (from a `?project=` landing)
                 is shown in the hero heading instead of a tray chip; filing on
@@ -6824,63 +6842,74 @@ function LandingComposer({
                 ),
                 trailing: (
                   <>
-                    <div className="flex min-w-0 items-center rounded-lg">
-                      <AgentHarnessPicker
-                        openNonce={modelPickerOpenNonce}
-                        onOpenChange={(open) => {
-                          if (!open) setPickerModelSearch("");
-                        }}
-                        cyclePreview={
-                          preview === "models"
-                            ? modelSection
-                            : preview === "efforts"
-                              ? (effortSection ?? fusionSections?.[1])
-                              : undefined
-                        }
-                        onDismissCyclePreview={dismissPreview}
-                        agentEntries={agentEntries}
-                        harnessEntries={harnessEntries}
-                        accountHarnesses={accountHarnesses}
-                        onPrefetchEntries={prefetchSandboxPreviews}
-                        effectiveAgentId={effectiveAgentId}
-                        agentLabel={agentLabel}
-                        hasAgents={agentList.length > 0}
-                        loading={pickerLoading}
-                        interactiveWhileLoading={pickerInteractiveWhileLoading}
-                        disabledLabel={noExecutionTargetSelected ? "No host selected" : undefined}
-                        cacheKey={pickerCacheKey}
-                        host={harnessWarningHost}
-                        triggerTooltip={
-                          smartRoutingHarnessSelected ? AUTO_HARNESS_DESCRIPTION : undefined
-                        }
-                        triggerTooltipRows={
-                          !smartRoutingHarnessSelected && harnessTriggerDetails.length > 0
-                            ? harnessTriggerTooltipRows
-                            : undefined
-                        }
-                        triggerDetails={harnessTriggerDetails}
-                        modelCatalogAvailability={modelCatalogAvailability}
-                        triggerIcon={
-                          selectedAgent ? (
-                            <span
-                              className="flex size-4 shrink-0 items-center justify-center"
-                              data-testid="new-chat-landing-agent-icon"
-                            >
-                              {smartRoutingHarnessSelected ? (
-                                <WandSparklesIcon className="size-4" aria-hidden="true" />
-                              ) : (
-                                <ComposerAgentIcon agent={selectedAgent} />
-                              )}
-                            </span>
-                          ) : null
-                        }
-                        autoHarnessActive={smartRoutingHarnessSelected}
-                        triggerClassName="leading-5"
-                        menuFeedback="composer"
+                    {connectOnly ? (
+                      <span
+                        className={cn(
+                          "hidden text-ui text-muted-foreground md:inline",
+                          COMPOSER_COLLAPSED_LABEL_CLASS,
+                        )}
                       >
-                        {renderConfig()}
-                      </AgentHarnessPicker>
-                    </div>
+                        A host is required to start
+                      </span>
+                    ) : (
+                      <div className="flex min-w-0 items-center rounded-lg">
+                        <AgentHarnessPicker
+                          openNonce={modelPickerOpenNonce}
+                          onOpenChange={(open) => {
+                            if (!open) setPickerModelSearch("");
+                          }}
+                          cyclePreview={
+                            preview === "models"
+                              ? modelSection
+                              : preview === "efforts"
+                                ? (effortSection ?? fusionSections?.[1])
+                                : undefined
+                          }
+                          onDismissCyclePreview={dismissPreview}
+                          agentEntries={agentEntries}
+                          harnessEntries={harnessEntries}
+                          accountHarnesses={accountHarnesses}
+                          onPrefetchEntries={prefetchSandboxPreviews}
+                          effectiveAgentId={effectiveAgentId}
+                          agentLabel={agentLabel}
+                          hasAgents={agentList.length > 0}
+                          loading={pickerLoading}
+                          interactiveWhileLoading={pickerInteractiveWhileLoading}
+                          disabledLabel={noExecutionTargetSelected ? "No host selected" : undefined}
+                          cacheKey={pickerCacheKey}
+                          host={harnessWarningHost}
+                          triggerTooltip={
+                            smartRoutingHarnessSelected ? AUTO_HARNESS_DESCRIPTION : undefined
+                          }
+                          triggerTooltipRows={
+                            !smartRoutingHarnessSelected && harnessTriggerDetails.length > 0
+                              ? harnessTriggerTooltipRows
+                              : undefined
+                          }
+                          triggerDetails={harnessTriggerDetails}
+                          modelCatalogAvailability={modelCatalogAvailability}
+                          triggerIcon={
+                            selectedAgent ? (
+                              <span
+                                className="flex size-4 shrink-0 items-center justify-center"
+                                data-testid="new-chat-landing-agent-icon"
+                              >
+                                {smartRoutingHarnessSelected ? (
+                                  <WandSparklesIcon className="size-4" aria-hidden="true" />
+                                ) : (
+                                  <ComposerAgentIcon agent={selectedAgent} />
+                                )}
+                              </span>
+                            ) : null
+                          }
+                          autoHarnessActive={smartRoutingHarnessSelected}
+                          triggerClassName="leading-5"
+                          menuFeedback="composer"
+                        >
+                          {renderConfig()}
+                        </AgentHarnessPicker>
+                      </div>
+                    )}
                     <TooltipProvider>
                       <Tooltip
                         open={submitTooltipState !== "closed"}
@@ -6957,6 +6986,7 @@ function LandingComposer({
             />
           </form>
           <WorkspaceSelectionDialog
+            connectOnly={connectOnly}
             open={workspacePickerTrigger !== null}
             returnFocusTo={workspacePickerTrigger}
             onOpenChange={() => setWorkspacePickerTrigger(null)}

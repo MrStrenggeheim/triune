@@ -46,6 +46,7 @@ const navigate = vi.fn(
 );
 const toggle = vi.fn();
 const isMobile = vi.fn(() => false);
+vi.mock("./useIsMobileViewport", () => ({ useIsMobileViewport: () => isMobile() }));
 
 function hit(item = "m1", session = "chat", text = "needle needle"): MessageSearchHit {
   return {
@@ -433,6 +434,69 @@ describe("context search navigation and lifecycle", () => {
 });
 
 describe("integrated search sidebar and match bar", () => {
+  it("keeps the query and scope when returning from a result but dismisses on mobile cancel", async () => {
+    isMobile.mockReturnValue(true);
+    const { result } = setup(true);
+    await typeQuery(result);
+    expect(result.current.sidebarOpen).toBe(true);
+    act(() => result.current.move(1));
+    expect(result.current.sidebarOpen).toBe(false);
+    act(() => result.current.openSearch());
+    expect(result.current.sidebarOpen).toBe(true);
+    expect(result.current.query).toBe("needle");
+    expect(result.current.scope).toBe("current");
+    act(() => result.current.close());
+    expect(result.current.sidebarOpen).toBe(false);
+    expect(result.current.open).toBe(false);
+  });
+
+  it("returns Escape to the original draft selection after a current-chat auto jump", async () => {
+    setupUI();
+    const draft = screen.getByLabelText<HTMLTextAreaElement>("Composer draft");
+    draft.focus();
+    draft.setSelectionRange(2, 6, "backward");
+    fireEvent.click(screen.getByText("Find current"));
+    const input = screen.getByLabelText("Search chats");
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: "needle" } });
+    await screen.findByText("1 of 2");
+    draft.setSelectionRange(0, 0);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(draft).toHaveFocus();
+    expect([draft.selectionStart, draft.selectionEnd, draft.selectionDirection]).toEqual([
+      2,
+      6,
+      "backward",
+    ]);
+  });
+
+  it("shows the full date and sender in phone All chats results", async () => {
+    isMobile.mockReturnValue(true);
+    setupUI();
+    fireEvent.click(screen.getByText("Find all"));
+    fireEvent.change(screen.getByLabelText("Search chats"), { target: { value: "needle" } });
+    const results = screen.getByLabelText("Search results");
+    const time = await within(results).findByRole("time");
+    expect(results).toHaveTextContent("Chat title: Assistant");
+    expect(time).toHaveTextContent(
+      new Date(1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }),
+    );
+  });
+
+  it("leaves focus with the destination after explicitly opening a chat", async () => {
+    setupUI();
+    const draft = screen.getByLabelText("Composer draft");
+    draft.focus();
+    fireEvent.click(screen.getByText("Find all"));
+    const input = screen.getByLabelText("Search chats");
+    fireEvent.change(input, { target: { value: "needle" } });
+    await screen.findByText("2 matches");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(draft).not.toHaveFocus();
+  });
+
   it("toggles archived titles and messages in All chats independently of the active chat", async () => {
     const rows = ["active", "chat"].flatMap((session) => [
       {

@@ -15,11 +15,7 @@ afterEach(() => {
 
 // The checkbox rows need a menu context; render the sections inside an open
 // menu, the same way both harness pickers mount them.
-function renderSections({
-  mobile,
-  ...props
-}: {
-  mobile?: boolean;
+function renderSections(props: {
   sdk?: ComposerConfigSection;
   account?: ComposerConfigSection;
   models?: ComposerConfigSection;
@@ -29,15 +25,7 @@ function renderSections({
   const sections = <ComposerConfigSections {...props} />;
   return render(
     <DropdownMenu open>
-      <DropdownMenuContent>
-        {mobile ? (
-          <HarnessPickerConfigPage backTestId="config-back" onBack={vi.fn()}>
-            {sections}
-          </HarnessPickerConfigPage>
-        ) : (
-          sections
-        )}
-      </DropdownMenuContent>
+      <DropdownMenuContent>{sections}</DropdownMenuContent>
     </DropdownMenu>,
   );
 }
@@ -311,14 +299,46 @@ describe("ComposerConfigSections", () => {
       removeEventListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }));
-    const selectCurrent = vi.fn();
-    renderSections({
-      mobile: true,
-      account: accountSection(selectCurrent),
-      models: modelsSection("models"),
-    });
-
-    fireEvent.click(screen.getByTestId("accounts-trigger"));
+    function PhonePicker() {
+      const [reviewer, setReviewer] = useState(false);
+      return (
+        <HarnessPicker
+          columns
+          open
+          onOpenChange={vi.fn()}
+          trigger={{ label: "Configure", model: "Default", menuFeedback: "composer" }}
+        >
+          <HarnessPickerConfigPage backTestId="config-back" onBack={vi.fn()}>
+            <ComposerConfigSections
+              columns
+              account={{
+                ...accountSection(),
+                agents: [
+                  {
+                    key: "reviewer",
+                    label: "Reviewer",
+                    checked: reviewer,
+                    onSelect: () => setReviewer(true),
+                  },
+                ],
+              }}
+              models={modelsSection("models")}
+              efforts={{
+                testId: "efforts",
+                header: "Effort",
+                choices: [{ key: "high", label: "High", checked: true }],
+              }}
+            />
+          </HarnessPickerConfigPage>
+        </HarnessPicker>
+      );
+    }
+    render(<PhonePicker />);
+    const list = () => screen.getByTestId("models-opus").parentElement!;
+    const reasoning = () => screen.getByTestId("efforts").parentElement!;
+    fireEvent.scroll(list(), { target: { scrollTop: 88 } });
+    fireEvent.scroll(reasoning(), { target: { scrollTop: 44 } });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Account or agent: Work profile" }));
     const back = screen.getByTestId("accounts-back");
     expect(back).toHaveFocus();
     expect(screen.queryByTestId("config-back")).toBeNull();
@@ -329,10 +349,13 @@ describe("ComposerConfigSections", () => {
     expect(screen.getByTestId("models-opus")).toBeVisible();
     const trigger = screen.getByTestId("accounts-trigger");
     expect(trigger).toHaveFocus();
+    expect(list().scrollTop).toBe(88);
+    expect(reasoning().scrollTop).toBe(44);
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByTestId("account-work"));
-    expect(selectCurrent).toHaveBeenCalledOnce();
-    expect(screen.getByTestId("accounts-trigger")).toHaveFocus();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Reviewer" }));
+    expect(screen.getByRole("menuitem", { name: "Account or agent: Reviewer" })).toHaveFocus();
+    expect(list().scrollTop).toBe(0);
+    expect(reasoning().scrollTop).toBe(0);
     expect(screen.getByTestId("models-opus")).toBeVisible();
   });
 
