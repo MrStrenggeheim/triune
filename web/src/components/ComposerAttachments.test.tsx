@@ -8,8 +8,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Database, File as FileIcon, FileCode2, FileImage, FileSpreadsheet } from "lucide-react";
 
-vi.mock("@/lib/host", () => ({ getEmbedRoot: () => null }));
-
 import { ImageLightboxProvider } from "./ImageLightbox";
 import { ComposerAttachments, formatFileSize, iconForFile } from "./ComposerAttachments";
 

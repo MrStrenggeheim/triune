@@ -74,8 +74,8 @@ describe("ExtensionViewHost", () => {
     expect(iframe).toHaveAttribute("allow", "");
     expect(iframe).toHaveClass("min-h-0", "flex-1");
     expect(iframe.parentElement).toHaveClass("extension-view-host", "pt-14", "md:pt-12");
-    expect(screen.getByRole("status", { name: "Loading extension" })).toBeInTheDocument();
-    expect(screen.queryByText(/Loading extension|Starting extension/)).toBeNull();
+    expect(screen.getByRole("status", { name: "Loading extension…" })).toBeInTheDocument();
+    expect(screen.getByText(/Loading extension|Starting extension/)).toHaveClass("sr-only");
     await waitFor(() => expect(FakeMessageChannel.latest).not.toBeNull());
     act(() => {
       FakeMessageChannel.latest!.port1.onmessage?.({

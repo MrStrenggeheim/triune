@@ -7050,7 +7050,11 @@ describe("Composer — editing queued messages", () => {
       const fetch = vi
         .spyOn(identity, "authenticatedFetch")
         .mockImplementation(async (url, init) => {
-          if (String(url).endsWith("/content")) return new Response("contents");
+          if (String(url).endsWith("/content")) {
+            const response = new Response();
+            vi.spyOn(response, "blob").mockResolvedValue(new Blob(["contents"]));
+            return response;
+          }
           if (init?.method === "DELETE") {
             claims.push(String(url));
             if (status === "lost response" && claims.length === 1) throw new TypeError("Offline");

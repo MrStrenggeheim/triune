@@ -136,7 +136,7 @@ describe("PoliciesPage gating", () => {
     vi.mocked(identity.resolveIdentity).mockResolvedValue(null);
     renderPage();
     await waitFor(() => expect(identity.getCurrentIsAdmin).not.toHaveBeenCalled());
-    expect(screen.getByText("Loading...")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading policies…" })).toBeInTheDocument();
   });
 });
 

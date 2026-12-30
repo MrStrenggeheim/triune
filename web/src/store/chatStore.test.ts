@@ -26147,7 +26147,11 @@ describe("native follow-ups with a local FIFO", () => {
       let recovered = [row("held")];
       const deletes: string[] = [];
       fetchMock.mockImplementation((url, init) => {
-        if (String(url).endsWith("/resources/files/file/content")) return new Response("bytes");
+        if (String(url).endsWith("/resources/files/file/content")) {
+          const response = new Response();
+          vi.spyOn(response, "blob").mockResolvedValue(new Blob(["bytes"]));
+          return response;
+        }
         if (String(url).includes("/queued-messages")) {
           if (init?.method === "DELETE") {
             deletes.push(String(url));

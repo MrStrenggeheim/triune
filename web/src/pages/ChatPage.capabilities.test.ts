@@ -51,10 +51,9 @@ describe("effortLevelsForConv", () => {
     expect(effortLevelsForConv(conv)).toEqual([]);
   });
 
-  it("returns the base three levels for a non-native wrapper", () => {
-    // WHY: other wrappers only support low/medium/high; offering xhigh/max
-    // would send an effort the harness can't honor.
-    expect(effortLevelsForConv({ labels: { "triune.wrapper": "codex-native" } })).toEqual([
+  it("offers only advertised reasoning levels for non-native sessions", () => {
+    expect(effortLevelsForConv({ labels: { "triune.wrapper": "codex-native" } })).toEqual([]);
+    expect(effortLevelsForConv({ labels: {} }, [], null, "gemini")).toEqual([
       "low",
       "medium",
       "high",
