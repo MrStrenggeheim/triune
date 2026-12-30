@@ -44,6 +44,7 @@ async def test_lifespan_usage_telemetry_uses_server_ci_environment(
     }:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TRIUNE_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRIUNE_TELEMETRY_CONFIG_URL", "https://config.example.test")
     if ci:
         monkeypatch.setenv("CI", "true")
     monkeypatch.setattr(telemetry, "_CLIENT", None)

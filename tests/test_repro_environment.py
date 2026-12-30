@@ -229,9 +229,11 @@ def test_stop_during_startup_is_successful_cancellation(tmp_path, monkeypatch):
     child.wait.assert_called()
 
 
-def test_relay_shutdown_closes_an_open_stream(tmp_path):
+def test_relay_shutdown_closes_an_open_stream(tmp_path, monkeypatch):
     import time
 
+    # Keep the raw client's Unix socket address short even under a long pytest temp root.
+    monkeypatch.chdir(tmp_path)
     with socket.socket() as service:
         service.bind(("127.0.0.1", 0))
         service.listen()
@@ -253,7 +255,7 @@ def test_relay_shutdown_closes_an_open_stream(tmp_path):
             try:
                 client.settimeout(5)
                 with Relay(unix_listener=path, tcp_target=service.getsockname()):
-                    client.connect(str(path))
+                    client.connect(path.name)
                     assert client.recv(5) == b"ready"
                     started = time.monotonic()
                     # Keep the client open until the relay has shut down.

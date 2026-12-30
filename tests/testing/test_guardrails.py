@@ -53,6 +53,13 @@ def test_clean_environment_emits_no_warning(caplog: pytest.LogCaptureFixture) ->
     assert _guardrail_warnings(caplog.records) == []
 
 
+@pytest.fixture
+def non_temp_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve relative SQLite names outside any temporary or test-named checkout."""
+    monkeypatch.chdir("/")
+
+
+@pytest.mark.usefixtures("non_temp_cwd")
 @pytest.mark.parametrize(
     "db_uri",
     [
@@ -61,6 +68,7 @@ def test_clean_environment_emits_no_warning(caplog: pytest.LogCaptureFixture) ->
         "sqlite:///file::memory:?cache=shared",
         "sqlite:////tmp/test.db",
         "sqlite:////tmp/foo/test.db",
+        "sqlite:////tmp/triune/session.db",
         "sqlite:///foo_test.db",
         "sqlite:////home/user/project/tests/session.db",
         "sqlite:///tests/session.db",
@@ -71,6 +79,7 @@ def test_looks_like_test_db_accepts_throwaway_uris(db_uri: str) -> None:
     assert looks_like_test_db(db_uri) is True
 
 
+@pytest.mark.usefixtures("non_temp_cwd")
 @pytest.mark.parametrize(
     "db_uri",
     [

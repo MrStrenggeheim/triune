@@ -556,9 +556,8 @@ def _capture_compaction_events(monkeypatch: pytest.MonkeyPatch) -> list[dict[str
         if event["type"].startswith("response.compaction."):
             published.append(event)
 
-    monkeypatch.setattr(
-        "triune.server.routes._sessions.helpers.session_stream.publish", capture_publish
-    )
+    # Restoring publish on the helpers proxy would shadow later patches on the module.
+    monkeypatch.setattr("triune.server.routes.sessions.session_stream.publish", capture_publish)
     return published
 
 
