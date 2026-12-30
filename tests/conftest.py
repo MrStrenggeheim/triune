@@ -692,14 +692,13 @@ def db_uri(
     engine = get_or_create_engine(_worker_db_uri)
     dialect = engine.dialect.name
     tables = [t for t in _sa.inspect(engine).get_table_names() if t != "alembic_version"]
-    # No FK constraints exist (dropped in p1a2b3c4d5e6) so no need to toggle
-    # FOREIGN_KEY_CHECKS — one less round-trip per test on MySQL.
-    operation = "DELETE FROM" if dialect == "cockroachdb" else "TRUNCATE TABLE"
     with engine.begin() as conn:
         for table in tables:
+            # CockroachDB treats TRUNCATE as DDL. PostgreSQL and MySQL reject
+            # truncating the parent of the message queue's cascading foreign key.
+            use_delete = dialect == "cockroachdb" or table == "triune_conversation_metadata"
+            operation = "DELETE FROM" if use_delete else "TRUNCATE TABLE"
             q = f"`{table}`" if dialect == "mysql" else f'"{table}"'
-            # CockroachDB implements TRUNCATE as a schema change. DELETE keeps
-            # per-test cleanup transactional and avoids seconds of DDL work.
             conn.execute(_sa.text(f"{operation} {q}"))
     yield _worker_db_uri
 

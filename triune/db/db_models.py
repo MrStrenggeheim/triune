@@ -15,12 +15,15 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Column,
     Float,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
     SmallInteger,
     String,
+    Table,
     Text,
     TypeDecorator,
     UniqueConstraint,
@@ -691,6 +694,20 @@ class SqlConversationMetadata(TriuneBase):
         # "list sessions in project X" + per-project counts (GROUP BY project_id).
         Index("ix_conversation_metadata_project_id", "workspace_id", "project_id", "id"),
     )
+
+
+queue_table = Table(
+    "triune_message_queues",
+    TriuneBase.metadata,
+    Column("workspace_id", BigInteger, primary_key=True),
+    Column("conversation_id", Uuid16(), primary_key=True),
+    Column("payload", Text, nullable=False),
+    ForeignKeyConstraint(
+        ["workspace_id", "conversation_id"],
+        ["triune_conversation_metadata.workspace_id", "triune_conversation_metadata.id"],
+        ondelete="CASCADE",
+    ),
+)
 
 
 class SqlWorkbenchWorkspace(TriuneBase):

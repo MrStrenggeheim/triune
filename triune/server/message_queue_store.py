@@ -12,7 +12,7 @@ from copy import deepcopy
 from typing import Any, TypeVar
 from uuid import uuid4
 
-from sqlalchemy import BigInteger, Column, MetaData, Table, Text, insert, or_, select, update
+from sqlalchemy import insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from triune.db.db_models import (
@@ -20,8 +20,8 @@ from triune.db.db_models import (
     SqlConversationItem,
     SqlConversationMetadata,
     SqlSessionCommandReceipt,
-    Uuid16,
     current_workspace_id,
+    queue_table,
 )
 from triune.db.enum_codecs import encode_item_status
 from triune.db.utils import (
@@ -38,13 +38,6 @@ from triune.server.session_command_receipts import DispatchRefused, _fingerprint
 from triune.stores.conversation_store import PENDING_INPUT_RESPONSE_ID, ConversationStore
 
 _T = TypeVar("_T")
-queue_table = Table(
-    "triune_message_queues",
-    MetaData(),
-    Column("workspace_id", BigInteger, primary_key=True),
-    Column("conversation_id", Uuid16(), primary_key=True),
-    Column("payload", Text, nullable=False),
-)
 
 
 def _queued_fingerprint(message: dict[str, Any]) -> str:

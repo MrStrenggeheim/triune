@@ -17,8 +17,9 @@ import re
 from typing import Any
 
 from packaging.version import InvalidVersion, Version
-from sqlalchemy import Engine, Index, inspect, text
+from sqlalchemy import Engine, Index, Integer, LargeBinary, String, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.schema import CreateTable
 
 from triune.db.query_context import query_name_scope
 
@@ -258,6 +259,44 @@ def _repair_and_verify_crdb_model_indexes(engine: Engine, version: Version) -> N
         )
 
 
+def _ensure_crdb_message_queue(engine: Engine, version: Version) -> None:
+    """Repair databases stamped at head before the queue was in bootstrap metadata."""
+    from triune.db.db_models import SqlConversationMetadata, queue_table
+
+    name = queue_table.name
+    if not inspect(engine).has_table(name):
+        with engine.connect() as connection:
+            _prepare_crdb_schema_transaction(connection, version)
+            connection.execute(CreateTable(queue_table, if_not_exists=True))
+            connection.commit()
+        if not inspect(engine).has_table(name):
+            raise RuntimeError(f"CockroachDB did not create {name}.")
+
+    inspector = inspect(engine)
+    columns = {column["name"]: column for column in inspector.get_columns(name)}
+    for key, kind in (
+        ("workspace_id", Integer),
+        ("conversation_id", LargeBinary),
+        ("payload", String),
+    ):
+        column = columns.get(key)
+        if not column or column["nullable"] or not isinstance(column["type"], kind):
+            raise RuntimeError(f"CockroachDB has a missing or incompatible {name}.{key} column.")
+
+    primary_key = queue_table.primary_key.columns.keys()
+    if inspector.get_pk_constraint(name)["constrained_columns"] != primary_key:
+        raise RuntimeError(f"CockroachDB has an incompatible primary key on {name}.")
+    if not any(
+        fk["constrained_columns"] == primary_key
+        and fk["referred_schema"] in (None, inspector.default_schema_name)
+        and fk["referred_table"] == SqlConversationMetadata.__tablename__
+        and fk["referred_columns"] == ["workspace_id", "id"]
+        and fk.get("options", {}).get("ondelete") == "CASCADE"
+        for fk in inspector.get_foreign_keys(name)
+    ):
+        raise RuntimeError(f"CockroachDB lacks the cascading conversation foreign key on {name}.")
+
+
 def _finish_crdb_bootstrap(engine: Engine, version: Version) -> None:
     """Remove the bootstrap marker after the Alembic revision is durable."""
     if _CRDB_BOOTSTRAP_MARKER_TABLE not in inspect(engine).get_table_names():
@@ -287,10 +326,10 @@ def _initialize_or_verify_crdb_schema(engine: Engine, db_uri: str) -> None:
     _verify_crdb_read_committed(engine, version)
     head = _get_head_db_revision(db_uri)
     current = _get_current_db_revision(engine)
-    tables = set(inspect(engine).get_table_names())
-    expected = set(TriuneBase.metadata.tables) | set(ConversationBase.metadata.tables)
 
     if current is None:
+        tables = set(inspect(engine).get_table_names())
+        expected = set(TriuneBase.metadata.tables) | set(ConversationBase.metadata.tables)
         _start_or_resume_crdb_bootstrap(engine, version, tables, expected, head)
         with query_name_scope("triune.database.bootstrap_cockroachdb"):
             with engine.connect() as connection:
@@ -306,6 +345,7 @@ def _initialize_or_verify_crdb_schema(engine: Engine, db_uri: str) -> None:
                     "CockroachDB schema bootstrap did not create expected tables: "
                     + ", ".join(sorted(missing))
                 )
+            _ensure_crdb_message_queue(engine, version)
             _repair_and_verify_crdb_model_indexes(engine, version)
             config = _build_alembic_config(db_uri)
             with engine.connect() as connection:
@@ -357,4 +397,5 @@ def _initialize_or_verify_crdb_schema(engine: Engine, db_uri: str) -> None:
                 f"    triune debug db-upgrade {safe_uri!r}\n\n"
                 "to inspect or retry the migration manually."
             )
+    _ensure_crdb_message_queue(engine, version)
     _finish_crdb_bootstrap(engine, version)

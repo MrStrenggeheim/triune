@@ -24,6 +24,10 @@ def ensure_sidebar_order_schema(connection: sa.Connection) -> None:
             "conversations",
             sa.Column("sidebar_updated_at", sa.Integer(), nullable=False, server_default="0"),
         )
+        if connection.dialect.name == "cockroachdb":
+            # Publish the new column before updating it. The column check permits a retry.
+            connection.commit()
+            connection.execute(sa.text("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"))
     # The zero default lets SQLite add a non-null column in place. The ORM uses
     # created_at for new rows, and the index marks completion of the backfill.
     connection.execute(
