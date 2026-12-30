@@ -1,5 +1,5 @@
 // Modified for Triune.
-import { DEFAULT_AGENT_STORAGE_KEY, readDefaultAgentId } from "@/lib/defaultAgentPreferences";
+import { readDefaultAgentId, writeDefaultAgentId } from "@/lib/defaultAgentPreferences";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 // Integration tests for Settings → Harnesses: real per-host readiness
 // derivation (harnessReadinessOnHost runs unmocked) driving the card status,
@@ -226,8 +226,8 @@ const ONLINE: Host = {
 };
 
 afterEach(() => {
+  writeDefaultAgentId(null);
   vi.restoreAllMocks();
-  localStorage.removeItem(DEFAULT_AGENT_STORAGE_KEY);
   cleanup();
   hosts = [];
   identities = [];
@@ -831,8 +831,10 @@ describe("Harness card navigation", () => {
 
   it("preserves an unavailable saved agent when viewing the machine", () => {
     hosts = [{ ...ONLINE, configured_harnesses: { "codex-native": true } }];
-    localStorage.setItem(DEFAULT_AGENT_STORAGE_KEY, "stock");
+    vi.spyOn(identity, "getCurrentUserId").mockReturnValue("me");
+    expect(writeDefaultAgentId("stock")).toBe(true);
     renderHarnesses();
+    expect(card("codex-native")).toBeVisible();
     expect(screen.queryByTestId("harness-default-codex-native")).toBeNull();
     expect(readDefaultAgentId()).toBe("stock");
   });

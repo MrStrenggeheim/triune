@@ -926,11 +926,14 @@ describe("terminal clipboard", () => {
 
     expect(input).toHaveFocus();
     expect(screen.getByTestId("terminal-view")).not.toContainElement(prompt);
-    expect(prompt.closest("aside")).toHaveClass("right-4");
-    expect(prompt.closest("aside")?.style.bottom).toContain("1rem");
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    expect(notifications).toContainElement(prompt);
+    expect(notifications.style.right).toContain("var(--triune-safe-right");
+    expect(notifications.style.top).toContain("var(--density-header-height");
+    expect(prompt).toBeVisible();
     expect(prompt).toHaveAttribute("role", "region");
     uncheckRemember();
-    // Click before Sonner's asynchronous update publishes the new callback.
+    // Click before the notification publishes the new callback.
     act(() => terminal.onClipboardRequest?.("newest text"));
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     clickConsentButton("Allow for this session");
@@ -1535,7 +1538,7 @@ describe("closed bridge overlay", () => {
       terminalSessionMock.instances[0].onState({ kind: "closed", reason: "stopped", code: 4405 });
     });
 
-    expect(screen.getByRole("button", { name: /^resuming/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Resume session", busy: true })).toBeDisabled();
   });
 
   it("does not render a resume button when no action is provided", async () => {

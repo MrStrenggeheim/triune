@@ -1,5 +1,12 @@
 // Modified for Triune; inherited notices remain applicable.
-import { clearSessionDrafts, getSessionDraft, setSessionDraft } from "@/lib/sessionDrafts";
+import {
+  clearSessionDrafts,
+  getSessionDraft,
+  initializeSessionDraftPersistence,
+  setSessionDraft,
+  waitForSessionDraftSave,
+} from "@/lib/sessionDrafts";
+import { IDBFactory } from "fake-indexeddb";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createPortal } from "react-dom";
 import { StrictMode, useState } from "react";
@@ -10,9 +17,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { ComposerMicButtonProps } from "@/components/ComposerMicButton";
 import { toast } from "@/lib/notifications";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { writeAlwaysSteer } from "@/lib/alwaysSteerPreferences";
 import * as filesApi from "@/lib/filesApi";
+import * as identity from "@/lib/identity";
+import { readQueuedMessages } from "@/lib/queuedMessagePersistence";
 import { CapabilitiesProvider } from "@/lib/CapabilitiesContext";
 import { FALLBACK_SERVER_INFO } from "@/lib/capabilities";
 import { serializeReplyDraft, type StoredReplyDraft } from "@/lib/replyDraft";
@@ -20,7 +29,7 @@ import { ATTACHMENT_SIZE_LIMITS_MB } from "@/lib/attachments";
 import * as sessionsApi from "@/lib/sessionsApi";
 import type * as ChatStoreModule from "@/store/chatStore";
 import type { ConversationBranch } from "@/lib/conversationBranches";
-import { useChatStore, type ChatState } from "@/store/chatStore";
+import { initChatStore, useChatStore, type ChatState } from "@/store/chatStore";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { itemsToBlocks } from "@/lib/itemsToBlocks";
 import { ComposerFocusContext } from "@/workbench/WorkbenchContext";
@@ -1154,7 +1163,25 @@ describe("side-chat interrupt", () => {
     await waitFor(() => expect(sessionsApi.interrupt).toHaveBeenCalledTimes(2));
   });
 
+  async function enableLocalQueue() {
+    // Without a server queue, the composer waits for the viewer's IndexedDB backup.
+    const child = conversationRegistry.acquire(childId).getState();
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.spyOn(identity, "getCurrentUserId").mockReturnValue("side-writer");
+    initChatStore(queryClient);
+    conversationRegistry.acquire(childId).setState(child);
+    onTestFinished(async () => {
+      clearSessionDrafts();
+      await waitForSessionDraftSave();
+      initializeSessionDraftPersistence(null);
+      vi.unstubAllGlobals();
+      initChatStore(queryClient);
+    });
+    await waitForSessionDraftSave();
+  }
+
   it("queues a follow-up while the side chat runs and sends it when the turn ends", async () => {
+    await enableLocalQueue();
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     expect(screen.queryByTestId("side-chat-send")).toBeNull();
@@ -1170,6 +1197,9 @@ describe("side-chat interrupt", () => {
     expect(screen.getByTestId("side-chat-interrupt")).toBeEnabled();
     expect(useChatStore.getState().queuedMessages).toEqual([
       expect.objectContaining({ conversationId: childId, agentId: "agent_side" }),
+    ]);
+    expect(await readQueuedMessages(sessionsApi.sessionMetadataAuthority())).toEqual([
+      expect.objectContaining({ conversationId: childId, text: "Also check the tests" }),
     ]);
 
     act(() => conversationRegistry.acquire(childId).setState({ sessionStatus: "idle" }));
@@ -1203,6 +1233,7 @@ describe("side-chat interrupt", () => {
   });
 
   it("edits, steers, and steers all queued follow-ups like the main composer", async () => {
+    await enableLocalQueue();
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     const queueFollowUp = async (text: string) => {
@@ -1237,6 +1268,7 @@ describe("side-chat interrupt", () => {
   });
 
   it("restores a queued follow-up's quote when it is edited", async () => {
+    await enableLocalQueue();
     useChatStore.setState({
       sideChatComposers: {
         [childId]: {
@@ -1294,10 +1326,13 @@ describe("side-chat interrupt", () => {
   });
 
   it("queues a running side chat draft and steers the FIFO head on empty Enter", async () => {
+    await enableLocalQueue();
     writeAlwaysSteer(false);
     renderPane(<SideChatPane childId={childId} />);
     const input = screen.getByTestId("side-chat-input");
     fireEvent.change(input, { target: { value: "Wait for this turn" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("Wait for this turn");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(send).not.toHaveBeenCalled();
     await waitFor(() => expect(input).toHaveValue(""));
@@ -1778,6 +1813,10 @@ it("restores failed sends with their original attachments and quotes", async () 
   expect(screen.getByTestId("composer-reply-quote")).toHaveTextContent("Quoted");
   expect(entry.getState().failedSendDraft).toBeNull();
   expect(getSessionDraft(childId)?.files ?? []).toEqual([file]);
+  const verifyTarget = vi.spyOn(sessionsApi, "getSessionSlim").mockResolvedValue({
+    id: childId,
+    status: "idle",
+  } as Awaited<ReturnType<typeof sessionsApi.getSessionSlim>>);
   vi.spyOn(filesApi, "uploadFile").mockResolvedValue({
     id: "uploaded",
     filename: file.name,
@@ -1788,7 +1827,17 @@ it("restores failed sends with their original attachments and quotes", async () 
   act(() => entry.setState({ abortController: new AbortController() }));
   fireEvent.click(screen.getByTestId("side-chat-send"));
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
-  expect(post.mock.calls[0][1]).toMatchObject({ data: { stable_id: "retry-stable" } });
+  expect(verifyTarget).toHaveBeenCalledWith(childId);
+  expect(post.mock.calls[0][0]).toBe(childId);
+  expect(post.mock.calls[0][1]).toMatchObject({
+    data: {
+      stable_id: "retry-stable",
+      content: [
+        { type: "input_file", file_id: "uploaded" },
+        { type: "input_text", text },
+      ],
+    },
+  });
   expect(screen.getByTestId("side-chat-input")).toHaveValue("");
 });
 
