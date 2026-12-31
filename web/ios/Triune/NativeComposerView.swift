@@ -23,6 +23,7 @@ struct NativeComposerView: View {
   let scope: String
   let recovery: NativeComposerRecovery
   let send: NativeSend
+  let onEditingChanged: (Bool) -> Void
   var suspended = false
 
   @Environment(\.displayScale) private var displayScale
@@ -121,7 +122,21 @@ struct NativeComposerView: View {
   }
 
   private var editor: some View {
-    ZStack(alignment: .topLeading) {
+    NativeComposerTextView(
+      text: text, placeholder: state.placeholder, focus: state.focus,
+      paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
+      canStop: state.stopId != nil,
+      onImagePaste: imagePasteHandler,
+      onEditingChanged: editingChanged,
+      onStop: stop,
+      onChange: textChanged,
+      onSelection: { caret = $0 },
+      onHeight: { editorHeight = $0 },
+      onOversize: editTooLarge
+    )
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .disabled(transfer != nil)
+    .background(alignment: .topLeading) {
       if text.isEmpty {
         Text(state.placeholder)
           .foregroundStyle(.secondary)
@@ -131,20 +146,6 @@ struct NativeComposerView: View {
           .allowsHitTesting(false)
           .accessibilityHidden(true)
       }
-      NativeComposerTextView(
-        text: text, placeholder: state.placeholder, focus: state.focus,
-        paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
-        canStop: state.stopId != nil,
-        onImagePaste: imagePasteHandler,
-        onFocus: editorFocused,
-        onStop: stop,
-        onChange: textChanged,
-        onSelection: { caret = $0 },
-        onHeight: { editorHeight = $0 },
-        onOversize: editTooLarge
-      )
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .disabled(transfer != nil)
     }
   }
 
@@ -261,8 +262,9 @@ struct NativeComposerView: View {
       .contentShape(Rectangle())
   }
 
-  private func editorFocused() {
-    guard !suspended, !state.ownsKeyboard else { return }
+  private func editingChanged(_ editing: Bool) {
+    onEditingChanged(editing)
+    guard editing, !suspended, !state.ownsKeyboard else { return }
     Task { @MainActor in _ = await send(NativeAction("focus", id: state.id)) }
   }
 

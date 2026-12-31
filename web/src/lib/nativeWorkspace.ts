@@ -84,17 +84,30 @@ function isAction(value: unknown): value is NativeAction {
   );
 }
 
-function measure(anchor: HTMLElement) {
+function composerShell(surface: NativeSurface, anchor: HTMLElement) {
+  return surface === "composer" ? anchor.closest(".app-shell[data-ios-native]") : null;
+}
+
+function measure(surface: NativeSurface, anchor: HTMLElement, active: boolean) {
   if (!anchor.isConnected || window.innerWidth <= 0) return null;
   const { left, top, width, height } = anchor.getBoundingClientRect();
   if (![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null;
-  if (
-    left + width <= 0 ||
-    top + height <= 0 ||
-    left >= window.innerWidth ||
-    top >= window.innerHeight
-  )
-    return null;
+  if (left + width <= 0 || top + height <= 0 || left >= window.innerWidth) return null;
+  // WebKit can shrink before the keyboard viewport reaches the shell. Keep
+  // an accepted editor while its anchor still intersects that same layout.
+  const shell = composerShell(surface, anchor)?.getBoundingClientRect();
+  if (shell) {
+    const visible =
+      shell.width > 0 &&
+      shell.height > 0 &&
+      shell.right > 0 &&
+      shell.left < window.innerWidth &&
+      shell.bottom > 0 &&
+      shell.top < window.innerHeight;
+    if (!visible || left + width <= shell.left || left >= shell.right) return null;
+    if (top + height <= shell.top || top >= shell.bottom) return null;
+  }
+  if (top >= window.innerHeight && !(active && shell)) return null;
   return { x: left, y: top, width, height, viewportWidth: window.innerWidth };
 }
 
@@ -258,7 +271,11 @@ class Workspace {
       owner.anchor && typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(this.schedule)
         : null;
-    if (owner.anchor) observer?.observe(owner.anchor);
+    if (owner.anchor && observer) {
+      observer.observe(owner.anchor);
+      const shell = composerShell(surface, owner.anchor);
+      if (shell) observer.observe(shell);
+    }
     this.update(surface);
     return () => {
       observer?.disconnect();
@@ -273,9 +290,9 @@ class Workspace {
     if (owners?.size !== 1) return this.withdraw(surface);
     const owner = owners.values().next().value;
     if (!owner || (!dirty && (!owner.anchor || owner.invalid))) return;
-    const frame = owner.anchor ? measure(owner.anchor) : undefined;
-    if (frame === null) return this.withdraw(surface);
     const previous = this.offers.get(surface);
+    const frame = owner.anchor ? measure(surface, owner.anchor, !!previous?.active) : undefined;
+    if (frame === null) return this.withdraw(surface);
     const geometry = frame ? JSON.stringify(frame) : "";
     if (!dirty && previous?.geometry === geometry) return;
     const token = previous?.token ?? randomUUID();
@@ -315,7 +332,10 @@ class Workspace {
     if (!offer || !this.isActive(surface) || !isAction(action)) return false;
     // The foreground permission probe can run while React is still mounted.
     if (action.type !== "dismiss" && !mobileChatAllowed()) return false;
-    if (offer.owner.anchor && !measure(offer.owner.anchor)) return false;
+    if (offer.owner.anchor && !measure(surface, offer.owner.anchor, offer.active)) {
+      if (surface === "composer") this.withdraw(surface);
+      return false;
+    }
     try {
       return (await offer.owner.handle(action)) === true;
     } catch {

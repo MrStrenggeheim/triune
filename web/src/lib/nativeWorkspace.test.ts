@@ -418,6 +418,79 @@ describe("native control ownership", () => {
     expect(first.result.current).toBe(true);
   });
 
+  it("keeps the accepted iOS composer through keyboard resize until it leaves the shell", async () => {
+    const peer = shell();
+    stop = startNativeWorkspace();
+    await peer.ready();
+    vi.stubGlobal("innerWidth", 402);
+    vi.stubGlobal("innerHeight", 532);
+    const root = document.createElement("main");
+    root.className = "app-shell";
+    root.dataset.iosNative = "true";
+    const card = document.createElement("div");
+    root.append(card);
+    document.body.append(root);
+    const bounds = vi
+      .spyOn(root, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 402, 874));
+    const rect = vi
+      .spyOn(card, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(24, 758, 354, 78));
+    const edit = vi.fn(() => true);
+    const view = renderHook(() => useNativeSurface("composer", "chat", {}, edit, card));
+    const resize = () => {
+      window.dispatchEvent(new Event("resize"));
+      tick();
+    };
+    tick();
+    expect(peer.packets.at(-1)?.kind).toBe("ready");
+    vi.stubGlobal("innerHeight", 874);
+    resize();
+    const offer = peer.packets.at(-1)!;
+    await peer.accept(offer);
+    const command = { ...offer, kind: "action", serial: 1, action: { type: "edit", value: "t" } };
+
+    // WebKit can shrink before UIKit's viewport has reached the app shell.
+    vi.stubGlobal("innerHeight", 532);
+    expect(await peer.send(command)).toBe(true);
+    resize();
+    expect(view.result.current).toBe(true);
+    expect(peer.packets.at(-1)).toBe(offer);
+    expect(await peer.send(command)).toBe(false);
+    expect(await peer.send({ ...command, serial: 2 })).toBe(true);
+
+    bounds.mockReturnValue(new DOMRect(0, 0, 402, 532));
+    rect.mockReturnValue(new DOMRect(24, 416, 354, 78));
+    resize();
+    expect(peer.packets.at(-1)).toMatchObject({
+      kind: "offer",
+      token: offer.token,
+      frame: { y: 416 },
+    });
+    expect(await peer.send({ ...command, serial: 3 })).toBe(true);
+
+    // A taller browser does not make an anchor clipped by the shell visible.
+    vi.stubGlobal("innerHeight", 874);
+    rect.mockReturnValue(new DOMRect(24, 532, 354, 78));
+    resize();
+    expect(peer.packets.at(-1)).toMatchObject({ kind: "remove", token: offer.token });
+    expect(view.result.current).toBe(false);
+    expect(await peer.send({ ...command, serial: 4 })).toBe(false);
+    rect.mockReturnValue(new DOMRect(24, 416, 354, 78));
+    resize();
+    const restored = peer.packets.at(-1)!;
+    expect(restored.token).not.toBe(offer.token);
+    await peer.accept(restored);
+    expect(await peer.send({ ...command, serial: 5 })).toBe(false);
+    bounds.mockReturnValue(new DOMRect());
+    await act(async () => {
+      expect(await peer.send({ ...command, token: restored.token, serial: 6 })).toBe(false);
+    });
+    expect(peer.packets.at(-1)).toMatchObject({ kind: "remove", token: restored.token });
+    expect(edit).toHaveBeenCalledTimes(3);
+    root.remove();
+  });
+
   it("uses the current handler without changing the token for a streamed edit", async () => {
     const peer = shell();
     stop = startNativeWorkspace();

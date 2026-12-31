@@ -110,6 +110,33 @@ struct NativeNavigationContainer<Content: View, ServerMenu: View>: View {
   }
 }
 
+struct NativeViewsButton: View {
+  let title: String
+  let openViews: () -> Void
+
+  var body: some View {
+    Button(action: openViews) {
+      HStack {
+        Text(title)
+          .font(.headline)
+          .lineLimit(1)
+          .truncationMode(.tail)
+        Image(systemName: "chevron.down")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize()
+          .layoutPriority(1)
+      }
+      .frame(minWidth: 44, minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityIdentifier("workspace-views")
+    .accessibilityHint("Switch, open or split views")
+  }
+}
+
 private struct NativeNavigationBar: ToolbarContent {
   let state: NativeNavigationState
   let send: NativeSend
@@ -118,16 +145,8 @@ private struct NativeNavigationBar: ToolbarContent {
   @State private var submitting = false
 
   var body: some ToolbarContent {
-    ToolbarItem(placement: .principal) {
-      Button(action: openViews) {
-        HStack {
-          Text(state.title).font(.headline).lineLimit(1)
-          Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
-        }
-      }
-      .foregroundStyle(.primary)
-      .accessibilityIdentifier("workspace-views")
-      .accessibilityHint("Switch, open or split views")
+    ToolbarItem(placement: .title) {
+      NativeViewsButton(title: state.title, openViews: openViews)
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
       if let meters = state.usage {

@@ -14,7 +14,7 @@ struct NativeComposerTextView: UIViewRepresentable {
   let maxLength: Int
   let canStop: Bool
   let onImagePaste: (([NSItemProvider]) -> Void)?
-  let onFocus: () -> Void
+  let onEditingChanged: (Bool) -> Void
   let onStop: () -> Void
   let onChange: (String, Int, Bool) -> Void
   let onSelection: (Int) -> Void
@@ -93,9 +93,13 @@ struct NativeComposerTextView: UIViewRepresentable {
       guard bounds.width > 0, let font else { return }
       measuredWidth = bounds.width
       measuredFont = font
-      let fitting = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
       let insets = textContainerInset.top + textContainerInset.bottom
-      let next = Int(ceil(min(fitting.height, font.lineHeight * 10 + insets)))
+      let minimum = font.lineHeight + insets
+      let height =
+        hasText
+        ? sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+        : minimum
+      let next = Int(ceil(min(max(minimum, height), font.lineHeight * 10 + insets)))
       if next != measured {
         measured = next
         heightChanged?(next)
@@ -112,7 +116,11 @@ struct NativeComposerTextView: UIViewRepresentable {
     init(_ owner: NativeComposerTextView) { self.owner = owner }
 
     func textViewDidBeginEditing(_ textView: UITextView) {
-      owner.onFocus()
+      owner.onEditingChanged(true)
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+      owner.onEditingChanged(false)
     }
 
     func textView(

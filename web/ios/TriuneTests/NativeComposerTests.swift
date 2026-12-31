@@ -6,12 +6,74 @@ import XCTest
 @testable import Triune
 
 #if os(iOS)
+  import SwiftUI
   import UIKit
   import UniformTypeIdentifiers
 #endif
 
 final class NativeComposerTests: XCTestCase {
   #if os(iOS)
+    @MainActor
+    func testEmptyEditorKeepsFocusAcrossKeyboardFramesUntilTokenReplacement() async throws {
+      let window = try XCTUnwrap(
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+          .flatMap(\.windows).first { $0.isKeyWindow })
+      let workspace = NativeWorkspace()
+      workspace.exchange = { _ in true }
+      await workspace.receive(#"{"v":1,"kind":"ready","epoch":"one"}"#)?.value
+      func offer(_ token: String, y: Int) async {
+        let packet = """
+          {"v":1,"kind":"offer","epoch":"one","surface":"composer","scope":"chat",
+           "token":"\(token)","state":\(emptyComposerJSON()),
+           "frame":{"x":12,"y":\(y),"width":366,"height":90,"viewportWidth":390}}
+          """
+        await workspace.receive(packet)?.value
+      }
+
+      await offer("first", y: 620)
+      let host = UIHostingController(rootView: NativeWorkspaceLayers(workspace: workspace))
+      host.safeAreaRegions = []
+      window.addSubview(host.view)
+      defer { host.view.removeFromSuperview() }
+      func findEditor(in view: UIView) -> NativeComposerTextView.Editor? {
+        if let editor = view as? NativeComposerTextView.Editor { return editor }
+        for child in view.subviews {
+          if let editor = findEditor(in: child) { return editor }
+        }
+        return nil
+      }
+
+      func render(height: CGFloat) throws -> NativeComposerTextView.Editor {
+        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: height)
+        host.rootView = NativeWorkspaceLayers(workspace: workspace)
+        host.view.layoutIfNeeded()
+        return try XCTUnwrap(findEditor(in: host.view))
+      }
+
+      let editor = try render(height: 720)
+      XCTAssertFalse(editor.hasText)
+      XCTAssertFalse(editor.bounds.isEmpty)
+      XCTAssertTrue(editor.becomeFirstResponder())
+      for height: CGFloat in [665, 420] {
+        XCTAssertTrue(try render(height: height) === editor)
+        XCTAssertFalse(editor.bounds.isEmpty)
+        XCTAssertLessThanOrEqual(editor.convert(editor.bounds, to: host.view).maxY, height)
+        XCTAssertTrue(editor.isFirstResponder)
+      }
+      let temporaryTop = editor.convert(editor.bounds, to: host.view).minY
+      await offer("first", y: 305)
+      XCTAssertTrue(try render(height: 420) === editor)
+      XCTAssertLessThan(editor.convert(editor.bounds, to: host.view).minY, temporaryTop)
+      XCTAssertTrue(editor.isFirstResponder)
+      editor.insertText("tip")
+      XCTAssertEqual(editor.text, "tip")
+      XCTAssertEqual(editor.selectedRange, NSRange(location: 3, length: 0))
+      await offer("second", y: 305)
+      let replacement = try render(height: 420)
+      XCTAssertFalse(replacement === editor)
+      XCTAssertFalse(replacement.isFirstResponder)
+    }
+
     @MainActor
     func testImagePasteLeavesTextAndSelectionIntactAndDefersTextToUIKit() {
       let editor = NativeComposerTextView.Editor()
@@ -65,18 +127,23 @@ final class NativeComposerTests: XCTestCase {
     }
   #endif
 
-  func testDecodeDraftAndCommitOnlyAfterComposition() throws {
-    let json = """
-      {"id":"a","text":"","placeholder":"Message","model":"Codex","nativeModel":true,
+  private func emptyComposerJSON(compact: Bool = false) -> String {
+    let density = compact ? "\"density\":\"compact\"," : ""
+    return """
+      {\(density)"id":"a","text":"","placeholder":"Message","model":"Codex","nativeModel":true,
        "canDictate":false,"canSend":false,"canAttach":true,"interrupt":false,
        "requiresWeb":false,"focus":0,"maxTextLength":65536,"maxFileSize":52428800}
       """
+  }
+
+  func testDecodeDraftAndCommitOnlyAfterComposition() throws {
+    let json = emptyComposerJSON()
     let state = try JSONDecoder().decode(NativeComposerState.self, from: Data(json.utf8))
     XCTAssertNil(state.stopId)
     XCTAssertTrue(state.ownsKeyboard)
     XCTAssertNil(state.echoOf)
     XCTAssertEqual(state.actionSize, 44)
-    let compactJSON = json.replacingOccurrences(of: "{", with: "{\"density\":\"compact\",")
+    let compactJSON = emptyComposerJSON(compact: true)
     let compact = try JSONDecoder().decode(NativeComposerState.self, from: Data(compactJSON.utf8))
     XCTAssertEqual(compact.actionSize, 32)
     XCTAssertEqual(state.cardHeight(editor: 37) - compact.cardHeight(editor: 37), 12)

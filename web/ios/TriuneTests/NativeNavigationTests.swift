@@ -4,7 +4,33 @@ import XCTest
 
 @testable import Triune
 
+#if canImport(UIKit)
+  import SwiftUI
+#endif
+
 final class NativeNavigationTests: XCTestCase {
+  #if canImport(UIKit)
+    @MainActor
+    func testViewsButtonFitsNarrowTitleSlotsWithoutWrapping() {
+      let cases: [(String, LayoutDirection, DynamicTypeSize)] = [
+        ("Scripted demo · Paper planes", .leftToRight, .large),
+        ("عرض توضيحي · الطائرات الورقية", .rightToLeft, .accessibility2),
+      ]
+      for (title, direction, size) in cases {
+        let button = NativeViewsButton(title: title, openViews: {})
+          .environment(\.layoutDirection, direction)
+          .dynamicTypeSize(size)
+        let host = UIHostingController(rootView: button)
+        let wide = host.sizeThatFits(in: CGSize(width: 1024, height: 200))
+        let narrow = host.sizeThatFits(in: CGSize(width: 160, height: 200))
+        XCTAssertGreaterThan(wide.width, 160)
+        XCTAssertLessThanOrEqual(narrow.width, 160)
+        XCTAssertGreaterThanOrEqual(narrow.width, 44)
+        XCTAssertEqual(narrow.height, wide.height)
+      }
+    }
+  #endif
+
   private func decode() throws -> NativeNavigationState {
     let source = #"""
       {

@@ -106,22 +106,47 @@ struct NativeWorkspaceLayers: View {
       // A web popover temporarily covers this editor. Its uncommitted input
       // belongs to the existing token until the matching draft echo arrives.
       if let slot = workspace.composer {
-        let rect = slot.bounds(in: geometry.size) ?? .zero
-        let hidden = workspace.suspended || rect.isEmpty
-        NativeComposerView(
-          state: slot.state, scope: slot.scope, recovery: workspace.composerRecovery,
-          send: workspace.sender(.composer, token: slot.token),
-          suspended: hidden
-        )
-        .id(slot.token)
-        .id(ObjectIdentifier(workspace.composerRecovery))
-        .frame(width: rect.width, height: rect.height)
-        .contentShape(Rectangle())
-        .opacity(hidden ? 0 : 1)
-        .allowsHitTesting(!hidden)
-        .position(x: rect.midX, y: rect.midY)
+        NativeComposerLayer(workspace: workspace, slot: slot, viewport: geometry.size)
+          .id(slot.token)
+          .id(ObjectIdentifier(workspace.composerRecovery))
       }
     }
     .clipped()
+  }
+}
+
+private struct NativeComposerLayer: View {
+  let workspace: NativeWorkspace
+  let slot: NativeSlot<NativeComposerState>
+  let viewport: CGSize
+  @State private var editingViewport: CGSize?
+
+  var body: some View {
+    let rect = slot.composerBounds(in: viewport, editingViewport: editingViewport) ?? .zero
+    let hidden = workspace.suspended || rect.isEmpty
+    NativeComposerView(
+      state: slot.state, scope: slot.scope, recovery: workspace.composerRecovery,
+      send: workspace.sender(.composer, token: slot.token),
+      onEditingChanged: { editingViewport = $0 ? viewport : nil },
+      suspended: hidden
+    )
+    .frame(width: rect.width, height: rect.height)
+    .contentShape(Rectangle())
+    .opacity(hidden ? 0 : 1)
+    .allowsHitTesting(!hidden)
+    .position(x: rect.midX, y: rect.midY)
+  }
+}
+
+extension NativeSlot where State == NativeComposerState {
+  // UIKit may shorten the host before WebKit moves its anchor. Keep the
+  // existing responder in its column until the next in-bounds offer arrives.
+  func composerBounds(in viewport: CGSize, editingViewport: CGSize?) -> CGRect? {
+    guard state.ownsKeyboard, let editingViewport, editingViewport.width == viewport.width,
+      viewport.height > 0, viewport.height < editingViewport.height,
+      var rect = bounds(in: editingViewport), rect.maxY > viewport.height
+    else { return bounds(in: viewport) }
+    rect.origin.y = max(0, viewport.height - rect.height)
+    return rect
   }
 }

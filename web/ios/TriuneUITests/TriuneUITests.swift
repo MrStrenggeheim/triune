@@ -58,7 +58,7 @@ final class TriuneUITests: XCTestCase {
   func testCompiledClientRoundTrip() async throws {
     // Only verify-native.sh --client supplies a port from its disposable loopback server.
     guard let raw = ProcessInfo.processInfo.environment["TRIUNE_CLIENT_PORT"] else {
-      throw XCTSkip("Run verify-native.sh --client to start the synthetic demo.")
+      return XCTFail("Run verify-native.sh --client to start the synthetic demo.")
     }
     guard let server = compiledClientServer(port: raw) else { return XCTFail("Invalid demo port") }
     let app = XCUIApplication(bundleIdentifier: "io.github.mrstrenggeheim.triune.ios")
@@ -115,17 +115,22 @@ final class TriuneUITests: XCTestCase {
     let cells = app.collectionViews.cells
     let welcome = text("Synthetic chat", in: cells)
     let webWelcome = text("Synthetic chat", in: web)
-    let editor = app.textViews["Message the agent"]
-    let send = app.buttons["Send"]
+    // The fallback textarea and native editor share a label. Require a single native pair.
+    let editors = app.textViews.matching(identifier: "Message the agent")
+    let sends = app.buttons.matching(identifier: "Send")
+    let editor = editors.element
+    let send = sends.element
+    let webEditor = web.textViews.matching(identifier: "Message the agent").firstMatch
     let webSend = web.buttons.matching(identifier: "Send").firstMatch
-    guard welcome.waitForExistence(timeout: 30), readyToTap(title),
-      webSend.waitForNonExistence(timeout: 10), readyToTap(editor),
-      send.waitForExistence(timeout: 10)
+    guard welcome.waitForExistence(timeout: 30),
+      webSend.waitForNonExistence(timeout: 10), webEditor.waitForNonExistence(timeout: 10),
+      readyToTap(editor), editors.count == 1, send.waitForExistence(timeout: 10), sends.count == 1
     else {
       return XCTFail(
-        "Native chat unavailable. Toolbar \(title.exists), editor \(editor.exists), "
+        "Native chat unavailable. Toolbar \(title.exists), editors \(editors.count), "
           + "cells \(cells.firstMatch.exists), welcome \(welcome.exists), "
-          + "web welcome \(webWelcome.exists), web send \(webSend.exists), "
+          + "web welcome \(webWelcome.exists), web editor \(webEditor.exists), "
+          + "web send \(webSend.exists), Send buttons \(sends.count), "
           + "retry \(retry.exists), consent \(consent.exists).")
     }
 
@@ -138,30 +143,70 @@ final class TriuneUITests: XCTestCase {
     else { return XCTFail("Expected a fresh chat and an empty native draft.") }
 
     let keyboard = app.keyboards.firstMatch
-    editor.tap()
-    guard try await composerSettled(editor, send: send, above: keyboard) else {
+    let initialEditor = editor.frame
+    let initialSend = send.frame
+    guard !keyboard.exists, !initialEditor.isEmpty, !initialSend.isEmpty,
+      initialEditor.midY < initialSend.midY, editor.isHittable
+    else {
       return XCTFail(
-        "Composer did not settle. Keyboard \(keyboard.exists), editor \(editor.exists), "
-          + "send \(send.exists).")
+        "Before tap. Keyboard \(keyboard.exists), editor \(initialEditor), Send \(initialSend).")
+    }
+
+    func composerFailure(_ stage: String) -> String {
+      func frame(_ element: XCUIElement) -> String {
+        element.exists ? String(describing: element.frame) : "absent"
+      }
+      let hasKeys = keyboard.exists && keyboard.keys.firstMatch.exists
+      return "After \(stage). Keyboard \(frame(keyboard)), keys \(hasKeys), "
+        + "editor \(initialEditor) → \(frame(editor)), Send \(initialSend) → \(frame(send)), "
+        + "web editor \(webEditor.exists), web send \(webSend.exists)."
+    }
+
+    print("Before tap. Editor \(initialEditor), Send \(initialSend).")
+    editor.tap()
+    guard
+      try await composerSettled(
+        editor, send: send, above: keyboard, initialEditor: initialEditor)
+    else {
+      return XCTFail(composerFailure("editor tap"))
     }
     // Send keystrokes to the first responder without re-tapping the moving editor.
     app.typeText(prompt)
-    guard readyToTap(send), !webSend.exists, editor.value as? String == prompt else {
-      return XCTFail(
-        "Draft unavailable. Editor \(editor.exists), send \(send.exists), "
-          + "enabled \(send.exists && send.isEnabled), web send \(webSend.exists).")
+    guard
+      try await composerSettled(
+        editor, send: send, above: keyboard, initialEditor: initialEditor),
+      readyToTap(send), !webSend.exists, !webEditor.exists, editor.value as? String == prompt
+    else {
+      return XCTFail(composerFailure("typing") + " Send enabled \(send.exists && send.isEnabled).")
     }
     send.tap()
     guard submitted.firstMatch.waitForExistence(timeout: 15),
       reply.waitForExistence(timeout: 30),
       reply.wait(for: \.isHittable, toEqual: true, timeout: 10),
       submitted.count == 1, editor.exists, (editor.value as? String ?? "").isEmpty,
-      !webSend.exists, !consent.exists
+      !webEditor.exists, !webSend.exists, !consent.exists
     else {
       return XCTFail(
         "Delivery incomplete. Submitted once \(submitted.count == 1), reply \(reply.exists), "
-          + "editor \(editor.exists), consent \(consent.exists), retry \(retry.exists).")
+          + "editor \(editor.exists), web editor \(webEditor.exists), web send \(webSend.exists), "
+          + "consent \(consent.exists), retry \(retry.exists).")
     }
+
+    // Check the compact bar after delivery so a layout failure cannot mask a failed send.
+    guard readyToTap(title), title.label == "Scripted demo · Paper planes" else {
+      return XCTFail("Expected the tappable Views title with its full accessible name.")
+    }
+    let titleFrame = title.frame
+    let bar = app.navigationBars.containing(.button, identifier: "workspace-views")
+    let neighbors = bar.buttons.allElementsBoundByIndex
+      .filter { $0.identifier != "workspace-views" }
+      .map(\.frame)
+      .filter { !$0.isEmpty && $0.minY < titleFrame.maxY && $0.maxY > titleFrame.minY }
+    XCTAssertTrue(
+      !titleFrame.isEmpty && neighbors.contains { $0.maxX <= titleFrame.minX }
+        && neighbors.contains { $0.minX >= titleFrame.maxX }
+        && neighbors.allSatisfy { $0.maxX <= titleFrame.minX || $0.minX >= titleFrame.maxX },
+      "Expected space between navigation buttons for title \(titleFrame). Buttons \(neighbors).")
   }
 
   private func compiledClientServer(port raw: String) -> String? {
@@ -181,7 +226,7 @@ final class TriuneUITests: XCTestCase {
   }
 
   private func composerSettled(
-    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement
+    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement, initialEditor: CGRect
   ) async throws -> Bool {
     guard keyboard.waitForExistence(timeout: 10) else { return false }
     // As in NativeWorkspaceUITests, wait for two matching layouts before asking for hit points.
@@ -194,8 +239,11 @@ final class TriuneUITests: XCTestCase {
         let button = send.frame
         let frames = [keys, text, button]
         if frames == previous, !frames.contains(where: \.isEmpty),
-          text.midY < button.midY, max(text.maxY, button.maxY) <= keys.minY
+          !keys.intersection(initialEditor).isEmpty, text.minY < initialEditor.minY,
+          text.midY < button.midY,
+          max(text.maxY, button.maxY) <= keys.minY, keyboard.keys.firstMatch.exists
         {
+          print("Software keyboard \(keys), editor \(text), Send \(button).")
           return editor.isHittable
         }
         previous = frames
