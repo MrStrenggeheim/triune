@@ -40,14 +40,24 @@ final class DeepLinkTests: XCTestCase {
     let router = AppRouter()
     let first = "https://a.example.test"
     let second = "https://b.example.test"
-    let route = try XCTUnwrap(ServerRoute(origin: first, path: "/c/private"))
+    let audience = String(repeating: "1", count: 64)
+    let route = try XCTUnwrap(ServerRoute(origin: first, path: "/c/private", audience: audience))
     router.routeNotification(route)
     router.requestOpenPath(route.path, origin: first)
-    XCTAssertNil(router.consumeNotificationPath(for: second))
-    XCTAssertNil(router.consumeOpenPath(for: second))
-    XCTAssertNil(router.consumeNotificationPath(for: first))
+    XCTAssertEqual(router.pending.count, 2)
+    XCTAssertTrue(router.takeRoutes(for: second).isEmpty)
+    XCTAssertTrue(router.takeRoutes(for: first).isEmpty)
+
     router.routeNotification(route)
-    XCTAssertEqual(router.consumeNotificationPath(for: first), route.path)
+    XCTAssertTrue(router.takeRoutes(for: first).isEmpty)
+
+    let fresh = try XCTUnwrap(ServerRoute(origin: first, path: route.path, audience: audience))
+    router.routeNotification(fresh)
+    XCTAssertEqual(
+      router.takeRoutes(for: first), [RouteActivation(route: fresh, notification: true)])
+    router.routeNotification(fresh)
+    XCTAssertTrue(router.takeRoutes(for: first).isEmpty)
+
     XCTAssertNil(ServerRoute(origin: first, path: "//other.example.test"))
     XCTAssertNil(ServerRoute(origin: first, path: "/\\other.example.test"))
   }

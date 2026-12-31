@@ -20,6 +20,7 @@ struct NativeApprovalSheet: View {
               Text(verbatim: state.title)
               Text(verbatim: state.requester).font(.subheadline).foregroundStyle(.secondary)
             }
+            .fixedSize(horizontal: false, vertical: true)
           } icon: {
             Image(systemName: "checkmark.shield").foregroundStyle(Color.accentColor)
           }
@@ -31,8 +32,9 @@ struct NativeApprovalSheet: View {
               Text(verbatim: reason).foregroundStyle(.secondary)
             }
           }
+          .fixedSize(horizontal: false, vertical: true)
           .listRowBackground(Color.clear)
-          .listRowInsets(EdgeInsets())
+          .listRowSeparator(.hidden)
           target
         } footer: {
           Text(scopeDescription)
@@ -51,8 +53,10 @@ struct NativeApprovalSheet: View {
           }
         }
         .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets())
       }
+      .lineLimit(nil)
+      .listSectionSpacing(.compact)
+      .scrollContentBackground(.hidden)
       .navigationTitle("Review request")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -68,7 +72,9 @@ struct NativeApprovalSheet: View {
       }
       .disabled(closing)
     }
-    .presentationDetents(typeSize >= .xxLarge ? [.large] : [.medium, .large])
+    .presentationSizing(.page)
+    .presentationBackground(Color(uiColor: .systemGroupedBackground))
+    .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(540), .large])
     .presentationDragIndicator(.visible)
   }
 
@@ -84,6 +90,7 @@ struct NativeApprovalSheet: View {
     if state.kind == .file, let details = state.details {
       DisclosureGroup(isExpanded: $expanded) {
         Text(verbatim: details).font(.callout.monospaced()).textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
       } label: {
         label
       }
@@ -93,6 +100,7 @@ struct NativeApprovalSheet: View {
         VStack(alignment: .leading) {
           Text("Working directory").font(.subheadline).foregroundStyle(.secondary)
           Text(verbatim: directory).font(.callout.monospaced()).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
     }

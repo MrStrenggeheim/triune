@@ -66,32 +66,67 @@ final class NativeWorkspaceUITests: XCTestCase {
     app.buttons["Apply"].tap()
     XCTAssertTrue(app.buttons["Codex · Medium"].waitForExistence(timeout: 5))
 
-    editor.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
-    editor.typeText(" Check iOS 26.")
+    XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(editor.value as? String, "Review the release notes.")
+    editor.tap()
+    let send = app.buttons["Send"]
+    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    // Select the single paragraph after focus moves the composer above the keyboard.
+    // Type through the first responder so XCTest doesn't retain the pre-keyboard frame.
+    editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+    capture("native-diagnostic")
+    let replacement = "Review the release notes. Check iOS 27"
+    app.typeText(replacement)
+    XCTAssertEqual(editor.value as? String, replacement)
+    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+    // The draft echo must preserve the caret for the next correction without a refocus.
+    app.typeText(XCUIKeyboardKey.delete.rawValue + "6.")
     let sent = "Review the release notes. Check iOS 26."
     XCTAssertEqual(editor.value as? String, sent)
-    let send = app.buttons["Send"]
     XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-    XCTAssertTrue(send.isHittable)
+    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
     send.tap()
 
     let review = app.navigationBars["Review request"]
+    let receipt = app.staticTexts["Approval confirmed"]
+    let close = review.buttons["Close"]
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    close.tap()
+    XCTAssertTrue(review.waitForNonExistence(timeout: 5))
+    let pending = app.buttons["Review pending edit"]
+    XCTAssertTrue(pending.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertFalse(receipt.exists)
+    pending.tap()
+
     XCTAssertTrue(review.waitForExistence(timeout: 10))
+    let request = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "Allow a file edit?")
+    ).firstMatch
+    XCTAssertTrue(request.waitForExistence(timeout: 5))
+    let file = "release-notes.md"
+    let target = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", file, file)
+    ).firstMatch
+    XCTAssertTrue(target.waitForExistence(timeout: 5))
     let allow = app.buttons["Allow once"]
     if !allow.exists || !allow.isHittable { review.swipeUp() }
-    XCTAssertTrue(allow.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertTrue(app.buttons["Decline"].isEnabled)
-    XCTAssertTrue(app.staticTexts["Allow a file edit?"].exists)
-    let target = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label CONTAINS %@", "release-notes.md")
-    ).firstMatch
-    XCTAssertTrue(target.exists)
+    if !allow.exists || !allow.isHittable { request.swipeUp() }
     capture("native-approval")
+    XCTAssertTrue(allow.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(allow.isEnabled)
+    XCTAssertTrue(app.buttons["Decline"].isEnabled)
     allow.tap()
     XCTAssertTrue(review.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Approval confirmed"].waitForExistence(timeout: 10))
-    XCTAssertTrue(message(sent, in: app).waitForExistence(timeout: 5))
+    XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+    XCTAssertFalse(pending.exists)
+    let submitted = app.collectionViews.cells.containing(
+      NSPredicate(format: "label == %@ OR value == %@", sent, sent)
+    )
+    XCTAssertTrue(submitted.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(submitted.count, 1)
     XCTAssertFalse(send.isEnabled)
+    capture("native-receipt")
   }
 
   private func message(_ text: String, in app: XCUIApplication) -> XCUIElement {
@@ -124,7 +159,7 @@ private let workspacePage = #"""
     const active = new Set();
     let serial = 0;
     let selected = "design";
-    let composerHeight = 96;
+    let composerHeight = 78;
     const post = packet => bridge.postWorkspace(JSON.stringify({v: 1, epoch, ...packet}));
     function offer(surface, state, frame) {
       if (!tokens.has(surface)) tokens.set(surface, newID());
@@ -174,7 +209,7 @@ private let workspacePage = #"""
       ]
     };
     const composer = {
-      id: "initial", text: "Review the release notes.", placeholder: "Message the agent",
+      id: "initial", density: "compact", text: "Review the release notes.", placeholder: "Message the agent",
       model: "Codex · High", nativeModel: false, canDictate: false, canAttach: true, canSend: true,
       interrupt: false, requiresWeb: false, focus: 0, maxTextLength: 65536, maxFileSize: 10485760
     };
@@ -199,11 +234,15 @@ private let workspacePage = #"""
       const frame = {x: 0, y: 0, width: innerWidth, viewportWidth: innerWidth};
       const height = Math.min(innerHeight, bridge.getKeyboardViewport()?.height ?? innerHeight);
       const editing = selected === "release";
-      const bottom = height - (editing ? composerHeight : 0);
+      const sideInset = 16;
+      const bottomInset = 4;
+      const composerTop = height - bottomInset - composerHeight;
       const messages = editing ? rows : [{id: "tokens", kind: "assistant", text: "Color and spacing tokens"}];
       offer("transcript", {rows: messages, loading: false, follow: true, windowed: false, offset: 0},
-        {...frame, height: bottom});
-      if (editing) offer("composer", composer, {...frame, y: bottom, height: composerHeight});
+        {...frame, height: editing ? composerTop : height});
+      if (editing) offer("composer", composer, {
+        ...frame, x: sideInset, width: innerWidth - 2 * sideInset, y: composerTop, height: composerHeight
+      });
     }
 
     function command(surface, action) {
@@ -215,7 +254,7 @@ private let workspacePage = #"""
         navigation();
         offer("model", model);
       } else if (surface === "composer" && id === composer.id) {
-        if (type === "height" && index > 0 && index <= 512) {
+        if (type === "height" && detail === composer.density && index > 0 && index <= 512) {
           composerHeight = index;
         } else if (type === "model" && composer.nativeModel && !model.open) {
           model.open = true;
@@ -225,8 +264,9 @@ private let workspacePage = #"""
           composer.id = newID();
           composer.text = value;
           composer.canSend = value.length > 0;
-        } else if (type === "send" && composer.canSend) {
+        } else if (type === "send" && composer.canSend && index === composer.text.length) {
           rows.push({id: "sent", kind: "user", text: composer.text});
+          rows.push({id: approval.id, kind: "activity", text: "Review pending edit"});
           Object.assign(composer, {id: "sent", text: "", canSend: false, nativeModel: false});
           remove("model");
           offer("approval", approval);
@@ -238,9 +278,15 @@ private let workspacePage = #"""
         offer("model", model);
         composer.model = "Codex · Medium";
         layout();
-      } else if (surface === "approval" && type === "accept" && id === approval.id) {
+      } else if (surface === "approval" && type === "dismiss") {
         remove("approval");
-        rows.push({id: "receipt", kind: "status", text: "Approval confirmed"});
+      } else if (surface === "transcript" && type === "web" && id === approval.id &&
+                 rows.at(-1)?.id === approval.id) {
+        offer("approval", approval);
+      } else if (surface === "approval" && type === "accept" && id === approval.id &&
+                 rows.at(-1)?.id === approval.id) {
+        remove("approval");
+        rows.splice(-1, 1, {id: "receipt", kind: "status", text: "Approval confirmed"});
         layout();
       } else return false;
       return true;

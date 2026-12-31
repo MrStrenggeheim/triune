@@ -185,6 +185,7 @@ web/electron/icons/icon.ico
 web/electron/icons/icon.png
 web/ios/Gemfile.lock
 web/ios/Triune.xcodeproj/xcshareddata/xcschemes/Triune.xcscheme
+web/ios/Triune/Assets.xcassets/AccentColor.colorset/Contents.json
 web/ios/Triune/Assets.xcassets/TriuneLogo.imageset/Contents.json
 web/ios/Triune/Assets.xcassets/TriuneLogo.imageset/triune-logo.svg
 web/ios/Triune/Assets.xcassets/TriuneLogoReverse.imageset/Contents.json

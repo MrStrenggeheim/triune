@@ -74,6 +74,7 @@
 		B20000000000000000000105 /* KeyboardViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000105 /* KeyboardViewportTests.swift */; };
 		B20000000000000000000106 /* ServerSwitcherVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */; };
 		B20000000000000000000107 /* ThemeBackgroundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000107 /* ThemeBackgroundTests.swift */; };
+		B29999999999999999999009 /* NativeTranscriptLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999009 /* NativeTranscriptLayoutTests.swift */; };
 		B29999999999999999999008 /* NotificationRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999008 /* NotificationRouteTests.swift */; };
 		B29999999999999999999001 /* NativeApprovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999001 /* NativeApprovalTests.swift */; };
 		B29999999999999999999002 /* NativeComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999002 /* NativeComposerTests.swift */; };
@@ -183,6 +184,7 @@
 		A20000000000000000000105 /* KeyboardViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewportTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSwitcherVisibilityTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000107 /* ThemeBackgroundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeBackgroundTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999009 /* NativeTranscriptLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptLayoutTests.swift; sourceTree = "<group>"; };
 		A29999999999999999999008 /* NotificationRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouteTests.swift; sourceTree = "<group>"; };
 		A29999999999999999999001 /* NativeApprovalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeApprovalTests.swift; sourceTree = "<group>"; };
 		A29999999999999999999002 /* NativeComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposerTests.swift; sourceTree = "<group>"; };
@@ -327,6 +329,7 @@
 				A20000000000000000000105 /* KeyboardViewportTests.swift */,
 				A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */,
 				A20000000000000000000107 /* ThemeBackgroundTests.swift */,
+				A29999999999999999999009 /* NativeTranscriptLayoutTests.swift */,
 				A29999999999999999999008 /* NotificationRouteTests.swift */,
 				A29999999999999999999001 /* NativeApprovalTests.swift */,
 				A29999999999999999999002 /* NativeComposerTests.swift */,
@@ -566,6 +569,7 @@
 				B20000000000000000000105 /* KeyboardViewportTests.swift in Sources */,
 				B20000000000000000000106 /* ServerSwitcherVisibilityTests.swift in Sources */,
 				B20000000000000000000107 /* ThemeBackgroundTests.swift in Sources */,
+				B29999999999999999999009 /* NativeTranscriptLayoutTests.swift in Sources */,
 				B29999999999999999999008 /* NotificationRouteTests.swift in Sources */,
 				B29999999999999999999001 /* NativeApprovalTests.swift in Sources */,
 				B29999999999999999999002 /* NativeComposerTests.swift in Sources */,

@@ -35,7 +35,7 @@ final class AppRouter: ObservableObject {
   private var received: [UUID] = []
 
   func routeNotification(_ route: ServerRoute) {
-    guard !received.contains(route.id) else { return }
+    guard route.audience != nil, !received.contains(route.id) else { return }
     received.append(route.id)
     if received.count > 128 { received.removeFirst() }
     pending.append(RouteActivation(route: route, notification: true))
@@ -52,22 +52,4 @@ final class AppRouter: ObservableObject {
     return pending.filter { $0.route.origin == origin }
   }
 
-  // Origin-only consumers cannot take a viewer-bound notification.
-  func consumeNotificationPath(for origin: String?) -> String? {
-    consumeLegacyPath(for: origin, notification: true)
-  }
-
-  func consumeOpenPath(for origin: String?) -> String? {
-    consumeLegacyPath(for: origin, notification: false)
-  }
-
-  private func consumeLegacyPath(for origin: String?, notification: Bool) -> String? {
-    guard
-      let index = pending.firstIndex(where: {
-        $0.notification == notification && $0.route.audience == nil
-      })
-    else { return nil }
-    let route = pending.remove(at: index).route
-    return route.origin == origin ? route.path : nil
-  }
 }

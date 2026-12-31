@@ -5,6 +5,14 @@ import UIKit
 @MainActor
 final class NativeSelectionTextView: UITextView, UITextViewDelegate {
   private var row: NativeTranscriptState.Row?
+  private let webTitle = "Show full web message"
+  var openWebMessage: (() -> Bool)? {
+    didSet {
+      accessibilityCustomActions = openWebMessage.map { open in
+        [UIAccessibilityCustomAction(name: webTitle) { _ in open() }]
+      }
+    }
+  }
   var performAction: ((NativeAction) -> Void)?
   var selectionChanged: ((UITextView) -> Void)?
 
@@ -26,6 +34,11 @@ final class NativeSelectionTextView: UITextView, UITextViewDelegate {
   @available(*, unavailable)
   required init?(coder: NSCoder) { nil }
 
+  override func tintColorDidChange() {
+    super.tintColorDidChange()
+    if row?.kind == .user { backgroundColor = tintColor.withAlphaComponent(0.13) }
+  }
+
   func clearSelection() {
     selectedRange = NSRange(location: 0, length: 0)
     resignFirstResponder()
@@ -38,8 +51,8 @@ final class NativeSelectionTextView: UITextView, UITextViewDelegate {
     let user = next.kind == .user
     let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
     backgroundColor = user ? tintColor.withAlphaComponent(0.13) : .clear
-    textContainerInset = user ? layoutMargins : .zero
-    layer.cornerRadius = user ? body.lineHeight : 0
+    textContainerInset = user ? UIEdgeInsets(top: 10, left: 15, bottom: 10, right: 15) : .zero
+    layer.cornerRadius = user ? min(20, body.lineHeight) : 0
     layer.cornerCurve = .continuous
     let result = NSMutableAttributedString(
       string: next.text,
@@ -111,7 +124,7 @@ final class NativeSelectionTextView: UITextView, UITextViewDelegate {
       ("ask", "Ask subchat…", "bubble.left.and.bubble.right"),
       ("sendTo", "Send to…", "paperplane"),
     ]
-    let extra: [UIAction] = commands.compactMap { type, title, symbol in
+    var extra: [UIAction] = commands.compactMap { type, title, symbol in
       guard let value = row.selection(type, range: range) else { return nil }
       return UIAction(title: title, image: UIImage(systemName: symbol)) { [weak self] _ in
         guard let self, self.selectedRange == range,
@@ -119,6 +132,12 @@ final class NativeSelectionTextView: UITextView, UITextViewDelegate {
         else { return }
         self.performAction?(NativeAction(type, id: row.id, value: value, index: range.location))
       }
+    }
+    if let openWebMessage {
+      extra.append(
+        UIAction(title: webTitle, image: UIImage(systemName: "safari")) { _ in
+          _ = openWebMessage()
+        })
     }
     guard !extra.isEmpty else { return nil }
     var menu = suggestedActions

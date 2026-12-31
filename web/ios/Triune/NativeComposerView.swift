@@ -23,6 +23,10 @@ struct NativeComposerView: View {
   let send: NativeSend
   var suspended = false
 
+  @Environment(\.displayScale) private var displayScale
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.colorSchemeContrast) private var contrast
+
   @State private var draft = NativeComposerDraft()
   @State private var editorHeight = 0
   @State private var acceptedSize: NativeComposerState.Measurement?
@@ -96,6 +100,16 @@ struct NativeComposerView: View {
         .padding(.horizontal, 8)
     }
     .padding(.vertical, CGFloat(state.verticalInset))
+    .background {
+      let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
+      shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.20 : 0.08), radius: 12, y: 3)
+        .overlay {
+          shape.strokeBorder(
+            contrast == .increased ? Color.primary : DesignTokens.border(colorScheme),
+            lineWidth: contrast == .increased ? 1 : 1 / displayScale)
+        }
+    }
     .disabled(suspended)
     .accessibilityHidden(suspended)
     .task(id: report) {

@@ -16,6 +16,12 @@ struct NativeModelSheet: View {
     state.models.first { $0.id == choice.model }?.efforts ?? []
   }
 
+  private var detents: Set<PresentationDetent> {
+    // Keep the sheet height stable when a different model changes the reasoning list.
+    let longList = state.models.count > 4 || state.models.contains { $0.efforts.count > 4 }
+    return typeSize >= .xxLarge || longList ? [.large] : [.height(480), .large]
+  }
+
   var body: some View {
     NavigationStack {
       Form {
@@ -25,18 +31,21 @@ struct NativeModelSheet: View {
           } label: {
             HStack {
               Image(systemName: "person.crop.circle")
+                .foregroundStyle(Color.accentColor)
               VStack(alignment: .leading) {
                 Text(state.accountOrAgent).foregroundStyle(.primary)
                 if !state.harness.isEmpty && state.accountOrAgent != state.harness {
                   Text(state.harness).font(.subheadline).foregroundStyle(.secondary)
                 }
               }
+              .fixedSize(horizontal: false, vertical: true)
               Spacer()
               if state.loading { ProgressView() }
               Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
             }
             .contentShape(Rectangle())
           }
+          .buttonStyle(.plain)
           .accessibilityHint("Opens session settings for accounts, agents and other options.")
         }
         if typeSize >= .xxLarge {
@@ -51,16 +60,24 @@ struct NativeModelSheet: View {
         } else {
           Section {
             HStack(alignment: .top) {
-              column("Model") { modelRows }
-              column("Reasoning") { effortRows }
+              column { modelRows }
+              column { effortRows }
             }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
+          } header: {
+            HStack {
+              Text("Model").frame(maxWidth: .infinity, alignment: .leading)
+              Text("Reasoning").frame(maxWidth: .infinity, alignment: .leading)
+            }
           } footer: {
             footer
           }
         }
       }
+      .lineLimit(nil)
+      .listSectionSpacing(.compact)
+      .scrollContentBackground(.hidden)
       .navigationTitle("Model & reasoning")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -84,7 +101,9 @@ struct NativeModelSheet: View {
     }
     .disabled(submitting)
     .interactiveDismissDisabled(submitting)
-    .presentationDetents(typeSize >= .xxLarge ? [.large] : [.medium, .large])
+    .presentationSizing(.page)
+    .presentationBackground(Color(uiColor: .systemGroupedBackground))
+    .presentationDetents(detents)
     .presentationDragIndicator(.visible)
     .onChange(of: state.current) { draft = nil }
   }
@@ -123,17 +142,11 @@ struct NativeModelSheet: View {
     }
   }
 
-  private func column<Content: View>(_ title: LocalizedStringKey, @ViewBuilder rows: () -> Content)
-    -> some View
-  {
-    VStack(alignment: .leading) {
-      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-        .accessibilityAddTraits(.isHeader)
-      GroupBox {
-        LazyVStack(alignment: .leading, spacing: 0) { rows() }
-      }
-      .backgroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
+  private func column<Content: View>(@ViewBuilder rows: () -> Content) -> some View {
+    GroupBox {
+      LazyVStack(alignment: .leading, spacing: 0) { rows() }
     }
+    .backgroundStyle(Color(uiColor: .secondarySystemGroupedBackground))
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 

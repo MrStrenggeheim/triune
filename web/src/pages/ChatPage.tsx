@@ -4726,7 +4726,7 @@ function ComposerImpl(
         keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
         ref={bindComposerCard}
         style={nativeComposer.cardStyle}
-        className={cn("mx-auto", COMPOSER_COLUMN_WIDTH, nativeComposer.active && "[&>*]:invisible")}
+        className={cn("mx-auto", COMPOSER_COLUMN_WIDTH, nativeComposer.active && "invisible")}
         input={{
           ref: bindTailTextarea,
           value: draft.text,

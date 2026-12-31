@@ -6540,7 +6540,7 @@ function LandingComposer({
             <ChatComposer
               ref={nativeComposer.setAnchor}
               style={nativeComposer.cardStyle}
-              className={nativeComposer.active ? "[&>*]:invisible" : undefined}
+              className={nativeComposer.active ? "invisible" : undefined}
               keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
               data-testid="new-chat-landing-composer"
               input={{

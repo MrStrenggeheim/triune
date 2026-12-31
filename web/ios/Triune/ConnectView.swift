@@ -67,11 +67,6 @@ struct ConnectView: View {
         }
       }
     }
-    .tint(
-      colorScheme == .dark
-        ? Color(red: 0.79, green: 0.70, blue: 0.96)
-        : Color(red: 0.40, green: 0.30, blue: 0.59)
-    )
     .sheet(item: $infoLink) { link in
       SafariView(url: link.url)
         .ignoresSafeArea()
@@ -159,11 +154,6 @@ struct ConnectView: View {
     }
     .buttonStyle(.borderedProminent)
     .controlSize(.large)
-    .tint(
-      colorScheme == .dark
-        ? Color(red: 0.53, green: 0.38, blue: 0.72)
-        : Color(red: 0.41, green: 0.32, blue: 0.55)
-    )
     .accessibilityIdentifier("connect-button")
     .disabled(isConnecting)
     .sensoryFeedback(.impact(weight: .light), trigger: isConnecting)
