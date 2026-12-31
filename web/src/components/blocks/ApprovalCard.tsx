@@ -30,6 +30,7 @@
 // The chat store or the owning page reconciles submissions with server receipts.
 
 import { ApprovalDeliveryReview } from "./ApprovalDeliveryReview";
+import { NativeApprovalActions, useNativeApprovalDelivery } from "./NativeApprovalActions";
 import { isCodexElicitation, type ElicitationBlock } from "@/lib/blocks";
 import type { RunnerApprovalDelivery } from "@/lib/runnerApprovalDelivery";
 import type { NativePermissionDelivery } from "@/lib/nativePermissionDelivery";
@@ -151,6 +152,8 @@ function SubagentRequesterLine({ sessionId, ancestorSessionId }: SubagentRequest
 }
 
 interface ApprovalCardProps {
+  chatRequest?: Extract<RenderItem, { kind: "elicitation" }>;
+  onOpenNativeReview?: () => void;
   nativeDelivery?: NativePermissionDelivery;
   runnerDelivery?: RunnerApprovalDelivery;
   elicitationId: string;
@@ -244,6 +247,8 @@ interface ApprovalCardProps {
 const EMPTY_CODEX_PERSIST_MODES: CodexPersistMode[] = [];
 
 export function ApprovalCard({
+  chatRequest,
+  onOpenNativeReview,
   runnerDelivery,
   nativeDelivery,
   elicitationId,
@@ -274,6 +279,7 @@ export function ApprovalCard({
   const cardClassName = cn(inInbox && "min-w-0 border-0 bg-transparent p-0", className);
   const actionRowClass = inInbox && "justify-end";
   const ownerConversationId = useScopedConversationId();
+  const nativeReview = useNativeApprovalDelivery(ownerConversationId, elicitationId);
   const askPayload: AskUserQuestionPayload | null =
     castAskUserQuestionPayload(askUserQuestion) ?? parseAskUserQuestionPreview(contentPreview);
   const codex = isCodexElicitation({
@@ -337,7 +343,7 @@ export function ApprovalCard({
     }
   };
   const submitBinary = (action: "accept" | "decline") => {
-    submit(elicitationId, action);
+    return submit(elicitationId, action);
   };
   const submitOption = (label: string) => {
     submit(elicitationId, "accept", { answer: label });
@@ -664,6 +670,22 @@ export function ApprovalCard({
   );
 
   const requesterLine = requester ? <SubagentRequesterLine {...requester} /> : null;
+  const withNativeReview = (buttons: React.ReactElement) =>
+    chatRequest && ownerConversationId && !requester && !inInbox && policyLabel ? (
+      <NativeApprovalActions
+        delivery={nativeReview}
+        item={chatRequest}
+        onOpenNativeReview={onOpenNativeReview}
+        conversationId={ownerConversationId}
+        requester={policyLabel}
+        disabled={dispatching}
+        submitBinary={submitBinary}
+      >
+        {buttons}
+      </NativeApprovalActions>
+    ) : (
+      buttons
+    );
 
   if (runnerDelivery && status === "pending") {
     return (
@@ -1091,7 +1113,7 @@ export function ApprovalCard({
                 <code className="rounded bg-muted px-1 py-0.5 font-mono">{codexCommand.cwd}</code>
               </span>
             )}
-            {codexCommandButtons}
+            {withNativeReview(codexCommandButtons)}
           </>
         ) : (
           <>
@@ -1145,7 +1167,7 @@ export function ApprovalCard({
                 ))}
               </div>
             ) : (
-              binaryButtons
+              withNativeReview(binaryButtons)
             )}
           </>
         )}
@@ -1163,11 +1185,13 @@ export function ApprovalCard({
  */
 export function ElicitationCard({
   item,
+  onOpenNativeReview,
   onSubmit,
   className,
   questionPresentation,
 }: {
   item: Extract<RenderItem, { kind: "elicitation" }>;
+  onOpenNativeReview?: () => void;
   onSubmit?: SubmitApprovalFn;
   className?: string;
   questionPresentation?: ApprovalCardProps["questionPresentation"];
@@ -1181,6 +1205,8 @@ export function ElicitationCard({
       : null;
   return (
     <ApprovalCard
+      chatRequest={item}
+      onOpenNativeReview={onOpenNativeReview}
       className={className}
       questionPresentation={questionPresentation}
       elicitationId={item.elicitationId}

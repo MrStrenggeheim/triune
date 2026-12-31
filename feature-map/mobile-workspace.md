@@ -1,9 +1,36 @@
 # Mobile workspace navigation
 <!-- Modified for Triune. -->
 
-Default mobile chat routes use the application Open menu and [docked views](unified-workspace.md).
+Mobile browsers use the application Open menu and [docked views](unified-workspace.md).
+The iOS companion can present native controls over that same dock.
 The legacy component harness has a separate Workspace button.
 Its drawers and full-screen file viewer share horizontally scrolling tabs and remember the last available page in the current session.
+
+## Native iPhone and iPad workspace
+
+The [iOS companion](../web/ios/README.md#native-workspace) keeps one web workspace mounted as you move between Chats and the selected view.
+The web app owns permissions, layout, drafts, uploads, queues and streaming updates.
+SwiftUI provides navigation and sheets, while UIKit handles text entry and the scrolling transcript.
+
+| Surface | Native actions | When to use the web controls |
+| --- | --- | --- |
+| [Chats and chat toolbar](../web/ios/Triune/NativeNavigationContainer.swift) | Search, filter, start a chat, swipe to pin or archive, open a parent chat. | Use **All sidebar controls** for management or **Show web controls** for additional tools. |
+| [Views](../web/ios/Triune/NativeViews.swift) | Tap the title to open, select, reorder, pin, move, split or close views. | The dock supplies valid layouts, local toolbars and unsaved-file prompts. |
+| [Composer](../web/src/components/composer/useNativeComposer.ts) | Edit plain text, pick a photo or file, send or interrupt when available. | Use **Full composer** for mentions, rich editing and app dictation. |
+| [Model and reasoning](../web/src/components/composer/useNativeModelPicker.ts) | Choose a supported combination and tap **Apply** for the next message. | Use the web controls for account or agent configuration and unsupported catalogs. |
+| [Transcript](../web/src/components/chat/useNativeTranscript.ts) | Load history, jump to latest, copy, branch or share a message link where available. | Open rich details in the web transcript and use **Back to native chat** to return. |
+| [Review request](../web/src/components/blocks/NativeApprovalDetails.ts) | Inspect a supported binary request, then **Allow once**, **Decline** or dismiss without answering. | Use the original card for other choices, complex targets or uncertain delivery. |
+| [Settings](../web/src/lib/iosSettings.ts) | Change list density and, when available, appearance mode. | **Open full settings** opens the web settings page. |
+
+On iPhone, Back returns to Chats.
+On a wide iPad, the Chats sidebar can stay beside the workspace.
+The sidebar and dock splits are independent.
+When the dock temporarily collapses a split, use Views to select a pane until both fit again.
+Terminals, code editors and interactive artifacts remain in the web workspace.
+
+Long-press selectable transcript text for Copy and, where available, Reply, Ask subchat or Send to.
+Search, pending requests and receipt controls can return the transcript to the web view independently of navigation.
+The [device checks](../web/ios/README.md#workspace-device-checks) cover these transitions.
 
 ## Sub-features
 

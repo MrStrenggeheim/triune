@@ -1,11 +1,17 @@
+// Modified for Triune.
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import { SplitDirection } from "@/workbench/dockViewport";
+import {
+  NavigationContext,
+  useNativeChatList,
+  useNativeChatRow,
+  type ChatGroup,
+} from "@/workbench/NativeNavigationBindings";
 import { CheckboxVisual } from "@/components/ui/checkbox";
 import "./sidebarSessionControls.css";
 import { ContentSkeleton } from "@/components/ui/loading";
 import { copySessionLink } from "@/lib/sessionShareLink";
 import { middleClickHandlers } from "@/lib/middleClick";
-// Modified for Triune.
 import { recordPointerInput, pointerInputProps } from "./sidebarPointerInteraction";
 import { TouchContextSensor } from "@/lib/touchContextGesture";
 import {
@@ -770,6 +776,7 @@ function SidebarImpl({
   const searchKeys = useCommandShortcutKeys("find");
 
   const contextSearch = useContextSearch();
+  const nativeNavigation = useContext(NavigationContext);
   const mobileViewport = useIsMobileViewport();
   const sidebarData = useSidebarData();
   const branding = useBranding();
@@ -1430,7 +1437,7 @@ function SidebarImpl({
                 {sidebarData.identityReady ? (
                   <ConversationList
                     conversationsQuery={displayQuery}
-                    branchVisible={!!effectiveOpen && !contextSearch?.open}
+                    branchVisible={(!!effectiveOpen || !!nativeNavigation) && !contextSearch?.open}
                     scrollContainerRef={scrollContainerRef}
                     onRowClick={onNavClick}
                     searchQuery=""
@@ -2973,26 +2980,50 @@ function ConversationList({
 
   // Visible rows in render order (collapsed sections excluded) for the Cmd+↑/↓
   // session hotkey. Titles must match the <ConversationSection> props below.
-  const orderedConversationIds = useMemo(() => {
-    const visible = (title: string, list: readonly Conversation[]) =>
-      effectiveCollapsedSections.includes(title) ? [] : visibleRows(list);
-    // A project's chats are navigable only when the "Projects" group is
-    // expanded AND that individual project folder is expanded (folders are
-    // collapsed unless explicitly opened — inverse of the fixed sections).
+  const orderedGroups = useMemo(() => {
+    const groups: ChatGroup[] = [];
+    const group = (title: string, rows: readonly Conversation[], project = false) => {
+      const collapsed = project
+        ? !expandedProjects.includes(title)
+        : effectiveCollapsedSections.includes(title);
+      groups.push({
+        id: project ? `project:${title}` : title,
+        title,
+        collapsed,
+        ids: collapsed ? [] : visibleRows(rows).map((row) => row.id),
+      });
+    };
+    if (sections.pinned.length) group("Pinned", sections.pinned);
     const projectsCollapsed = effectiveCollapsedSections.includes("Projects");
-    const projectVisible = (name: string, list: readonly Conversation[]) =>
-      !projectsCollapsed && expandedProjects.includes(name) ? visibleRows(list) : [];
-    // `sections` is already scoped to the active tab, so the same Pinned /
-    // Projects / Sessions walk covers both tabs (Projects is empty on shared).
-    return [
-      ...visible("Pinned", sections.pinned),
-      ...sections.projectGroups.flatMap((g) => projectVisible(g.name, g.conversations)),
-      ...visible("Shared", sections.shared),
-      ...(sessionGroups
-        ? sessionGroups.flatMap((g) => visible(g.title, g.conversations))
-        : visible("Chats", sections.sessions)),
-    ].map((c) => c.id);
-  }, [sections, sessionGroups, effectiveCollapsedSections, expandedProjects, visibleRows]);
+    if (sections.projectGroups.length) {
+      group("Projects", []);
+      if (!projectsCollapsed)
+        for (const project of sections.projectGroups)
+          group(project.name, folderConversations.get(project.name) ?? project.conversations, true);
+    }
+    const onlyShared = groupingUi && !grouped && activeTab === "shared";
+    if (sections.shared.length || onlyShared) group("Shared", sections.shared);
+    if (!onlyShared) {
+      if (sessionGroups) {
+        for (const section of sessionGroups) group(section.title, section.conversations);
+      } else group("Chats", sections.sessions);
+    }
+    return groups;
+  }, [
+    sections,
+    sessionGroups,
+    effectiveCollapsedSections,
+    expandedProjects,
+    visibleRows,
+    folderConversations,
+    groupingUi,
+    grouped,
+    activeTab,
+  ]);
+  const orderedConversationIds = useMemo(
+    () => orderedGroups.flatMap((group) => group.ids),
+    [orderedGroups],
+  );
   // Getter for the shift-select range, built on demand (at click time). Scopes
   // to whichever section is selectable: the flat Sessions list, or the sessions
   // across expanded project folders (in render order). For projects scope the
@@ -3208,6 +3239,51 @@ function ConversationList({
         scrollRoot={scrollContainerRef}
       />
     );
+
+  const filters = SIDEBAR_FILTERS.filter(({ value }) => multiUser || value !== "shared");
+  const nativeReady =
+    !selectionMode &&
+    !activeDrag &&
+    !draggedProject &&
+    !editingIds.size &&
+    !importing &&
+    !conversationsQuery.isError;
+  useNativeChatList(
+    {
+      groups: orderedGroups,
+      filter: activeTab,
+      filters,
+      ready: nativeReady,
+      loading: conversationsQuery.isLoading || isFetchingNextPage,
+      more: !!pagination,
+    },
+    ({ type, id }) => {
+      if (!nativeReady) return false;
+      if (
+        type === "moreChats" &&
+        pagination &&
+        !isFetchingNextPage &&
+        !conversationsQuery.isLoading
+      ) {
+        void fetchNextPage();
+      } else if (type === "filter") {
+        const filter = filters.find((entry) => entry.value === id);
+        if (!filter) return false;
+        onActiveTabChange(filter.value);
+      } else if (type === "group") {
+        const group = orderedGroups.find((entry) => entry.id === id);
+        if (!group) return false;
+        if (group.id.startsWith("project:")) toggleProjectExpanded(group.title);
+        else effectiveToggleSectionCollapsed(group.title);
+      } else if (type === "newChat") {
+        onActiveTabChange("mine");
+        navigate("/");
+      } else if (type === "branch" && id && orderedConversationIds.includes(id)) {
+        branches.toggle(id);
+      } else return false;
+      return true;
+    },
+  );
 
   // Section structure comes from the muted micro-headers + whitespace
   // alone (Linear-style) — no icons or counts in the headers, no divider
@@ -5912,6 +5988,39 @@ const ConversationRowContent = memo(function ConversationRowContent({
     "--sidebar-row-inset": sidebarChildInset(treeDepth),
     marginInlineStart: "var(--sidebar-row-inset)",
   } as CSSProperties;
+  const atPinCap = useContext(PinCapacityContext);
+  const pinSaving = useContext(PinSavingContext);
+  const mutable = !isProvisionalRow && !isEditing && !selectionMode;
+  const canPin = mutable && !isArchived && !pinSaving && (isPinned || !atPinCap);
+  const canArchive = mutable && isOwner && !archive.isPending;
+  useNativeChatRow(
+    {
+      id: conversation.id,
+      title: label,
+      subtitle: [statusDescription, childDescription, metaRepo, metaBranch]
+        .filter(Boolean)
+        .join(" · "),
+      updated: showUpdated ? conversation.updated_at : undefined,
+      selected: isActive,
+      pinned: isPinned,
+      archived: isArchived,
+      canManage: mutable,
+      canPin,
+      canArchive,
+      depth: treeDepth,
+      expanded: renderTreeControl ? childrenExpanded : undefined,
+      status: statusIcons[0]?.kind,
+    },
+    ({ type, id }) => {
+      if (id !== conversation.id || isEditing || selectionMode) return false;
+      if (type === "chat" && openConversation) openConversation(id);
+      else if (type === (isPinned ? "unpinChat" : "pinChat") && canPin) onTogglePinned(id);
+      else if (type === (isArchived ? "restoreChat" : "archiveChat") && canArchive) runArchive();
+      else if (type === "chatMenu" && mutable) setMenuOpen(true);
+      else return false;
+      return true;
+    },
+  );
   if (isEditing) {
     return (
       <li ref={editRowRef} className="relative" style={hierarchyStyle}>

@@ -77,6 +77,7 @@ import {
   ComposerFeedbackRow,
   ComposerSendButton,
 } from "@/components/composer/ChatComposer";
+import { useNativeComposer } from "@/components/composer/useNativeComposer";
 import { ComposerMentionChips } from "@/components/composer/ComposerMentionChips";
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import { ComposerAttentionShelf } from "@/components/composer/ComposerAttentionShelf";
@@ -327,6 +328,7 @@ import { SessionAccountFeedback } from "@/components/ConversationHeaderStatus";
 import { ExecutionPermissionDialog } from "@/components/ExecutionPermissionDialog";
 import { isPermissionConfirmationRequired } from "@/hooks/useExecutionDefaults";
 import { useSessionHarnessAccount } from "@/hooks/useSessionHarnessAccount";
+import { useNativeModelPicker } from "@/components/composer/useNativeModelPicker";
 import { useAvailableAgents } from "@/hooks/useAvailableAgents";
 import {
   isHarnessTarget,
@@ -2518,6 +2520,7 @@ function ComposerImpl(
     };
   }, []);
   const focused = useConversationChatFocused();
+  const visible = useConversationChatVisible();
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   const workspaceSwitching = useChatStore((s) => s.workspaceSwitching);
@@ -3000,13 +3003,6 @@ function ComposerImpl(
   const preventsKeyboardSubmit = isMobile || isCoarsePointer;
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
-
-  // Ctrl+Shift+L focuses the composer input from anywhere in the session view.
-  // No-op on mobile, where programmatic focus would pop the software keyboard.
-  useFocusComposerHotkey(() => {
-    if (focusedRef.current && !isMobileRef.current)
-      textareaRef.current?.focus({ preventScroll: true });
-  }, focused);
 
   // Attachments — same hook as the landing composer; the live composer's
   // own side effects (dirty tracking, desktop refocus) stay in the
@@ -4020,7 +4016,9 @@ function ComposerImpl(
   // composer box. Scoped to the column so the sidebar and workspace rail keep
   // their own drag behavior; with no such ancestor the card is the target.
   const [dropTarget, setDropTarget] = useState<HTMLElement | null>(null);
+  const [composerCard, setComposerCard] = useState<HTMLDivElement | null>(null);
   const bindComposerCard = useCallback((el: HTMLDivElement | null) => {
+    setComposerCard(el);
     setDropTarget(el?.closest<HTMLElement>("[data-chat-surface]") ?? el);
   }, []);
   const isDragActive = useFileDropTarget(dropTarget, addFiles);
@@ -4047,7 +4045,11 @@ function ComposerImpl(
     resetNativeInputSession = false,
   }: { resetNativeInputSession?: boolean } = {}) => {
     // The /btw overlay locks the composer — never send while it's open.
-    if (composerLockedByBtw || queueSubmitPendingRef.current.has(draftConversationIdRef.current))
+    if (
+      composerLockedByBtw ||
+      nativeComposer.dictating ||
+      queueSubmitPendingRef.current.has(draftConversationIdRef.current)
+    )
       return;
     const trimmed = deliverInlineMentions(fullText, sessionHarness).trim();
     if (sideCommand) {
@@ -4273,6 +4275,7 @@ function ComposerImpl(
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (nativeComposer.active) return;
     if (showInterruptButton) {
       onStop();
       return;
@@ -4496,18 +4499,22 @@ function ComposerImpl(
     }
   };
 
-  const handleTextChange = (id: string | null, e: ChangeEvent<HTMLTextAreaElement>) => {
-    slashCompletion.onSelectionChange(e.target);
-    editText(id, e.target.value);
+  const editComposerText = (id: string | null, text: string) => {
+    editText(id, text);
     dirtyRef.current = true;
     if (commandError !== null) setCommandError(null);
     if (attachmentError !== null) clearError();
+    recallingRef.current = false;
+    resetCursor();
+  };
+
+  const handleTextChange = (id: string | null, e: ChangeEvent<HTMLTextAreaElement>) => {
+    slashCompletion.onSelectionChange(e.target);
+    editComposerText(id, e.target.value);
     updateMention(
       e.target,
       id === null ? draft.text : draft.quotes.find((q) => q.id === id)?.before,
     );
-    recallingRef.current = false;
-    resetCursor();
   };
 
   const handleTextFocus = (id: string | null, element: HTMLTextAreaElement) => {
@@ -4516,7 +4523,130 @@ function ComposerImpl(
     dictation.noteFocus();
   };
 
+  const placeholder = workspaceSwitching
+    ? "Finish the workspace change before sending"
+    : composerLockedByBtw
+      ? "Side chat open — press Esc to close"
+      : readOnlyReason !== null
+        ? readOnlyReason
+        : isReadOnly
+          ? "You have read-only access to this session"
+          : unreachable && sendDisabledReason === null
+            ? "Session offline — reconnect below to continue"
+            : hasPendingElicitation
+              ? "Respond to the pending request above to continue"
+              : disabled && sendDisabledReason === null
+                ? "Waiting for agents…"
+                : isStreaming || sessionStatus === "running"
+                  ? (canSteer ?? readAlwaysSteer()) && !hasQueuedComposerMessages
+                    ? "Send a follow-up — Esc to stop"
+                    : "Send a follow-up (queued) — Esc to stop"
+                  : subAgentLabel
+                    ? subAgentLabel === "sub-agent"
+                      ? "Message sub-agent…"
+                      : `Message sub-agent ${subAgentLabel}…`
+                    : "Send a message…";
+  const turn = useChatStore((s) => s.activeResponse?.responseId);
+  const effort = useSessionEffort();
+  const routing = useChatStore((s) => costRoutingEligible && s.costControlModeOverride === "on");
+  const canAttach = !disabled && !isReadOnly && !hasPendingElicitation && !composerLockedByBtw;
+  const canSend = hasDraft && canAttach && sendDisabledReason === null;
+  const nativeComposer = useNativeComposer({
+    anchor: composerCard,
+    input: tailTextareaRef,
+    session: composerSessionId,
+    host: composerSession?.hostId,
+    agent: boundAgentId,
+    harness: sessionHarness,
+    draft,
+    webFocused: inputFocused,
+    placeholder,
+    model: routing
+      ? SMART_ROUTING_LABEL
+      : [harnessLabel ?? "Session", (showModels || showEffort) && formatStatusEffortLabel(effort)]
+          .filter(Boolean)
+          .join(" · "),
+    eligible:
+      visible &&
+      focused &&
+      !embedded &&
+      !loadingConversation &&
+      settledConversationId === composerSessionId &&
+      !disabled &&
+      !isReadOnly &&
+      !unreachable &&
+      sendDisabledReason === null &&
+      !composerLockedByBtw &&
+      !subchatBusy &&
+      !goalDialogOpen &&
+      !mention &&
+      !slashCompletion.open &&
+      !draft.quotes.length &&
+      !files.length &&
+      !mentionedItems.length &&
+      !pendingComposerAttachments.length &&
+      failedSendDraft?.conversationId !== composerSessionId &&
+      restoredSendDraft?.conversationId !== composerSessionId &&
+      !isDragActive &&
+      !attachmentError &&
+      !commandError &&
+      interruptPhase !== "unconfirmed" &&
+      interruptPhase !== "ready" &&
+      !(composerGit.prCount > 0 && openComposerGithubTab),
+    canSend: canSend && !savingDraftRevision && !hasPendingInitialMessage,
+    canAttach: canAttach && !savingDraftRevision,
+    interrupt: showInterruptButton,
+    canStop: isWorking && !interruptUnavailable,
+    turn,
+    current: () => {
+      const live = useChatStore.getState();
+      return (
+        focusedRef.current &&
+        isCurrentComposer(composerSessionId) &&
+        draftConversationIdRef.current === composerSessionId &&
+        !live.loadingConversation &&
+        !live.workspaceSwitching &&
+        !live.btwSidechat &&
+        live.failedSendDraft?.conversationId !== composerSessionId &&
+        live.restoredSendDraft?.conversationId !== composerSessionId &&
+        !live.pendingComposerAttachments.length &&
+        live.boundAgentId === boundAgentId &&
+        live.sessionHarness === sessionHarness &&
+        live.activeResponse?.responseId === turn &&
+        live.interruptRequest?.phase === interruptPhase &&
+        hasPendingOwnElicitation(live.blocks, live.conversationId) === hasPendingElicitation
+      );
+    },
+    edit: (text) => editComposerText(null, text),
+    handoff: (input, previous) => {
+      dictation.noteFocus();
+      slashCompletion.onSelectionChange(input);
+      updateMention(input, previous);
+    },
+    submit: () => {
+      if (queueSubmitPendingRef.current.has(conversationId) || mentionListingPending) return false;
+      submit();
+      return true;
+    },
+    stop: onStop,
+    addFiles,
+    openModel: () => setPickerOpenNonce((n) => n + 1),
+  });
+  useFocusComposerHotkey(() => {
+    if (!focusedRef.current || isMobileRef.current) return;
+    if (nativeComposer.active) nativeComposer.focus();
+    else textareaRef.current?.focus({ preventScroll: true });
+  }, focused);
   const canWaitForEditable = focused && !isMobile && !isReadOnly && !composerLockedByBtw;
+  useEffect(() => {
+    const request = composerFocus?.request;
+    if (!request || request.conversationId !== conversationId) return;
+    if (nativeComposer.active && canWaitForEditable && composerFocus?.consume(request.id))
+      nativeComposer.focus();
+  }, [composerFocus, conversationId, canWaitForEditable, nativeComposer]);
+  useLayoutEffect(() => {
+    if (nativeComposer.height) onGrowthRef.current?.();
+  }, [nativeComposer.height]);
   useRequestedComposerFocus(
     conversationId,
     tailTextareaRef,
@@ -4595,7 +4725,8 @@ function ComposerImpl(
       <ChatComposer
         keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
         ref={bindComposerCard}
-        className={cn("mx-auto", COMPOSER_COLUMN_WIDTH)}
+        style={nativeComposer.cardStyle}
+        className={cn("mx-auto", COMPOSER_COLUMN_WIDTH, nativeComposer.active && "[&>*]:invisible")}
         input={{
           ref: bindTailTextarea,
           value: draft.text,
@@ -4620,29 +4751,7 @@ function ComposerImpl(
           "aria-label": "Message the agent",
           "data-testid": embedded ? "side-chat-input" : undefined,
           "aria-keyshortcuts": nextFromSelected === null ? undefined : "Shift+Tab",
-          placeholder: workspaceSwitching
-            ? "Finish the workspace change before sending"
-            : composerLockedByBtw
-              ? "Side chat open — press Esc to close"
-              : readOnlyReason !== null
-                ? readOnlyReason
-                : isReadOnly
-                  ? "You have read-only access to this session"
-                  : unreachable && sendDisabledReason === null
-                    ? "Session offline — reconnect below to continue"
-                    : hasPendingElicitation
-                      ? "Respond to the pending request above to continue"
-                      : disabled && sendDisabledReason === null
-                        ? "Waiting for agents…"
-                        : isStreaming || sessionStatus === "running"
-                          ? (canSteer ?? readAlwaysSteer()) && !hasQueuedComposerMessages
-                            ? "Send a follow-up — Esc to stop"
-                            : "Send a follow-up (queued) — Esc to stop"
-                          : subAgentLabel
-                            ? subAgentLabel === "sub-agent"
-                              ? "Message sub-agent…"
-                              : `Message sub-agent ${subAgentLabel}…`
-                            : "Send a message…",
+          placeholder,
           rows: 1,
           disabled:
             ((disabled || unreachable) && sendDisabledReason === null) ||
@@ -4658,6 +4767,11 @@ function ComposerImpl(
           ),
         }}
         slots={{
+          inputHint: nativeComposer.resume && (
+            <Button type="button" variant="link" size="sm" onClick={nativeComposer.resume}>
+              Use iOS composer
+            </Button>
+          ),
           inputPrefix:
             draft.quotes.length > 0 ? (
               <ReplyDraftBlocks
@@ -4863,9 +4977,7 @@ function ComposerImpl(
                       ? "Starting side chat"
                       : undefined
                 }
-                attachDisabled={
-                  disabled || isReadOnly || hasPendingElicitation || composerLockedByBtw
-                }
+                attachDisabled={!canAttach}
                 onAttach={() => fileInputRef.current?.click()}
                 showGoal={showGoalControl || showClaudeGoalControl || showPollyCodexGoalControl}
                 onGoal={() => setGoalDialogOpen(true)}
@@ -4886,9 +4998,11 @@ function ComposerImpl(
                 }
               />
               <ComposerMicButton
+                key={nativeComposer.micKey}
+                {...nativeComposer.micProps}
                 className="size-8 md:size-7"
-                enableHotkey
-                disabled={disabled || isReadOnly || hasPendingElicitation || composerLockedByBtw}
+                enableHotkey={focused && visible}
+                disabled={!canAttach || !focused || !visible}
                 onVoiceStart={dictation.begin}
                 onVoiceDiscard={dictation.discard}
                 onTranscript={(text) => {
@@ -5021,11 +5135,7 @@ function ComposerImpl(
                       disabled={
                         showInterruptButton
                           ? isReadOnly || interruptUnavailable
-                          : !hasDraft ||
-                            disabled ||
-                            isReadOnly ||
-                            sendDisabledReason !== null ||
-                            hasPendingElicitation
+                          : !canSend || nativeComposer.dictating
                       }
                       title={showInterruptButton ? "Interrupt" : (sendDisabledReason ?? undefined)}
                       label={showInterruptButton ? "Interrupt" : "Send"}
@@ -5756,7 +5866,7 @@ function SessionTargetSections({
   return <ComposerConfigSections {...config} account={section} />;
 }
 
-function SessionHarnessPicker({
+export function SessionHarnessPicker({
   approval,
   busy,
   busyRef,
@@ -5813,13 +5923,14 @@ function SessionHarnessPicker({
   const [menuOpen, setMenuOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
+  const [nativeOpen, setNativeOpen] = useState(false);
   const account = useSessionHarnessAccount({
     conversationId: accountSession?.id ?? null,
     harness: accountSession?.harness ?? accountSession?.labels?.["triune.wrapper"],
     hostId:
       accountSession?.archived || accountSession?.parentSessionId ? null : accountSession?.hostId,
     permissionLevel: accountSession?.permissionLevel ?? permissionLevel,
-    requested: visible && menuOpen && (!isMobile || configOpen) && !disabled,
+    requested: visible && (nativeOpen || (menuOpen && (!isMobile || configOpen))) && !disabled,
   });
   const [startingSession, setStartingSession] = useState(false);
   const [consent, setConsent] = useState<{ target: ComposerTarget; reason: string } | null>(null);
@@ -5905,16 +6016,8 @@ function SessionHarnessPicker({
     modelEffortLevels(codexModelOptions, model, showEffort ? effortLevels : []);
   const availableEfforts = levelsForModel(pickerSelectedModel);
   useEffect(() => {
-    if (!openNonce || openNonce === appliedOpenNonce.current) return;
-    appliedOpenNonce.current = openNonce;
-    if (!disabled && configurable) {
-      cancelCycle();
-      setMenuOpen(true);
-      setConfigOpen(isMobile);
-    }
-  }, [openNonce, disabled, configurable, cancelCycle, isMobile]);
-  useEffect(() => {
     cancelCycle();
+    setNativeOpen(false);
     setMenuOpen(false);
     setConfigOpen(false);
     setModelSearch("");
@@ -6131,10 +6234,9 @@ function SessionHarnessPicker({
   const cycleModel = staged?.model ? staged.model.id : pickerSelectedModel;
   const cycleRoutingOn = routingOn && staged?.model === undefined;
   const cycleEffortLevels = levelsForModel(cycleModel);
-  const stageModel = (
-    key: string,
-    id = key === appliedModelKey ? appliedModelId : modelValueForKey(key),
-  ) => {
+  const modelIdForKey = (key: string) =>
+    key === appliedModelKey ? appliedModelId : modelValueForKey(key);
+  const stageModel = (key: string, id = modelIdForKey(key)) => {
     const previous = cycleDraftRef.current;
     const levels = levelsForModel(id);
     const effort = previous?.sessionId === conversationId ? previous.effort : undefined;
@@ -6181,37 +6283,34 @@ function SessionHarnessPicker({
             stageEffort,
           )
         : undefined;
-  const applyCycle = () => {
-    const draft = cycleDraftRef.current;
+  const applySelection = (draft: typeof cycleDraft) => {
     if (!draft || disabled || draft.sessionId !== useChatStore.getState().conversationId) {
       dismissPreview();
-      return;
+      return false;
     }
-    if (busyRef.current || pendingModelChange !== null) return;
+    if (busyRef.current || useChatStore.getState().pendingModelChange !== null) return false;
     const modelChanged =
       draft.model !== undefined &&
       (draft.model.key !== appliedModelKey || draft.model.id !== appliedModelId);
-    const effort =
-      draft.effort !== undefined && cycleEffortLevels.includes(draft.effort)
-        ? draft.effort
-        : undefined;
+    const effort = draft.effort;
+    const levels = levelsForModel(draft.model ? draft.model.id : pickerSelectedModel);
     const effortChanged = effort !== undefined && effort !== selectedEffort;
     const modelChoice = modelSection?.choices.find((choice) => choice.key === draft.model?.key);
-    if (draft.effort !== undefined && effort === undefined) {
+    if (effort !== undefined && !levels.includes(effort)) {
       dismissPreview();
       toast.error("That effort is no longer available. Choose a level for the current model.");
-      return;
+      return false;
     }
     if (
       (modelChanged && (!modelChoice?.onSelect || modelChoice.disabled)) ||
-      (effortChanged && cycleRoutingOn)
+      (effortChanged && routingOn && !draft.model)
     ) {
       dismissPreview();
-      return;
+      return false;
     }
     if (!modelChanged && !effortChanged) {
       dismissPreview();
-      return;
+      return true;
     }
     cancelCycle();
     void apply(
@@ -6230,13 +6329,16 @@ function SessionHarnessPicker({
       modelChanged && modelPickWakesSession,
       modelChanged ? "the model" : "reasoning effort",
     );
+    return true;
   };
   const { preview, dismissPreview } = useComposerConfigCycleHotkeys(
     cycleModelSection?.choices,
     cycleEffortSection?.choices.filter(({ key }) => key !== "__fast__"),
-    focused && !disabled && !busy && pendingModelChange === null,
+    focused && !disabled && !busy && !nativeOpen && pendingModelChange === null,
     busy || pendingModelChange !== null,
-    staged ? { apply: applyCycle, cancel: cancelCycle } : undefined,
+    staged
+      ? { apply: () => applySelection(cycleDraftRef.current), cancel: cancelCycle }
+      : undefined,
   );
   useEffect(() => dismissPreview(), [conversationId, disabled, dismissPreview]);
   const accountProfiles = [
@@ -6267,6 +6369,65 @@ function SessionHarnessPicker({
     </DropdownMenuItem>
   );
   const accountName = accountProfiles.find(({ id }) => id === account.confirmedAccount)?.name;
+  const openWebConfig = useCallback(() => {
+    cancelCycle();
+    setMenuOpen(true);
+    setConfigOpen(isMobile);
+  }, [cancelCycle, isMobile]);
+  const webOpen = menuOpen || !!consent || !!preview;
+  const needsAccountReview = !!account.error || (!!unavailableAccount && !account.inventoryPending);
+  const sessionEditable =
+    focused &&
+    visible &&
+    !disabled &&
+    !busy &&
+    !accountSession?.archived &&
+    accountSession?.id === conversationId &&
+    (accountSession.permissionLevel ?? permissionLevel) !== 1 &&
+    !isUnboundCodingFork({
+      forkSourceId: accountSession.labels?.["triune.fork.source_id"] ?? null,
+      workspace: accountSession.workspace,
+    });
+  useEffect(() => {
+    // Account lookup failures and retry actions live in the full picker.
+    if (nativeOpen && sessionEditable && needsAccountReview) openWebConfig();
+  }, [nativeOpen, sessionEditable, needsAccountReview, openWebConfig]);
+  const openNativeModel = useNativeModelPicker({
+    sessionId:
+      sessionEditable &&
+      !routingOn &&
+      !webOpen &&
+      !inferenceError &&
+      !composerFusion &&
+      !account.pending &&
+      !needsAccountReview
+        ? conversationId
+        : null,
+    hostId: accountSession?.hostId,
+    agentId: accountSession?.agentId,
+    webOpen: visible && focused && webOpen,
+    open: nativeOpen,
+    setOpen: setNativeOpen,
+    configure: openWebConfig,
+    accountOrAgent:
+      (account.showAccount ? accountName : null) ??
+      accountSession?.agentName ??
+      agentName ??
+      nativeAgent?.displayName ??
+      "",
+    harness: nativeAgent?.displayName ?? harnessLabel ?? "",
+    loading: account.showAccount && (account.loading || account.inventoryPending),
+    models: modelSection?.choices,
+    effort: selectedEffort,
+    levels: (key) => levelsForModel(modelIdForKey(key)),
+    confirm: (key, effort) =>
+      applySelection({ sessionId: conversationId, model: { key, id: modelIdForKey(key) }, effort }),
+  });
+  useEffect(() => {
+    if (!openNonce || openNonce === appliedOpenNonce.current) return;
+    appliedOpenNonce.current = openNonce;
+    if (!disabled && configurable && !nativeOpen && !openNativeModel()) openWebConfig();
+  }, [openNonce, disabled, configurable, nativeOpen, openNativeModel, openWebConfig]);
   const terms = modelSearch.trim().toLowerCase().split(/\s+/);
   const filteredModels = modelSection?.choices.filter((choice) =>
     terms.every((term) => `${choice.key} ${choice.label}`.toLowerCase().includes(term)),
@@ -6362,6 +6523,7 @@ function SessionHarnessPicker({
       onDismissCyclePreview={dismissPreview}
       open={menuOpen}
       onOpenChange={(next) => {
+        if (next && openNativeModel()) return;
         if (!next || (!disabled && !busy && configurable)) setMenuOpen(next);
         if (!next) {
           setConfigOpen(false);

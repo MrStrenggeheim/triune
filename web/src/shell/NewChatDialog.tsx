@@ -15,6 +15,10 @@ import { hostSupportsHarnessAccounts } from "@/lib/harnessAccountBinding";
 import { ComposerAgentIcon } from "@/components/ComposerAgentIcon";
 import { HarnessPicker } from "@/components/composer/HarnessPicker";
 import {
+  useNativeModelSurface,
+  type NativeModelConfig,
+} from "@/components/composer/useNativeModelPicker";
+import {
   type ComponentProps,
   type ReactNode,
   createContext,
@@ -61,6 +65,7 @@ import {
   ComposerFeedbackRow,
   ComposerSendButton,
 } from "@/components/composer/ChatComposer";
+import { useNativeLandingComposer } from "@/components/composer/useNativeLandingComposer";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckIcon,
@@ -1217,6 +1222,7 @@ function noReachableModelsMessage(name: string | undefined): string {
 export function AgentHarnessPicker({
   agentEntries,
   harnessEntries,
+  nativePicker,
   effectiveAgentId,
   agentLabel,
   hasAgents,
@@ -1248,6 +1254,7 @@ export function AgentHarnessPicker({
 }: {
   agentEntries: AvailableAgent[];
   harnessEntries: AvailableAgent[];
+  nativePicker?: NativeModelConfig;
   effectiveAgentId: string | null;
   agentLabel: string;
   hasAgents: boolean;
@@ -1418,12 +1425,30 @@ export function AgentHarnessPicker({
     },
     [agentEntries, harnessEntries, onOpenChange, onPrefetchEntries, queryClient],
   );
+  const openNative = useNativeModelSurface(
+    nativePicker && {
+      ...nativePicker,
+      scopeKey:
+        open || loading || selectedUnavailable || !hasAgents || disabledLabel !== undefined
+          ? null
+          : nativePicker.scopeKey,
+    },
+    () => changeOpen(true),
+  );
   useEffect(() => {
     if (!openNonce || openNonce === appliedOpenNonce.current) return;
     appliedOpenNonce.current = openNonce;
     if (previewOnly || disabledLabel !== undefined || !hasAgents) return;
-    changeOpen(true);
-  }, [openNonce, previewOnly, disabledLabel, hasAgents, changeOpen]);
+    if (!nativePicker?.open && !openNative()) changeOpen(true);
+  }, [
+    openNonce,
+    previewOnly,
+    disabledLabel,
+    hasAgents,
+    nativePicker?.open,
+    openNative,
+    changeOpen,
+  ]);
 
   // Structured rows (bold keys, like the session composer's pill) win over
   // prose; either renders as a real tooltip surface, never the unstyled
@@ -1451,7 +1476,9 @@ export function AgentHarnessPicker({
       cyclePreview={cyclePreview}
       onDismissCyclePreview={onDismissCyclePreview}
       open={open}
-      onOpenChange={changeOpen}
+      onOpenChange={(next) => {
+        if (!next || !openNative()) changeOpen(next);
+      }}
       trigger={{
         menuFeedback,
         disabled: disabledLabel !== undefined || previewOnly || !hasAgents,
@@ -3555,6 +3582,7 @@ function LandingComposer({
     (row) => row.isDefault && row !== nativeAuto && !/^(default|off|reset)$/i.test(row.id),
   );
   const [pickerModelSearch, setPickerModelSearch] = useState("");
+  const [nativePickerOpen, setNativePickerOpen] = useState(false);
   const pickerModelsLoading =
     sandboxCatalogPending ||
     (!sandboxSelected &&
@@ -3730,7 +3758,7 @@ function LandingComposer({
     });
     if (!harnessAccountId) writeHarnessOption(harness, options);
   };
-  const selectPickerModel = (model: string | null) => {
+  const selectPickerModel = (model: string | null, nextEffort = pickedEffort) => {
     const selectionHarness =
       selectedNativeHarness ?? (sandboxHasModelCatalog ? previewHarness : null);
     if (!selectionHarness) return;
@@ -3758,10 +3786,10 @@ function LandingComposer({
       });
       return;
     }
-    const effort = effortsForModel(model).some(({ value }) => value === pickedEffort)
-      ? pickedEffort
+    const effort = effortsForModel(model).some(({ value }) => value === nextEffort)
+      ? nextEffort
       : "";
-    if (pickedEffort && !effort)
+    if (nextEffort && !effort)
       showToast("The new model doesn’t support the previous effort. Using its default.");
     setPickedModel(model);
     setPickedEffort(effort);
@@ -3971,6 +3999,7 @@ function LandingComposer({
     modelSection?.choices,
     effortSection?.choices ?? fusionSections?.[1]?.choices.filter(({ key }) => key !== "__fast__"),
     (dock?.active ?? true) &&
+      !nativePickerOpen &&
       !!selectedAgent &&
       isEntryConfigurable(selectedAgent) &&
       !noExecutionTargetSelected &&
@@ -5137,11 +5166,10 @@ function LandingComposer({
   }, [pickerLoading, pickerSelectionError, pickerEdits]);
 
   const savingFiles = !!draftStore.scope && files.length > 0 && files !== savedFiles;
-  const canSubmit =
+  const launchReady =
     !(matched && matched.token === retryToken) &&
     !savingFiles &&
     !restoringFiles &&
-    (message.trim().length > 0 || files.length > 0) &&
     !pickerLoading &&
     !workspaceStartLoading &&
     !worktreeRequestPending &&
@@ -5151,6 +5179,7 @@ function LandingComposer({
     selectedAgent != null &&
     (sandboxSelected ? sandboxRepoValid : selectedHost?.status === "online" && workspaceValid) &&
     !creating;
+  const canSubmit = launchReady && (message.trim().length > 0 || files.length > 0);
 
   // Name the next missing input in the submit tooltip.
   const submitDisabledReason = canSubmit
@@ -5246,6 +5275,68 @@ function LandingComposer({
       : configuredAgentUnavailable
         ? "Agent unavailable"
         : "Select agent";
+  const nativeModelEligible =
+    (dock?.active ?? true) &&
+    !!selectedAgent &&
+    isEntryConfigurable(selectedAgent) &&
+    !!previewHarness &&
+    (sandboxSelected ? sandboxHasModelCatalog : modelCatalogLookupEnabled) &&
+    !!pickerModelOptions.length &&
+    !autoRoutingSelected &&
+    !routingOn &&
+    !pickerFusion &&
+    !preview &&
+    !creating &&
+    !draftStore.pendingToken &&
+    !draftStore.restoring &&
+    !restoringFiles &&
+    !pickerLoading &&
+    !pickerModelsLoading &&
+    !pickerModelsError &&
+    !pickerSelectionError &&
+    !accountInventoryError &&
+    !(matched && matched.token === retryToken);
+  // The default row may have a real catalog key. Preserve an existing explicit pin.
+  const draftModel = (key: string) => (key === resetRow?.id && key !== pickedModel ? "" : key);
+  const nativePicker: NativeModelConfig = {
+    scopeKey: nativeModelEligible
+      ? JSON.stringify([
+          dock?.draftId,
+          pickerTarget,
+          effectiveAgentId,
+          previewHarness,
+          harnessAccountId,
+          machineLoginChosen,
+        ])
+      : null,
+    current: () =>
+      onScreenRef.current &&
+      !submittedRef.current &&
+      !createAttemptRef.current &&
+      !draftStore.pendingToken &&
+      !draftStore.restoring &&
+      draftStore.owner === sessionMetadataAuthority() &&
+      (embeddedRef.current?.isCurrent() ?? true),
+    open: nativePickerOpen,
+    setOpen: setNativePickerOpen,
+    accountOrAgent: agentEntries.some((agent) => agent.id === effectiveAgentId)
+      ? agentLabel
+      : (accountAlias ?? agentLabel),
+    harness: selectedNativeAgent?.displayName ?? agentLabel,
+    loading: false,
+    models: modelSection?.choices,
+    effort: pickedEffort || (pickerEffortOptions.length ? "" : null),
+    levels: (key) => {
+      const levels = effortsForModel(draftModel(key));
+      return levels.length ? ["", ...levels.map(({ value }) => value)] : [];
+    },
+    confirm: (key, effort = "") => {
+      const model = draftModel(key);
+      if (model !== pickedModel) selectPickerModel(model, effort);
+      else if (effort !== pickedEffort) selectPickerEffort(effort);
+      return true;
+    },
+  };
   // Rows for the trigger's hover tooltip: the pick itself plus its model /
   // effort / connection summary — the same union the session composer's pill
   // tooltip shows. Rows only render for native-harness picks (a Model/Effort
@@ -5422,7 +5513,26 @@ function LandingComposer({
     }
   }
 
+  // Keep the native action boundary identical to the saved first-message destination.
+  const launchTarget = JSON.stringify({
+    selectedProject,
+    configProjectId,
+    selectedHostId,
+    workspaceTrimmed,
+    effectiveAgentId,
+    selectedNativeHarness,
+    harnessAccountId,
+    sandboxSelected,
+    sandboxProvider,
+    sandboxRepoSelections,
+    branchName,
+    baseBranch,
+    shouldCreateWorktree,
+    startInExistingWorktree,
+  });
+
   async function handleCreate() {
+    if (nativeComposer.dictating) return;
     // Mirror the Send button's disabled condition (canSubmit) so the Enter-key
     // and form-submit paths that call this directly can't create a session with
     // a blank message, host, agent, or workspace.
@@ -5494,22 +5604,7 @@ function LandingComposer({
         (sandboxSelected
           ? info.durable_initial_input === true
           : info.durable_host_initial_input === true);
-      const target = JSON.stringify({
-        selectedProject,
-        configProjectId,
-        selectedHostId,
-        workspaceTrimmed,
-        effectiveAgentId,
-        selectedNativeHarness,
-        harnessAccountId,
-        sandboxSelected,
-        sandboxProvider,
-        sandboxRepoSelections,
-        branchName,
-        baseBranch,
-        shouldCreateWorktree,
-        startInExistingWorktree,
-      });
+      const target = launchTarget;
       let priorSend: SavedLandingSend | undefined;
       if (retryToken) {
         try {
@@ -6199,6 +6294,70 @@ function LandingComposer({
     ? `Start a new session in ${selectedProject}`
     : "Describe a task to start a new session…";
 
+  const editMessage = (text: string) => {
+    setMessage(text);
+    if (attachmentError !== null) clearError();
+  };
+  const nativeComposer = useNativeLandingComposer({
+    store: draftStore,
+    pane: dock?.draftId,
+    target: launchTarget,
+    draftIdentity,
+    settings: JSON.stringify([machineLoginChosen, selectedMode?.value, speed, launchDefaults]),
+    input: textareaRef,
+    text: message,
+    placeholder: placeholderText,
+    model: [agentLabel, !routingOn && pickedEffort && normalizeEffortLabel(pickedEffort)]
+      .filter(Boolean)
+      .join(" · "),
+    webFocused: inputFocused,
+    eligible:
+      (dock?.active ?? true) &&
+      viewerId === draftStore.viewer &&
+      launchReady &&
+      !submittedRef.current &&
+      !createAttemptRef.current &&
+      !executionTargetSelectionPending &&
+      !workspaceLoading &&
+      !workspacePickerTrigger &&
+      !checkingAccountIdentity &&
+      !accountInventoryError &&
+      !pendingAgent &&
+      !createAgentOpen &&
+      !setupTarget &&
+      !createError &&
+      !retryToken &&
+      !matched &&
+      !files.length &&
+      !attachmentError &&
+      !isDragActive &&
+      !mention &&
+      !slashCompletion.open &&
+      !(pillSkills.length && !message),
+    current: () =>
+      onScreenRef.current &&
+      !submittedRef.current &&
+      !createAttemptRef.current &&
+      (embeddedRef.current?.isCurrent() ?? true) &&
+      !draftRef.current.createToken &&
+      landingDraftKey(draftRef.current) === draftIdentity,
+    canSend: canSubmit && !mentionListingPending,
+    canAttach: !creating && !savingFiles && !restoringFiles,
+    edit: editMessage,
+    handoff: (input, previous) => {
+      dictation.noteFocus();
+      slashCompletion.onSelectionChange(input);
+      updateMention(input, previous);
+    },
+    submit: () => {
+      if (!canSubmit || createAttemptRef.current || mentionListingPending) return false;
+      void handleCreate();
+      return true;
+    },
+    addFiles,
+    openModel: () => setModelPickerOpenNonce((n) => n + 1),
+  });
+
   const useThisMachine = () => {
     setWorkspacePickerTrigger(null);
     void connectThisMachine();
@@ -6349,14 +6508,39 @@ function LandingComposer({
           )}
           data-testid="new-chat-landing-composer-surface"
         >
+          {nativeComposer.active && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-w-full self-start"
+              onClick={nativeComposer.showWeb}
+              title="Review workspace and account"
+            >
+              <span className="truncate">
+                {[
+                  hostLabel,
+                  sandboxSelected ? sandboxRepoLabel : workspaceTrimmed,
+                  !sandboxSelected && branchName,
+                  accountAlias,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <ChevronDownIcon aria-hidden />
+            </Button>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void handleCreate();
+              if (!nativeComposer.active) void handleCreate();
             }}
             className="relative z-10"
           >
             <ChatComposer
+              ref={nativeComposer.setAnchor}
+              style={nativeComposer.cardStyle}
+              className={nativeComposer.active ? "[&>*]:invisible" : undefined}
               keyboard={{ submitWithModEnter, preventsKeyboardSubmit }}
               data-testid="new-chat-landing-composer"
               input={{
@@ -6366,11 +6550,7 @@ function LandingComposer({
                 onMentionSelectionChange,
                 onChange: (e) => {
                   slashCompletion.onSelectionChange(e.target);
-                  setMessage(e.target.value);
-                  // A rejected attachment is never added, so there's no chip to
-                  // remove and nothing else would ever clear this. Left sticky it
-                  // reads as a blocker on a composer the user can actually submit.
-                  if (attachmentError !== null) clearError();
+                  editMessage(e.target.value);
                   updateMention(e.target);
                 },
                 onFocus: () => {
@@ -6398,7 +6578,7 @@ function LandingComposer({
                     e.preventDefault();
                     // The mention menu is briefly closed while its listing loads;
                     // swallow Enter so the in-progress "@dir/" token isn't sent.
-                    if (mentionListingPending) return;
+                    if (nativeComposer.active || mentionListingPending) return;
                     void handleCreate();
                   }
                 },
@@ -6406,7 +6586,7 @@ function LandingComposer({
                 placeholder: pillSkills.length > 0 ? "" : placeholderText,
                 "aria-label": placeholderText,
                 rows: 1,
-                autoFocus: !isMobileViewport,
+                autoFocus: !isMobileViewport && nativeComposer.allowWebAutoFocus,
                 "data-testid": "new-chat-landing-input",
               }}
               slots={{
@@ -6443,6 +6623,16 @@ function LandingComposer({
                 ),
                 inputHint: (
                   <>
+                    {nativeComposer.resume && (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        onClick={nativeComposer.resume}
+                      >
+                        Use iOS composer
+                      </Button>
+                    )}
                     {/* Gated on an empty draft so it reads as the placeholder.
                   pointer-events-none lets clicks fall through to focus the
                   textarea; the pills themselves opt back in. */}
@@ -6518,10 +6708,13 @@ function LandingComposer({
                         }}
                       />
                     </div>
+                    {/* Agent and workspace discovery can finish during a take on the same draft. */}
                     <ComposerMicButton
+                      key={JSON.stringify([draftStore.owner, embedded?.draftId])}
+                      {...nativeComposer.micProps}
                       className="size-8 md:size-7"
                       enableHotkey={dock?.active ?? true}
-                      disabled={creating}
+                      disabled={creating || dock?.active === false}
                       onVoiceStart={() => {
                         voiceSnapshotRef.current = message;
                       }}
@@ -6800,6 +6993,7 @@ function LandingComposer({
                     ) : (
                       <div className="flex min-w-0 items-center rounded-lg">
                         <AgentHarnessPicker
+                          nativePicker={nativePicker}
                           openNonce={modelPickerOpenNonce}
                           onOpenChange={(open) => {
                             if (!open) setPickerModelSearch("");
@@ -6893,7 +7087,7 @@ function LandingComposer({
                             )}
                           >
                             <ComposerSendButton
-                              disabled={!canSubmit}
+                              disabled={!canSubmit || nativeComposer.dictating}
                               label={creating ? "Starting session" : "Start session"}
                               busy={creating}
                               data-testid="new-chat-landing-submit"

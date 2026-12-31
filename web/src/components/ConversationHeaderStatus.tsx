@@ -1,4 +1,5 @@
 import { Progress } from "@/components/ui/progress";
+import { useNativeNavigationUsage } from "@/workbench/NativeNavigationBindings";
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -424,6 +425,10 @@ function UsagePopover({
   );
   // Opening Usage rechecks the account. Keep the chat's current meters during that read.
   const meters = headerMeters(account.hideMeters ? [] : quotas);
+  useNativeNavigationUsage(active ? conversationId : null, meters, open, () => {
+    setOpen(true);
+    onOpen();
+  });
   const description =
     meters
       .map(({ percent, quota, age }) => {

@@ -8,13 +8,64 @@ Agents run on the connected host.
 
 ## Development
 
-Open `Triune.xcodeproj` in Xcode 26 or newer and run the `Triune` scheme on
-an iOS 26 iPhone or iPad simulator.
+Open `Triune.xcodeproj` in Xcode 26 or newer and run the `Triune` scheme on an iPhone or iPad simulator running version 26 or later.
 
 Debug permits HTTP development and servers without a mobile companion profile.
 Remote servers must advertise a recognized authentication mode in a valid Triune manifest even in Debug.
 Only local Debug fixtures on loopback can load when discovery fails.
 See [Release](RELEASE.md) for signing, App Store metadata, test commands and device checks.
+
+## Native workspace
+
+Serve the web client from the same checkout as the app.
+In **Connect to Triune**, select a saved server or enter its full address including any mount path.
+Complete sign-in and any required permission prompts.
+The [native controls](../../feature-map/mobile-workspace.md#native-iphone-and-ipad-workspace) activate automatically where supported.
+There is no separate server switch for them.
+
+1. [WebKit](Triune/TriuneWebView.swift) advertises `window.triuneNative.workspaceVersion` 1 with `postWorkspace` and `onWorkspaceCommand`.
+   This version is independent of the [server manifest](#store-connections).
+2. The [web session](../src/mobile/IOSWorkspaceSession.tsx) starts inside the companion gate with a known viewer and no login redirect pending.
+   Login, registration, setup and standalone approval routes stay outside the workspace.
+3. The [web bridge](../src/lib/nativeWorkspace.ts) and [Swift coordinator](Triune/NativeWorkspace.swift) exchange `ready` messages for a fresh session identifier.
+   Each web component offers its state separately and hides its controls only after Swift accepts that offer.
+   The composer and transcript also supply their visible bounds so neighboring panes stay usable.
+4. Actions return to the current web handler with the session identifier, offer token and increasing command number.
+   Stale or repeated commands are rejected.
+   Acceptance means the handler took the action for processing.
+   Check the chat for delivery confirmation.
+
+An older app or page without a compatible bridge keeps the web interface.
+Competing components, an unsupported state or an oversized offer leave the affected controls in the web view.
+Web dialogs can suspend native controls until they close.
+The same web workspace keeps the draft, queue and active turn throughout the change.
+
+### Workspace device checks
+
+Use an isolated test server with synthetic chats, a disposable file and a mock agent.
+Repeat with light and dark appearance, larger text, VoiceOver, increased contrast and Reduce Motion.
+
+1. On iPhone, search Chats, open a conversation and type a draft with the software keyboard.
+   Go back to Chats and reopen it.
+   Check for one title, one editor and the same draft.
+2. Tap the title, open a file beside chat and choose a vertical split when offered.
+   Show and hide the keyboard, rotate the phone and check that both panes return when space permits.
+   Cancel closing an edited file and verify the edit remains.
+3. On iPad, hide and restore Chats, resize the window to compact width and widen it again.
+   Check the selected chat, file, draft and keyboard focus with a hardware keyboard attached.
+4. On both devices, cancel a model change, then apply a supported pair.
+   Open **Full composer** with a plain draft and return with **Use iOS composer**.
+   Pick a test file, verify it appears in the web composer and send once.
+   Interrupt connectivity and inspect the queue and receipt before retrying.
+5. Scroll away from a streaming reply and load older messages.
+   Verify the visible message stays in place, select text for **Reply**, then use **Jump to latest**.
+   Open rich content and return with **Back to native chat**.
+6. Dismiss **Review request** and verify the request remains pending.
+   Reopen it and decline once.
+   If delivery is unconfirmed, check Approvals in that chat before acting again.
+7. Open **Settings**, change density and visit **Open full settings**.
+   Switch test servers and verify the old chat and its actions disappear.
+   Connect to a compatible server serving an older web client and check that web navigation and sending still work.
 
 ## Store connections
 

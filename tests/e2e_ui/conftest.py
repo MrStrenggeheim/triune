@@ -23,9 +23,9 @@ Local usage::
     TRIUNE_E2E_ALLOW_DEV_BASE_URL=1 \
       uv run --no-sync pytest tests/e2e_ui --ui-base-url http://127.0.0.1:5173
 
-``triune server`` is documented at ``triune/cli.py:server``:
-it spins up uvicorn with the Triune app and spawns an out-of-process
-runner that reconnects over the WebSocket tunnel. The fixture passes
+``triune server`` starts uvicorn with the Triune app.
+The fixture starts a sibling runner once the server is healthy.
+The fixture passes
 ``--database-uri`` and ``--artifact-location`` pointing at the
 pytest tmp dir so the test never touches the user's default
 ``sqlite:///triune.db`` / ``./artifacts``.
@@ -65,6 +65,7 @@ from tests._helpers.compat import (
     runner_executable,
     server_executable,
 )
+from tests._helpers.live_server import terminate_process
 from tests._helpers.native_session import create_native_session
 from tests._helpers.operator_agents import operator_agent_store, post_operator_session
 from tests._helpers.session import bind_session_runner, bundle_files, post_session_bundle
@@ -1139,9 +1140,6 @@ def live_server(
     proc = _spawn_server()
     base_url = f"http://127.0.0.1:{port}"
 
-    # Spawn the runner as a sibling subprocess (the server no longer
-    # starts its own runner). The runner retries its WS tunnel until
-    # the server is ready, so launching them concurrently is safe.
     runner_log_path = server_tmp / "runner.log"
     runner_log_handle = open(runner_log_path, "w")  # noqa: SIM115
     runner_env = {
@@ -1157,21 +1155,14 @@ def live_server(
         "OPENAI_BASE_URL": f"{mock_url}/v1",
         "OPENAI_API_KEY": "mock-key",
     }
-    runner_proc = subprocess.Popen(
-        [runner_executable(), "-m", "triune.runner._entry"],
-        env=apply_runner_env(runner_env),
-        cwd=compat_runner_cwd(),
-        stdout=runner_log_handle,
-        stderr=subprocess.STDOUT,
-    )
 
     def _wait_until_ready(
         server_process: subprocess.Popen[bytes],
         *,
-        timeout_s: float = _HEALTH_TIMEOUT_S,
+        deadline: float,
+        require_runner: bool = True,
     ) -> tuple[bool, str]:
-        """Wait until this server generation can route through the runner."""
-        deadline = time.monotonic() + timeout_s
+        """Check server health and, once launched, the sibling runner's tunnel."""
         last_error = "not polled yet"
         while time.monotonic() < deadline:
             if server_process.poll() is not None:
@@ -1179,6 +1170,8 @@ def live_server(
             try:
                 resp = httpx.get(f"{base_url}/health", timeout=2)
                 if resp.status_code == 200:
+                    if not require_runner:
+                        return True, "healthy"
                     status_resp = httpx.get(
                         f"{base_url}/v1/runners/{runner_id}/status",
                         timeout=2,
@@ -1195,34 +1188,34 @@ def live_server(
             time.sleep(_HEALTH_POLL_INTERVAL_S)
         return False, last_error
 
-    # Poll /health and the runner status until the server can actually route a
-    # turn. The same readiness gate is reused after a server-only restart.
-    ready, last_error = _wait_until_ready(proc)
-
-    if not ready:
-        if runner_proc.poll() is None:
-            runner_proc.send_signal(signal.SIGTERM)
-            try:
-                runner_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                runner_proc.kill()
-                runner_proc.wait(timeout=5)
+    # The runner can exhaust its credential attempts before a cold server can mint.
+    deadline = time.monotonic() + _HEALTH_TIMEOUT_S
+    runner_proc = None
+    try:
+        ready, last_error = _wait_until_ready(proc, deadline=deadline, require_runner=False)
+        if ready:
+            runner_proc = subprocess.Popen(
+                [runner_executable(), "-m", "triune.runner._entry"],
+                env=apply_runner_env(runner_env),
+                cwd=compat_runner_cwd(),
+                stdout=runner_log_handle,
+                stderr=subprocess.STDOUT,
+            )
+            ready, last_error = _wait_until_ready(proc, deadline=deadline)
+        if runner_proc is None or not ready:
+            log_text = log_path.read_text() if log_path.exists() else ""
+            raise RuntimeError(
+                f"`triune server` did not become healthy within "
+                f"{_HEALTH_TIMEOUT_S:.0f}s on {base_url} "
+                f"(last_error={last_error}).\n"
+                f"Server log at {log_path}:\n{log_text[-3000:]}"
+            )
+    except BaseException:
+        terminate_process(runner_proc)
         runner_log_handle.close()
-        if proc.poll() is None:
-            proc.send_signal(signal.SIGTERM)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
+        terminate_process(proc)
         log_handle.close()
-        log_text = log_path.read_text() if log_path.exists() else ""
-        raise RuntimeError(
-            f"`triune server` did not become healthy within "
-            f"{_HEALTH_TIMEOUT_S:.0f}s on {base_url} "
-            f"(last_error={last_error}).\n"
-            f"Server log at {log_path}:\n{log_text[-3000:]}"
-        )
+        raise
 
     _server_state["pid"] = proc.pid
     _server_state["runner_id"] = runner_id
@@ -1247,7 +1240,7 @@ def live_server(
                 proc.kill()
                 proc.wait(timeout=5)
         proc = _spawn_server()
-        ready, restart_error = _wait_until_ready(proc, timeout_s=120.0)
+        ready, restart_error = _wait_until_ready(proc, deadline=time.monotonic() + 120.0)
         if not ready:
             log_text = log_path.read_text() if log_path.exists() else ""
             raise RuntimeError(

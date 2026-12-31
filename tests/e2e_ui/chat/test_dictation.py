@@ -32,6 +32,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, expect
 
+from tests.e2e_ui.conftest import seed_committed_turn
 from triune.server.dictation import FAKE_SCRIPT as _FAKE_SCRIPT
 
 # The capability probe caches per page load; the worklet chunks audio at
@@ -110,6 +111,10 @@ def test_server_dictation_bypasses_browser_recognition(
 ) -> None:
     """The configured server handles the whole take even when Web Speech exists."""
     base_url, session_id = seeded_session
+    parent_reply = "Ready to fork this conversation."
+    if surface == "side-chat":
+        # A durable fork needs a confirmed history boundary in its parent.
+        seed_committed_turn(session_id, prompt="Prepare a subchat.", reply=parent_reply)
     page.context.grant_permissions(["microphone"])
     page.add_init_script(
         f'const speechApi = "{speech_api}";\n'
@@ -142,6 +147,7 @@ def test_server_dictation_bypasses_browser_recognition(
     expect(composer).to_be_visible()
     mic = page.get_by_role("button", name="Voice dictation")
     if surface == "side-chat":
+        expect(page.get_by_text(parent_reply, exact=True)).to_be_visible()
         page.get_by_test_id("composer-attach").click()
         with page.expect_response(f"**/v1/sessions/{session_id}/fork") as fork:
             page.get_by_test_id("composer-side-chat-action").click()
@@ -159,6 +165,7 @@ def test_server_dictation_bypasses_browser_recognition(
     expect(mic).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Enter")
     expect(mic).to_have_attribute("aria-pressed", "false")
+    expect(mic).to_have_attribute("aria-busy", "false")
     expect(composer).to_have_value(_FAKE_SCRIPT)
     assert page.evaluate("window.speechRecognitionStarts") == 0
 

@@ -396,6 +396,50 @@ async function clickMic() {
 }
 
 describe("ComposerMicButton (server dictation)", () => {
+  it("keeps cancellation pending until a slow handshake releases its microphone", async () => {
+    let ready!: (session: SessionStub) => void;
+    sessionStartMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        ready = resolve;
+      }),
+    );
+    const onStateChange = vi.fn();
+    const onTranscript = vi.fn();
+    renderMic({ onTranscript, onStateChange });
+    await clickMic();
+    expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "starting" });
+    await clickMic();
+    expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "stopping" });
+    await act(async () => ready({ stop: sessionStopMock, cancel: sessionCancelMock }));
+    expect(sessionCancelMock).toHaveBeenCalledOnce();
+    expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "idle" });
+    act(() => sessionStartMock.mock.calls[0][0].onFinal("late"));
+    expect(onTranscript).not.toHaveBeenCalled();
+  });
+
+  it("drops a final after an owner change while Stop is flushing", async () => {
+    let finish!: (tail: string) => void;
+    sessionStopMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const transcript = vi.fn();
+    const owner = (key: string) => (
+      <CapabilitiesContext.Provider value={DICTATION_INFO}>
+        <ComposerMicButton key={key} onTranscript={transcript} />
+      </CapabilitiesContext.Provider>
+    );
+    const view = render(owner("first"));
+    await clickMic();
+    await clickMic();
+    view.rerender(owner("second"));
+    expect(sessionCancelMock).toHaveBeenCalledOnce();
+    await act(async () => finish("late"));
+    act(() => sessionEvents?.onFinal("late frame"));
+    expect(transcript).not.toHaveBeenCalled();
+  });
+
   it("waits for a successful probe before enabling the mic or shortcut", async () => {
     const mic = <ComposerMicButton enableHotkey onTranscript={vi.fn()} />;
     const { rerender } = renderMic({ enableHotkey: true }, "loading");

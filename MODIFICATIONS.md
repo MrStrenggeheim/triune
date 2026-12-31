@@ -12,6 +12,12 @@ The [source attribution](NOTICE), this record and the retained Git history ident
 The baseline includes the custom dockable workspace, independent resource views, Explorer, search, attachments, terminals, notifications and workspace controls.
 Those previously Apache-licensed features retain their original permissions.
 
+## Native iOS workspace (IOS-092)
+
+- Update the SwiftUI connection form and add adaptive Chats navigation, a Views sheet and quick settings for iPhone and iPad.
+- Add a versioned bridge between WebKit and the authenticated web client for [native workspace controls](feature-map/mobile-workspace.md#native-iphone-and-ipad-workspace).
+- Connect native text entry, attachment pickers, transcript selection, model selection and request review to existing web actions and delivery checks.
+
 ## Triune 0.2.0 candidate
 
 - Replace earlier console, package, configuration, protocol and storage identifiers with Triune names.
@@ -196,7 +202,7 @@ The [fork guide](docs/custom-fork.md#iteration6-source-status) records matching 
 ## Integration7 candidate changes — 2026-11-16
 
 These eleven items activated as `0.20.0-5638ac603960` on 2026-11-16 at 23:46 UTC.
-The [candidate boundary](docs/custom-fork.md#integration7-candidate) records scope, evidence and known limits.
+The [delivery record](docs/custom-fork.md#integration7-delivery) covers scope, evidence and known limits.
 
 - Scope child-sort list reconciliation to affected queries, retain conservative membership refresh, and avoid execution-state decoding in lightweight list reads (`LIST-REFETCH-7`, `LIST-COST-7`).
 - Separate focused send ownership from visible observation, batch layout title writes and skip unchanged focus saves (`FOCUS-LEASE-7`, `LAYOUT-WRITES-7`).

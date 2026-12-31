@@ -89,6 +89,12 @@ export interface BadgeActivation {
  * serialization.
  */
 interface NativeShellApi {
+  /** Available only in the iPhone and iPad workspace shell. */
+  workspaceVersion?: number;
+  postWorkspace?: (message: string) => void;
+  setRouteViewer?: (viewer: string | null) => void;
+  setRoutePaused?: (paused: boolean) => void;
+  onWorkspaceCommand?: (listener: (message: unknown) => Promise<boolean>) => () => void;
   shortcutProtocolVersion?: 1;
   setShortcutBindings?: (snapshot: NativeShortcutSnapshot) => void;
   onShortcutCommand?: (callback: (request: NativeShortcutRequest) => void) => () => void;
@@ -550,6 +556,32 @@ function nativeApi(): NativeShellApi | undefined {
   const api = (window as unknown as { triuneNative?: NativeShellApi }).triuneNative;
   if (api?.kind === "ios" || api?.kind === "android" || api?.kind === "electron") return api;
   return electronApi();
+}
+
+export function setNativeRoutePaused(paused: boolean) {
+  const shell = nativeApi();
+  if (shell?.kind !== "ios" || shell.workspaceVersion !== 1) return;
+  try {
+    shell.setRoutePaused?.(paused);
+  } catch {
+    console.warn("Could not update iOS navigation availability.");
+  }
+}
+
+export function workspaceTransport() {
+  const shell = nativeApi();
+  if (
+    shell?.kind !== "ios" ||
+    shell.workspaceVersion !== 1 ||
+    typeof shell.postWorkspace !== "function" ||
+    typeof shell.onWorkspaceCommand !== "function"
+  )
+    return null;
+  return {
+    post: shell.postWorkspace.bind(shell),
+    listen: shell.onWorkspaceCommand.bind(shell),
+    viewer: shell.setRouteViewer?.bind(shell),
+  };
 }
 
 function callSetColorScheme(scheme: ThemeSource): boolean {

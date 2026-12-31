@@ -13,7 +13,6 @@ from playwright.sync_api import Locator, Page, expect
 from tests._helpers.picker_routes import OWN_AGENTS
 from tests.e2e_ui.conftest import seed_committed_turn
 from tests.e2e_ui.mobile.test_ios_ipad_safe_layout import _IOS_SHELL_INIT_SCRIPT
-from tests.e2e_ui.sessions.test_reply_quotes_session_switch import _reply_to
 
 _TOUCH = pytest.mark.browser_context_args(has_touch=True)
 _AGENT_SCAN = re.compile(r"/v1/sessions\?(?!.*pinned=).*visibility=mine")
@@ -145,7 +144,8 @@ def test_composer_input_font_setting_and_alignment(
     for index, quote in enumerate(quotes, start=1):
         paragraph = page.locator('[data-role="assistant"]').get_by_text(quote, exact=True)
         expect(paragraph).to_be_visible()
-        _reply_to(page, paragraph)
+        paragraph.select_text()
+        page.get_by_role("menuitem", name="Reply", exact=True).click()
         reply = page.get_by_role("textbox", name=f"Reply text before quote {index}", exact=True)
         expect(reply).to_have_value("My introduction." if index == 1 else "My first answer.")
         observed[f"reply-{index}"] = _metrics(reply)
@@ -153,9 +153,12 @@ def test_composer_input_font_setting_and_alignment(
     expect(page.get_by_test_id("composer-reply-blocks").locator("textarea")).to_have_count(2)
     expect(overlay).to_have_count(0)
     observed["reply-tail"] = _metrics(main)
-    quote_metrics = _metrics(
-        page.get_by_test_id("composer-reply-quote").first.locator("blockquote")
-    )
+    quote_bands = page.locator('blockquote[data-testid="composer-reply-quote"]')
+    expect(quote_bands).to_have_count(len(quotes))
+    for index, quote in enumerate(quotes, start=1):
+        band = quote_bands.nth(index - 1)
+        expect(band).to_contain_text(quote)
+        observed[f"quote-{index}"] = _metrics(band)
     page.screenshot(path=tmp_path / "interleaved-replies.png", animations="disabled")
 
     # Preserve every surface's baseline evidence before reporting typography failures.
@@ -167,7 +170,6 @@ def test_composer_input_font_setting_and_alignment(
             name,
             measured,
         )
-    assert quote_metrics["fontSize"] == pytest.approx(expected_size * 0.9, abs=0.01)
     assert skill_metrics["fontSize"] == pytest.approx(expected_size, abs=0.01)
 
     textarea_metrics, overlay_metrics = observed["slash-input"], observed["slash-overlay"]

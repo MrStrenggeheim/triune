@@ -26,6 +26,8 @@ import {
   dockPresets,
   keepDockView,
   moveDockView,
+  type DockLayout,
+  type DockPreset,
   type DockPlacement,
   type DockView,
 } from "./dockLayout";
@@ -88,6 +90,16 @@ const presetIcons = {
   thirds: Columns3,
   grid: Grid2X2,
 };
+
+export function viewsPaneName(layout: DockLayout, index: number) {
+  if (isStacked(layout)) return index === 0 ? "Top pane" : "Bottom pane";
+  if (layout.panes.length === 2) return index === 0 ? "Left pane" : "Right pane";
+  return `Pane ${index + 1}`;
+}
+
+export function viewsPresetLabel(preset: DockPreset, size: DockViewport) {
+  return preset === "rows" && size.width <= COMPACT_DOCK_WIDTH ? "Split down" : dockPresets[preset];
+}
 
 const viewRow =
   "flex items-center rounded-md data-[selected=true]:bg-accent data-[selected=true]:inset-ring data-[selected=true]:inset-ring-primary/35";
@@ -216,11 +228,7 @@ export function MobileViewsSheet({
     onDismiss();
     onComplete(false);
   };
-  const paneName = (index: number) => {
-    if (isStacked(layout)) return index === 0 ? "Top pane" : "Bottom pane";
-    if (panes.length === 2) return index === 0 ? "Left pane" : "Right pane";
-    return `Pane ${index + 1}`;
-  };
+  const paneName = (index: number) => viewsPaneName(layout, index);
 
   return (
     <Dialog
@@ -423,9 +431,7 @@ export function MobileViewsSheet({
                     }}
                   >
                     <Icon className="size-4 text-muted-foreground" />
-                    {preset === "rows" && size.width <= COMPACT_DOCK_WIDTH
-                      ? "Split down"
-                      : dockPresets[preset]}
+                    {viewsPresetLabel(preset, size)}
                   </Action>
                 );
               })}

@@ -15,7 +15,7 @@ from typing import cast
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e_ui.conftest import (
     _create_bundled_session,
@@ -150,6 +150,19 @@ def _tool_outputs(base_url: str, session_id: str, tool_name: str) -> list[str]:
     ]
 
 
+def _open_pending(page: Page, group: str, *, timeout: int = 30_000) -> Locator:
+    trigger = page.get_by_test_id("composer-attention-shelf").get_by_role(
+        "button", name=f"{group}: 1", exact=True
+    )
+    expect(trigger).to_be_visible(timeout=timeout)
+    trigger.click()
+    dialog = page.get_by_role("dialog", name=group, exact=True)
+    card = dialog.locator(f'{_APPROVAL_CARD}[data-state="pending"]')
+    expect(card).to_have_count(1)
+    expect(card).to_be_visible()
+    return card
+
+
 @pytest.mark.timeout(300)
 def test_pending_approval_can_be_approved_after_server_restart(
     page: Page,
@@ -200,8 +213,7 @@ def test_pending_approval_can_be_approved_after_server_restart(
         composer.fill(_PROMPT)
         page.get_by_role("button", name="Send", exact=True).click()
 
-        card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
-        expect(card).to_be_visible(timeout=120_000)
+        _open_pending(page, "Approvals", timeout=120_000)
         assert _pending_elicitations(live_server, session_id)
 
         restart_server()
@@ -210,9 +222,8 @@ def test_pending_approval_can_be_approved_after_server_restart(
         os.kill(runner_pid, 0)
 
         page.reload()
-        recovered_card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
         try:
-            expect(recovered_card).to_be_visible(timeout=30_000)
+            recovered_card = _open_pending(page, "Approvals")
         except AssertionError as exc:
             raise AssertionError(
                 "the server restarted while the runner stayed alive, but no "
@@ -300,9 +311,8 @@ def test_external_mcp_elicitation_can_be_answered_after_server_restart(
         composer.fill("Deploy and use the environment I select.")
         page.get_by_role("button", name="Send", exact=True).click()
 
-        card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
         try:
-            expect(card).to_be_visible(timeout=60_000)
+            _open_pending(page, "Questions", timeout=60_000)
         except AssertionError as exc:
             snapshot = httpx.get(f"{live_server}/v1/sessions/{session_id}", timeout=10.0).json()
             items = httpx.get(
@@ -321,8 +331,7 @@ def test_external_mcp_elicitation_can_be_answered_after_server_restart(
         os.kill(runner_pid, 0)
 
         page.reload()
-        recovered_card = page.locator(f'{_APPROVAL_CARD}[data-state="pending"]').first
-        expect(recovered_card).to_be_visible(timeout=30_000)
+        recovered_card = _open_pending(page, "Questions")
         assert invocation_file.read_text(encoding="utf-8").splitlines() == ["deploy"], (
             "recovering the prompt replayed an external tool that may already have side effects"
         )

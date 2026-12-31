@@ -14,6 +14,8 @@ import {
   useChatScrollPreference,
 } from "@/lib/chatScrollPreference";
 import { useStartupInputReceipts } from "./StartupInputReceipts";
+import { useNativeTranscript } from "./useNativeTranscript";
+import { Button } from "@/components/ui/button";
 import { useTranscriptConvergenceDisplay } from "@/hooks/useTranscriptConvergenceDisplay";
 import { useResourceViewId } from "@/lib/panelFolder";
 import {
@@ -667,6 +669,47 @@ function TranscriptImpl({
       if (!jumpToLatest(el)) scroller.scrollToBottom();
     }
   };
+  const native = useNativeTranscript({
+    enabled:
+      visible &&
+      focused &&
+      sourceReady &&
+      !disableVirtualization &&
+      !targetId &&
+      !contextSearch?.open &&
+      !canFoldHistory &&
+      !display.pendingElicitations.length &&
+      !receiptControl &&
+      !sandboxLaunching &&
+      !display.mcpStartupActive &&
+      !terminalOnlySideChat &&
+      !!conversationId &&
+      !isTempConvId(conversationId),
+    scope: readerIdentity,
+    conversationId,
+    pane: containerEl,
+    readOnly: !!recoveryDisabled,
+    bubbles: display.streamBubbles,
+    awaiting: awaitingAgentBubbles,
+    working: showWorkingIndicator
+      ? (parentActivity?.label ?? "Working…")
+      : (readyLabel ?? undefined),
+    hasOlder: display.hasMoreHistory,
+    loading: display.loadingMoreHistory,
+    historyWindow,
+    saved: savedReader?.snapshot,
+    pageWindow,
+    latest: returnToLatest,
+    reveal: (key, itemId) => {
+      if (itemId) revealState.reveal(itemId);
+      if (scroller) cancelTranscriptScrollOwner(scroller.el);
+      cancelPendingScroll();
+      if (!scrollToItemRef.current?.(key, false, false, true)) returnToLatest();
+    },
+    remember: (snapshot) => {
+      if (conversationId) rememberTranscriptView(conversationId, snapshot, readerScope, viewId);
+    },
+  });
   return (
     <ChatSearchRevealContext.Provider value={revealState}>
       {/* Wrapper div gives us a ref to scope the SelectionPopup to the
@@ -675,8 +718,34 @@ function TranscriptImpl({
         onClickCapture={preserveDisclosure}
         ref={setConversationEl}
         data-focused-transcript={focused ? display.conversationId : undefined}
-        className="@container/chat relative flex min-h-0 flex-1 overflow-hidden"
+        className={cn(
+          "@container/chat relative flex min-h-0 flex-1 overflow-hidden",
+          native.active && "invisible",
+        )}
       >
+        {native.available && !native.docked && (
+          <div
+            ref={native.setAnchor}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 top-[calc(var(--triune-header-height)+var(--triune-inset-top))]"
+          />
+        )}
+        {native.resume && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={cn(
+              "absolute right-4 z-10",
+              native.docked
+                ? "top-2"
+                : "top-[calc(var(--triune-header-height)+var(--triune-inset-top))]",
+            )}
+            onClick={native.resume}
+          >
+            Back to native chat
+          </Button>
+        )}
         <TranscriptConversation
           active={visible}
           viewKey={conversationId ?? undefined}
@@ -698,7 +767,7 @@ function TranscriptImpl({
             {!historyWindow && receiptControl}
             {/* Scroll helpers — must live inside StickToBottom to access context. */}
             <ConversationScrollRefBridge onScroller={setScroller} />
-            {visible && canLoadHistory && (
+            {visible && canLoadHistory && !native.active && (
               <HistoryAutoLoader
                 key={fillIdentity}
                 coldFill={
@@ -761,6 +830,7 @@ function TranscriptImpl({
                   </div>
                 )}
                 <VirtualBubbleList
+                  nativeActive={native.active}
                   recoveryDisabled={recoveryDisabled}
                   bubbles={display.streamBubbles}
                   diagnosticBlocks={display.diagnosticBlocks}
@@ -875,7 +945,12 @@ export function activeTurnIdAtBubbleIndex(bubbles: Bubble[], midIndex: number): 
 export interface TranscriptGeometry {
   cancelPendingScroll: () => void;
   /** Pulls a turn's row into the mounted window; false if its id isn't found. */
-  scrollToItem: (itemId: string, mountOnly?: boolean, approach?: boolean) => boolean;
+  scrollToItem: (
+    itemId: string,
+    mountOnly?: boolean,
+    approach?: boolean,
+    byBubbleKey?: boolean,
+  ) => boolean;
   /** itemId of the user turn owning the viewport midpoint, or null. */
   activeTurnId: string | null;
   /** Bumps whenever the mounted range changes, so the spacer can re-measure a
@@ -954,6 +1029,7 @@ const ROW_GAP_PX = 16;
 const RESTORE_CANCEL_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 export const VirtualBubbleList = memo(function VirtualBubbleList({
   recoveryDisabled,
+  nativeActive = false,
   bubbles,
   diagnosticBlocks,
   scrollEl,
@@ -970,6 +1046,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
 }: {
   bubbles: Bubble[];
   recoveryDisabled?: boolean;
+  nativeActive?: boolean;
   diagnosticBlocks?: AnyBlock[];
   scrollEl: HTMLElement | null;
   lastAssistantIndex: number;
@@ -1455,7 +1532,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   // Virtual row estimates can change while a conversation is hidden; the key
   // lets restoration follow the same bubble as those estimates settle.
   useEffect(() => {
-    if (!scrollEl || !conversationId) return;
+    if (!scrollEl || !conversationId || nativeActive) return;
     const save = () => {
       if (
         !visible ||
@@ -1503,6 +1580,7 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
     conversationId,
     scrollEl,
     storeConvId,
+    nativeActive,
     visible,
     readerScope,
     viewId,
@@ -1648,18 +1726,19 @@ export const VirtualBubbleList = memo(function VirtualBubbleList({
   }, [conversationId, scrollEl, messageId, visible, readerScope, viewId, historyReady]);
 
   const scrollToItem = useCallback(
-    (itemId: string, mountOnly = false, approach = false): boolean => {
-      const index = bubblesRef.current.findIndex(
-        (b) =>
-          (b.kind === "user" && (b.itemId === itemId || b.aliases?.includes(itemId))) ||
-          (b.kind === "subagent_activity" && subagentCardItemIds(b.data).includes(itemId)) ||
-          (b.kind === "assistant" &&
-            (b.responseId === itemId ||
-              b.items.some(
-                (item) =>
-                  item.kind === "subagent_activity" &&
-                  subagentCardItemIds(item.data).includes(itemId),
-              ))),
+    (itemId: string, mountOnly = false, approach = false, byBubbleKey = false): boolean => {
+      const index = bubblesRef.current.findIndex((b) =>
+        byBubbleKey
+          ? bubbleKey(b) === itemId
+          : (b.kind === "user" && (b.itemId === itemId || b.aliases?.includes(itemId))) ||
+            (b.kind === "subagent_activity" && subagentCardItemIds(b.data).includes(itemId)) ||
+            (b.kind === "assistant" &&
+              (b.responseId === itemId ||
+                b.items.some(
+                  (item) =>
+                    item.kind === "subagent_activity" &&
+                    subagentCardItemIds(item.data).includes(itemId),
+                ))),
       );
       if (index < 0) return false;
       const c = ctxRef.current;

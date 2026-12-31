@@ -10,7 +10,15 @@ import { useServerInfo } from "@/lib/CapabilitiesContext";
 import { DictationBusyError, DictationSession } from "@/lib/dictation";
 import { cn } from "@/lib/utils";
 import { Loader2Icon, MicIcon, SquareIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 
 // Local-only types; speech-input.tsx already augments Window globally.
 interface SpeechRecognitionLike {
@@ -69,7 +77,18 @@ const BAR_BINS: readonly (readonly [number, number])[] = [
 
 const BAR_BASELINE = 0.2;
 
+export interface ComposerMicState {
+  available: boolean;
+  phase: "idle" | "starting" | "listening" | "stopping";
+}
+
+export interface ComposerMicControl {
+  start: () => boolean;
+}
+
 export interface ComposerMicButtonProps {
+  controlRef?: Ref<ComposerMicControl>;
+  onStateChange?: (state: ComposerMicState) => void;
   onTranscript: (text: string) => void;
   className?: string;
   /**
@@ -100,6 +119,8 @@ const isPermissionError = (error: unknown): boolean =>
   (error.name === "NotAllowedError" || error.name === "SecurityError");
 
 export const ComposerMicButton = ({
+  controlRef,
+  onStateChange,
   onTranscript,
   className,
   onInterim,
@@ -119,11 +140,14 @@ export const ComposerMicButton = ({
     serverInfo !== FALLBACK_SERVER_INFO &&
     !serverAvailable;
   const Ctor = browserAllowed ? getRecognitionCtor() : null;
-  const [isListening, setIsListening] = useState(false);
-  // Server-path only: the take has started but audio isn't flowing yet (the
-  // first take cold-loads the model, up to ~40s). Shows a spinner so the click
-  // isn't a dead-looking button until it flips to listening.
-  const [connecting, setConnecting] = useState(false);
+  const [phase, setPhase] = useState<ComposerMicState["phase"]>("idle");
+  const connecting = phase === "starting";
+  const isListening = phase === "listening";
+  const stopping = phase === "stopping";
+  const available = !!(Ctor || serverAvailable) && !disabled;
+  useLayoutEffect(() => {
+    onStateChange?.({ available, phase });
+  }, [available, phase, onStateChange]);
   const [error, setError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const sessionRef = useRef<DictationSession | null>(null);
@@ -146,6 +170,7 @@ export const ComposerMicButton = ({
   disabledRef.current = disabled;
   // Block repeat toggles during either engine's start or stop.
   const transitionRef = useRef(false);
+  const serverTake = useRef(false);
   // Invalidate pending handshakes and late frames on cancel or unmount.
   const serverTakeRef = useRef(0);
   // Latest server partial for the current take, so a crash can preserve what
@@ -164,28 +189,33 @@ export const ComposerMicButton = ({
   // Written via .style.transform from rAF — avoids 60Hz React re-renders.
   const barRefs = useRef<(HTMLSpanElement | null)[]>(BAR_BINS.map(() => null));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!Ctor) return;
 
     const recognition = new Ctor();
+    let disposed = false;
     // Keep listening until the user clicks stop — no auto-stop on silence.
     recognition.continuous = true;
     recognition.interimResults = false;
     recognition.lang = lang;
 
     const handleStart = () => {
+      if (disposed || disabledRef.current || discardingRef.current) return;
       transitionRef.current = false;
-      discardingRef.current = false;
       setError(null);
-      setIsListening(true);
+      setPhase("listening");
       // Snapshot point: let the parent record the text so Esc can revert to it.
       onVoiceStartRef.current?.();
     };
     const handleEnd = () => {
+      if (disposed) return;
+      discardingRef.current = true;
       transitionRef.current = false;
-      setIsListening(false);
+      setPhase("idle");
     };
     const handleError = (event: Event) => {
+      if (disposed) return;
+      discardingRef.current = true;
       transitionRef.current = false;
       const err = (event as SpeechRecognitionErrorEventLike).error;
       // "no-speech" / "aborted" are routine (silence timeout, user stop).
@@ -194,12 +224,12 @@ export const ComposerMicButton = ({
       } else if (err && err !== "no-speech" && err !== "aborted") {
         reportError("Voice input isn't available on this device.");
       }
-      setIsListening(false);
+      setPhase("idle");
     };
     const handleResult = (event: Event) => {
       // Drop late events that arrive after the composer went disabled, or after
       // an Esc discard the parent has already reverted.
-      if (disabledRef.current || discardingRef.current) return;
+      if (disposed || disabledRef.current || discardingRef.current) return;
       const speechEvent = event as SpeechRecognitionEventLike;
       let finalTranscript = "";
       for (let i = speechEvent.resultIndex; i < speechEvent.results.length; i += 1) {
@@ -219,14 +249,19 @@ export const ComposerMicButton = ({
     recognitionRef.current = recognition;
 
     return () => {
+      disposed = true;
       recognition.removeEventListener("start", handleStart);
       recognition.removeEventListener("end", handleEnd);
       recognition.removeEventListener("error", handleError);
       recognition.removeEventListener("result", handleResult);
-      recognition.stop();
+      try {
+        recognition.stop();
+      } catch {
+        // An idle recognizer may already be stopped.
+      }
       recognitionRef.current = null;
       transitionRef.current = false;
-      setIsListening(false);
+      setPhase("idle");
     };
   }, [Ctor, lang, reportError]);
 
@@ -235,15 +270,16 @@ export const ComposerMicButton = ({
   // events still queued before the end event fires. A server session is
   // cancelled outright (no tail flush) — the take is moot once the
   // composer can't accept text.
-  useEffect(() => {
-    if (!disabled || (!isListening && !connecting)) return;
-    if (sessionRef.current || connecting) {
+  useLayoutEffect(() => {
+    if (phase === "idle") return;
+    if (!disabled && (serverTake.current ? serverAvailable : Ctor)) return;
+    discardingRef.current = true;
+    if (serverTake.current) {
       serverTakeRef.current++;
       transitionRef.current = false;
       sessionRef.current?.cancel();
       sessionRef.current = null;
-      setConnecting(false);
-      setIsListening(false);
+      setPhase("idle");
       onInterimRef.current?.("");
       return;
     }
@@ -253,11 +289,13 @@ export const ComposerMicButton = ({
       // .stop() on an already-stopped recognizer can throw in some
       // browsers; safe to ignore — the end event will reconcile state.
     }
-  }, [disabled, isListening, connecting]);
+    transitionRef.current = false;
+    setPhase("idle");
+  }, [disabled, phase, Ctor, serverAvailable]);
 
   // Release the mic if the component unmounts mid-take (e.g. the
   // new-chat dialog closes while dictating).
-  useEffect(
+  useLayoutEffect(
     () => () => {
       serverTakeRef.current++;
       sessionRef.current?.cancel();
@@ -340,6 +378,7 @@ export const ComposerMicButton = ({
     transitionRef.current = true;
     const session = sessionRef.current;
     if (session) {
+      setPhase("stopping");
       let tail: string;
       try {
         tail = (await session.stop()).trim();
@@ -358,7 +397,7 @@ export const ComposerMicButton = ({
         if (tail) onTranscriptRef.current(tail);
         else onInterimRef.current?.("");
       }
-      setIsListening(false);
+      setPhase("idle");
       transitionRef.current = false;
       return;
     }
@@ -367,17 +406,18 @@ export const ComposerMicButton = ({
       // Snapshot point: let the parent record the text so Esc can revert to it.
       interimRef.current = "";
       setError(null);
-      setConnecting(true);
+      discardingRef.current = false;
+      setPhase("starting");
       onVoiceStartRef.current?.();
       const next = await DictationSession.start({
         onPartial: (text) => {
-          if (take === serverTakeRef.current && !disabledRef.current) {
+          if (take === serverTakeRef.current && !disabledRef.current && !discardingRef.current) {
             interimRef.current = text;
             onInterimRef.current?.(text);
           }
         },
         onFinal: (text) => {
-          if (take !== serverTakeRef.current) return;
+          if (take !== serverTakeRef.current || discardingRef.current) return;
           interimRef.current = "";
           const trimmed = text.trim();
           if (trimmed && !disabledRef.current) {
@@ -388,8 +428,11 @@ export const ComposerMicButton = ({
           if (take !== serverTakeRef.current) return;
           serverTakeRef.current++;
           transitionRef.current = false;
-          setConnecting(false);
           sessionRef.current = null;
+          if (discardingRef.current) {
+            setPhase("idle");
+            return;
+          }
           // Preserve anything spoken but not yet finalized: pin the pending
           // partial as a final rather than blanking it, so a crash mid-take
           // doesn't discard the user's words.
@@ -401,35 +444,58 @@ export const ComposerMicButton = ({
             onInterimRef.current?.("");
           }
           reportError("Voice input failed. Please try again.");
-          setIsListening(false);
+          setPhase("idle");
         },
       });
       if (take !== serverTakeRef.current) {
         next.cancel();
         return;
       }
+      if (discardingRef.current) {
+        next.cancel();
+        serverTakeRef.current++;
+        transitionRef.current = false;
+        setPhase("idle");
+        return;
+      }
       sessionRef.current = next;
-      setIsListening(true);
+      setPhase("listening");
     } catch (startError) {
       if (take !== serverTakeRef.current) return;
       serverTakeRef.current++;
-      reportError(
-        startError instanceof DictationBusyError
-          ? "Voice input is busy. Please try again shortly."
-          : isPermissionError(startError)
-            ? "Microphone access denied. Allow access and try again."
-            : "Voice input isn't available on this device.",
-      );
-      setIsListening(false);
+      if (!discardingRef.current)
+        reportError(
+          startError instanceof DictationBusyError
+            ? "Voice input is busy. Please try again shortly."
+            : isPermissionError(startError)
+              ? "Microphone access denied. Allow access and try again."
+              : "Voice input isn't available on this device.",
+        );
+      setPhase("idle");
     }
     // Reached only by the start path (the stop branch returns earlier), so this
     // clears the handshake spinner on both success and failure.
-    setConnecting(false);
     transitionRef.current = false;
   }, [reportError]);
 
   const toggle = useCallback(() => {
+    if (disabledRef.current) return;
+    if (connecting) {
+      // A pending server handshake has no session handle yet. Dispose it as soon as it arrives.
+      discardingRef.current = true;
+      setPhase("stopping");
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          transitionRef.current = false;
+          setPhase("idle");
+        }
+      }
+      return;
+    }
     if (transitionRef.current) return;
+    serverTake.current = !!(serverAvailable || sessionRef.current);
     if (serverAvailable || sessionRef.current) {
       void toggleServer();
       return;
@@ -438,19 +504,39 @@ export const ComposerMicButton = ({
     if (!recognition) return;
     transitionRef.current = true;
     try {
-      if (isListening) recognition.stop();
-      else recognition.start();
+      if (isListening) {
+        setPhase("stopping");
+        recognition.stop();
+      } else {
+        discardingRef.current = false;
+        setError(null);
+        setPhase("starting");
+        recognition.start();
+      }
     } catch {
-      // InvalidStateError from a double-call — drop the guard so the
-      // user can try again, and let the next event reconcile state.
+      reportError("Voice input isn't available on this device.");
+      setPhase("idle");
       transitionRef.current = false;
     }
-  }, [isListening, serverAvailable, toggleServer]);
+  }, [connecting, isListening, reportError, serverAvailable, toggleServer]);
+
+  useImperativeHandle(
+    controlRef,
+    () => ({
+      start: () => {
+        if (!available || phase !== "idle" || transitionRef.current) return false;
+        if (!serverAvailable && !recognitionRef.current) return false;
+        toggle();
+        return true;
+      },
+    }),
+    [available, phase, serverAvailable, toggle],
+  );
 
   // ⌘⌥V toggles dictation from anywhere — same as clicking the button. Enabled
   // whenever dictation could run (Web Speech OR the server path) and the
   // composer isn't disabled, so the chord is inert when it can't do anything.
-  useVoiceDictationHotkey(toggle, enableHotkey && (Boolean(Ctor) || serverAvailable) && !disabled);
+  useVoiceDictationHotkey(toggle, enableHotkey && available);
 
   // While listening, Enter commits (end the take, keep the text) and Esc
   // cancels (end the take, discard back to the pre-dictation snapshot). Bound in
@@ -458,7 +544,7 @@ export const ComposerMicButton = ({
   // Path-aware: a live server take is torn down via the DictationSession, a Web
   // Speech take via the recognizer.
   useEffect(() => {
-    if (!isListening) return;
+    if (phase === "idle") return;
     const handler = (e: globalThis.KeyboardEvent): void => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Enter" && !e.shiftKey) {
@@ -466,12 +552,17 @@ export const ComposerMicButton = ({
         // path — Web Speech stop, or a server stop that flushes the tail.
         e.preventDefault();
         e.stopPropagation();
-        toggle();
+        if (isListening) toggle();
       } else if (e.key === "Escape") {
         // Cancel: flag the discard so trailing results are dropped, revert the
         // composer, then tear the take down immediately (no tail flush).
         e.preventDefault();
         e.stopPropagation();
+        if (connecting) {
+          toggle();
+          return;
+        }
+        if (stopping) return;
         discardingRef.current = true;
         onVoiceDiscardRef.current?.();
         const session = sessionRef.current;
@@ -480,36 +571,41 @@ export const ComposerMicButton = ({
           serverTakeRef.current++;
           transitionRef.current = false;
           session.cancel();
-          setIsListening(false);
+          setPhase("idle");
         } else {
-          try {
-            recognitionRef.current?.stop();
-          } catch {
-            // Already stopping — the end event will reconcile state.
-          }
+          toggle();
         }
       }
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [isListening, toggle]);
+  }, [phase, isListening, connecting, stopping, toggle]);
 
   if (!Ctor && !serverAvailable) return null;
 
   // Stable accessible name with aria-pressed signals toggle state to
   // screen readers. Error text takes over the tooltip when set.
   const a11yLabel = "Voice dictation";
-  const tooltip = error ?? (connecting ? "Starting voice input…" : a11yLabel);
+  const tooltip =
+    error ??
+    (connecting
+      ? "Starting voice input… Click to cancel"
+      : stopping
+        ? "Finishing voice input…"
+        : isListening
+          ? "Stop voice dictation"
+          : a11yLabel);
 
   return (
     <ComposerActionButton
       type="button"
-      menuFeedback={isListening || connecting || error ? undefined : "composer"}
-      disabled={disabled}
+      menuFeedback={phase !== "idle" || error ? undefined : "composer"}
+      disabled={disabled || stopping}
       onClick={toggle}
       aria-pressed={isListening}
-      aria-busy={connecting}
+      aria-busy={connecting || stopping}
       aria-label={a11yLabel}
+      aria-description={tooltip}
       data-server-dictation-available={serverAvailable}
       title={tooltip}
       className={cn(
@@ -518,13 +614,13 @@ export const ComposerMicButton = ({
         className,
       )}
     >
-      {connecting ? (
+      {connecting || stopping ? (
         <Loader2Icon className="size-4 animate-spin" data-icon-size="16" aria-hidden />
       ) : isListening ? (
         // Bars fade out and stop icon fades in on hover OR keyboard focus,
         // so keyboard users get the stop affordance without needing hover.
         <span className="relative flex size-4 items-center justify-center" aria-hidden>
-          <span className="flex h-full items-center gap-[2px] transition-opacity group-hover/button:opacity-0 group-focus-visible/button:opacity-0">
+          <span className="flex h-full items-center gap-[2px] transition-opacity group-hover/button:opacity-0 group-focus-visible/button:opacity-0 [@media(hover:none)]:opacity-0">
             {BAR_BINS.map(([lo, hi], i) => (
               <span
                 key={`${lo}-${hi}`}
@@ -536,7 +632,7 @@ export const ComposerMicButton = ({
               />
             ))}
           </span>
-          <SquareIcon className="absolute size-3 fill-current opacity-0 transition-opacity group-hover/button:opacity-100 group-focus-visible/button:opacity-100" />
+          <SquareIcon className="absolute size-3 fill-current opacity-0 transition-opacity group-hover/button:opacity-100 group-focus-visible/button:opacity-100 [@media(hover:none)]:opacity-100" />
         </span>
       ) : (
         <MicIcon className="size-4" data-icon-size="16" />

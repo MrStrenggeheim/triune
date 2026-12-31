@@ -16,6 +16,14 @@ Native harnesses need their own installation/login, `tmux` and, on Linux, `bubbl
 The browser/server recipe does not need Rust, Ruby or iOS tooling.
 See [contributor setup](../CONTRIBUTING.md#development-setup) when changing code.
 
+## iPhone and iPad companion
+
+Run the [iOS app](../web/ios/README.md#development) against a server serving the matching web client.
+The app and page negotiate native controls automatically after the workspace access checks.
+An older client without that bridge keeps the web controls.
+The [Release server requirements](../web/ios/README.md#store-connections) still apply even when all workspace controls use the web view.
+Agents continue to run on the connected host.
+
 ## Native history on restart
 
 The [client continuity contract](session-continuity.md) separates reading a chat, preparing its runner and submitting an identified input.
@@ -36,6 +44,7 @@ The [resume checks](../feature-map/native-harnesses.md#verify-history-restoratio
 | --- | --- |
 | Finder file moves, folder destinations and uploads | [Workspace Explorer](../feature-map/workspace-explorer.md) |
 | Docked views, per-chat layouts and pins | [Unified workspace](../feature-map/unified-workspace.md) |
+| iPhone and iPad controls, dock splits and web fallbacks | [Mobile workspace](../feature-map/mobile-workspace.md#native-iphone-and-ipad-workspace) |
 | Shareable links to previews and messages | [Short links](../feature-map/unified-workspace.md#short-links) |
 | Composer workspace trigger, turn recovery and model controls | [Composer](../feature-map/composer.md) |
 | Markdown editor mount lifecycle | [Markdown editor](../feature-map/markdown-editor.md) |

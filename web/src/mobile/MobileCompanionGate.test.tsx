@@ -269,9 +269,18 @@ it("requires a second click on a changed disclosure even after withdrawal", asyn
 });
 
 it("disarms writes while suspended and requires review for a revision-only change", async () => {
+  const setRoutePaused = vi.fn();
+  vi.stubGlobal("triuneNative", {
+    kind: "ios",
+    workspaceVersion: 1,
+    storeRelease: true,
+    setRoutePaused,
+  });
   render(tree());
   await allow();
+  expect(setRoutePaused).toHaveBeenLastCalledWith(false);
   act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(setRoutePaused).toHaveBeenLastCalledWith(true);
   expect(mobileChatAllowed()).toBe(false);
   server = { ...info, mobile_companion: { ...profile, revision: "b".repeat(64) } };
   await act(async () => {
@@ -279,8 +288,10 @@ it("disarms writes while suspended and requires review for a revision-only chang
   });
   expect(screen.getByRole("status")).toHaveTextContent("Review");
   expect(mobileChatAllowed()).toBe(false);
+  expect(setRoutePaused).toHaveBeenLastCalledWith(true);
   await allow();
   expect(mobileChatAllowed()).toBe(true);
+  expect(setRoutePaused).toHaveBeenLastCalledWith(false);
 });
 
 it.each([

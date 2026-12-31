@@ -53,6 +53,7 @@ import type { ReactNode } from "react";
 
 import { authenticatedFetch, getCurrentUserId, subscribeIdentity } from "@/lib/identity";
 import { preferredHarnessAccountKey } from "@/lib/harnessAccountBinding";
+import * as modelWorkspace from "@/lib/nativeWorkspace";
 import { sessionMetadataAuthority } from "@/lib/sessionsApi";
 import { readQueuedMessages, writeQueuedMessages } from "@/lib/queuedMessagePersistence";
 import {
@@ -501,6 +502,218 @@ describe("saved execution defaults", () => {
   beforeEach(() => {
     setAgents([claude, reviewer]);
     vi.mocked(authenticatedFetch).mockResolvedValue(Response.json({ id: "conv_new" }));
+  });
+
+  describe("native landing model picker", () => {
+    let state: { open: boolean; revision: string } | null;
+    let handle: modelWorkspace.NativeHandler;
+    beforeEach(() => {
+      vi.mocked(getCurrentUserId).mockReturnValue("viewer");
+      vi.spyOn(modelWorkspace, "useNativeAvailable").mockReturnValue(true);
+      vi.spyOn(modelWorkspace, "useNativeSurface").mockImplementation(
+        (surface, scope, data, handler) => {
+          if (surface !== "model") return false;
+          state = data as typeof state;
+          handle = handler;
+          return !!scope && !!data;
+        },
+      );
+      defaults.new_chats = { harness: "claude-native", model: "sonnet", effort: "high" };
+      vi.mocked(useHostModelOptions).mockReturnValue({
+        data: [
+          {
+            id: "sonnet",
+            isDefault: true,
+            supportedReasoningEfforts: [{ reasoningEffort: "high" }],
+          },
+          { id: "provider/opus", supportedReasoningEfforts: [{ reasoningEffort: "persistent" }] },
+          { id: "small", supportedReasoningEfforts: [] },
+        ],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useHostModelOptions>);
+    });
+    afterEach(() => {
+      vi.mocked(modelWorkspace.useNativeSurface).mockRestore();
+      vi.mocked(modelWorkspace.useNativeAvailable).mockRestore();
+    });
+
+    async function openSheet() {
+      await waitForWorkspaceSeed();
+      await waitFor(() => expect(state?.open).toBe(false));
+      fireEvent.pointerDown(screen.getByTestId("new-chat-landing-agent-select"), { button: 0 });
+      expect(state?.open).toBe(true);
+      expect(screen.queryByTestId("new-chat-landing-agent-models")).toBeNull();
+    }
+
+    async function command(type: string, id?: string, value?: string) {
+      let accepted = false;
+      await act(async () => {
+        accepted = await handle({ type, id, value, detail: state?.revision });
+      });
+      return accepted;
+    }
+
+    it("validates the draft catalog and commits a pair to the first send only on confirmation", async () => {
+      renderLanding();
+      typeMessage("keep the draft");
+      await openSheet();
+      expect(state).toMatchObject({
+        model: "sonnet",
+        effort: "high",
+        models: [
+          { id: "sonnet", efforts: [{ id: "" }, { id: "high" }] },
+          { id: "provider/opus", efforts: [{ id: "" }, { id: "persistent" }] },
+          { id: "small", efforts: [] },
+        ],
+      });
+      expect(await command("confirm", "provider/opus", "high")).toBe(false);
+      expect(await command("confirm", "small", "persistent")).toBe(false);
+      expect(await command("confirm", "provider/opus", "persistent")).toBe(true);
+      expect(state).toMatchObject({ open: false, model: "provider/opus", effort: "persistent" });
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("keep the draft");
+      expect(authenticatedFetch).not.toHaveBeenCalled();
+      expect(await sendAndReadBody()).toMatchObject({
+        agent_id: "ag_claude",
+        model_override: "provider/opus",
+        reasoning_effort: "persistent",
+      });
+    });
+
+    it("cancels without editing the saved choice, draft or permissions", async () => {
+      defaults.new_chats.approval = "plan";
+      renderLanding();
+      typeMessage("draft before cancel");
+      await openSheet();
+      const before = localStorage.getItem("triune:last-mode-by-harness");
+      expect(await command("dismiss")).toBe(true);
+      expect(localStorage.getItem("triune:last-mode-by-harness")).toBe(before);
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("draft before cancel");
+      expect(await sendAndReadBody()).toMatchObject({
+        model_override: "sonnet",
+        reasoning_effort: "high",
+        terminal_launch_args: ["--permission-mode", "plan"],
+      });
+    });
+
+    it("preserves restored text and attachments through cancellation and full settings", async () => {
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      const first = renderLanding();
+      await waitForWorkspaceSeed();
+      typeMessage("restore the attachment");
+      const file = new File(["startup context"], "context.txt", { type: "text/plain" });
+      fireEvent.change(screen.getByTestId("new-chat-landing-file-input"), {
+        target: { files: [file] },
+      });
+      await waitFor(() => expect(screen.getByTestId("new-chat-landing-submit")).toBeEnabled());
+      first.unmount();
+      resetLandingDraft(true);
+      renderLanding();
+      await screen.findByText("context.txt");
+      await openSheet();
+      expect(await command("dismiss")).toBe(true);
+      await openSheet();
+      expect(await command("configure")).toBe(true);
+      closeAgentConfig();
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("restore the attachment");
+      expect(screen.getByText("context.txt")).toBeVisible();
+      expect(getLandingDraftStore().draft?.files[0]?.size).toBe(file.size);
+      expect(authenticatedFetch).not.toHaveBeenCalled();
+    });
+
+    it("rejects a detached pane and hands agent changes back to the full menu", async () => {
+      let current = true;
+      const pane = {
+        draftId: "native",
+        active: true,
+        isCurrent: () => current,
+        onCreated: vi.fn(),
+      };
+      renderLanding([], {}, pane);
+      typeMessage("same draft");
+      await openSheet();
+      current = false;
+      expect(await command("confirm", "provider/opus", "persistent")).toBe(false);
+      current = true;
+      const stale = handle;
+      const detail = state?.revision;
+      expect(await command("configure")).toBe(true);
+      fireEvent.click(await screen.findByTestId("new-chat-landing-agent-ag_review-default"));
+      closeAgentConfig();
+      expect(screen.getByTestId("new-chat-landing-agent-select")).toHaveTextContent("Review");
+      expect(
+        await stale({ type: "confirm", id: "provider/opus", value: "persistent", detail }),
+      ).toBe(false);
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("same draft");
+    });
+
+    it("withdraws a stale catalog when the host goes offline and retains the draft", async () => {
+      const view = renderLanding();
+      typeMessage("waiting for my host");
+      await openSheet();
+      const stale = handle;
+      const detail = state?.revision;
+      setHosts([host({ status: "offline" })]);
+      view.rerender(<NewChatLandingScreen />);
+      expect(state).toBeNull();
+      expect(
+        await stale({ type: "confirm", id: "provider/opus", value: "persistent", detail }),
+      ).toBe(false);
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("waiting for my host");
+      setHosts([host()]);
+      view.rerender(<NewChatLandingScreen />);
+      await openSheet();
+      expect(state).toMatchObject({ model: "sonnet", effort: "high" });
+    });
+
+    it("uses the chosen account without changing the machine login's saved pair", async () => {
+      vi.mocked(getCurrentUserId).mockReturnValue("corey");
+      const accountId = "a".repeat(32);
+      setHosts([host({ harness_accounts: true, configured_harnesses: { "claude-native": true } })]);
+      const created = vi.fn();
+      vi.mocked(authenticatedFetch).mockImplementation(async (path, init) => {
+        if (path === "/v1/harness-identities") return Response.json({ identities: [] });
+        if (path === "/v1/hosts/host_1/harnesses/claude-native/accounts")
+          return Response.json({ accounts: [{ id: accountId, name: "Team", signed_in: true }] });
+        if (path === "/v1/sessions" && init?.method === "POST") {
+          created(JSON.parse(String(init.body)));
+          return Response.json({ id: "conv_new" });
+        }
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      renderLanding();
+      typeMessage("use team");
+      await openSheet();
+      expect(await command("configure")).toBe(true);
+      fireEvent.click(await screen.findByTestId(`new-chat-landing-account-${accountId}`));
+      closeAgentConfig();
+      await openSheet();
+      expect(state).toMatchObject({ accountOrAgent: "Team" });
+      const before = localStorage.getItem("triune:last-mode-by-harness");
+      expect(await command("confirm", "provider/opus", "persistent")).toBe(true);
+      expect(localStorage.getItem("triune:last-mode-by-harness")).toBe(before);
+      expect(screen.getByTestId("new-chat-landing-input")).toHaveValue("use team");
+      fireEvent.click(screen.getByTestId("new-chat-landing-submit"));
+      await waitFor(() => expect(created).toHaveBeenCalledOnce());
+      expect(created).toHaveBeenCalledWith(
+        expect.objectContaining({
+          harness_account_id: accountId,
+          model_override: "provider/opus",
+          reasoning_effort: "persistent",
+        }),
+      );
+    });
+
+    it("can clear saved defaults through the catalog's actual reset row", async () => {
+      renderLanding();
+      await openSheet();
+      expect(await command("confirm", "provider/opus", "persistent")).toBe(true);
+      await openSheet();
+      expect(await command("confirm", "sonnet", "")).toBe(true);
+      expect(await sendAndReadBody()).toMatchObject({
+        model_override: null,
+        reasoning_effort: null,
+      });
+    });
   });
 
   it("starts a chat with the General choices", async () => {

@@ -1,5 +1,12 @@
 // Modified for Triune.
-import { ArrowLeftIcon, Columns2Icon, PlusIcon, SearchIcon, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  Columns2Icon,
+  PlusIcon,
+  SearchIcon,
+  CheckIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { HeaderActionButton } from "@/components/HeaderActionButton";
 import {
   DropdownMenu,
@@ -26,6 +33,7 @@ export interface WorkbenchOpenAction {
 }
 
 export interface MobileAppActions {
+  onReturnToNative?: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onSearch: (viewId?: string) => void;
@@ -50,20 +58,32 @@ function NavigationToggle({
 export function MobileAppBar({
   actions,
   headerRef,
+  native,
   children,
 }: {
   actions: MobileAppActions;
   headerRef: Ref<HTMLElement>;
+  native?: boolean;
   children?: ReactNode;
 }) {
   return (
     <header
       role="banner"
       aria-label="Application"
+      hidden={native}
+      style={native ? { display: "none" } : undefined}
       className="workbench-app-bar relative flex min-w-0 shrink-0 items-center gap-(--list-gap) px-(--list-gap)"
       ref={headerRef}
     >
       <NavigationToggle {...actions} />
+      {actions.onReturnToNative && (
+        <HeaderActionButton
+          aria-label="Return to native navigation"
+          onClick={actions.onReturnToNative}
+        >
+          <CheckIcon />
+        </HeaderActionButton>
+      )}
       {children}
     </header>
   );

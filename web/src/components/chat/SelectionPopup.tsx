@@ -1,6 +1,8 @@
 // Modified for Triune.
 import { useScopedConversationId } from "./conversationScope";
 import { QuoteDestinationMenu } from "./QuoteDestinationMenu";
+import { registerTranscriptSelection } from "./NativeTranscriptSelection";
+import { useNativeAvailable, useNativeSuspension } from "@/lib/nativeWorkspace";
 import type { QuoteSource } from "@/lib/contextReferences";
 import type { ReplyQuoteAnchor } from "@/lib/replyDraft";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -80,6 +82,33 @@ export function SelectionPopup({
   const selectedTextRef = useRef<string>("");
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
   useSelectionClearance(containerRef, menu);
+  const nativeAvailable = useNativeAvailable();
+  useNativeSuspension(nativeAvailable && destinationSource?.intent === "pick");
+  useLayoutEffect(() => {
+    const pane = containerRef.current;
+    if (!nativeAvailable || !pane || !sourceId || destinationSource || popupPos) return;
+    const open = (intent: "subchat" | "pick") => (source: QuoteSource) => {
+      const bounds = pane.getBoundingClientRect();
+      setDestinationSource({ ...source, x: bounds.left, y: bounds.bottom, intent });
+    };
+    return registerTranscriptSelection(pane, {
+      conversationId: sourceId,
+      reply: onReply,
+      ask: navigation?.createSubchat
+        ? open("subchat")
+        : onAskInSideChat && ((source) => onAskInSideChat(source.text)),
+      sendTo: navigation ? open("pick") : undefined,
+    });
+  }, [
+    containerRef,
+    nativeAvailable,
+    sourceId,
+    popupPos,
+    destinationSource,
+    navigation,
+    onReply,
+    onAskInSideChat,
+  ]);
 
   const updatePopup = useCallback(() => {
     if (document.activeElement?.closest("[data-text-selection-menu]")) return;

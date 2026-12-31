@@ -19,6 +19,7 @@ import { BellIcon, CheckCheckIcon, EyeIcon, EyeOffIcon, Loader2Icon } from "luci
 import type { ToasterProps } from "sonner";
 import { CloseButton } from "@/components/CloseButton";
 import { HeaderActionButton } from "./HeaderActionButton";
+import { useNativeNavigationBell } from "@/workbench/NativeNavigationBindings";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { getPopupRowOffsets, useAnchoredPopupBounds } from "@/components/ui/anchored-popup";
 import { getEmbedRoot } from "@/lib/host";
@@ -222,6 +223,7 @@ export function NotificationBell() {
   );
   const style = useNotificationLayout();
   const unread = entries.filter((entry) => entry.unread).length;
+  useNativeNavigationBell(unread, centerOpen && ownerId === id, () => openFor(id));
   const newest = [...entries].reverse();
   const required = newest.filter((entry) => entry.dismissible === false);
   const running = newest.filter(

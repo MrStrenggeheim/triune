@@ -97,6 +97,8 @@ import {
   type SplitEdge,
 } from "./dockLayout";
 import { WorkbenchViewIcon } from "./viewIcons";
+import { useNativeNavigation, type NavigationActions } from "./NativeNavigation";
+import { NavigationHeader } from "./NativeNavigationBindings";
 import {
   COMPACT_DOCK_WIDTH,
   MIN_ROW_HEIGHT,
@@ -130,6 +132,7 @@ export interface DockWorkspaceProps {
     onComplete?: (opened: boolean) => void,
   ) => void;
   mobileActions?: MobileAppActions;
+  navigation?: NavigationActions;
   onLayoutPreset?: (preset: DockPreset) => void;
   openMenuPaneId?: string | null;
   onOpenMenuPaneChange?: (paneId: string | null) => void;
@@ -603,6 +606,16 @@ function DockSurface(props: DockWorkspaceProps) {
         pane.selectedViewId === viewsRequest.viewId &&
         (!compact || pane === focusedPane),
     );
+  const label = geometry.panes
+    .map(({ key }) => {
+      const pane = layout.panes.find((item) => item.id === key)!;
+      return viewLabel(pane.selectedViewId ? allViews.get(pane.selectedViewId) : undefined);
+    })
+    .join(" + ");
+  const native = useNativeNavigation(
+    { dock: props, size, closing, select, close, label },
+    !showViews && !internal.active && !external.active && !sidebarPreview,
+  );
   // The command palette's New view command shares the pane menu on desktop.
   const { openMenuPaneId, onOpenMenuPaneChange, layoutKey } = props;
   useLayoutEffect(() => {
@@ -694,7 +707,7 @@ function DockSurface(props: DockWorkspaceProps) {
       onDragCancel={internal.clear}
     >
       {mobile && focusedPane && (
-        <MobileAppBar actions={mobile} headerRef={setMobileHeader}>
+        <MobileAppBar actions={mobile} headerRef={setMobileHeader} native={native}>
           {!chatHeader && (
             <>
               <MobileViewsTrigger
@@ -708,16 +721,11 @@ function DockSurface(props: DockWorkspaceProps) {
                   })
                 }
               >
-                {geometry.panes
-                  .map(({ key }) => {
-                    const pane = layout.panes.find((item) => item.id === key)!;
-                    return viewLabel(
-                      pane.selectedViewId ? allViews.get(pane.selectedViewId) : undefined,
-                    );
-                  })
-                  .join(" + ")}
+                {label}
               </MobileViewsTrigger>
-              <MobileToolActions onSearch={() => mobile.onSearch(focusedView?.id)} />
+              <NavigationHeader.Provider value>
+                <MobileToolActions onSearch={() => mobile.onSearch(focusedView?.id)} />
+              </NavigationHeader.Provider>
             </>
           )}
         </MobileAppBar>
@@ -961,7 +969,14 @@ function DockViewSlot({
       onFocusCapture={onFocus}
     >
       <MobileViewNavigation.Provider value={navigation}>
-        <DockViewResource view={view} visible={visible} focused={focused} renderView={renderView} />
+        <NavigationHeader.Provider value={visible && focused}>
+          <DockViewResource
+            view={view}
+            visible={visible}
+            focused={focused}
+            renderView={renderView}
+          />
+        </NavigationHeader.Provider>
       </MobileViewNavigation.Provider>
     </div>
   );

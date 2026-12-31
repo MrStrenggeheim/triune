@@ -18,6 +18,7 @@ import { getBasePath, withBasePath } from "./lib/basePath";
 import { resolveServerInfo, type ServerInfo } from "./lib/capabilities";
 import { CapabilitiesProvider } from "./lib/CapabilitiesContext";
 import { MobileCompanionGate } from "./mobile/MobileCompanionGate";
+import { IOSWorkspaceSession } from "./mobile/IOSWorkspaceSession";
 import { setMobileChatAccess } from "./lib/host";
 import { createBootServerInfo, withBootTimeout } from "./lib/bootCapabilities";
 import { isLoginRedirectPending, resolveIdentity, setSessionHostResolver } from "./lib/identity";
@@ -172,6 +173,7 @@ function RootApp({ initialInfo }: { initialInfo: ServerInfo | "loading" }) {
                     <SessionUpdatesProvider>
                       <RunnerHealthProvider>
                         <QueueFlushProvider>
+                          <IOSWorkspaceSession />
                           <App />
                         </QueueFlushProvider>
                       </RunnerHealthProvider>

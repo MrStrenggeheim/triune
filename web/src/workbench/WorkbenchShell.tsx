@@ -44,7 +44,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Undo2Icon,
   PlusIcon,
@@ -84,6 +84,8 @@ import {
   type onNativeSidebarDrag,
 } from "@/lib/nativeBridge";
 import { toast } from "@/lib/notifications";
+import { useNativeActive, useNativeAvailable, useNativeSuspension } from "@/lib/nativeWorkspace";
+import type { Session } from "@/lib/types";
 import { conversationRegistry } from "@/store/conversationRegistry";
 import { useChatStore } from "@/store/chatStore";
 import { isTempConvId } from "@/lib/tempConversationId";
@@ -130,7 +132,8 @@ import {
   type WorkbenchViewKind,
 } from "./WorkbenchContext";
 import { WorkbenchAppBar, type WorkbenchOpenAction } from "./WorkbenchAppBar";
-import { ConversationView } from "./ConversationView";
+import { ConversationView, conversationBranchSource } from "./ConversationView";
+import { createNavigationBindings, NavigationContext } from "./NativeNavigationBindings";
 import { ActivityView, type ActivitySource } from "./ActivityView";
 import { TerminalResourceView, RetainedActivityView } from "./TerminalResourceView";
 import { ShellResourceView } from "./ShellResourceView";
@@ -387,24 +390,34 @@ export function WorkbenchShell({
   const routerNavigate = useNavigate();
   const navigate = useConversationNavigation() ?? routerNavigate;
   const { inSettings } = useSettingsRoute();
+  const nativeAvailable = useNativeAvailable();
+  const navigation = useMemo(
+    () =>
+      nativeAvailable && viewer && ready && active && !inSettings
+        ? createNavigationBindings()
+        : null,
+    [nativeAvailable, ready, active, inSettings, viewer],
+  );
   if (!ready) return <ContentSkeleton label="Loading workspace…" rows={3} />;
   return (
     <SidebarDockDragContext.Provider value={sidebarDock}>
-      <WorkbenchShellBody
-        key={`${getTriuneServerIdentity()}:${viewer}`}
-        accountId={viewer ?? "anonymous"}
-        active={active}
-        conversationId={
-          canvasRoute || isTempConvId(routeConversationId) ? undefined : routeConversationId
-        }
-        canvasRoute={canvasRoute}
-        canvasConversationId={canvasRoute ? routeConversationId : undefined}
-        location={location}
-        linkSearch={resourceSearch(route, location.pathname, location.search)}
-        navigate={navigate}
-        inSettings={inSettings}
-        settingsReturnLocation={settingsReturnLocation}
-      />
+      <NavigationContext.Provider value={navigation}>
+        <WorkbenchShellBody
+          key={`${getTriuneServerIdentity()}:${viewer}`}
+          accountId={viewer ?? "anonymous"}
+          active={active}
+          conversationId={
+            canvasRoute || isTempConvId(routeConversationId) ? undefined : routeConversationId
+          }
+          canvasRoute={canvasRoute}
+          canvasConversationId={canvasRoute ? routeConversationId : undefined}
+          location={location}
+          linkSearch={resourceSearch(route, location.pathname, location.search)}
+          navigate={navigate}
+          inSettings={inSettings}
+          settingsReturnLocation={settingsReturnLocation}
+        />
+      </NavigationContext.Provider>
     </SidebarDockDragContext.Provider>
   );
 }
@@ -454,9 +467,23 @@ function WorkbenchShellBody({
     setDockSize(size);
   }, []);
   const mobileViewport = useIsMobileViewport();
+  const nativeAvailable = useNativeAvailable();
+  const nativeNavigation = useNativeActive("navigation");
+  const [webControls, setWebControls] = useState<"sidebar" | "tools" | "popover" | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !isMobileViewport());
+  useLayoutEffect(() => {
+    if (nativeNavigation) {
+      setSidebarOpen(false);
+      setWebControls(null);
+    }
+  }, [nativeNavigation]);
+  useLayoutEffect(() => {
+    if (!nativeAvailable || !active || (webControls === "sidebar" && !sidebarOpen))
+      setWebControls(null);
+  }, [nativeAvailable, active, webControls, sidebarOpen]);
   useEffect(() => {
     if (!active || !openSidebar) return;
+    if (nativeAvailable) setWebControls("sidebar");
     setSidebarOpen(true);
     const params = new URLSearchParams(location.search);
     params.delete("sidebar");
@@ -464,16 +491,17 @@ function WorkbenchShellBody({
       { pathname: location.pathname, search: params.toString(), hash: location.hash },
       { replace: true, state: location.state, preventScrollReset: true },
     );
-  }, [active, openSidebar, location, navigate]);
+  }, [active, openSidebar, location, navigate, nativeAvailable]);
   const [sidebarDragProgress, setSidebarDragProgress] = useState<number | null>(null);
   const handleSidebarDrag = useCallback<Parameters<typeof onNativeSidebarDrag>[0]>(
     (phase, progress) => {
+      if (nativeNavigation) return;
       if (phase === "open" || phase === "close") {
         setSidebarDragProgress(null);
         setSidebarOpen(phase === "open");
       } else if (isMobileViewport()) setSidebarDragProgress(progress);
     },
-    [],
+    [nativeNavigation],
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [headerSource, setHeaderSource] = useState<DockView>();
@@ -1569,7 +1597,10 @@ function WorkbenchShellBody({
     },
     [openView, invocationView],
   );
-  const toggleSidebar = useCallback(() => setSidebarOpen((value) => !value), []);
+  const toggleSidebar = useCallback(() => {
+    if (nativeNavigation) setWebControls("sidebar");
+    setSidebarOpen((value) => !value);
+  }, [nativeNavigation]);
   const shortcutCallbacks = useRef({ openView, ensureVisible, queryClient });
   shortcutCallbacks.current = { openView, ensureVisible, queryClient };
   const [resourceShortcuts] = useState(() =>
@@ -2578,7 +2609,25 @@ function WorkbenchShellBody({
     ],
   );
   const presets = showDock && dockSize ? dockPresetsFor(dock.layout, dockSize) : [];
-  const mobileDock = showDock && mobileViewport && dock.layout.tree !== null;
+  const mobileDock =
+    showDock && (mobileViewport || nativeNavigation || !!webControls) && dock.layout.tree !== null;
+  // Observe only the snapshots already requested by ConversationView and its ancestry.
+  const { data: parentId } = useQuery<Session, Error, string | null>({
+    queryKey: ["session", nativeAvailable ? (focusedChatId ?? null) : null],
+    enabled: false,
+    select: conversationBranchSource,
+  });
+  const { data: parent } = useQuery<Session, Error, string | null>({
+    queryKey: ["session", parentId ?? null],
+    enabled: false,
+    select: (session) =>
+      session.permissionLevel == null || session.permissionLevel >= 1 ? session.id : null,
+  });
+  useNativeSuspension(
+    nativeAvailable &&
+      (paletteOpen ||
+        (sidebarOpen && (mobileViewport || search.open || webControls === "sidebar"))),
+  );
   const availableEdges =
     dockSize && dock.layout.focusedPaneId
       ? splitEdges(dock.layout, dockSize, dock.layout.focusedPaneId)
@@ -2656,7 +2705,7 @@ function WorkbenchShellBody({
                     <Sidebar
                       workbench
                       dragProgress={sidebarDragProgress}
-                      open={sidebarOpen}
+                      open={!nativeNavigation && sidebarOpen}
                       onOpen={() => setSidebarOpen(true)}
                       onClose={() => setSidebarOpen(false)}
                       onOpenSearch={() => search.openSearch("all")}
@@ -2675,12 +2724,46 @@ function WorkbenchShellBody({
                       inert={!showDock}
                     >
                       <DockWorkspace
+                        navigation={
+                          nativeAvailable &&
+                          showDock &&
+                          (!webControls || webControls === "popover") &&
+                          !embedded &&
+                          !search.open &&
+                          !paletteOpen &&
+                          !openMenuPaneId &&
+                          !headerSource &&
+                          !openSidebar
+                            ? {
+                                commands: focusedCommands,
+                                parent:
+                                  parent === parentId && parent !== focusedChatId ? parent : null,
+                                openParent: (id) => openConversation(id, { mode: "tab" }),
+                                search: (query) => {
+                                  search.openSearch("all");
+                                  search.setQuery(query);
+                                },
+                                palette: () => openCommandPalette(focusedView?.id),
+                                showWeb: (controls) => {
+                                  setWebControls(controls);
+                                  setSidebarOpen(controls === "sidebar");
+                                },
+                              }
+                            : undefined
+                        }
                         mobileActions={
                           mobileDock
                             ? {
                                 sidebarOpen,
                                 onToggleSidebar: toggleSidebar,
                                 onSearch: openCommandPalette,
+                                onReturnToNative:
+                                  webControls && webControls !== "popover"
+                                    ? () => {
+                                        setSidebarOpen(false);
+                                        setWebControls(null);
+                                      }
+                                    : undefined,
                               }
                             : undefined
                         }

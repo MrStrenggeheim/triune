@@ -1,7 +1,7 @@
 # Modified for Triune.
 """E2E: the composer action row collapses its text to icons on a phone.
 
-On phones the model and permission labels collapse when they no longer fit.
+On phones the model and workspace labels collapse when they no longer fit.
 All controls must remain on one line, including Stop during a running turn.
 Widening the viewport should restore the labels.
 
@@ -14,8 +14,8 @@ User journeys covered (the reporter's, on iOS web, plus the landing page):
    becomes the destructive Stop (Interrupt) square — the icon-only model
    trigger stays beside it, never beneath it,
 3. widen the window to desktop — the labels reappear,
-4. the new-session (landing) composer does the same with its permission and
-   model text.
+4. the new-session composer collapses workspace and model text, with
+   permissions available inside the model picker at both widths.
 
 Harness notes:
 
@@ -389,9 +389,7 @@ def test_composer_plan_and_goal_actions_fit_mobile_and_desktop(
 def test_new_session_composer_collapses_labels_to_icons_on_mobile(
     seeded_session: tuple[str, str],
 ) -> None:
-    """The landing composer hides its permission and model text on a phone
-    viewport, keeps every control on one row, and shows the text again on a
-    laptop-width window.
+    """Keep the landing controls on one row and restore their labels on desktop.
 
     :param seeded_session: ``(base_url, session_id)``; the landing page's
         create POST is stubbed to return this real session id.
@@ -423,38 +421,60 @@ async def _drive_landing_collapse(base_url: str, session_id: str) -> None:
                 timeout=30_000
             )
             row = page.get_by_test_id("new-chat-landing-actions")
-            permission_text = page.get_by_test_id("new-chat-landing-permission-chip").locator(
-                "span"
+            workspace = row.get_by_test_id("new-chat-landing-workspace-chip")
+            workspace_text = workspace.locator("[data-workspace-collapse-label]")
+            picker = row.get_by_test_id("new-chat-landing-agent-select")
+            model_text = picker.get_by_test_id("new-chat-landing-agent-config-value")
+            await async_expect(workspace_text).not_to_be_empty()
+            await async_expect(model_text).to_contain_text("Opus 4.8")
+            controls = (
+                row.get_by_test_id("new-chat-landing-attach"),
+                row.get_by_role("button", name="Voice dictation"),
+                workspace,
+                picker,
+                row.get_by_test_id("new-chat-landing-submit"),
             )
-            model_text = page.get_by_test_id("new-chat-landing-agent-config-value")
-            await async_expect(
-                page.get_by_test_id("new-chat-landing-agent-select")
-            ).to_be_visible()
-            await async_expect(permission_text).not_to_be_empty()
-            await async_expect(model_text).not_to_be_empty()
-
-            # Phone width: both labels collapse to icons and the row stays single-line.
-            await async_expect(row).to_have_attribute("data-labels", "collapsed")
-            await async_expect(permission_text).to_be_hidden()
-            await async_expect(model_text).to_be_hidden()
-            add_box = await page.get_by_test_id("new-chat-landing-attach").bounding_box()
-            submit_box = await page.get_by_test_id("new-chat-landing-submit").bounding_box()
-            assert add_box is not None and submit_box is not None
-            assert submit_box["x"] + submit_box["width"] <= _IPHONE_VIEWPORT["width"] + 1.0, (
-                submit_box
-            )
-            _assert_same_row(add_box, submit_box)
             shot_dir = os.environ.get("E2E_SCREENSHOT_DIR")
-            if shot_dir:
-                await page.screenshot(path=str(Path(shot_dir) / "landing-composer-phone.png"))
+            for size, viewport in (("phone", _IPHONE_VIEWPORT), ("desktop", _DESKTOP_VIEWPORT)):
+                if size == "phone":
+                    await async_expect(row).to_have_attribute("data-labels", "collapsed")
+                    await async_expect(workspace_text).to_be_hidden()
+                    await async_expect(model_text).to_be_hidden()
+                    await async_expect(workspace.locator("svg:visible")).to_have_count(1)
+                    await async_expect(
+                        picker.get_by_test_id("new-chat-landing-agent-icon")
+                    ).to_be_visible()
+                else:
+                    await page.set_viewport_size(viewport)
+                    await async_expect(row).not_to_have_attribute("data-labels", "collapsed")
+                    await async_expect(workspace_text).to_be_visible()
+                    await async_expect(model_text).to_be_visible()
 
-            # Laptop width: the text is back and nothing is collapsed.
-            await page.set_viewport_size(_DESKTOP_VIEWPORT)
-            await async_expect(permission_text).to_be_visible()
-            await async_expect(model_text).to_be_visible()
-            await async_expect(row).not_to_have_attribute("data-labels", "collapsed")
-            if shot_dir:
-                await page.screenshot(path=str(Path(shot_dir) / "landing-composer-desktop.png"))
+                boxes: list[FloatRect] = []
+                for control in controls:
+                    await async_expect(control).to_be_visible()
+                    bounds = await control.bounding_box()
+                    assert bounds is not None
+                    assert bounds["x"] >= 0, bounds
+                    assert bounds["x"] + bounds["width"] <= viewport["width"] + 1, bounds
+                    if boxes:
+                        _assert_same_row(boxes[0], bounds)
+                        previous_right = boxes[-1]["x"] + boxes[-1]["width"]
+                        assert previous_right <= bounds["x"] + 1, (boxes[-1], bounds)
+                    boxes.append(bounds)
+                if shot_dir:
+                    await page.screenshot(path=Path(shot_dir) / f"landing-composer-{size}.png")
+
+                # Permission mode lives in the picker footer at both widths.
+                await picker.click()
+                permission = page.locator("[data-config-footer]").get_by_test_id(
+                    "new-chat-landing-permission-chip"
+                )
+                await async_expect(permission).to_be_in_viewport(ratio=1)
+                await async_expect(permission.locator("span")).to_be_visible()
+                await async_expect(permission.locator("span")).not_to_be_empty()
+                await page.keyboard.press("Escape")
+                await async_expect(permission).to_be_hidden()
         finally:
             await context.close()
             await browser.close()

@@ -184,6 +184,7 @@ export function ComposerAttentionShelf({
                       {items.map((block) => (
                         <ElicitationCard
                           key={block.elicitationId}
+                          onOpenNativeReview={() => setOpen(null)}
                           item={{ ...block, kind: "elicitation", itemId: block.ctx.itemId }}
                           className="rounded-none border-0 p-1 shadow-none"
                         />

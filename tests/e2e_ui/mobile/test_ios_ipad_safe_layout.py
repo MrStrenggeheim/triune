@@ -42,10 +42,11 @@ def test_ios_ipad_keeps_header_and_composer_in_visible_viewport(
     app_shell = page.locator(".app-shell")
     expect(app_shell).to_have_attribute("data-ios-native", "true")
 
-    close_sidebar = page.get_by_role("button", name="Close sidebar", exact=True)
+    header = page.get_by_role("banner", name="Application")
+    close_sidebar = header.get_by_role("button", name="Close navigation", exact=True)
     expect(close_sidebar).to_be_visible()
     close_sidebar.click()
-    open_sidebar = page.get_by_role("button", name="Open sidebar", exact=True)
+    open_sidebar = header.get_by_role("button", name="Open navigation", exact=True)
     expect(open_sidebar).to_be_visible()
 
     toggle_box = open_sidebar.bounding_box()

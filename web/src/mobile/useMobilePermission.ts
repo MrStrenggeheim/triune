@@ -7,8 +7,9 @@ import {
   probeMobileCompanion,
   type MobileCompanionProfile,
 } from "@/lib/capabilities";
-import { getTriuneServerIdentity, setMobileChatAccess } from "@/lib/host";
+import { getTriuneServerIdentity, mobileChatAllowed, setMobileChatAccess } from "@/lib/host";
 import { getCurrentUserId } from "@/lib/identity";
+import { setNativeRoutePaused } from "@/lib/nativeBridge";
 
 export function deployment() {
   return JSON.stringify([getTriuneServerIdentity(), getBasePath()]);
@@ -39,6 +40,7 @@ export function useMobilePermission(
   const suspended = useRef(document.hidden);
 
   const pause = useCallback((reason: "declined" | "failed" | "review") => {
+    setNativeRoutePaused(true);
     setMobileChatAccess(() => false);
     pending.current?.abort();
     pending.current = null;
@@ -51,6 +53,7 @@ export function useMobilePermission(
       if (pending.current || suspended.current || document.hidden) return;
       const request = new AbortController();
       pending.current = request;
+      setNativeRoutePaused(true);
       setChecking(true);
       const timer = window.setTimeout(() => {
         if (pending.current === request) pause("failed");
@@ -85,6 +88,7 @@ export function useMobilePermission(
         if (pending.current === request) {
           pending.current = null;
           setChecking(false);
+          if (!suspended.current && mobileChatAllowed()) setNativeRoutePaused(false);
         }
       }
     },
@@ -94,6 +98,7 @@ export function useMobilePermission(
   useLayoutEffect(() => {
     const suspend = () => {
       suspended.current = true;
+      setNativeRoutePaused(true);
       pending.current?.abort();
       pending.current = null;
       setChecking(false);
@@ -137,7 +142,11 @@ export function useMobilePermission(
         deployment() === server,
       profile.revision ? { revision: profile.revision, review } : undefined,
     );
-    return () => setMobileChatAccess(() => false);
+    setNativeRoutePaused(!mobileChatAllowed());
+    return () => {
+      setNativeRoutePaused(true);
+      setMobileChatAccess(() => false);
+    };
   }, [check, pause, permission, profile, server, viewer]);
 
   return { profile, permission, checking, check, pause };
