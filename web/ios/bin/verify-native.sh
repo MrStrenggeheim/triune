@@ -173,8 +173,11 @@ for family in iPhone iPad; do
   if [[ $family == iPad ]]; then appearance=dark; fi
   xcrun simctl ui "$udid" appearance "$appearance"
   # Debug runners use local ad-hoc signing for simulator installation.
+  # A stalled keyboard query must leave time for XCTest to finalize the result bundle.
   debug=(-sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid"
          CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics on-failure
+         -test-timeouts-enabled YES -default-test-execution-time-allowance 240
+         -maximum-test-execution-time-allowance 240
          -testLanguage en -testRegion US)
   if [[ $lane == --client ]]; then
     run_client

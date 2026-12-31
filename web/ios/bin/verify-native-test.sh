@@ -125,6 +125,7 @@ check boot 1 --tests
 grep -qx "simctl delete $phone_id" "$trace"
 check failure 65 --all
 [[ $(grep -c '^build .*\.xcresult ' "$trace") == 6 ]]
+[[ $(grep -c -- '-test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 ' "$trace") == 4 ]]
 [[ $(grep -c 'simctl create .*iOS-27-10$' "$trace") == 2 ]]
 for id in "$phone_id" "$tablet_id"; do
   [[ $(grep -c "platform=iOS Simulator,id=$id " "$trace") == 2 ]]
@@ -145,6 +146,7 @@ if [[ ${1:-} == --client ]]; then
     fi
     [[ $(grep '^ios-client ' "$scratch/output") == "$stages" ]]
     [[ $(grep -c '^build ' "$trace") == 1 ]]
+    grep -q -- '-test-timeouts-enabled YES .* -maximum-test-execution-time-allowance 240 ' "$trace"
     grep -q ' -only-testing:TriuneUITests/TriuneUITests/testCompiledClientRoundTrip test$' "$trace"
     grep -qx "simctl delete $phone_id" "$trace"
     pid=$(awk '/^demo / {print $2}' "$trace")

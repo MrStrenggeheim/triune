@@ -861,6 +861,8 @@ def test_native_ios_only_runs_on_explicit_public_dev_dispatch():
     assert ios["runs-on"] == "macos-26"
     assert ios.get("permissions", workflow["permissions"]) == {"contents": "read"}
     checkout, pnpm, uv, build, verify, collect, upload = ios["steps"]
+    assert 0 < verify["timeout-minutes"] < ios["timeout-minutes"]
+    assert collect["if"] == upload["if"] == "${{ !cancelled() }}"
     assert ios["env"]["CLIENT_ONLY"] == "${{ inputs.suite == 'ios-client' }}"
     for step in (pnpm, uv, build):
         assert step["if"] == "inputs.suite == 'ios-client'"

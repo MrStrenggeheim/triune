@@ -31,8 +31,8 @@ final class NativeComposerTests: XCTestCase {
       }
 
       await offer("first", y: 620)
-      let host = UIHostingController(rootView: NativeWorkspaceLayers(workspace: workspace))
-      host.safeAreaRegions = []
+      let workspaceHost = WorkspaceHost<NativeWorkspaceLayers>()
+      let host = workspaceHost.mounted(NativeWorkspaceLayers(workspace: workspace))
       window.addSubview(host.view)
       defer { host.view.removeFromSuperview() }
       func findEditor(in view: UIView) -> NativeComposerTextView.Editor? {
@@ -44,9 +44,13 @@ final class NativeComposerTests: XCTestCase {
       }
 
       func render(height: CGFloat) throws -> NativeComposerTextView.Editor {
-        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: height)
-        host.rootView = NativeWorkspaceLayers(workspace: workspace)
+        host.view.frame = CGRect(
+          origin: window.safeAreaLayoutGuide.layoutFrame.origin,
+          size: CGSize(width: 390, height: height))
+        let updated = workspaceHost.mounted(NativeWorkspaceLayers(workspace: workspace))
+        XCTAssertTrue(updated === host)
         host.view.layoutIfNeeded()
+        XCTAssertEqual(host.safeAreaRegions, .container)
         return try XCTUnwrap(findEditor(in: host.view))
       }
 

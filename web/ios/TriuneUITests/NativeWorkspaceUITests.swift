@@ -4,6 +4,10 @@ import XCTest
 
 @MainActor
 final class NativeWorkspaceUITests: XCTestCase {
+  private struct WorkspaceFailure: Error, CustomStringConvertible {
+    let description: String
+  }
+
   private func openReleaseChat(captureChats: Bool = false) throws -> XCUIApplication {
     continueAfterFailure = false
     let page = Data(workspacePage.utf8)
@@ -20,8 +24,7 @@ final class NativeWorkspaceUITests: XCTestCase {
 
     guard app.buttons["workspace-usage"].waitForExistence(timeout: 20) else {
       if captureChats { capture("native-diagnostic") }
-      XCTFail("The native toolbar did not accept the workspace.")
-      return app
+      throw WorkspaceFailure(description: "The native toolbar did not accept the workspace.")
     }
     let chat = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Release checklist"))
       .firstMatch
@@ -71,31 +74,49 @@ final class NativeWorkspaceUITests: XCTestCase {
     XCTAssertTrue(mini.isSelected)
     XCTAssertTrue(app.buttons["Medium"].isSelected)
     app.buttons["Apply"].tap()
-    XCTAssertTrue(mini.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.buttons["Codex · Medium"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    guard mini.waitForNonExistence(timeout: 5),
+      app.buttons["Codex · Medium"].wait(for: \.isHittable, toEqual: true, timeout: 5)
+    else { throw WorkspaceFailure(description: "The model sheet did not apply the new pair.") }
 
-    XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
-    XCTAssertEqual(editor.value as? String, "Review the release notes.")
     let send = app.buttons["Send"]
     let keyboard = app.keyboards.firstMatch
-    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    guard editor.wait(for: \.isHittable, toEqual: true, timeout: 5),
+      editor.value as? String == "Review the release notes."
+    else { throw WorkspaceFailure(description: "Expected the saved draft after Apply.") }
+    guard !keyboard.exists, send.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+      throw WorkspaceFailure(description: "Expected a hidden keyboard and reachable Send.")
+    }
     let initialEditor = editor.frame
+    let initialSend = send.frame
+    guard !initialEditor.isEmpty, !initialSend.isEmpty, initialEditor.midY < initialSend.midY else {
+      throw WorkspaceFailure(
+        description: "Invalid initial layout. Editor \(initialEditor), Send \(initialSend).")
+    }
+    print("Before tap. Editor \(initialEditor), Send \(initialSend).")
     editor.tap()
     try await waitForComposer(
       editor, send: send, above: keyboard, initialEditor: initialEditor, captureDiagnostic: true)
+
+    func checkDraft(_ expected: String) throws {
+      guard editor.value as? String == expected else {
+        throw WorkspaceFailure(description: "The editor did not retain the expected draft.")
+      }
+      guard send.wait(for: \.isEnabled, toEqual: true, timeout: 5) else {
+        throw WorkspaceFailure(description: "Send stayed disabled after editing the draft.")
+      }
+    }
+
     // Select the single paragraph after focus moves the composer above the keyboard.
     // Type through the first responder so XCTest doesn't retain the pre-keyboard frame.
     editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
     let replacement = "Review the release notes. Check iOS 27"
     app.typeText(replacement)
-    XCTAssertEqual(editor.value as? String, replacement)
-    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    try checkDraft(replacement)
 
     // The draft echo must preserve the caret for the next correction without a refocus.
     app.typeText(XCUIKeyboardKey.delete.rawValue + "6.")
     let sent = "Review the release notes. Check iOS 26."
-    XCTAssertEqual(editor.value as? String, sent)
-    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    try checkDraft(sent)
     try await waitForComposer(editor, send: send, above: keyboard, initialEditor: initialEditor)
     send.tap()
 
@@ -163,13 +184,15 @@ final class NativeWorkspaceUITests: XCTestCase {
           print("Keyboard \(keys), editor \(initialEditor) → \(text), Send \(button)")
         }
         if frames == previous, !frames.contains(where: \.isEmpty),
-          keys.intersects(initialEditor), text.minY < initialEditor.minY, text.midY < button.midY,
+          !keys.intersection(initialEditor).isEmpty, text.minY < initialEditor.minY,
+          text.midY < button.midY,
           max(text.maxY, button.maxY) <= keys.minY, keyboard.keys.firstMatch.exists
         {
           if captureDiagnostic { capture("native-diagnostic") }
-          XCTAssertTrue(editor.isHittable)
-          XCTAssertTrue(send.isEnabled)
-          XCTAssertTrue(send.isHittable)
+          guard editor.isHittable, send.isEnabled, send.isHittable else {
+            throw WorkspaceFailure(
+              description: "Editor or Send unavailable above the keyboard. Frames \(frames).")
+          }
           return
         }
         previous = frames
@@ -179,8 +202,9 @@ final class NativeWorkspaceUITests: XCTestCase {
       try await Task.sleep(for: .milliseconds(100))
     } while ContinuousClock.now < deadline
     if captureDiagnostic { capture("native-diagnostic") }
-    XCTFail(
-      "Expected visible keys and an unobstructed composer. Keyboard seen \(sawKeyboard), "
+    // An assertion alone can return to the async caller and start another gesture.
+    throw WorkspaceFailure(
+      description: "Expected the composer above visible keys. Keyboard seen \(sawKeyboard), "
         + "initial editor \(initialEditor), keyboard/editor/Send \(previous).")
   }
 
@@ -442,6 +466,9 @@ private let workspacePage = #"""
 
     function layout() {
       if (!active.has("navigation")) return;
+      // Navigation and model acknowledgements can arrive in either order.
+      // Never publish a model button before the fixture can handle its tap.
+      if (tokens.has("model") && !active.has("model")) return;
       const frame = {x: 0, y: 0, width: innerWidth, viewportWidth: innerWidth};
       // Match the production viewport lock during split-column and keyboard transitions.
       const viewport = bridge.getKeyboardViewport();

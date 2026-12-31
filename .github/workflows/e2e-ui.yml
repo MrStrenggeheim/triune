@@ -542,6 +542,8 @@ jobs:
           pnpm install --frozen-lockfile --filter web
           pnpm --filter web run build
       - name: Verify the selected simulator suite
+        # Reserve time to collect each completed bundle even when a test process hangs.
+        timeout-minutes: 50
         env:
           TRIUNE_IOS_RESULTS: ${{ runner.temp }}/ios
         run: |

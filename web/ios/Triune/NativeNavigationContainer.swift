@@ -4,7 +4,7 @@ import SwiftUI
 /// A compact split can pop its entire detail controller. Keep the workspace's SwiftUI
 /// tree alive across that pop, including while its web view has no window.
 @MainActor
-private final class WorkspaceHost<Content: View>: ObservableObject {
+final class WorkspaceHost<Content: View>: ObservableObject {
   private var controller: UIHostingController<Content>?
 
   func mounted(_ content: Content) -> UIHostingController<Content> {
@@ -13,6 +13,8 @@ private final class WorkspaceHost<Content: View>: ObservableObject {
       return controller
     }
     let mounted = UIHostingController(rootView: content)
+    // The workspace already positions its layers using the measured keyboard viewport.
+    mounted.safeAreaRegions = .container
     controller = mounted
     return mounted
   }
