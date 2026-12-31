@@ -21,10 +21,19 @@ struct NativeSettingsSheet: View {
               Text("Dark").tag(NativeSettingsState.Mode.dark)
             }
           }
+          let comfortable = Text("Comfortable")
+          let compact = Text("Compact")
           Picker("List density", selection: selection(state.density, action: "density")) {
-            Text("Comfortable").tag(NativeSettingsState.Density.comfortable)
-            Text("Compact").tag(NativeSettingsState.Density.compact)
+            comfortable
+              .accessibilityIdentifier("settings-density-comfortable")
+              .tag(NativeSettingsState.Density.comfortable)
+            compact
+              .accessibilityIdentifier("settings-density-compact")
+              .tag(NativeSettingsState.Density.compact)
           }
+          .pickerStyle(.menu)
+          .accessibilityIdentifier("settings-density")
+          .accessibilityValue(state.density == .comfortable ? comfortable : compact)
         }
         Section {
           Button("Open full settings", systemImage: "gearshape") {

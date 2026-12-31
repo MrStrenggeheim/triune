@@ -56,7 +56,7 @@ final class NativeModelTests: XCTestCase {
 
   #if canImport(UIKit)
     @MainActor
-    func testProminentButtonForegroundContrastsWithAccentInBothAppearances() {
+    func testProminentButtonLabelsAndToolbarGlyphsContrastInBothAppearances() {
       func luminance(_ color: Color.Resolved) -> Float {
         XCTAssertEqual(color.opacity, 1)
         return 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
@@ -65,10 +65,18 @@ final class NativeModelTests: XCTestCase {
       for scheme in [ColorScheme.light, .dark] {
         var environment = EnvironmentValues()
         environment.colorScheme = scheme
-        let fill = luminance(Color("AccentColor").resolve(in: environment))
-        let label = luminance(DesignTokens.accentForeground(scheme).resolve(in: environment))
-        let ratio = (max(fill, label) + 0.05) / (min(fill, label) + 0.05)
-        XCTAssertGreaterThanOrEqual(ratio, 4.5, "Prominent button contrast in \(scheme)")
+        func contrast(_ foreground: Color, on background: Color) -> Float {
+          let fill = luminance(background.resolve(in: environment))
+          let label = luminance(foreground.resolve(in: environment))
+          return (max(fill, label) + 0.05) / (min(fill, label) + 0.05)
+        }
+
+        XCTAssertGreaterThanOrEqual(
+          contrast(DesignTokens.accentForeground(scheme), on: Color("AccentColor")),
+          4.5, "Prominent button label contrast in \(scheme)")
+        XCTAssertGreaterThanOrEqual(
+          contrast(.white, on: DesignTokens.prominentToolbarTint),
+          4.5, "System Apply checkmark contrast in \(scheme)")
       }
     }
 

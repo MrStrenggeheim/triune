@@ -242,8 +242,10 @@ struct TriuneWebView: UIViewRepresentable {
       let keyboardViewport = null;
       defineEmit("__triuneNativeEmitKeyboardViewport", (width, height) => {
         if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+        // Document start and didFinish both request the current geometry.
+        if (keyboardViewport?.width === width && keyboardViewport.height === height) return;
         keyboardViewport = { width, height };
-        for (const callback of keyboardViewportCallbacks) {
+        for (const callback of [...keyboardViewportCallbacks]) {
           try { callback(); } catch {}
         }
       });
@@ -1485,6 +1487,8 @@ final class AccessoryFreeWebView: WKWebView {
   private let keyboardViewport = KeyboardViewportProbe()
   private var lastKeyboardViewportSize: CGSize?
   private var keyboardFrameOnScreen: CGRect?
+  private var viewportUpdatePending = false
+  private var hasIPadHardwareKeyboard = false
 
   override init(frame: CGRect, configuration: WKWebViewConfiguration) {
     super.init(frame: frame, configuration: configuration)
@@ -1507,9 +1511,14 @@ final class AccessoryFreeWebView: WKWebView {
       probeBottom,
     ])
     keyboardViewport.onLayout = { [weak self] in self?.emitKeyboardViewport() }
-    for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
-      NotificationCenter.default.addObserver(
-        self, selector: #selector(hardwareKeyboardChanged), name: name, object: nil)
+    if traitCollection.userInterfaceIdiom == .pad {
+      // Sample once before editing. GameController reports the first connection
+      // and the last disconnection, including for multiple physical keyboards.
+      hasIPadHardwareKeyboard = GCKeyboard.coalesced != nil
+      for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(hardwareKeyboardChanged(_:)), name: name, object: nil)
+      }
     }
     for name in [
       UIResponder.keyboardWillChangeFrameNotification,
@@ -1530,8 +1539,9 @@ final class AccessoryFreeWebView: WKWebView {
     emitKeyboardViewport()
   }
 
-  @objc private func hardwareKeyboardChanged() {
-    emitKeyboardViewport(force: true)
+  @objc private func hardwareKeyboardChanged(_ notification: Notification) {
+    hasIPadHardwareKeyboard = notification.name == .GCKeyboardDidConnect
+    emitKeyboardViewport()
   }
 
   @objc private func keyboardFrameChanged(_ notification: Notification) {
@@ -1550,7 +1560,21 @@ final class AccessoryFreeWebView: WKWebView {
   }
 
   func emitKeyboardViewport(force: Bool = false) {
-    let hardware = traitCollection.userInterfaceIdiom == .pad && GCKeyboard.coalesced != nil
+    // A new document needs its own first value, even during a queued layout.
+    if force { lastKeyboardViewportSize = nil }
+    guard !viewportUpdatePending else { return }
+    viewportUpdatePending = true
+    // Leave UIKit's keyboard notification and layout callbacks before querying
+    // the guide or asking WebKit to move the native editor's anchor.
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.viewportUpdatePending = false
+      self.publishKeyboardViewport()
+    }
+  }
+
+  private func publishKeyboardViewport() {
+    let hardware = hasIPadHardwareKeyboard
     var height = keyboardViewportHeight(
       in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame, hasIPadHardwareKeyboard: hardware)
     // The native editor is a sibling of WebKit. Its docked keyboard can arrive
@@ -1565,7 +1589,7 @@ final class AccessoryFreeWebView: WKWebView {
       }
     }
     let size = CGSize(width: bounds.width, height: height)
-    guard size.width > 0, size.height > 0, force || size != lastKeyboardViewportSize else { return }
+    guard size.width > 0, size.height > 0, size != lastKeyboardViewportSize else { return }
     lastKeyboardViewportSize = size
     evaluateJavaScript(
       "window.__triuneNativeEmitKeyboardViewport?.(\(size.width), \(size.height));")
@@ -1574,6 +1598,7 @@ final class AccessoryFreeWebView: WKWebView {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     keyboardFrameOnScreen = nil
+    if window != nil { emitKeyboardViewport() }
     if let window, let callback = onWindowAvailable {
       onWindowAvailable = nil
       callback(window)

@@ -6,7 +6,6 @@ struct NativeModelSheet: View {
   let state: NativeModelState
   let send: NativeSend
 
-  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var draft: NativeModelState.Selection?
   @State private var submitting = false
@@ -91,16 +90,14 @@ struct NativeModelSheet: View {
           .labelStyle(.iconOnly)
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button {
+          Button("Apply", systemImage: "checkmark") {
             let action = NativeAction(
               "confirm", id: choice.model, value: choice.effort, detail: state.revision)
             perform(action)
-          } label: {
-            Label("Apply", systemImage: "checkmark")
-              .foregroundStyle(DesignTokens.accentForeground(colorScheme))
           }
           .labelStyle(.iconOnly)
           .buttonStyle(.borderedProminent)
+          .tint(DesignTokens.prominentToolbarTint)
           .disabled(!state.canConfirm(choice))
         }
       }

@@ -15,6 +15,13 @@ enum DesignTokens {
   static let darkMutedForeground = Color(red: 0.572, green: 0.643, blue: 0.702)
   static let darkBorder = Color(red: 0.215, green: 0.219, blue: 0.230)
 
+  // Prominent toolbar items draw a white glyph even when the label requests a darker color.
+  static let prominentToolbarTint: Color = {
+    var environment = EnvironmentValues()
+    environment.colorScheme = .light
+    return Color(Color("AccentColor").resolve(in: environment))
+  }()
+
   static let nativeBackground = UIColor { traits in
     UIColor(background(traits.userInterfaceStyle == .dark ? .dark : .light))
   }

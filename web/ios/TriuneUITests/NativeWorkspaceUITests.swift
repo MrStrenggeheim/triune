@@ -71,18 +71,18 @@ final class NativeWorkspaceUITests: XCTestCase {
     XCTAssertTrue(mini.isSelected)
     XCTAssertTrue(app.buttons["Medium"].isSelected)
     app.buttons["Apply"].tap()
-    XCTAssertTrue(app.buttons["Codex · Medium"].waitForExistence(timeout: 5))
+    XCTAssertTrue(mini.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Codex · Medium"].wait(for: \.isHittable, toEqual: true, timeout: 5))
 
     XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(editor.value as? String, "Review the release notes.")
     let send = app.buttons["Send"]
     let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let initialEditor = editor.frame
     editor.tap()
-    let opened = keyboard.waitForExistence(timeout: 10)
-    capture("native-diagnostic")
-    guard opened else { return XCTFail("The software keyboard did not appear.") }
-    try await waitForComposer(editor, send: send, above: keyboard, initialEditor: initialEditor)
+    try await waitForComposer(
+      editor, send: send, above: keyboard, initialEditor: initialEditor, captureDiagnostic: true)
     // Select the single paragraph after focus moves the composer above the keyboard.
     // Type through the first responder so XCTest doesn't retain the pre-keyboard frame.
     editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
@@ -136,19 +136,25 @@ final class NativeWorkspaceUITests: XCTestCase {
     )
     XCTAssertTrue(submitted.firstMatch.waitForExistence(timeout: 5))
     XCTAssertEqual(submitted.count, 1)
+    XCTAssertTrue(editor.exists)
+    XCTAssertTrue((editor.value as? String ?? "").isEmpty)
     XCTAssertFalse(send.isEnabled)
     capture("native-receipt")
   }
 
   private func waitForComposer(
-    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement, initialEditor: CGRect
+    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement, initialEditor: CGRect,
+    captureDiagnostic: Bool = false
   ) async throws {
     // XCTest can fail the test just asking for a hit point under a moving keyboard.
     // Wait for two matching layouts, including the draft's height after wrapping.
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = ContinuousClock.now + .seconds(15)
     var previous: [CGRect] = []
+    var sawKeyboard = false
     repeat {
-      if keyboard.exists && editor.exists && send.exists {
+      let visible = keyboard.exists
+      sawKeyboard = sawKeyboard || visible
+      if visible && editor.exists && send.exists {
         let keys = keyboard.frame
         let text = editor.frame
         let button = send.frame
@@ -158,10 +164,12 @@ final class NativeWorkspaceUITests: XCTestCase {
         }
         if frames == previous, !frames.contains(where: \.isEmpty),
           keys.intersects(initialEditor), text.minY < initialEditor.minY, text.midY < button.midY,
-          max(text.maxY, button.maxY) <= keys.minY
+          max(text.maxY, button.maxY) <= keys.minY, keyboard.keys.firstMatch.exists
         {
-          XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
-          XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+          if captureDiagnostic { capture("native-diagnostic") }
+          XCTAssertTrue(editor.isHittable)
+          XCTAssertTrue(send.isEnabled)
+          XCTAssertTrue(send.isHittable)
           return
         }
         previous = frames
@@ -170,15 +178,30 @@ final class NativeWorkspaceUITests: XCTestCase {
       }
       try await Task.sleep(for: .milliseconds(100))
     } while ContinuousClock.now < deadline
+    if captureDiagnostic { capture("native-diagnostic") }
     XCTFail(
-      "Composer did not settle above the keyboard. "
-        + "Initial editor \(initialEditor), keyboard/editor/Send \(previous)")
+      "Expected visible keys and an unobstructed composer. Keyboard seen \(sawKeyboard), "
+        + "initial editor \(initialEditor), keyboard/editor/Send \(previous).")
   }
 
   func testChangeListDensityAndReturnToDraft() throws {
     let app = try openReleaseChat()
     let settings = app.navigationBars["Settings"]
     let close = settings.buttons["Close"]
+    let editor = app.textViews["Message the agent"]
+
+    // A Form can expose the picker's title as a separate, noninteractive static text.
+    func controls(_ roles: XCUIElement.ElementType...) -> XCUIElementQuery {
+      app.descendants(matching: .any).matching(
+        NSPredicate(format: "elementType IN %@", roles.map(\.rawValue) as NSArray))
+    }
+
+    func densityPicker(showing choice: String) -> XCUIElement {
+      controls(.popUpButton, .button).matching(identifier: "settings-density").matching(
+        NSPredicate(format: "label CONTAINS %@ OR value == %@", choice, choice)
+      ).firstMatch
+    }
+
     func openSettings() throws {
       let more = app.navigationBars.buttons["More"]
       XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -190,31 +213,34 @@ final class NativeWorkspaceUITests: XCTestCase {
       XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
+    func closeSettingsAndCheckDraft() {
+      close.tap()
+      XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      XCTAssertEqual(editor.value as? String, "Review the release notes.")
+    }
+
     try openSettings()
-    let density = app.descendants(matching: .any).matching(
-      NSPredicate(format: "label BEGINSWITH %@", "List density")
-    ).firstMatch
+    capture("native-settings")
+    let density = densityPicker(showing: "Compact")
     XCTAssertTrue(density.wait(for: \.isHittable, toEqual: true, timeout: 5))
     density.tap()
-    let comfortable = app.descendants(matching: .any).matching(identifier: "Comfortable")
-      .firstMatch
+    // System menus can expose the option's title without its SwiftUI identifier.
+    let comfortable = controls(.menuItem, .button).matching(
+      NSPredicate(
+        format: "identifier == %@ OR label == %@", "settings-density-comfortable", "Comfortable")
+    ).firstMatch
     XCTAssertTrue(comfortable.wait(for: \.isHittable, toEqual: true, timeout: 5))
     comfortable.tap()
     XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertTrue(close.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-    close.tap()
-    XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+    closeSettingsAndCheckDraft()
 
     try openSettings()
     XCTAssertTrue(
-      app.descendants(matching: .any).matching(
-        NSPredicate(format: "label CONTAINS 'Comfortable' OR value == 'Comfortable'")
-      ).firstMatch.waitForExistence(timeout: 5))
+      densityPicker(showing: "Comfortable").wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertTrue(app.buttons["Open full settings"].isEnabled)
-    capture("native-settings")
-    close.tap()
-    XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
-    XCTAssertEqual(app.textViews["Message the agent"].value as? String, "Review the release notes.")
+    closeSettingsAndCheckDraft()
   }
 
   func testReplyToSelectedMessageText() throws {
@@ -329,13 +355,24 @@ private let workspacePage = #"""
     const settings = {open: false, theme: "system", density: "compact"};
     const notes = document.querySelector("article");
     const draft = document.querySelector("section");
-    const post = packet => bridge.postWorkspace(JSON.stringify({v: 1, epoch, ...packet}));
+    // Keep the last serialized frame and state per surface in this document.
+    // A resize can follow our own offer, while an edit can change only the draft.
+    const lastLayout = new Map();
+    function post(packet) {
+      const payload = JSON.stringify({v: 1, epoch, ...packet});
+      if (packet.frame) {
+        if (lastLayout.get(packet.surface) === payload) return;
+        lastLayout.set(packet.surface, payload);
+      }
+      bridge.postWorkspace(payload);
+    }
     function offer(surface, state, frame) {
       if (!tokens.has(surface)) tokens.set(surface, newID());
       post({kind: "offer", surface, state, frame, scope: selected, token: tokens.get(surface)});
     }
     function remove(surface) {
       active.delete(surface);
+      lastLayout.delete(surface);
       post({kind: "remove", surface, token: tokens.get(surface)});
       tokens.delete(surface);
     }
@@ -384,7 +421,8 @@ private let workspacePage = #"""
     const composer = {
       id: "initial", density: "compact", text: "Review the release notes.", placeholder: "Message the agent",
       model: "Codex · High", nativeModel: false, canDictate: false, canAttach: true, canSend: true,
-      interrupt: false, requiresWeb: false, focus: 0, maxTextLength: 65536, maxFileSize: 10485760
+      interrupt: false, requiresWeb: false, focus: 0, paneFocused: true,
+      maxTextLength: 65536, maxFileSize: 10485760
     };
     const rows = [
       {id: "steps", kind: "user", text: "Add the steps for testing on mobile."},
@@ -467,14 +505,16 @@ private let workspacePage = #"""
           model.open = true;
           model.revision = newID();
           offer("model", model);
-        } else if (type === "edit" && typeof value === "string" && index >= 0 && index <= value.length) {
+        } else if (type === "edit" && typeof value === "string" &&
+                   Number.isSafeInteger(index) && index >= 0 && index <= value.length) {
+          composer.echoOf = id;
           composer.id = newID();
           composer.text = value;
           composer.canSend = value.length > 0;
         } else if (type === "send" && composer.canSend && index === composer.text.length) {
           rows.push({id: "sent", kind: "user", text: composer.text});
           rows.push({id: approval.id, kind: "activity", text: "Review pending edit"});
-          Object.assign(composer, {id: "sent", text: "", canSend: false, nativeModel: false});
+          Object.assign(composer, {id: "sent", echoOf: undefined, text: "", canSend: false, nativeModel: false});
           remove("model");
           offer("approval", approval);
         } else return false;

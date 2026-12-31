@@ -26,6 +26,9 @@ struct NativeComposerTextView: UIViewRepresentable {
     var onImagePaste: (([NSItemProvider]) -> Void)?
     var heightChanged: ((Int) -> Void)?
     private var measured = 0
+    private var measuredWidth: CGFloat = 0
+    private var measuredFont: UIFont?
+    private var measurementPending = false
 
     private var acceptsImages: Bool {
       onImagePaste != nil && isFirstResponder && isEditable && isUserInteractionEnabled
@@ -74,13 +77,28 @@ struct NativeComposerTextView: UIViewRepresentable {
 
     override func layoutSubviews() {
       super.layoutSubviews()
+      if bounds.width != measuredWidth || font != measuredFont { scheduleMeasurement() }
+    }
+
+    // Measuring a UITextView can itself lay out text. A keyboard animation
+    // only moving the editor doesn't change the height of its draft.
+    func scheduleMeasurement() {
+      guard !measurementPending else { return }
+      measurementPending = true
+      DispatchQueue.main.async { [weak self] in self?.measureHeight() }
+    }
+
+    private func measureHeight() {
+      defer { measurementPending = false }
       guard bounds.width > 0, let font else { return }
+      measuredWidth = bounds.width
+      measuredFont = font
       let fitting = sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
       let insets = textContainerInset.top + textContainerInset.bottom
       let next = Int(ceil(min(fitting.height, font.lineHeight * 10 + insets)))
       if next != measured {
         measured = next
-        Task { @MainActor [weak self] in self?.heightChanged?(next) }
+        heightChanged?(next)
       }
     }
   }
@@ -108,6 +126,7 @@ struct NativeComposerTextView: UIViewRepresentable {
 
     func textViewDidChange(_ textView: UITextView) {
       guard !applying else { return }
+      (textView as? Editor)?.scheduleMeasurement()
       wasMarked = textView.markedTextRange != nil
       owner.onChange(textView.text, textView.selectedRange.location, wasMarked)
     }
@@ -132,6 +151,7 @@ struct NativeComposerTextView: UIViewRepresentable {
     editor.delegate = context.coordinator
     editor.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     editor.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    editor.contentInsetAdjustmentBehavior = .never
     editor.alwaysBounceVertical = false
     return editor
   }
@@ -143,7 +163,7 @@ struct NativeComposerTextView: UIViewRepresentable {
     editor.onImagePaste = paneFocused && !suspended ? onImagePaste : nil
     editor.interrupt = paneFocused && !suspended && canStop ? onStop : nil
     editor.heightChanged = onHeight
-    editor.accessibilityHint = placeholder
+    if editor.accessibilityHint != placeholder { editor.accessibilityHint = placeholder }
     if (suspended || lostFocus) && editor.isFirstResponder {
       Task { @MainActor [weak editor, weak coordinator] in
         guard let owner = coordinator?.owner, owner.suspended || !owner.paneFocused else { return }
@@ -158,6 +178,7 @@ struct NativeComposerTextView: UIViewRepresentable {
       editor.selectedRange = NSRange(location: text.utf16.count, length: 0)
       editor.undoManager?.removeAllActions()
       coordinator.applying = false
+      editor.scheduleMeasurement()
     }
     if coordinator.focus != focus {
       coordinator.focus = focus

@@ -67,137 +67,109 @@ struct NativeComposerView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      ZStack(alignment: .topLeading) {
-        if text.isEmpty {
-          Text(state.placeholder)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 8)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        NativeComposerTextView(
-          text: text, placeholder: state.placeholder, focus: state.focus,
-          paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
-          canStop: state.stopId != nil,
-          onImagePaste: ready && state.canAttach ? pasteImages : nil,
-          onFocus: {
-            guard !suspended, !state.ownsKeyboard else { return }
-            Task { @MainActor in _ = await send(NativeAction("focus", id: state.id)) }
-          },
-          onStop: stop,
-          onChange: { value, offset, marked in
-            transfer?.cancel()
-            caret = offset
-            draft.change(id: state.id, text: value, caret: offset, marked: marked)
-            flush()
-          },
-          onSelection: { caret = $0 },
-          onHeight: { editorHeight = $0 },
-          onOversize: {
-            failure = "This edit is too large. Open the full composer and paste there."
-          }
+    composerWithPickers
+      .onAppear(perform: restoreDraft)
+      .onDisappear(perform: saveDraft)
+      .alert("Review draft", isPresented: reviewPresented) {
+        reviewActions
+      } message: {
+        Text(
+          failure
+            ?? "The saved draft changed while you were typing. Keep your edit or restore the saved draft."
         )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .disabled(transfer != nil)
       }
-      .padding(.horizontal, 12)
-      .clipped()
+  }
+
+  private var composerWithPickers: some View {
+    composer
+      .photosPicker(isPresented: $photosOpen, selection: $photo, matching: .images)
+      .onChange(of: photo) { photoChanged() }
+      .fileImporter(isPresented: $filesOpen, allowedContentTypes: [.data]) { result in
+        fileSelected(result)
+      }
+      .onChange(of: selection) { selectionChanged() }
+  }
+
+  private var composer: some View {
+    VStack(spacing: 0) {
+      editor
+        .padding(.horizontal, 12)
+        .clipped()
       actions
         .frame(height: actionSize)
         .padding(.horizontal, 8)
     }
     .padding(.vertical, CGFloat(state.verticalInset))
-    .background {
-      let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
-      shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.20 : 0.08), radius: 12, y: 3)
-        .overlay {
-          shape.strokeBorder(
-            contrast == .increased ? Color.primary : DesignTokens.border(colorScheme),
-            lineWidth: contrast == .increased ? 1 : 1 / displayScale)
-        }
-    }
+    .background { cardBackground }
     .disabled(suspended)
     .accessibilityHidden(suspended)
-    .task(id: report) {
-      guard let report else { return }
-      let action = NativeAction(
-        "height", id: report.id, detail: report.size.density, index: report.size.height)
-      if await send(action), !Task.isCancelled { acceptedSize = report.size }
-    }
-    .onChange(of: suspended) {
-      if suspended {
-        acceptedSize = nil
-        transfer?.cancel()
-      } else {
-        flush()
+    .task(id: report) { await reportHeight() }
+    .onChange(of: suspended) { suspensionChanged() }
+    .onChange(of: state) { before, after in stateChanged(from: before, to: after) }
+    .onChange(of: scope) { cancelTransfer() }
+  }
+
+  private var cardBackground: some View {
+    let shape = RoundedRectangle(cornerRadius: 25, style: .continuous)
+    return shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+      .shadow(color: .black.opacity(colorScheme == .dark ? 0.20 : 0.08), radius: 12, y: 3)
+      .overlay {
+        shape.strokeBorder(
+          contrast == .increased ? Color.primary : DesignTokens.border(colorScheme),
+          lineWidth: contrast == .increased ? 1 : 1 / displayScale)
       }
-    }
-    .onChange(of: state) { before, after in
-      if before.id != after.id || !after.canAttach || after.requiresWeb {
-        transfer?.cancel()
+  }
+
+  private var editor: some View {
+    ZStack(alignment: .topLeading) {
+      if text.isEmpty {
+        Text(state.placeholder)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .padding(.horizontal, 5)
+          .padding(.vertical, 8)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
       }
-      if before.id != after.id && draft.settled { caret = nil }
-      flush()
-    }
-    .onChange(of: scope) { transfer?.cancel() }
-    .photosPicker(isPresented: $photosOpen, selection: $photo, matching: .images)
-    .onChange(of: photo) {
-      if let photo { selection = .photo(photo) }
-      photo = nil
-    }
-    .fileImporter(isPresented: $filesOpen, allowedContentTypes: [.data]) { result in
-      switch result {
-      case .success(let url): selection = .file(url)
-      case .failure: failure = NativeAttachment.ImportError.unavailable.localizedDescription
-      }
-    }
-    .onChange(of: selection) {
-      guard let selection else { return }
-      self.selection = nil
-      guard pickerRevision == state.id else {
-        failure = NativeAttachment.ImportError.interrupted.localizedDescription
-        return
-      }
-      startAttachment(selection)
-    }
-    .onAppear {
-      if let saved = recovery.take(
-        scope: scope, id: state.id, text: state.text, echoOf: state.echoOf)
-      {
-        draft = saved
-        caret = saved.local?.caret
-        flush()
-      }
-    }
-    .onDisappear {
-      transfer?.cancel()
-      recovery.save(draft, scope: scope)
-    }
-    .alert(
-      "Review draft",
-      isPresented: Binding(
-        get: { !suspended && (draft.conflict && !draft.marked || failure != nil) },
-        set: { if !$0 { failure = nil } })
-    ) {
-      if draft.conflict {
-        Button("Keep my edit") {
-          draft.keepLocal(id: state.id)
-          flush()
-        }
-        Button("Use saved draft", role: .destructive) { draft = NativeComposerDraft() }
-      } else {
-        if ready { Button("Full composer") { perform("web") } }
-        Button("OK", role: .cancel) {}
-      }
-    } message: {
-      Text(
-        failure
-          ?? "The saved draft changed while you were typing. Keep your edit or restore the saved draft."
+      NativeComposerTextView(
+        text: text, placeholder: state.placeholder, focus: state.focus,
+        paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
+        canStop: state.stopId != nil,
+        onImagePaste: imagePasteHandler,
+        onFocus: editorFocused,
+        onStop: stop,
+        onChange: textChanged,
+        onSelection: { caret = $0 },
+        onHeight: { editorHeight = $0 },
+        onOversize: editTooLarge
       )
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .disabled(transfer != nil)
+    }
+  }
+
+  private var imagePasteHandler: (([NSItemProvider]) -> Void)? {
+    guard ready, state.canAttach else { return nil }
+    return { providers in pasteImages(providers) }
+  }
+
+  private var reviewPresented: Binding<Bool> {
+    Binding(
+      get: { !suspended && (draft.conflict && !draft.marked || failure != nil) },
+      set: { if !$0 { failure = nil } })
+  }
+
+  @ViewBuilder
+  private var reviewActions: some View {
+    if draft.conflict {
+      Button("Keep my edit") {
+        draft.keepLocal(id: state.id)
+        flush()
+      }
+      Button("Use saved draft", role: .destructive) { draft = NativeComposerDraft() }
+    } else {
+      if ready { Button("Full composer") { perform("web") } }
+      Button("OK", role: .cancel) {}
     }
   }
 
@@ -244,9 +216,7 @@ struct NativeComposerView: View {
       Spacer(minLength: 0)
       if transfer != nil {
         ProgressView().accessibilityLabel("Attaching file")
-        Button {
-          transfer?.cancel()
-        } label: {
+        Button(action: cancelTransfer) {
           actionIcon("xmark.circle")
         }
         .accessibilityLabel("Cancel attachment")
@@ -291,6 +261,61 @@ struct NativeComposerView: View {
       .contentShape(Rectangle())
   }
 
+  private func editorFocused() {
+    guard !suspended, !state.ownsKeyboard else { return }
+    Task { @MainActor in _ = await send(NativeAction("focus", id: state.id)) }
+  }
+
+  private func textChanged(_ value: String, offset: Int, marked: Bool) {
+    cancelTransfer()
+    caret = offset
+    draft.change(id: state.id, text: value, caret: offset, marked: marked)
+    flush()
+  }
+
+  private func editTooLarge() {
+    failure = "This edit is too large. Open the full composer and paste there."
+  }
+
+  private func reportHeight() async {
+    guard let report else { return }
+    let action = NativeAction(
+      "height", id: report.id, detail: report.size.density, index: report.size.height)
+    if await send(action), !Task.isCancelled { acceptedSize = report.size }
+  }
+
+  private func suspensionChanged() {
+    if suspended {
+      acceptedSize = nil
+      cancelTransfer()
+    } else {
+      flush()
+    }
+  }
+
+  private func stateChanged(from before: NativeComposerState, to after: NativeComposerState) {
+    if before.id != after.id || !after.canAttach || after.requiresWeb {
+      cancelTransfer()
+    }
+    if before.id != after.id && draft.settled { caret = nil }
+    flush()
+  }
+
+  private func restoreDraft() {
+    if let saved = recovery.take(
+      scope: scope, id: state.id, text: state.text, echoOf: state.echoOf)
+    {
+      draft = saved
+      caret = saved.local?.caret
+      flush()
+    }
+  }
+
+  private func saveDraft() {
+    cancelTransfer()
+    recovery.save(draft, scope: scope)
+  }
+
   private func flush() {
     if let edit = draft.next(id: state.id, text: state.text, suspended: suspended) {
       Task { @MainActor in
@@ -318,6 +343,32 @@ struct NativeComposerView: View {
         failure = "Couldn’t confirm this action. Check the conversation before trying again."
       }
     }
+  }
+
+  private func cancelTransfer() {
+    if let transfer { transfer.cancel() }
+  }
+
+  private func photoChanged() {
+    if let photo { selection = .photo(photo) }
+    photo = nil
+  }
+
+  private func fileSelected(_ result: Result<URL, Error>) {
+    switch result {
+    case .success(let url): selection = .file(url)
+    case .failure: failure = NativeAttachment.ImportError.unavailable.localizedDescription
+    }
+  }
+
+  private func selectionChanged() {
+    guard let selection else { return }
+    self.selection = nil
+    guard pickerRevision == state.id else {
+      failure = NativeAttachment.ImportError.interrupted.localizedDescription
+      return
+    }
+    startAttachment(selection)
   }
 
   private func pasteImages(_ providers: [NSItemProvider]) {
