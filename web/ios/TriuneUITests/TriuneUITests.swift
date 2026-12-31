@@ -75,20 +75,51 @@ final class TriuneUITests: XCTestCase {
     XCTAssertEqual(address.value as? String, server)
     app.buttons["connect-button"].tap()
     let web = app.webViews.firstMatch
-    XCTAssertTrue(web.staticTexts["Allow demo chat?"].waitForExistence(timeout: 60))
-    web.buttons["Allow for this launch"].tap()
+    let consent = web.staticTexts["Allow demo chat?"]
+    let allow = web.buttons["Allow for this launch"]
+    XCTAssertTrue(consent.waitForExistence(timeout: 60))
+    XCTAssertTrue(allow.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    XCTAssertTrue(allow.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    allow.tap()
+
+    // The disposable simulator sees only the loopback fixture. Keep a single app-only
+    // screenshot on failure too, so a web fallback can be distinguished from an empty chat.
+    func capture() {
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name = "native-client"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
 
     func message(_ phrase: String) -> XCUIElement {
       app.collectionViews.cells.descendants(matching: .any).matching(
         NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", phrase, phrase)
       ).firstMatch
     }
-    XCTAssertTrue(message("Synthetic chat").waitForExistence(timeout: 30))
     let title = app.buttons["workspace-views"]
+    let editor = app.textViews["Message the agent"]
+    guard consent.waitForNonExistence(timeout: 20) else {
+      capture()
+      return XCTFail("Consent still visible. Allow enabled \(allow.isEnabled).")
+    }
+    guard message("Synthetic chat").waitForExistence(timeout: 30) else {
+      capture()
+      let retry = web.buttons["Try again"].exists
+      let welcome = app.descendants(matching: .any).matching(
+        NSPredicate(
+          format: "label CONTAINS %@ OR value CONTAINS %@", "Synthetic chat", "Synthetic chat")
+      ).firstMatch.exists
+      let webWelcome = web.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Synthetic chat")
+      ).firstMatch.exists
+      return XCTFail(
+        "No native welcome. Toolbar \(title.exists), editor \(editor.exists), "
+          + "cells \(app.collectionViews.cells.count), web welcome \(webWelcome), "
+          + "any welcome \(welcome), retry \(retry).")
+    }
     XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 10))
     let reply = message("Fold both wings")
     XCTAssertFalse(reply.exists)
-    let editor = app.textViews["Message the agent"]
     XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 10))
     XCTAssertEqual(editor.value as? String ?? "", "")
     editor.tap()
@@ -99,12 +130,10 @@ final class TriuneUITests: XCTestCase {
     XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
     send.tap()
-    XCTAssertTrue(reply.waitForExistence(timeout: 30))
+    let delivered = reply.waitForExistence(timeout: 30)
+    capture()
+    XCTAssertTrue(delivered)
     XCTAssertEqual(editor.value as? String ?? "", "")
-    let attachment = XCTAttachment(screenshot: app.screenshot())
-    attachment.name = "native-client"
-    attachment.lifetime = .keepAlways
-    add(attachment)
   }
 
   // MARK: - Deep links (F-CR-6 end-to-end)
