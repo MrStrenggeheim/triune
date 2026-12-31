@@ -10,6 +10,7 @@ Usage: verify-native.sh [--build-only | --tests | --ui | --client | --all]
   --ui           Debug connection and native workspace journeys on both
   --all          Run the three lanes above (default)
   --client       Opt-in compiled SPA round trip on one disposable iPhone
+                 Reports synthetic route stages and HTTP statuses on exit.
                  Requires a built web UI and aiohttp in .venv/bin/python
                  or an absolute TRIUNE_DEMO_PYTHON interpreter path.
 Requires macOS, Xcode 26+, Python 3.11+, zip and, for tests, jq and an iOS 26+ runtime.
@@ -108,6 +109,14 @@ dispose() {
     kill "$demo_pid" 2>/dev/null || echo "Demo already stopped." >&2
     wait "$demo_pid" || true
     demo_pid=
+    # Exclude our own discovery probe. Never forward arbitrary server output.
+    LC_ALL=C awk '
+      /^ios-client manifest 200$/ && !discovered++ { next }
+      /^ios-client (manifest|root|page|identity|info|sessions|session|items|stream|send) (200|202|302|400|403|404|408|409|413|415|429|500)$/ {
+        if (!seen[$0]++) print
+        else if (seen[$0] == 2 && ($2 == "identity" || $2 == "info")) print $0, "repeated"
+      }
+    ' "$run/demo.log" || echo "Demo stage report unavailable." >&2
   fi
   [[ -n $udid ]] || return 0
   # A failed boot or test can leave the simulator already shut down.
@@ -121,15 +130,15 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 run_client() {
-  local log="$run/demo.log" port attempt
+  local log="$run/demo.log" port="" attempt
   mkdir "$run/demo-home"
   env -i HOME="$run/demo-home" PATH=/usr/bin:/bin \
-    "$python" -I -B "$root/deploy/mobile-review/review.py" --port 0 > "$log" 2>&1 &
+    "$python" -I -B "$root/deploy/mobile-review/review.py" --ios-client "$run/demo.port" > "$log" 2>&1 &
   demo_pid=$!
   # Read the bound port from our child. Never probe a pre-existing server.
   for ((attempt=0; attempt<150; attempt++)); do
     kill -0 "$demo_pid" 2>/dev/null || fail "Demo exited before startup. See $log"
-    port=$(sed -nE 's|^Triune synthetic demo · open http://127\.0\.0\.1:([0-9]+)/ in an isolated browser\..*$|\1|p' "$log")
+    if [[ -s "$run/demo.port" ]]; then port=$(< "$run/demo.port"); fi
     [[ -z $port ]] || break
     sleep 0.2
   done

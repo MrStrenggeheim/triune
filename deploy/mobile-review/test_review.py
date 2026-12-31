@@ -3,6 +3,8 @@
 
 import asyncio
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -37,10 +39,10 @@ class FixtureTest(unittest.IsolatedAsyncioTestCase):
         self.origin = {"Origin": self.url}
         self.client = await self.client_context()
 
-    async def client_context(self) -> ClientSession:
+    async def client_context(self, url: str | None = None) -> ClientSession:
         # IP literal cookies are needed for this private loopback origin.
         return await self.enterAsyncContext(
-            ClientSession(self.url, cookie_jar=CookieJar(unsafe=True))
+            ClientSession(url or self.url, cookie_jar=CookieJar(unsafe=True))
         )
 
     async def start(self, client: ClientSession) -> str:
@@ -49,6 +51,42 @@ class FixtureTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page.headers["Cache-Control"], "no-store")
         self.assertIn("connect-src 'self'", page.headers["Content-Security-Policy"])
         return "/v1/sessions/" + page.url.name
+
+    async def test_ios_stages(self) -> None:
+        output = StringIO()
+        with redirect_stdout(output):
+            await self.client.get("/.well-known/triune.json")
+            self.assertFalse(output.getvalue())
+
+            async with serve(self.demo, ios_client=True) as url:
+                client = await self.client_context(url)
+                await client.get("/.well-known/triune.json")
+                self.assertFalse(self.demo.chats)
+                self.assertFalse(self.demo.timers)
+                base = await self.start(client)
+                await client.get("/assets/index-12345678.js")
+                await client.get("/unlisted.txt")
+                await client.get("/c/" + "f" * 32)
+                await client.get(base + "/items/extra")
+                await client.get("/v1/me?ignored=private")
+                await client.get("/v1/info")
+                await client.get(base + "/items")
+                await client.post(base + "/events", json=event("tip"), headers={"Origin": url})
+                client.cookie_jar.clear()
+                await client.get(base.replace("/v1/sessions/", "/c/"))
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "ios-client manifest 200",
+                "ios-client root 302",
+                "ios-client page 200",
+                "ios-client identity 200",
+                "ios-client info 200",
+                "ios-client items 200",
+                "ios-client send 202",
+                "ios-client page 403",
+            ],
+        )
 
     async def test_capabilities_and_discarded_reports(self) -> None:
         manifest = await (await self.client.get("/.well-known/triune.json")).json()

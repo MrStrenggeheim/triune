@@ -55,85 +55,156 @@ final class TriuneUITests: XCTestCase {
     snapshot("03-connected", timeWaitingForIdle: 5)
   }
 
-  func testCompiledClientRoundTrip() throws {
-    // Only verify-native.sh --client supplies a port from its own disposable demo.
+  func testCompiledClientRoundTrip() async throws {
+    // Only verify-native.sh --client supplies a port from its disposable loopback server.
     guard let raw = ProcessInfo.processInfo.environment["TRIUNE_CLIENT_PORT"] else {
       throw XCTSkip("Run verify-native.sh --client to start the synthetic demo.")
     }
-    let port = try XCTUnwrap(UInt16(raw))
-    guard port > 0, port != 6767 else { return XCTFail("Invalid demo port") }
-    let server = "http://127.0.0.1:\(port)"
+    guard let server = compiledClientServer(port: raw) else { return XCTFail("Invalid demo port") }
     let app = XCUIApplication(bundleIdentifier: "io.github.mrstrenggeheim.triune.ios")
     app.launchArguments += [
       "--triune-reset-state", "--triune-server-url", server, "-FASTLANE_SNAPSHOT", "YES",
     ]
     app.launchEnvironment["TRIUNE_SCREENSHOT_APP_URL"] = server
     app.launch()
-
-    let address = app.textFields["server-url-field"]
-    XCTAssertTrue(address.waitForExistence(timeout: 15))
-    XCTAssertEqual(address.value as? String, server)
-    app.buttons["connect-button"].tap()
-    let web = app.webViews.firstMatch
-    let consent = web.staticTexts["Allow demo chat?"]
-    let allow = web.buttons["Allow for this launch"]
-    XCTAssertTrue(consent.waitForExistence(timeout: 60))
-    XCTAssertTrue(allow.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    XCTAssertTrue(allow.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    allow.tap()
-
-    // The disposable simulator sees only the loopback fixture. Keep a single app-only
-    // screenshot on failure too, so a web fallback can be distinguished from an empty chat.
-    func capture() {
+    // XCTest can stop the test inside a tap or typeText, before the next assertion.
+    addTeardownBlock { @MainActor () async in
       let attachment = XCTAttachment(screenshot: app.screenshot())
       attachment.name = "native-client"
       attachment.lifetime = .keepAlways
-      add(attachment)
+      self.add(attachment)
     }
 
-    func message(_ phrase: String) -> XCUIElement {
-      app.collectionViews.cells.descendants(matching: .any).matching(
+    let address = app.textFields["server-url-field"]
+    let connect = app.buttons["connect-button"]
+    guard address.waitForExistence(timeout: 15), address.value as? String == server,
+      readyToTap(connect)
+    else { return XCTFail("Connect did not offer the synthetic server.") }
+    connect.tap()
+
+    // WebKit headings and UIKit transcript text can expose either a label or a value.
+    func text(_ phrase: String, in scope: XCUIElementQuery) -> XCUIElement {
+      scope.descendants(matching: .any).matching(
         NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", phrase, phrase)
       ).firstMatch
     }
+    let web = app.webViews
+    let consent = text("Allow demo chat?", in: web)
+    let guest = text("Demo guest", in: web)
+    let allow = web.buttons.matching(identifier: "Allow for this launch").firstMatch
+    let retry = web.buttons.matching(identifier: "Try again").firstMatch
     let title = app.buttons["workspace-views"]
-    let editor = app.textViews["Message the agent"]
-    guard consent.waitForNonExistence(timeout: 20) else {
-      capture()
-      return XCTFail("Consent still visible. Allow enabled \(allow.isEnabled).")
-    }
-    guard message("Synthetic chat").waitForExistence(timeout: 30) else {
-      capture()
-      let retry = web.buttons["Try again"].exists
-      let welcome = app.descendants(matching: .any).matching(
-        NSPredicate(
-          format: "label CONTAINS %@ OR value CONTAINS %@", "Synthetic chat", "Synthetic chat")
-      ).firstMatch.exists
-      let webWelcome = web.descendants(matching: .any).matching(
-        NSPredicate(format: "label CONTAINS %@", "Synthetic chat")
-      ).firstMatch.exists
+    guard web.firstMatch.waitForExistence(timeout: 30),
+      consent.waitForExistence(timeout: 60), guest.waitForExistence(timeout: 10),
+      readyToTap(allow), !title.exists
+    else {
+      let error = app.staticTexts["connection-error"].exists
       return XCTFail(
-        "No native welcome. Toolbar \(title.exists), editor \(editor.exists), "
-          + "cells \(app.collectionViews.cells.count), web welcome \(webWelcome), "
-          + "any welcome \(welcome), retry \(retry).")
+        "Consent unavailable. Web \(web.firstMatch.exists), prompt \(consent.exists), "
+          + "guest \(guest.exists), allow \(allow.exists), retry \(retry.exists), "
+          + "setup \(address.exists), error \(error), alert \(app.alerts.firstMatch.exists), "
+          + "toolbar \(title.exists).")
     }
-    XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    let reply = message("Fold both wings")
-    XCTAssertFalse(reply.exists)
-    XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 10))
-    XCTAssertEqual(editor.value as? String ?? "", "")
-    editor.tap()
-    // Type through the first responder as the keyboard moves the empty editor.
-    app.typeText("tip")
-    XCTAssertEqual(editor.value as? String, "tip")
+    allow.tap()
+    guard consent.waitForNonExistence(timeout: 30), allow.waitForNonExistence(timeout: 10) else {
+      return XCTFail(
+        "Consent still visible. Prompt \(consent.exists), allow \(allow.exists), "
+          + "enabled \(allow.exists && allow.isEnabled), retry \(retry.exists).")
+    }
+
+    let cells = app.collectionViews.cells
+    let welcome = text("Synthetic chat", in: cells)
+    let webWelcome = text("Synthetic chat", in: web)
+    let editor = app.textViews["Message the agent"]
     let send = app.buttons["Send"]
-    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    let webSend = web.buttons.matching(identifier: "Send").firstMatch
+    guard welcome.waitForExistence(timeout: 30), readyToTap(title),
+      webSend.waitForNonExistence(timeout: 10), readyToTap(editor),
+      send.waitForExistence(timeout: 10)
+    else {
+      return XCTFail(
+        "Native chat unavailable. Toolbar \(title.exists), editor \(editor.exists), "
+          + "cells \(cells.firstMatch.exists), welcome \(welcome.exists), "
+          + "web welcome \(webWelcome.exists), web send \(webSend.exists), "
+          + "retry \(retry.exists), consent \(consent.exists).")
+    }
+
+    let prompt = "tip"
+    let submitted = cells.containing(
+      NSPredicate(format: "label == %@ OR value == %@", prompt, prompt))
+    let reply = text("Fold both wings", in: cells)
+    guard !submitted.firstMatch.exists, !reply.exists, (editor.value as? String ?? "").isEmpty,
+      !send.isEnabled
+    else { return XCTFail("Expected a fresh chat and an empty native draft.") }
+
+    let keyboard = app.keyboards.firstMatch
+    editor.tap()
+    guard try await composerSettled(editor, send: send, above: keyboard) else {
+      return XCTFail(
+        "Composer did not settle. Keyboard \(keyboard.exists), editor \(editor.exists), "
+          + "send \(send.exists).")
+    }
+    // Send keystrokes to the first responder without re-tapping the moving editor.
+    app.typeText(prompt)
+    guard readyToTap(send), !webSend.exists, editor.value as? String == prompt else {
+      return XCTFail(
+        "Draft unavailable. Editor \(editor.exists), send \(send.exists), "
+          + "enabled \(send.exists && send.isEnabled), web send \(webSend.exists).")
+    }
     send.tap()
-    let delivered = reply.waitForExistence(timeout: 30)
-    capture()
-    XCTAssertTrue(delivered)
-    XCTAssertEqual(editor.value as? String ?? "", "")
+    guard submitted.firstMatch.waitForExistence(timeout: 15),
+      reply.waitForExistence(timeout: 30),
+      reply.wait(for: \.isHittable, toEqual: true, timeout: 10),
+      submitted.count == 1, editor.exists, (editor.value as? String ?? "").isEmpty,
+      !webSend.exists, !consent.exists
+    else {
+      return XCTFail(
+        "Delivery incomplete. Submitted once \(submitted.count == 1), reply \(reply.exists), "
+          + "editor \(editor.exists), consent \(consent.exists), retry \(retry.exists).")
+    }
+  }
+
+  private func compiledClientServer(port raw: String) -> String? {
+    #if targetEnvironment(simulator)
+      guard let port = UInt16(raw), port > 0, port != 6767, String(port) == raw
+      else { return nil }
+      return "http://127.0.0.1:\(port)"
+    #else
+      return nil
+    #endif
+  }
+
+  private func readyToTap(_ element: XCUIElement) -> Bool {
+    element.waitForExistence(timeout: 10)
+      && element.wait(for: \.isEnabled, toEqual: true, timeout: 10)
+      && element.wait(for: \.isHittable, toEqual: true, timeout: 10)
+  }
+
+  private func composerSettled(
+    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement
+  ) async throws -> Bool {
+    guard keyboard.waitForExistence(timeout: 10) else { return false }
+    // As in NativeWorkspaceUITests, wait for two matching layouts before asking for hit points.
+    let deadline = ContinuousClock.now + .seconds(10)
+    var previous: [CGRect] = []
+    repeat {
+      if keyboard.exists && editor.exists && send.exists {
+        let keys = keyboard.frame
+        let text = editor.frame
+        let button = send.frame
+        let frames = [keys, text, button]
+        if frames == previous, !frames.contains(where: \.isEmpty),
+          text.midY < button.midY, max(text.maxY, button.maxY) <= keys.minY
+        {
+          return editor.isHittable
+        }
+        previous = frames
+      } else {
+        previous = []
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    } while ContinuousClock.now < deadline
+    return false
   }
 
   // MARK: - Deep links (F-CR-6 end-to-end)

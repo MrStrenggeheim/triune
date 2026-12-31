@@ -33,7 +33,13 @@ xcodebuild() {
     # Follow the cookie-bound redirect and check the compiled entry point.
     curl -q --noproxy '*' -fsSL --max-time 5 -b '' "http://127.0.0.1:$forwarded/" |
       grep 'assets/index-.*\.js' >/dev/null || return 1
-    if [[ $scenario == build_error ]]; then return 65; fi
+    [[ $(< "$run/demo.log") == $'ios-client manifest 200\nios-client root 302\nios-client page 200' ]] || return 1
+    if [[ $scenario == build_error ]]; then
+      # Unrelated output and partial matches must never reach the test log.
+      printf '%s\n' 'ios-client other 200' 'ios-client page 200 extra' 'ios-client page 999' \
+        'ios-client identity 200' 'ios-client identity 200' 'ios-client identity 200' >> "$run/demo.log"
+      return 65
+    fi
   fi
   if [[ $scenario == failure && $* == *iPhone-tests* ]]; then return 65; fi
 }
@@ -89,10 +95,11 @@ check() {
   actual=$?
   set -e
   if [[ $actual != "$expected" ]]; then
-    cat "$scratch/output" "$trace" >&2
+    if [[ ${1:-} != --client ]]; then cat "$scratch/output" "$trace" >&2; fi
     echo "$scenario expected $expected, got $actual" >&2
     exit 1
   fi
+  if [[ ${1:-} != --client ]] && grep -q '^ios-client ' "$scratch/output"; then exit 1; fi
   if grep -Eq 'erase|allowProvisioning|shutdown all|delete all|upload' "$trace"; then exit 1; fi
 }
 
@@ -131,6 +138,12 @@ if [[ ${1:-} == --client ]]; then
     if [[ $scenario == client ]]; then expected=0; fi
     if [[ $scenario == build_error ]]; then expected=65; fi
     check "$scenario" "$expected" --client
+    # The mock opens only the root. The verifier's own manifest probe is excluded.
+    stages=$'ios-client root 302\nios-client page 200'
+    if [[ $scenario == build_error ]]; then
+      stages+=$'\nios-client identity 200\nios-client identity 200 repeated'
+    fi
+    [[ $(grep '^ios-client ' "$scratch/output") == "$stages" ]]
     [[ $(grep -c '^build ' "$trace") == 1 ]]
     grep -q ' -only-testing:TriuneUITests/TriuneUITests/testCompiledClientRoundTrip test$' "$trace"
     grep -qx "simctl delete $phone_id" "$trace"

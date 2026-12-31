@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -361,6 +362,31 @@ class Demo:
         self.timers.pop(key).cancel()
         self.chats.pop(key).close()
 
+    async def ios_stage(self, request: web.Request, response: web.StreamResponse) -> None:
+        # Match only known routes, even when the redirect arrived without its cookie.
+        path = request.rel_url.raw_path
+        stage = {
+            "/.well-known/triune.json": "manifest",
+            "/": "root",
+            "/v1/info": "info",
+            "/v1/me": "identity",
+            "/v1/sessions": "sessions",
+        }.get(path)
+        if not stage and path.startswith(("/c/", "/v1/sessions/")):
+            for chat in self.chats.values():
+                base = f"/v1/sessions/{chat.id}"
+                stage = {
+                    f"/c/{chat.id}": "page",
+                    base: "session",
+                    base + "/items": "items",
+                    base + "/stream": "stream",
+                    base + "/events": "send",
+                }.get(path)
+                if stage:
+                    break
+        if stage and request.method == ("POST" if stage == "send" else "GET"):
+            print(f"ios-client {stage} {response.status}", flush=True)
+
     async def handle(self, request: web.Request) -> web.StreamResponse:
         port = loopback_port(request)
         get = request.method == "GET"
@@ -469,10 +495,12 @@ async def headers(_request: web.Request, response: web.StreamResponse) -> None:
 
 
 @asynccontextmanager
-async def serve(demo: Demo, port: int = 0) -> AsyncGenerator[str]:
+async def serve(demo: Demo, port: int = 0, *, ios_client: bool = False) -> AsyncGenerator[str]:
     app = web.Application(client_max_size=4096)
     app.router.add_route("*", "/{path:.*}", demo.handle)
     app.on_response_prepare.append(headers)
+    if ios_client:
+        app.on_response_prepare.append(demo.ios_stage)
     runner = web.AppRunner(app, access_log=None, auto_decompress=False, handler_cancellation=True)
     await runner.setup()
     try:
@@ -485,15 +513,27 @@ async def serve(demo: Demo, port: int = 0) -> AsyncGenerator[str]:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--spa", type=Path, default=BUILD)
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument(
+        "--ios-client",
+        type=Path,
+        metavar="PORT_FILE",
+        help="Hand off the ephemeral port privately and report only synthetic iOS stages.",
+    )
     args = parser.parse_args()
-    async with serve(Demo(args.spa), args.port) as url:
-        print(
-            f"Triune synthetic demo · open {url}/ in an isolated browser. Ctrl+C to stop.",
-            flush=True,
-        )
+    if args.ios_client and args.port:
+        parser.error("--ios-client requires an ephemeral port")
+    async with serve(Demo(args.spa), args.port, ios_client=bool(args.ios_client)) as url:
+        if args.ios_client:
+            with args.ios_client.open("x") as handoff:
+                handoff.write(str(urlsplit(url).port))
+        else:
+            print(
+                f"Triune synthetic demo · open {url}/ in an isolated browser. Ctrl+C to stop.",
+                flush=True,
+            )
         await asyncio.Event().wait()
 
 
