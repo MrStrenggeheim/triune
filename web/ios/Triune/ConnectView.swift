@@ -141,14 +141,16 @@ struct ConnectView: View {
   }
 
   private var connectButton: some View {
-    Button(action: connect) {
+    let foreground = DesignTokens.accentForeground(colorScheme)
+    return Button(action: connect) {
       HStack {
         if isConnecting {
           ProgressView()
-            .tint(.white)
+            .tint(foreground)
         }
         Text(isConnecting ? "Connecting…" : "Continue")
           .font(.headline)
+          .foregroundStyle(foreground)
       }
       .frame(maxWidth: .infinity)
     }

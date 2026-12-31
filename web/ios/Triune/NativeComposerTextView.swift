@@ -8,9 +8,11 @@ struct NativeComposerTextView: UIViewRepresentable {
   let text: String
   let placeholder: String
   let focus: Int
+  let paneFocused: Bool
   let suspended: Bool
   let maxLength: Int
   let canStop: Bool
+  let onFocus: () -> Void
   let onStop: () -> Void
   let onChange: (String, Int, Bool) -> Void
   let onSelection: (Int) -> Void
@@ -58,6 +60,10 @@ struct NativeComposerTextView: UIViewRepresentable {
 
     init(_ owner: NativeComposerTextView) { self.owner = owner }
 
+    func textViewDidBeginEditing(_ textView: UITextView) {
+      owner.onFocus()
+    }
+
     func textView(
       _ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
     ) -> Bool {
@@ -99,18 +105,19 @@ struct NativeComposerTextView: UIViewRepresentable {
 
   func updateUIView(_ editor: Editor, context: Context) {
     let coordinator = context.coordinator
+    let lostFocus = coordinator.owner.paneFocused && !paneFocused
     coordinator.owner = self
-    editor.interrupt = canStop ? onStop : nil
+    editor.interrupt = paneFocused && !suspended && canStop ? onStop : nil
     editor.heightChanged = onHeight
     editor.accessibilityHint = placeholder
-    if suspended {
-      if editor.isFirstResponder {
-        Task { @MainActor [weak editor, weak coordinator] in
-          if coordinator?.owner.suspended == true { editor?.resignFirstResponder() }
-        }
+    if (suspended || lostFocus) && editor.isFirstResponder {
+      Task { @MainActor [weak editor, weak coordinator] in
+        guard let owner = coordinator?.owner, owner.suspended || !owner.paneFocused else { return }
+        editor?.resignFirstResponder()
       }
-      return
     }
+    if !paneFocused || suspended { coordinator.focus = focus }
+    if suspended { return }
     if editor.markedTextRange == nil && !editor.text.utf16.elementsEqual(text.utf16) {
       coordinator.applying = true
       editor.text = text
@@ -121,7 +128,9 @@ struct NativeComposerTextView: UIViewRepresentable {
     if coordinator.focus != focus {
       coordinator.focus = focus
       Task { @MainActor [weak editor, weak coordinator] in
-        if let editor, editor.window != nil, coordinator?.owner.suspended == false {
+        if let editor, editor.window != nil, let owner = coordinator?.owner,
+          owner.paneFocused && !owner.suspended && owner.focus == focus
+        {
           editor.becomeFirstResponder()
         }
       }

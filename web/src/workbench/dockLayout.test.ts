@@ -10,6 +10,7 @@ import {
   focusDockPane,
   moveDockView,
   parseDockLayout,
+  reorderDockView,
   resizeDockSplit,
   sameDockResource,
   selectDockView,
@@ -100,6 +101,22 @@ describe("dock layout operations", () => {
     for (const layout of [moved, arranged]) {
       expect(layout.panes[0].viewIds).toEqual(["first", "second"]);
       expect(layout.views.filter((item) => item.temporary)).toEqual([first]);
+    }
+  });
+
+  it("keeps a reordered preview without activating it or changing drag-to-move behavior", () => {
+    const preview = { ...view("notes", "preview"), temporary: true } as const;
+    const tabs = createDockLayout([view("chat", "conversation"), view("finder", "files"), preview]);
+    const reordered = reorderDockView(tabs, "notes", 1);
+    expect(reordered.panes[0]).toMatchObject({
+      viewIds: ["chat", "notes", "finder"],
+      selectedViewId: "chat",
+    });
+    expect(reordered.views[2].temporary).toBeUndefined();
+    expect(reordered.views[2].resource).toBe(preview.resource);
+    expect(moveDockView(tabs, "notes", { index: 1 }).panes[0].selectedViewId).toBe("notes");
+    for (const index of [-1, 1, 1.5, 3]) {
+      expect(reorderDockView(reordered, "notes", index)).toBe(reordered);
     }
   });
 

@@ -5,12 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { EmbeddedChatContext } from "@/components/chat/conversationScope";
+import { nativeTranscriptRows } from "@/components/chat/NativeTranscriptRows";
 import { ComposerAttentionShelf } from "@/components/composer/ComposerAttentionShelf";
 import type * as ChildSessionsModule from "@/hooks/useChildSessions";
 import type { ElicitationBlock } from "@/lib/blocks";
 import * as identity from "@/lib/identity";
 import { dispatchNativeAction, startNativeWorkspace } from "@/lib/nativeWorkspace";
-import { toast } from "@/lib/notifications";
+import { hideNotification, toast } from "@/lib/notifications";
+import { buildBubbles } from "@/lib/renderItems";
 import { setSessionHost } from "@/lib/sessionHost";
 import { bindConversationForTest, handleSessionEvent, useChatStore } from "@/store/chatStore";
 import { ElicitationCard, type SubmitApprovalFn } from "./ApprovalCard";
@@ -58,6 +60,7 @@ function kiro(): ElicitationBlock {
 
 afterEach(() => {
   cleanup();
+  toast.dismiss();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -76,8 +79,8 @@ async function mount({
   onSubmit?: SubmitApprovalFn;
 } = {}) {
   const account = vi.spyOn(identity, "getCurrentUserId").mockReturnValue("viewer");
-  const success = vi.spyOn(toast, "success").mockReturnValue(1);
-  const info = vi.spyOn(toast, "info").mockReturnValue(2);
+  const success = vi.spyOn(toast, "success");
+  const info = vi.spyOn(toast, "info");
   const post = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", post);
   let receive!: (message: unknown) => Promise<boolean>;
@@ -160,6 +163,13 @@ async function mount({
     conversation,
     revoke: () => client.setQueryData(key, { ...session, permissionLevel: 1 }),
     snapshot: () => state,
+    rows: (conversationId = "chat") =>
+      nativeTranscriptRows(buildBubbles(conversation.get().blocks, null), {
+        conversationId,
+        selection: [],
+        canFork: false,
+        foldNarration: true,
+      }).rows,
   };
 }
 
@@ -202,8 +212,9 @@ it("binds the displayed evidence only on request, and dismissal leaves it pendin
   expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });
 
-it("posts once through chatStore and confirms only an exact receipt", async () => {
-  const { review, post, success } = await mount();
+it("posts once and keeps only the matching confirmed receipt at its original transcript row", async () => {
+  const { review, post, success, rows, account } = await mount();
+  const original = rows()[0];
   let resolve!: (response: Response) => void;
   post.mockImplementation(
     () =>
@@ -221,9 +232,30 @@ it("posts once through chatStore and confirms only an exact receipt", async () =
   expect(String(url)).toMatch(/\/sessions\/chat\/elicitations\/request\/resolve$/);
   expect(JSON.parse(String(options?.body))).toEqual({ action: "accept" });
   expect(success).not.toHaveBeenCalled();
+  expect(rows()[0].kind).toBe("activity");
   await act(async () => resolve(Response.json({ queued: false }, { status: 202 })));
   expect(success).toHaveBeenCalledOnce();
   expect(screen.queryByTestId("approval-card")).toBeNull();
+  const [receipt] = toast.getToasts();
+  expect(receipt.title).toBe("Approval confirmed");
+  expect(receipt.description).toBe("Checklist");
+  expect(rows()).toMatchObject([
+    {
+      id: original.id,
+      kind: "status",
+      text: receipt.title,
+      actions: expect.arrayContaining(["web"]),
+    },
+  ]);
+  hideNotification(receipt.id);
+  expect(rows()[0].text).toBe(receipt.title);
+  expect(toast.getHistory()).toContainEqual(
+    expect.objectContaining({ id: receipt.id, visible: false }),
+  );
+  expect(rows("other")[0].kind).toBe("activity");
+  account.mockReturnValue("another-viewer");
+  expect(rows()[0].kind).toBe("activity");
+  expect(post).toHaveBeenCalledOnce();
 });
 
 it("retains web review after a caught transport failure", async () => {
@@ -254,24 +286,28 @@ it("keeps the existing submit override and attempt without treating admission as
   expect(screen.getByText(/Delivery unconfirmed/)).toBeVisible();
 });
 
-it("waits for Kiro's resolution and ignores an opposite verdict", async () => {
-  const { review, post, success } = await mount({ block: kiro() });
-  post.mockResolvedValue(Response.json({ queued: false }, { status: 202 }));
-  await review();
-  await act(async () => {
-    expect(await accept()).toBe(true);
-  });
-  expect(screen.getByText("Waiting for Kiro to confirm")).toBeVisible();
-  expect(success).not.toHaveBeenCalled();
-  act(() =>
-    handleSessionEvent(
-      { type: "elicitation_resolved", elicitationId: "request", action: "decline" },
-      "chat",
-    ),
-  );
-  expect(success).not.toHaveBeenCalled();
-  expect(screen.queryByTestId("approval-card")).toBeNull();
-});
+it.each(["accept", "decline"] as const)(
+  "checks Kiro's %s receipt against the submitted decision",
+  async (action) => {
+    const { review, post, success, rows } = await mount({ block: kiro() });
+    post.mockResolvedValue(Response.json({ queued: false }, { status: 202 }));
+    await review();
+    await act(async () => {
+      expect(await accept()).toBe(true);
+    });
+    expect(screen.getByText("Waiting for Kiro to confirm")).toBeVisible();
+    expect(success).not.toHaveBeenCalled();
+    act(() =>
+      handleSessionEvent(
+        { type: "elicitation_resolved", elicitationId: "request", action },
+        "chat",
+      ),
+    );
+    expect(success).toHaveBeenCalledTimes(action === "accept" ? 1 : 0);
+    expect(rows()[0].kind).toBe(action === "accept" ? "status" : "activity");
+    expect(screen.queryByTestId("approval-card")).toBeNull();
+  },
+);
 
 it("keeps a failed Kiro attempt visible after the sending row unmounts", async () => {
   const { review, post, info, success } = await mount({ block: kiro() });

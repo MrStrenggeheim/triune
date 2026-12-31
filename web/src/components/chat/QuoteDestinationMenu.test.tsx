@@ -233,6 +233,24 @@ it("retries failed quote capture explicitly and creates only one child", async (
   expect(getSessionDraft("child")?.text).toContain("> Exact quote");
 });
 
+it("reuses the captured quote when a native Ask launch fails and retries once", async () => {
+  navigation.createSubchat
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce("child");
+  const onClose = vi.fn();
+  render(menu({ intent: "nativeSubchat", onClose }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(navigation.createSubchat).toHaveBeenCalledOnce();
+  expect(navigation.openConversation).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.captureReference).toHaveBeenCalledOnce();
+  expect(navigation.createSubchat).toHaveBeenCalledTimes(2);
+  expect(navigation.openConversation).toHaveBeenCalledExactlyOnceWith("child");
+  expect(getSessionDraft("child")?.replyDraft?.quotes).toHaveLength(1);
+});
+
 it.each(["resolve", "reject"])(
   "seeds and opens before held initialization can %s without duplicating the quote",
   async (outcome) => {

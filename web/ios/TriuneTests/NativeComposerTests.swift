@@ -14,6 +14,8 @@ final class NativeComposerTests: XCTestCase {
       """
     let state = try JSONDecoder().decode(NativeComposerState.self, from: Data(json.utf8))
     XCTAssertNil(state.stopId)
+    XCTAssertTrue(state.ownsKeyboard)
+    XCTAssertNil(state.echoOf)
     XCTAssertEqual(state.actionSize, 44)
     let compactJSON = json.replacingOccurrences(of: "{", with: "{\"density\":\"compact\",")
     let compact = try JSONDecoder().decode(NativeComposerState.self, from: Data(compactJSON.utf8))
@@ -69,6 +71,80 @@ final class NativeComposerTests: XCTestCase {
     draft.reject(next)
     XCTAssertTrue(draft.conflict)
     XCTAssertNil(draft.next(id: "b", text: "recovery"))
+  }
+
+  @MainActor
+  func testRemovalBeforeEchoRestoresOnlyTheOriginalEditor() async throws {
+    let owner = "chat-a"
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    await workspace.receive(#"{"v":1,"kind":"ready","epoch":"one"}"#)?.value
+    let pending = workspace.composerRecovery
+    var draft = NativeComposerDraft()
+    draft.change(id: "a", text: "x", caret: 1, marked: false)
+    XCTAssertNotNil(draft.next(id: "a", text: ""))
+    draft.change(id: "a", text: "xy", caret: 2, marked: false)
+    pending.save(draft, scope: owner)
+    XCTAssertNil(pending.take(scope: "chat-b", id: "b", text: "x", echoOf: "a"))
+    let other = NativeWorkspace()
+    XCTAssertNil(other.composerRecovery.take(scope: owner, id: "b", text: "x", echoOf: "a"))
+    var restored = try XCTUnwrap(pending.take(scope: owner, id: "b", text: "x", echoOf: "a"))
+    XCTAssertNil(pending.take(scope: owner, id: "b", text: "x", echoOf: "a"))
+    XCTAssertEqual(restored.next(id: "b", text: "x"), .init(id: "b", text: "xy", caret: 2))
+    XCTAssertNil(restored.next(id: "c", text: "xy"))
+    XCTAssertTrue(restored.settled)
+    pending.save(draft, scope: owner)
+    var unsent = try XCTUnwrap(pending.take(scope: owner, id: "a", text: "", echoOf: nil))
+    XCTAssertEqual(unsent.next(id: "a", text: "")?.text, "xy")
+    pending.save(draft, scope: owner)
+    XCTAssertNil(pending.take(scope: owner, id: "sent", text: "", echoOf: nil))
+    pending.save(draft, scope: owner)
+    XCTAssertNil(pending.take(scope: owner, id: "later", text: "x", echoOf: "another"))
+    pending.save(draft, scope: owner)
+    await workspace.receive(#"{"v":1,"kind":"ready","epoch":"two"}"#)?.value
+    // A late disappearance cannot write into the next page, even with reused IDs.
+    pending.save(draft, scope: owner)
+    XCTAssertNil(workspace.composerRecovery.take(scope: owner, id: "a", text: "", echoOf: nil))
+    workspace.composerRecovery.save(draft, scope: owner)
+    workspace.reset()
+    XCTAssertNil(workspace.composerRecovery.take(scope: owner, id: "a", text: "", echoOf: nil))
+  }
+
+  func testRemovalDuringCompositionRequiresConfirmation() throws {
+    var draft = NativeComposerDraft()
+    draft.change(id: "a", text: "ni", caret: 2, marked: true)
+    draft.resume(id: "a", text: "")
+    XCTAssertTrue(draft.conflict)
+    XCTAssertFalse(draft.marked)
+    XCTAssertNil(draft.next(id: "a", text: ""))
+    draft.keepLocal(id: "a")
+    XCTAssertEqual(draft.next(id: "a", text: "")?.text, "ni")
+  }
+
+  @MainActor
+  func testResetRevokesEditsEvenIfAnotherDocumentReusesEveryPageIdentifier() async {
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    let ready = #"{"v":1,"kind":"ready","epoch":"reused"}"#
+    let offer = """
+      {"v":1,"kind":"offer","epoch":"reused","surface":"composer","scope":"chat","token":"t",
+       "frame":{"x":0,"y":0,"width":200,"height":120,"viewportWidth":390},
+       "state":{"id":"a","text":"","placeholder":"Message","model":"Codex","nativeModel":true,
+       "canDictate":false,"canSend":false,"canAttach":true,"interrupt":false,"paneFocused":false,
+       "requiresWeb":false,"focus":0,"maxTextLength":65536,"maxFileSize":52428800}}
+      """
+    await workspace.receive(ready)?.value
+    await workspace.receive(offer)?.value
+    XCTAssertEqual(workspace.composer?.state.ownsKeyboard, false)
+    let oldSender = workspace.sender(.composer, token: "t")
+    workspace.reset()
+    await workspace.receive(ready)?.value
+    await workspace.receive(offer)?.value
+    let edit = NativeAction("edit", id: "a", value: "private", index: 7)
+    let stale = await oldSender(edit)
+    XCTAssertFalse(stale)
+    let current = await workspace.sender(.composer, token: "t")(edit)
+    XCTAssertTrue(current)
   }
 
   @MainActor

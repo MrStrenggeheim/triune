@@ -519,7 +519,7 @@ jobs:
       github.repository == 'MrStrenggeheim/triune' && github.event.repository.visibility == 'public' &&
       github.ref == 'refs/heads/dev'
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CLIENT_ONLY: ${{ inputs.suite == 'ios-client' }}
     steps:
@@ -558,7 +558,7 @@ jobs:
           evidence="$RUNNER_TEMP/ios-evidence"
           mkdir "$evidence"
           # Keep compiler diagnostics even if the build stopped before tests.
-          for log in "$run"/{Release,iPhone-tests,iPhone-ui,iPad-tests,iPad-ui,iPhone-client}.log; do
+          for log in "$run"/{Release,Device,iPhone-tests,iPhone-ui,iPad-tests,iPad-ui,iPhone-client}.log; do
             [[ -f "$log" ]] || continue
             echo "=== ${log##*/} ==="
             awk '/(error|warning): |Executed [0-9]+ tests|^\*\* (BUILD|TEST)/' "$log"
@@ -570,10 +570,10 @@ jobs:
             scenes=(client)
             capture=client
           else
-            test -d "$run/Release.xcresult" || status=1
+            test -d "$run/Release.xcresult" && test -d "$run/Device.xcresult" || status=1
             families=(iPhone iPad)
             suites=(tests ui)
-            scenes=(connect chats chat views model approval diagnostic)
+            scenes=(connect chats chat views model approval receipt selection split settings diagnostic)
             capture=ui
           fi
           for family in "${families[@]}"; do

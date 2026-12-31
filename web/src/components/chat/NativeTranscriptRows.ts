@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { MarkdownManager } from "@tiptap/markdown";
+import { nativeApprovalReceipt } from "@/components/blocks/NativeApprovalActions";
 import type { Bubble, RenderItem } from "@/lib/renderItems";
 import { messageInputKind } from "@/lib/messageCommunication";
 import { parseSystemMessage } from "@/lib/systemMessage";
@@ -292,14 +293,20 @@ export function nativeTranscriptRows(bubbles: readonly Bubble[], options: Option
           (item.phase === "commentary" || item !== lastText))
       ) {
         const error = item.kind === "error" || item.kind === "policy_denied";
+        const receipt =
+          item.kind === "elicitation"
+            ? nativeApprovalReceipt(options.conversationId, item)
+            : undefined;
         append({
           key,
           itemId: isForkItem(item.itemId) ? item.itemId : undefined,
-          row: {
-            id,
-            kind: error ? "error" : "activity",
-            text: item.kind === "text" ? "Earlier message" : activity(item),
-          },
+          row: receipt
+            ? { id, kind: "status", text: receipt, actions: ["web"] }
+            : {
+                id,
+                kind: error ? "error" : "activity",
+                text: item.kind === "text" ? "Earlier message" : activity(item),
+              },
         });
         continue;
       }

@@ -15,6 +15,7 @@ import {
 } from "@/lib/chatScrollPreference";
 import { useStartupInputReceipts } from "./StartupInputReceipts";
 import { useNativeTranscript } from "./useNativeTranscript";
+import { useNativeChatPane } from "@/hooks/useNativeChatPane";
 import { Button } from "@/components/ui/button";
 import { useTranscriptConvergenceDisplay } from "@/hooks/useTranscriptConvergenceDisplay";
 import { useResourceViewId } from "@/lib/panelFolder";
@@ -669,10 +670,10 @@ function TranscriptImpl({
       if (!jumpToLatest(el)) scroller.scrollToBottom();
     }
   };
+  const nativePane = useNativeChatPane(conversationId, visible, focused);
   const native = useNativeTranscript({
     enabled:
-      visible &&
-      focused &&
+      nativePane &&
       sourceReady &&
       !disableVirtualization &&
       !targetId &&

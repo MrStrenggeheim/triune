@@ -31,6 +31,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   UICollectionViewDataSourcePrefetching
 {
   private typealias Position = NativeTranscriptPosition
+  private enum Interaction { case idle, scrolling, jumping }
   private let collection: TranscriptCollection = {
     var config = UICollectionLayoutListConfiguration(appearance: .plain)
     config.showsSeparators = false
@@ -48,6 +49,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   private var send: NativeSend?
   private var reading: Position?
   private var following = true
+  private var interaction = Interaction.idle
   private var applying = false
   private var initiallyPlaced = false
   private var requested: Position.Page?
@@ -226,6 +228,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
 
   private func select(_ textView: UITextView) {
     if textView.selectedRange.length > 0 {
+      if interaction == .jumping { interaction = .idle }
       if selection !== textView {
         (selection as? NativeSelectionTextView)?.clearSelection()
         selection = textView
@@ -235,7 +238,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
       reading = capture(retaining: Set(rows.keys))
     } else if selection === textView {
       selection = nil
-      if bottom - collection.contentOffset.y <= 1 { following = true }
+      if bottom - collection.contentOffset.y <= 1 && state?.windowed != true { following = true }
     }
     updateJump()
   }
@@ -246,6 +249,14 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
       let accepted = await send(action)
       guard let self else { return }
       self.inFlight.remove(action.type)
+      if action.type == "latest", self.interaction == .jumping {
+        self.interaction = .idle
+        // Closing a history window replaces this controller with a new live transcript.
+        guard accepted, self.state?.windowed == false else { return }
+        self.following = true
+        self.reading = nil
+        self.approachBottom()
+      }
       if accepted && ["reply", "ask", "sendTo"].contains(action.type) {
         (self.selection as? NativeSelectionTextView)?.clearSelection()
       }
@@ -253,11 +264,16 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   }
 
   private func latest() {
+    guard interaction != .jumping else { return }
+    interaction = .jumping
     collection.stopScrollingAndZooming()
-    following = true
-    reading = nil
+    stopMotion()
+    (selection as? NativeSelectionTextView)?.clearSelection()
+    selection = nil
+    following = false
+    reading = capture(retaining: Set(rows.keys)) ?? reading
+    updateJump()
     perform(NativeAction("latest"))
-    if state?.windowed != true { approachBottom() }
   }
 
   private func approachBottom() {
@@ -292,7 +308,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   }
 
   private func prefetch(older: Bool) {
-    guard !applying, let state, let send,
+    guard !applying, interaction != .jumping, let state, let send,
       let page = Position.page(
         top: collection.contentOffset.y, bottom: bottom,
         height: collection.bounds.height, towardOlder: older, state: state),
@@ -312,6 +328,7 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    interaction = .scrolling
     stopMotion()
     fillBudget = 0
     following = false
@@ -337,6 +354,8 @@ final class NativeTranscriptController: UIViewController, UICollectionViewDelega
   func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { finishReadingGesture() }
 
   private func finishReadingGesture() {
+    guard interaction == .scrolling else { return }
+    interaction = .idle
     following = bottom - collection.contentOffset.y <= 1 && state?.windowed != true
     if following {
       reading = nil

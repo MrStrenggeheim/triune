@@ -1484,6 +1484,7 @@ final class AccessoryFreeWebView: WKWebView {
   var onWindowAvailable: ((UIWindow) -> Void)?
   private let keyboardViewport = KeyboardViewportProbe()
   private var lastKeyboardViewportSize: CGSize?
+  private var keyboardFrameOnScreen: CGRect?
 
   override init(frame: CGRect, configuration: WKWebViewConfiguration) {
     super.init(frame: frame, configuration: configuration)
@@ -1510,6 +1511,14 @@ final class AccessoryFreeWebView: WKWebView {
       NotificationCenter.default.addObserver(
         self, selector: #selector(hardwareKeyboardChanged), name: name, object: nil)
     }
+    for name in [
+      UIResponder.keyboardWillChangeFrameNotification,
+      UIResponder.keyboardDidChangeFrameNotification,
+      UIResponder.keyboardDidHideNotification,
+    ] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(keyboardFrameChanged(_:)), name: name, object: nil)
+    }
   }
 
   required init?(coder: NSCoder) {
@@ -1525,13 +1534,37 @@ final class AccessoryFreeWebView: WKWebView {
     emitKeyboardViewport(force: true)
   }
 
+  @objc private func keyboardFrameChanged(_ notification: Notification) {
+    guard traitCollection.userInterfaceIdiom == .pad,
+      let screen = notification.object as? UIScreen, screen === window?.windowScene?.screen
+    else { return }
+    if notification.name == UIResponder.keyboardDidHideNotification
+      || notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool == false
+    {
+      keyboardFrameOnScreen = nil
+    } else {
+      let value = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue
+      keyboardFrameOnScreen = value?.cgRectValue
+    }
+    emitKeyboardViewport()
+  }
+
   func emitKeyboardViewport(force: Bool = false) {
-    let size = CGSize(
-      width: bounds.width,
-      height: keyboardViewportHeight(
-        in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame,
-        hasIPadHardwareKeyboard: traitCollection.userInterfaceIdiom == .pad
-          && GCKeyboard.coalesced != nil))
+    let hardware = traitCollection.userInterfaceIdiom == .pad && GCKeyboard.coalesced != nil
+    var height = keyboardViewportHeight(
+      in: bounds, keyboardFrame: keyboardLayoutGuide.layoutFrame, hasIPadHardwareKeyboard: hardware)
+    // The native editor is a sibling of WebKit. Its docked keyboard can arrive
+    // before the split detail's layout guide updates. Reconvert on every resize.
+    if let frame = keyboardFrameOnScreen, let window, let screen = window.windowScene?.screen {
+      let windowFrame = window.convert(frame, from: screen.coordinateSpace)
+      let visible = keyboardViewportHeight(
+        in: window.bounds, keyboardFrame: windowFrame, hasIPadHardwareKeyboard: hardware)
+      if visible < window.bounds.height {
+        let localFrame = convert(windowFrame, from: window)
+        height = min(height, keyboardViewportHeight(in: bounds, keyboardFrame: localFrame))
+      }
+    }
+    let size = CGSize(width: bounds.width, height: height)
     guard size.width > 0, size.height > 0, force || size != lastKeyboardViewportSize else { return }
     lastKeyboardViewportSize = size
     evaluateJavaScript(
@@ -1540,6 +1573,7 @@ final class AccessoryFreeWebView: WKWebView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    keyboardFrameOnScreen = nil
     if let window, let callback = onWindowAvailable {
       onWindowAvailable = nil
       callback(window)

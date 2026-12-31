@@ -100,7 +100,6 @@ struct WebShellView: View {
           .accessibilityHidden(!showsServerSwitcher)
       }
       .animation(.easeInOut(duration: 0.16), value: model.serverSwitcherHidden)
-      .ignoresSafeArea(.keyboard)
       .background(DesignTokens.background(colorScheme).ignoresSafeArea())
       .overlay(alignment: .bottom) {
         // Always present, shown/hidden by opacity rather than insert/remove, so
@@ -122,7 +121,6 @@ struct WebShellView: View {
         .accessibilityHidden(!model.bottomBarVisible)
         .animation(.easeInOut(duration: 0.2), value: model.bottomBarVisible)
       }
-      .ignoresSafeArea(.keyboard)
       #if DEBUG
         .overlay(alignment: .bottomLeading) {
           if !model.isAuthenticating, model.injectOidcDebugFault != nil {
@@ -135,6 +133,9 @@ struct WebShellView: View {
         }
       #endif
     }
+    // Keep both layers in one coordinate space while the page moves its anchors
+    // above the keyboard. Shrinking the reader first can hide the focused editor.
+    .ignoresSafeArea(.keyboard)
     .alert("Sign in again?", isPresented: $needsReauthentication) {
       Button("Sign In") {
         connectionID = UUID()

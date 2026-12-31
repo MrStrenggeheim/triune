@@ -18,6 +18,13 @@ uname() { echo Darwin; }
 xcodebuild() {
   if [[ $1 == -version ]]; then echo "Xcode ${xcode:-27.1}"; return; fi
   echo "build $*" >> "$trace"
+  if [[ $* == *"-sdk iphoneos "* ]]; then
+    [[ $scenario != device_failure ]] || return 65
+    local product="${run:?}/DerivedData/Build/Products/Release-iphoneos/Triune.app"
+    mkdir -p "$product"
+    touch "$product/Info.plist"
+    return
+  fi
   if [[ $* == *iPhone-client* ]]; then
     local forwarded
     forwarded=$(printenv TEST_RUNNER_TRIUNE_CLIENT_PORT) || return 1
@@ -29,6 +36,12 @@ xcodebuild() {
     if [[ $scenario == build_error ]]; then return 65; fi
   fi
   if [[ $scenario == failure && $* == *iPhone-tests* ]]; then return 65; fi
+}
+python3() {
+  [[ $1 == -B && $2 == "${root:?}/scripts/verify_mobile_binaries.py" && $3 == --ipa ]] || return 1
+  unzip -Z1 "$4" | grep -Fx "Payload/Triune.app/Info.plist" >/dev/null || return 1
+  echo "checked device packaging" >> "$trace"
+  [[ $scenario != package_failure ]]
 }
 xcrun() {
   echo "$*" >> "$trace"
@@ -89,8 +102,12 @@ check multiple 2 --ui --tests
 [[ ! -s $trace ]]
 xcode=16.4 check old 1 --tests
 xcode=26.0 check release 0 --build-only
-grep -q 'Release .*generic/platform=iOS Simulator .*CODE_SIGNING_ALLOWED=NO .* build$' "$trace"
+grep -q 'Release.xcresult -sdk iphonesimulator -destination generic/platform=iOS Simulator -configuration Release CODE_SIGNING_ALLOWED=NO .* build$' "$trace"
+grep -q 'Device.xcresult -sdk iphoneos -destination generic/platform=iOS -configuration Release CODE_SIGNING_ALLOWED=NO .* build$' "$trace"
+grep -qx 'checked device packaging' "$trace"
 [[ $(grep -c simctl "$trace") == 0 ]]
+check device_failure 65 --build-only
+check package_failure 1 --build-only
 check units 0 --tests
 [[ $(grep -c '^build .* -only-testing:TriuneTests test$' "$trace") == 2 ]]
 check ui 0 --ui
@@ -100,7 +117,7 @@ check invalid 1 --ui
 check boot 1 --tests
 grep -qx "simctl delete $phone_id" "$trace"
 check failure 65 --all
-[[ $(grep -c '^build .*\.xcresult ' "$trace") == 5 ]]
+[[ $(grep -c '^build .*\.xcresult ' "$trace") == 6 ]]
 [[ $(grep -c 'simctl create .*iOS-27-10$' "$trace") == 2 ]]
 for id in "$phone_id" "$tablet_id"; do
   [[ $(grep -c "platform=iOS Simulator,id=$id " "$trace") == 2 ]]

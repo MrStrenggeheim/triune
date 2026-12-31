@@ -78,6 +78,7 @@ import {
   ComposerSendButton,
 } from "@/components/composer/ChatComposer";
 import { useNativeComposer } from "@/components/composer/useNativeComposer";
+import { useNativeChatPane } from "@/hooks/useNativeChatPane";
 import { ComposerMentionChips } from "@/components/composer/ComposerMentionChips";
 import { ComposerAddMenu } from "@/components/composer/ComposerAddMenu";
 import { ComposerAttentionShelf } from "@/components/composer/ComposerAttentionShelf";
@@ -4551,6 +4552,7 @@ function ComposerImpl(
   const routing = useChatStore((s) => costRoutingEligible && s.costControlModeOverride === "on");
   const canAttach = !disabled && !isReadOnly && !hasPendingElicitation && !composerLockedByBtw;
   const canSend = hasDraft && canAttach && sendDisabledReason === null;
+  const nativePane = useNativeChatPane(composerSessionId, visible, focused);
   const nativeComposer = useNativeComposer({
     anchor: composerCard,
     input: tailTextareaRef,
@@ -4560,6 +4562,11 @@ function ComposerImpl(
     harness: sessionHarness,
     draft,
     webFocused: inputFocused,
+    paneFocused: focused,
+    selectPane: () => {
+      if (composerSessionId)
+        workbench?.openConversation(composerSessionId, { mode: "tab", focusComposer: false });
+    },
     placeholder,
     model: routing
       ? SMART_ROUTING_LABEL
@@ -4567,8 +4574,7 @@ function ComposerImpl(
           .filter(Boolean)
           .join(" · "),
     eligible:
-      visible &&
-      focused &&
+      nativePane &&
       !embedded &&
       !loadingConversation &&
       settledConversationId === composerSessionId &&
@@ -4601,7 +4607,7 @@ function ComposerImpl(
     current: () => {
       const live = useChatStore.getState();
       return (
-        focusedRef.current &&
+        nativePane &&
         isCurrentComposer(composerSessionId) &&
         draftConversationIdRef.current === composerSessionId &&
         !live.loadingConversation &&

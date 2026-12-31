@@ -27,6 +27,8 @@ interface Editor {
   input: RefObject<HTMLTextAreaElement | null>;
   text: string;
   eligible: boolean;
+  paneFocused?: boolean;
+  selectPane?: () => void;
   webFocused: boolean;
   placeholder: string;
   model: string;
@@ -107,18 +109,34 @@ export function useNativeEditor(options: Editor, owner: string | null, revision:
   const stopId = useRevision(scope && options.canStop ? JSON.stringify([scope, turn]) : null);
   const [attachment] = useState(() => new NativeComposerAttachment());
   const [web, setWeb] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ text: string; previous: string }>();
+  const [editing, setEditing] = useState<{
+    id: string;
+    echo?: string;
+    text: string;
+    previous?: string;
+  }>();
   const [height, setHeight] = useState<number>();
   const [focus, setFocus] = useState(0);
   const pendingCaret = useRef<number | null>(null);
   const supported = !!(scope && id && anchor && options.eligible && text.length <= maxTextLength);
   const complex = supported && needsEditor(text);
+  // Only the immediate echo of a native edit may resume pending typing.
+  // A Send, recovery or later web revision breaks the chain, even for identical text.
+  const echoOf =
+    editing?.text === text && (!editing.echo || editing.echo === id) ? editing.id : undefined;
+  useLayoutEffect(() => {
+    if (!editing) return;
+    if (!echoOf || !id) setEditing(undefined);
+    else if (!editing.echo) setEditing({ ...editing, echo: id });
+  }, [editing, echoOf, id]);
   // Keep the text view mounted until it has flushed any typing ahead of this echo.
-  const requiresWeb = editing?.text === text;
+  const requiresWeb = !!echoOf && editing?.previous !== undefined;
   const state =
     supported && !dictating && !options.webFocused && web !== scope && (!complex || requiresWeb)
       ? {
           id,
+          echoOf,
+          paneFocused: options.paneFocused,
           density,
           text,
           placeholder: options.placeholder,
@@ -153,6 +171,11 @@ export function useNativeEditor(options: Editor, owner: string | null, revision:
       return true;
     }
     if (!id || action.id !== id) return false;
+    if (type === "focus") {
+      if (!options.selectPane) return false;
+      if (!options.paneFocused) options.selectPane();
+      return true;
+    }
     if (type.startsWith("file")) {
       return state.canAttach && attachment.receive(action, options.addFiles);
     }
@@ -169,13 +192,15 @@ export function useNativeEditor(options: Editor, owner: string | null, revision:
           return false;
         const previous = editing?.previous ?? text;
         const rich = needsEditor(value) || mentionAfterEdit(previous, value, index, null);
-        setEditing(rich ? { text: value, previous } : undefined);
+        setEditing({ id, text: value, previous: rich ? previous : undefined });
         options.edit(value);
         return true;
       }
       case "web":
         if (!isCaret(index, text)) return false;
-        showWeb(index);
+        // A delayed rich-text echo requests this automatically. Only an explicit
+        // Full composer tap should transfer the keyboard away from the file.
+        showWeb(requiresWeb && options.paneFocused === false ? undefined : index);
         return true;
       case "dictate":
         if (!state.canDictate || !isCaret(index, text) || !controlRef.current?.start())
@@ -225,7 +250,7 @@ export function useNativeEditor(options: Editor, owner: string | null, revision:
   useLayoutEffect(() => {
     if (offered) return;
     setHeight(undefined);
-    setEditing(undefined);
+    if (web === scope) setEditing(undefined);
     const caret = pendingCaret.current;
     pendingCaret.current = null;
     const field = input.current;

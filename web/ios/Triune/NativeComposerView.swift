@@ -20,6 +20,8 @@ extension NativeAttachment: Transferable {
 @MainActor
 struct NativeComposerView: View {
   let state: NativeComposerState
+  let scope: String
+  let recovery: NativeComposerRecovery
   let send: NativeSend
   var suspended = false
 
@@ -77,7 +79,12 @@ struct NativeComposerView: View {
         }
         NativeComposerTextView(
           text: text, placeholder: state.placeholder, focus: state.focus,
-          suspended: suspended, maxLength: state.maxTextLength, canStop: state.stopId != nil,
+          paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
+          canStop: state.stopId != nil,
+          onFocus: {
+            guard !suspended, !state.ownsKeyboard else { return }
+            Task { @MainActor in _ = await send(NativeAction("focus", id: state.id)) }
+          },
           onStop: stop,
           onChange: { value, offset, marked in
             caret = offset
@@ -161,7 +168,19 @@ struct NativeComposerView: View {
         }
       }
     }
-    .onDisappear { transfer?.cancel() }
+    .onAppear {
+      if let saved = recovery.take(
+        scope: scope, id: state.id, text: state.text, echoOf: state.echoOf)
+      {
+        draft = saved
+        caret = saved.local?.caret
+        flush()
+      }
+    }
+    .onDisappear {
+      transfer?.cancel()
+      recovery.save(draft, scope: scope)
+    }
     .alert(
       "Review draft",
       isPresented: Binding(
@@ -242,7 +261,9 @@ struct NativeComposerView: View {
           actionIcon("mic")
         }
         .accessibilityLabel("Start voice dictation")
-        .keyboardShortcut("v", modifiers: [.command, .option])
+        .keyboardShortcut(
+          state.ownsKeyboard ? KeyboardShortcut("v", modifiers: [.command, .option]) : nil
+        )
         .disabled(!ready)
       }
       if state.interrupt {
@@ -258,7 +279,9 @@ struct NativeComposerView: View {
           actionIcon("arrow.up.circle.fill").font(.title)
         }
         .accessibilityLabel("Send")
-        .keyboardShortcut(.return, modifiers: .command)
+        .keyboardShortcut(
+          state.ownsKeyboard ? KeyboardShortcut(.return, modifiers: .command) : nil
+        )
         .disabled(!ready || !state.canSend)
       }
     }

@@ -1,3 +1,4 @@
+// Modified for Triune.
 import SwiftUI
 import UIKit
 
@@ -24,6 +25,10 @@ enum DesignTokens {
 
   static func foreground(_ scheme: ColorScheme) -> Color {
     scheme == .dark ? darkForeground : lightForeground
+  }
+
+  static func accentForeground(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? lightForeground : .white
   }
 
   static func mutedForeground(_ scheme: ColorScheme) -> Color {

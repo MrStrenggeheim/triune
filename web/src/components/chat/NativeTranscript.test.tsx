@@ -334,6 +334,28 @@ it("opens Send to without creating a subchat and suspends the native surface", a
   expect(await dispatchNativeAction("transcript", { type: "latest" })).toBe(false);
 });
 
+it("keeps a failed native Ask reachable and restores selection on cancellation", async () => {
+  const capture = vi.spyOn(references, "captureReference").mockRejectedValue(new Error("Offline"));
+  const host = await mount();
+  const selection = { id: host.id, index: 3, value: "Reply" };
+  await act(async () => {
+    expect(await dispatchNativeAction("transcript", { ...selection, type: "ask" })).toBe(true);
+  });
+  const retry = await screen.findByRole("button", { name: "Retry capture" });
+  expect(capture).toHaveBeenCalledOnce();
+  expect(await dispatchNativeAction("transcript", { type: "latest" })).toBe(false);
+  fireEvent.click(retry);
+  await waitFor(() => expect(capture).toHaveBeenCalledTimes(2));
+  expect(capture.mock.calls[1]).toEqual(capture.mock.calls[0]);
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(host.snapshot()?.rows.at(-1)?.actions).toContain("reply"));
+  await act(async () => {
+    expect(await dispatchNativeAction("transcript", { ...selection, type: "reply" })).toBe(true);
+  });
+  expect(host.reply).toHaveBeenCalledOnce();
+  expect(capture).toHaveBeenCalledTimes(2);
+});
+
 it("serializes paging by live cursor, saves the reader, and aborts in-flight work on jump", async () => {
   const host = await mount();
   const load = vi.fn<ChatState["loadMoreHistory"]>(

@@ -23,6 +23,51 @@ final class NativeWorkspaceTests: XCTestCase {
     ]
   }
 
+  func testFullAttachmentChunkOfBase64SlashesFitsWorkspaceEnvelope() async throws {
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    try await post(workspace, "ready")
+    let state: [String: Any] = [
+      "id": "draft", "text": "", "placeholder": "Message", "model": "Codex", "nativeModel": true,
+      "canDictate": false, "canSend": false, "canAttach": true, "interrupt": false,
+      "requiresWeb": false, "focus": 0, "maxTextLength": 65_536,
+      "maxFileSize": NativeAttachment.maximumBytes,
+    ]
+    try await post(
+      workspace, "offer",
+      fields: [
+        "surface": "composer", "scope": "chat", "token": "editor", "state": state,
+        "frame": ["x": 0, "y": 0, "width": 390, "height": 120, "viewportWidth": 390],
+      ])
+    let slot = try XCTUnwrap(workspace.composer)
+    let send = workspace.sender(.composer, token: slot.token)
+    var packets: [Data] = []
+    workspace.exchange = { json in
+      packets.append(Data(json.utf8))
+      return true
+    }
+
+    let bytes = Data(repeating: 0xff, count: NativeAttachment.chunkBytes)
+    let file = NativeAttachment(name: "sample.bin", mime: "application/octet-stream", data: bytes)
+    try await file.transfer { offset, value in
+      await send(NativeAction("fileChunk", id: slot.state.id, value: value, index: offset))
+    }
+    let limit = 512 * 1_024
+    let packet = try XCTUnwrap(packets.first)
+    XCTAssertLessThanOrEqual(packet.count, limit)
+    struct Envelope: Decodable { let action: NativeAction }
+    let action = try JSONDecoder().decode(Envelope.self, from: packet).action
+    XCTAssertEqual(action.type, "fileChunk")
+    XCTAssertEqual(action.index, 0)
+    XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(action.value)), bytes)
+
+    let oversized = await send(
+      NativeAction(
+        "fileChunk", id: slot.state.id, value: String(repeating: "A", count: limit), index: 0))
+    XCTAssertFalse(oversized)
+    XCTAssertEqual(packets.count, 1)
+  }
+
   func testSwitchingAccountsRevokesSheetActionsEvenIfTheNewViewerUsesTheSameWorkspace() async throws
   {
     let workspace = NativeWorkspace()

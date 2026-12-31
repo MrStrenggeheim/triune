@@ -15,11 +15,14 @@ struct NativeComposerState: Decodable, Equatable {
   let stopId: String?
   let requiresWeb: Bool
   let focus: Int
+  let paneFocused: Bool?
+  let echoOf: String?
   let maxTextLength: Int
   let maxFileSize: Int
   let density: String?
 
   var actionSize: Int { density == "compact" ? 32 : 44 }
+  var ownsKeyboard: Bool { paneFocused ?? true }
   var verticalInset: Int { 4 }
 
   func cardHeight(editor: Int) -> Int {
@@ -94,5 +97,47 @@ struct NativeComposerDraft {
     guard let edit = local else { return }
     local = Edit(id: id, text: edit.text, caret: edit.caret)
     conflict = false
+  }
+
+  /// The old token cannot deliver another echo. Retry only against the same revision,
+  /// or let next() reconcile the echo against the edit that was actually sent.
+  mutating func resume(id: String, text: String) {
+    guard let local else { return }
+    if local.text.utf16.elementsEqual(text.utf16) {
+      self = NativeComposerDraft()
+      return
+    }
+    if marked {
+      // UIKit cannot restore a marked range into a new text view. Ask before committing it.
+      marked = false
+      conflict = true
+      inFlight = nil
+    } else if inFlight?.id == id {
+      inFlight = nil
+    }
+  }
+}
+
+/// Keep only unsaved text from removed panes, keyed by the page's opaque editor lifetime.
+@MainActor
+final class NativeComposerRecovery {
+  private var pending: [(String, NativeComposerDraft)] = []
+
+  func save(_ draft: NativeComposerDraft, scope: String) {
+    pending.removeAll { $0.0 == scope }
+    guard draft.local != nil else { return }
+    pending.append((scope, draft))
+    if pending.count > 16 { pending.removeFirst() }
+  }
+
+  func take(scope: String, id: String, text: String, echoOf: String?) -> NativeComposerDraft? {
+    guard let index = pending.firstIndex(where: { $0.0 == scope }) else { return nil }
+    var draft = pending.remove(at: index).1
+    // A replacement draft (including a cleared draft after Send) supersedes this copy.
+    guard draft.local?.id == id || (echoOf != nil && draft.inFlight?.id == echoOf) else {
+      return nil
+    }
+    draft.resume(id: id, text: text)
+    return draft
   }
 }

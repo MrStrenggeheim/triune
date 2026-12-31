@@ -26,6 +26,26 @@ import { nativeApprovalDetails } from "./NativeApprovalDetails";
 
 type Verdict = "accept" | "decline";
 
+// Render items retain the exact response object from the store. A replay, a reused
+// request ID or an optimistic response must never inherit an earlier confirmation.
+const receipts = new WeakMap<
+  NonNullable<ElicitationBlock["response"]>,
+  { conversationId: string; authority: string; requestId: string; text: string }
+>();
+
+export function nativeApprovalReceipt(
+  conversationId: string,
+  item: Extract<RenderItem, { kind: "elicitation" }>,
+) {
+  if (item.status !== "responded" || !item.response) return;
+  const receipt = receipts.get(item.response);
+  return receipt?.conversationId === conversationId &&
+    receipt.requestId === item.elicitationId &&
+    receipt.authority === sessionMetadataAuthority()
+    ? receipt.text
+    : undefined;
+}
+
 interface Props {
   delivery: ReturnType<typeof useNativeApprovalDelivery>;
   onOpenNativeReview?: () => void;
@@ -73,14 +93,16 @@ export function useNativeApprovalDelivery(conversationId: string | null, id: str
     decision: Verdict,
     authorized: () => boolean,
     submitBinary: Props["submitBinary"],
+    title: string | null,
   ) {
     if (!conversationId || watching.current) return false;
+    const notice = { description: title || undefined };
     function unconfirmed() {
       if (watching.current !== stop) return;
       stop();
       if (!authorized()) return;
       setUncertain(block);
-      toast.info("Delivery unconfirmed. Check Approvals in this chat.");
+      toast.info("Delivery unconfirmed. Check Approvals in this chat.", notice);
     }
     // A matching server event can arrive before the POST finishes.
     const unsubscribe = store.subscribe((state) => {
@@ -98,9 +120,18 @@ export function useNativeApprovalDelivery(conversationId: string | null, id: str
       stop();
       if (
         result.response?.action === decision &&
+        !result.response.reason &&
         (!block.nativeDelivery || result.nativeDeliveryResolved)
-      )
-        toast.success(decision === "accept" ? "Approval confirmed" : "Decline confirmed");
+      ) {
+        const text = decision === "accept" ? "Approval confirmed" : "Decline confirmed";
+        receipts.set(result.response, {
+          conversationId,
+          authority: sessionMetadataAuthority(),
+          requestId: id,
+          text,
+        });
+        toast.success(text, notice);
+      }
     });
     function stop() {
       unsubscribe();
@@ -276,7 +307,7 @@ function ApprovalReview({
     )
       return false;
     close();
-    return delivery.submit(store, block, action.type, authorized, submitBinary);
+    return delivery.submit(store, block, action.type, authorized, submitBinary, session.title);
   };
 
   const owned = useNativeSurface(

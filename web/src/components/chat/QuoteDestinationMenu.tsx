@@ -18,6 +18,7 @@ import { textSelectionMenuClassName, useSelectionPosition } from "./TextSelectio
 import { createPortal } from "react-dom";
 import { getEmbedRoot } from "@/lib/host";
 import { toast } from "@/lib/notifications";
+import { useNativeSuspension } from "@/lib/nativeWorkspace";
 
 export function QuoteDestinationMenu({
   source: selectedSource,
@@ -34,7 +35,7 @@ export function QuoteDestinationMenu({
   chatSurface?: HTMLElement;
   onMenu?: (menu: HTMLDivElement | null) => void;
   onClose: () => void;
-  intent?: "pick" | "subchat";
+  intent?: "pick" | "subchat" | "nativeSubchat";
 }) {
   // One menu owns one captured selection, independent of caller rerenders.
   const source = useRef(selectedSource).current;
@@ -63,11 +64,14 @@ export function QuoteDestinationMenu({
   const [finding, setFinding] = useState(false);
   const [chats, setChats] = useState<ReferenceChat[]>([]);
   const [error, setError] = useState("");
+  // Keep the original quote for an explicit retry. The native reader covers web toasts.
+  const nativeAsk = intent === "nativeSubchat";
+  useNativeSuspension(nativeAsk && !!error);
   const [busy, setBusy] = useState(false);
   const [reference, setReference] = useState<ContextReference | null>(null);
   const [captureAttempt, setCaptureAttempt] = useState(0);
   const [destination, setDestination] = useState<ReferenceChat | "new" | null>(
-    intent === "subchat" ? "new" : null,
+    intent === "pick" ? null : "new",
   );
   const loading = useRef<string | number | undefined>(undefined);
   useEffect(() => {
@@ -109,7 +113,7 @@ export function QuoteDestinationMenu({
     };
   }, [source, captureAttempt, destination, intent]);
   useEffect(() => {
-    if (intent === "subchat") return;
+    if (intent !== "pick") return;
     const controller = new AbortController();
     searchReferenceChats(query, true, controller.signal).then(
       (page) => {
@@ -190,6 +194,7 @@ export function QuoteDestinationMenu({
       if (active.current) setError(message);
       if (intent === "subchat" || inserted.current) {
         toast.error(message, {
+          // Initialization can fail after opening the child and unmounting this menu.
           id: loading.current,
           action: {
             label: "Retry",
@@ -230,7 +235,7 @@ export function QuoteDestinationMenu({
   );
   return (
     <Popover
-      open={open}
+      open={open && (!nativeAsk || !!error)}
       onOpenChange={(value) => {
         if (!value) close();
       }}
@@ -239,7 +244,7 @@ export function QuoteDestinationMenu({
       <PopoverContent
         data-text-selection-menu
         data-context-reference-picker
-        aria-label="Send to"
+        aria-label={nativeAsk ? "Ask subchat" : "Send to"}
         align={chatSurface ? "center" : "start"}
         side="top"
         avoidCollisions={!chatSurface}

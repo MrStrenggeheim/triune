@@ -5,14 +5,14 @@ set -euo pipefail
 usage() {
   cat <<'HELP'
 Usage: verify-native.sh [--build-only | --tests | --ui | --client | --all]
-  --build-only   Unsigned Release build for generic iOS Simulator
+  --build-only   Unsigned Release builds for iOS Simulator and device SDKs
   --tests        Debug TriuneTests on a disposable iPhone and iPad
-  --ui           Debug connect, managed servers and redirect consent on both
+  --ui           Debug connection and native workspace journeys on both
   --all          Run the three lanes above (default)
   --client       Opt-in compiled SPA round trip on one disposable iPhone
                  Requires a built web UI and aiohttp in .venv/bin/python
                  or an absolute TRIUNE_DEMO_PYTHON interpreter path.
-Requires macOS, Xcode 26+ and, for tests, jq and an installed iOS 26+ runtime.
+Requires macOS, Xcode 26+, Python 3.11+, zip and, for tests, jq and an iOS 26+ runtime.
 Set DEVELOPER_DIR to pin Xcode. Results are retained under
 artifacts/ios-092/simulator/ (override with TRIUNE_IOS_RESULTS).
 HELP
@@ -65,7 +65,7 @@ results=${TRIUNE_IOS_RESULTS:-"$root/artifacts/ios-092/simulator"}
 mkdir -p "$results"
 run=$(mktemp -d "$(cd "$results" && pwd -P)/run.XXXXXXXX")
 echo "Logs and result bundles: $run"
-common=(-project "$ios/Triune.xcodeproj" -scheme Triune -sdk iphonesimulator
+common=(-project "$ios/Triune.xcodeproj" -scheme Triune
         -derivedDataPath "$run/DerivedData" DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
 
 verify() {
@@ -77,8 +77,14 @@ verify() {
 }
 
 if [[ $lane == --build-only || $lane == --all ]]; then
-  verify Release -configuration Release -destination 'generic/platform=iOS Simulator' \
-    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
+  unsigned=(-configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=)
+  verify Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' "${unsigned[@]}" build
+  verify Device -sdk iphoneos -destination 'generic/platform=iOS' "${unsigned[@]}" build
+  # Inspect the device product with the release checker. This ZIP is never distributed.
+  mkdir "$run/Payload"
+  cp -R "$run/DerivedData/Build/Products/Release-iphoneos/Triune.app" "$run/Payload/"
+  (cd "$run" && zip -qry contents.zip Payload)
+  python3 -B "$root/scripts/verify_mobile_binaries.py" --ipa "$run/contents.zip"
   if [[ $lane == --build-only ]]; then exit 0; fi
 fi
 
@@ -158,7 +164,7 @@ for family in iPhone iPad; do
   if [[ $family == iPad ]]; then appearance=dark; fi
   xcrun simctl ui "$udid" appearance "$appearance"
   # Debug runners use local ad-hoc signing for simulator installation.
-  debug=(-configuration Debug -destination "platform=iOS Simulator,id=$udid"
+  debug=(-sdk iphonesimulator -configuration Debug -destination "platform=iOS Simulator,id=$udid"
          CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics on-failure
          -testLanguage en -testRegion US)
   if [[ $lane == --client ]]; then

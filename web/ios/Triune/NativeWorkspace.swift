@@ -104,6 +104,7 @@ private struct WorkspaceResponse: Encodable {
 @Observable final class NativeWorkspace {
   private(set) var navigation: NativeSlot<NativeNavigationState>?
   private(set) var composer: NativeSlot<NativeComposerState>?
+  private(set) var composerRecovery = NativeComposerRecovery()
   private(set) var transcript: NativeSlot<NativeTranscriptState>?
   private(set) var model: NativeSlot<NativeModelState>?
   private(set) var approval: NativeSlot<NativeApprovalState>?
@@ -124,6 +125,8 @@ private struct WorkspaceResponse: Encodable {
 
   func reset() {
     epoch = nil
+    // A disappearing editor retains only the old document's recovery object.
+    composerRecovery = NativeComposerRecovery()
     pending.removeAll()
     for surface in NativeSurface.allCases where token(for: surface) != nil { clear(surface) }
     if suspended { suspended = false }
@@ -223,8 +226,11 @@ private struct WorkspaceResponse: Encodable {
   }
 
   private func deliver(_ message: WorkspaceResponse) async -> Bool {
+    let encoder = JSONEncoder()
+    // Escaping slashes can double a Base64 chunk before the envelope size check.
+    encoder.outputFormatting = .withoutEscapingSlashes
     guard let exchange, message.epoch == epoch,
-      let data = try? JSONEncoder().encode(message), data.count <= 512 * 1024,
+      let data = try? encoder.encode(message), data.count <= 512 * 1024,
       let json = String(data: data, encoding: .utf8)
     else { return false }
     return await exchange(json)
@@ -247,8 +253,11 @@ private struct WorkspaceResponse: Encodable {
 
   func sender(_ surface: NativeSurface, token: String) -> NativeSend {
     let captured = epoch
-    return { [weak self] action in
+    // Neither the page epoch nor the offer token is native-issued. Check the
+    // local lifetime too if a new page reuses both while an edit is queued.
+    return { [weak self, weak composerRecovery] action in
       guard let self, let captured, self.epoch == captured, !self.suspended,
+        self.composerRecovery === composerRecovery,
         self.token(for: surface) == token
       else { return false }
       self.serial += 1

@@ -1,15 +1,27 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import { useMemo } from "react";
 import { useNativeSurface, type NativeAction, type NativeHandler } from "@/lib/nativeWorkspace";
+import { randomUUID } from "@/lib/randomUUID";
 import { terminalLayoutKeys } from "@/lib/terminalSplitLayout";
 import type { ActionCommand } from "@/shell/contextSearch/actions";
 import type { DockWorkspaceProps } from "./DockWorkspace";
-import { keepDockView, moveDockView } from "./dockLayout";
+import {
+  dockResourceKey,
+  keepDockView,
+  moveDockView,
+  reorderDockView,
+  selectDockView,
+  type DockLayout,
+  type DockPane,
+  type DockView,
+} from "./dockLayout";
 import { collapseDock, dockPresetsFor, splitEdges, type DockViewport } from "./dockViewport";
 import { viewsPaneName, viewsPresetLabel } from "./MobileViewsSheet";
 import { useNavigationBindings, type NavigationBindings } from "./NativeNavigationBindings";
 
 export interface NavigationActions {
   commands: readonly ActionCommand[];
+  conversationId?: string;
   parent?: string | null;
   openParent: (id: string) => void;
   search: (query: string) => void;
@@ -24,6 +36,36 @@ interface NavigationDock {
   select: (id: string) => void;
   close: (id: string) => Promise<boolean>;
   label: string;
+}
+
+// Prefer the visible chat or the file's owner. Never guess between unrelated chats.
+function chatFilePair(
+  pane: DockPane,
+  views: Map<string, DockView>,
+  conversationId?: string,
+  fileId?: string,
+) {
+  const tabs = pane.viewIds.map((id) => views.get(id)!);
+  const selected = tabs.find((view) => view.id === pane.selectedViewId);
+  if (!fileId && selected?.kind !== "conversation" && selected?.kind !== "preview") return;
+  const chats = tabs.filter(
+    (view) => view.kind === "conversation" && !view.resource.unavailableReason,
+  );
+  const files = tabs.filter((view) => view.kind === "preview" && !view.resource.unavailableReason);
+  const target = fileId ?? (selected?.kind === "preview" ? selected.id : undefined);
+  const file = target
+    ? files.find((view) => view.id === target)
+    : (files.find((view) => view.resource.conversationId === selected?.resource.conversationId) ??
+      (files.length === 1 ? files[0] : undefined));
+  if (!file) return;
+  const owner = file.resource.conversationId ?? conversationId;
+  const chat =
+    chats.find((view) => view === selected) ??
+    (typeof owner === "string"
+      ? chats.find((view) => view.resource.conversationId === owner)
+      : undefined) ??
+    (chats.length === 1 ? chats[0] : undefined);
+  return chat ? { chat, file } : undefined;
 }
 
 export function navigationViews({ dock, size, closing, select, close }: NavigationDock) {
@@ -67,7 +109,17 @@ export function navigationViews({ dock, size, closing, select, close }: Navigati
     if (type === "layout") {
       const preset = presets.find((item) => item === id);
       if (!preset || !onLayoutPreset) return false;
+      const source = layout.panes[0];
+      const pair =
+        layout.panes.length === 1 && (preset === "rows" || preset === "columns")
+          ? chatFilePair(source, byID, dock.navigation?.conversationId)
+          : undefined;
+      // The shared preset puts the first tab alone and keeps all others in reading order.
+      if (pair && source.viewIds[0] !== pair.chat.id) {
+        onLayoutChange((current) => reorderDockView(current, pair.chat.id, 0));
+      }
       onLayoutPreset(preset);
+      if (pair) onLayoutChange((current) => selectDockView(current, pair.file.id, false));
       return true;
     }
     const pane = panes.find((candidate) => candidate.id === value);
@@ -92,7 +144,16 @@ export function navigationViews({ dock, size, closing, select, close }: Navigati
     } else if (type === "split") {
       const edge = pane.edges.find((candidate) => candidate === detail);
       if (!edge) return false;
-      onLayoutChange((current) => moveDockView(current, id, { paneId: pane.id, edge }));
+      const source = layout.panes.find((item) => item.id === pane.id)!;
+      const pair = chatFilePair(source, byID, dock.navigation?.conversationId, id);
+      onLayoutChange((current) => {
+        const split = moveDockView(current, id, { paneId: pane.id, edge });
+        if (!pair) return split;
+        if (source.selectedViewId === id) return selectDockView(split, pair.chat.id, false);
+        if (source.selectedViewId === pair.chat.id && source.id === layout.focusedPaneId)
+          return selectDockView(split, pair.chat.id);
+        return split;
+      });
     } else if (type === "move") {
       const target = panes.find((candidate) => candidate.id === detail);
       if (!target || (target === pane && index === undefined)) return false;
@@ -104,7 +165,11 @@ export function navigationViews({ dock, size, closing, select, close }: Navigati
           target.views[index]?.id === id)
       )
         return false;
-      onLayoutChange((current) => moveDockView(current, id, { paneId: target.id, index }));
+      onLayoutChange((current) =>
+        target === pane && index !== undefined
+          ? reorderDockView(current, id, index)
+          : moveDockView(current, id, { paneId: target.id, index }),
+      );
     } else return false;
     return true;
   };
@@ -222,13 +287,31 @@ export function navigationOffer(
   };
 }
 
+// A changed-file preview can reuse its tab ID for a different file.
+// Ignore titles, badges, resize ratios and reorders so they don't dismiss Views.
+function viewsKey(layout: DockLayout) {
+  const resources = new Map(layout.views.map((view) => [view.id, dockResourceKey(view)]));
+  return JSON.stringify(
+    layout.panes.map((pane) => [
+      pane.id,
+      pane.selectedViewId,
+      [...pane.viewIds].sort().map((id) => [id, resources.get(id)]),
+    ]),
+  );
+}
+
 export function useNativeNavigation(source: NavigationDock, enabled: boolean) {
   const bindings = useNavigationBindings();
   const actions = source.dock.navigation;
   const offer = enabled && bindings && actions ? navigationOffer(source, bindings, actions) : null;
+  const layout = offer ? source.dock.layout : null;
+  const key = useMemo(() => layout && viewsKey(layout), [layout]);
+  // Only an opaque revision crosses the bridge, including for background tabs.
+  const owner = offer?.scope;
+  const revision = useMemo(() => (owner && key ? randomUUID() : null), [owner, key]);
   return useNativeSurface(
     "navigation",
-    offer?.scope ?? null,
+    revision,
     offer?.state ?? null,
     offer?.handle ?? (() => false),
   );

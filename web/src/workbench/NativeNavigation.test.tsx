@@ -11,10 +11,12 @@ import type * as ConversationHooks from "@/hooks/useConversations";
 import { conversation, conversationPage } from "@/test/sidebarMockHelpers";
 import { Sidebar } from "@/shell/Sidebar";
 import { startNativeWorkspace, useNativeSuspension } from "@/lib/nativeWorkspace";
+import { getNotificationSnapshot, notify, removeNotification } from "@/lib/notifications";
 import { WorkbenchProvider } from "./WorkbenchContext";
 import {
   arrangeDockViews,
   createDockLayout,
+  selectDockView,
   type DockLayout,
   type DockLayoutUpdate,
 } from "./dockLayout";
@@ -62,6 +64,7 @@ function fixture() {
     { id: "chat", title: "Chat", kind: "conversation", resource: { conversationId: "owned" } },
   ]);
   const actions = {
+    conversationId: "owned",
     commands: [],
     openParent: vi.fn(),
     showWeb: vi.fn(),
@@ -210,7 +213,7 @@ it("keeps the web bar until acknowledgement, preserves a dirty editor and reject
   const handshake = { epoch: messages[0].epoch, v: 1 };
   await receive({ ...handshake, kind: "ready" });
   const guard = vi.fn(async () => false);
-  const mounted = render(
+  const workspace = () => (
     <NavigationContext.Provider value={bindings}>
       <DockWorkspace
         {...source.dock}
@@ -218,13 +221,14 @@ it("keeps the web bar until acknowledgement, preserves a dirty editor and reject
         onBeforeClose={guard}
         renderView={(view) => <textarea aria-label={view.title} defaultValue="unsaved" />}
       />
-    </NavigationContext.Provider>,
+    </NavigationContext.Provider>
   );
+  const mounted = render(workspace());
   const editor = screen.getByRole("textbox", { name: "Document" });
   expect(screen.getByRole("banner")).toBeVisible();
   await waitFor(() => expect(messages.some((packet) => packet.kind === "offer")).toBe(true));
   const packet = messages.find((entry) => entry.kind === "offer")!;
-  expect(JSON.stringify(packet.state)).not.toContain("not-for-publication");
+  expect(JSON.stringify(packet)).not.toContain("not-for-publication");
   const target = { ...handshake, surface: "navigation", token: packet.token };
   await act(async () => {
     expect(await receive({ ...target, kind: "accept", accepted: true })).toBe(true);
@@ -249,8 +253,72 @@ it("keeps the web bar until acknowledgement, preserves a dirty editor and reject
   expect(await receive({ ...command, serial: 2 })).toBe(false);
   suspension.unmount();
   expect(screen.queryByRole("banner")).toBeNull();
+  const unread = getNotificationSnapshot().entries.filter((entry) => entry.unread).length;
+  act(() => {
+    notify({ id: "views-update", title: "Background activity", visible: false });
+  });
+  expect(
+    navigationViews(source).handle({
+      type: "move",
+      id: "chat",
+      value: "main",
+      detail: "main",
+      index: 0,
+    }),
+  ).toBe(true);
+  source.dock.onLayoutChange((layout) => ({
+    ...layout,
+    views: layout.views.map((view) => ({ ...view, title: view.title + " updated" })),
+  }));
+  mounted.rerender(workspace());
+  await waitFor(() =>
+    expect(messages.at(-1)?.state).toMatchObject({ title: "Document updated", unread: unread + 1 }),
+  );
+  act(() => removeNotification("views-update"));
+  expect(messages.at(-1)?.token).toBe(packet.token);
+  expect(screen.queryByRole("banner")).toBeNull();
+  source.dock.onLayoutChange((layout) => ({
+    ...layout,
+    views: layout.views.map((view) =>
+      view.id === "doc" ? { ...view, resource: { path: "replacement.md" } } : view,
+    ),
+  }));
+  mounted.rerender(workspace());
+  await act(async () => {
+    expect(await receive({ ...command, serial: 3 })).toBe(false);
+  });
+  expect(guard).toHaveBeenCalledTimes(1);
+  await waitFor(() => {
+    expect(messages.at(-1)?.kind).toBe("offer");
+    expect(messages.at(-1)?.token).not.toBe(packet.token);
+  });
+  const token = messages.at(-1)!.token;
+  expect(JSON.stringify(messages)).not.toContain("replacement.md");
+  await act(async () => {
+    expect(await receive({ ...target, token, kind: "accept", accepted: true })).toBe(true);
+    expect(await receive({ ...command, token, serial: 4 })).toBe(false);
+  });
+  expect(guard).toHaveBeenLastCalledWith(
+    expect.objectContaining({ resource: { path: "replacement.md" } }),
+  );
+  source.dock.onLayoutChange((layout) => ({
+    ...layout,
+    views: layout.views.map((view) =>
+      view.id === "chat" ? { ...view, resource: { conversationId: "different" } } : view,
+    ),
+  }));
+  mounted.rerender(workspace());
+  expect(
+    await receive({
+      ...command,
+      token,
+      serial: 5,
+      action: { type: "pin", id: "chat", value: "main" },
+    }),
+  ).toBe(false);
+  expect(source.dock.onPinView).not.toHaveBeenCalled();
   mounted.unmount();
-  expect(await receive({ ...command, serial: 3 })).toBe(false);
+  expect(await receive({ ...command, token, serial: 6 })).toBe(false);
 });
 
 it("routes only current header actions and withdraws while the web popover is visible", () => {
@@ -324,4 +392,115 @@ it("reorders in the owning pane, validates destination, and keeps saved rows thr
   source.size.width = 900;
   expect(views().handle({ type: "layout", id: "columns" })).toBe(true);
   expect(source.dock.layout.panes).toHaveLength(2);
+});
+
+function fileTabs() {
+  const source = fixture();
+  const [file, chat] = source.dock.layout.views;
+  const finder = { id: "finder", kind: "files", title: "Finder", resource: {} };
+  source.dock.onLayoutChange(createDockLayout([chat, finder, file]));
+  return source;
+}
+
+it("reorders inactive tabs without switching the selected chat or stealing another pane's focus", () => {
+  const source = fileTabs();
+  const move = { type: "move", id: "doc", value: "main", detail: "main", index: 1 };
+  expect(navigationViews(source).handle(move)).toBe(true);
+  expect(source.dock.layout.panes[0]).toMatchObject({
+    viewIds: ["chat", "doc", "finder"],
+    selectedViewId: "chat",
+  });
+  source.dock.onLayoutPreset("rows");
+  const second = source.dock.layout.panes[1].id;
+  expect(
+    navigationViews(source).handle({
+      ...move,
+      id: "finder",
+      value: second,
+      detail: second,
+      index: 0,
+    }),
+  ).toBe(true);
+  expect(source.dock.layout.focusedPaneId).toBe("main");
+  expect(source.dock.layout.panes[1]).toMatchObject({
+    viewIds: ["finder", "doc"],
+    selectedViewId: "doc",
+  });
+});
+
+it.each(["rows", "columns"] as const)(
+  "pairs the focused chat with its file in %s without dropping Finder",
+  (preset) => {
+    const source = fileTabs();
+    if (preset === "columns") source.size.width = 920;
+    const before = source.dock.layout;
+    expect(navigationViews(source).handle({ type: "layout", id: preset })).toBe(true);
+    const split = source.dock.layout;
+    expect(split.panes.map((pane) => pane.selectedViewId)).toEqual(["chat", "doc"]);
+    expect(split.focusedPaneId).toBe(split.panes[0].id);
+    expect(split.panes.flatMap((pane) => pane.viewIds)).toEqual(["chat", "finder", "doc"]);
+    expect(split.views).toEqual(before.views);
+    expect(source.close).not.toHaveBeenCalled();
+  },
+);
+
+it("splits a selected file away from Finder while keeping its chat visible and the file focused", () => {
+  const source = fileTabs();
+  source.dock.onLayoutChange((layout) => selectDockView(layout, "doc"));
+  const before = source.dock.layout;
+  expect(
+    navigationViews(source).handle({
+      type: "split",
+      id: "doc",
+      value: "main",
+      detail: "bottom",
+    }),
+  ).toBe(true);
+  const split = source.dock.layout;
+  expect(split.panes.map((pane) => pane.selectedViewId)).toEqual(["chat", "doc"]);
+  expect(split.focusedPaneId).toBe(split.panes[1].id);
+  expect(split.panes[0].viewIds).toEqual(["chat", "finder"]);
+  expect(split.views.find((view) => view.id === "doc")).toBe(before.views[2]);
+  expect(source.close).not.toHaveBeenCalled();
+});
+
+it("keeps the active chat focused when splitting a background file and collapsing for input", () => {
+  const source = fileTabs();
+  expect(
+    navigationViews(source).handle({
+      type: "split",
+      id: "doc",
+      value: "main",
+      detail: "bottom",
+    }),
+  ).toBe(true);
+  const split = source.dock.layout;
+  source.size.height = 400;
+  expect(navigationViews(source).state).toMatchObject({ collapsed: true, focused: "main" });
+  source.size.height = 760;
+  expect(navigationViews(source).state.collapsed).toBe(false);
+  expect(source.dock.layout).toBe(split);
+  expect(split.panes.map((pane) => pane.selectedViewId)).toEqual(["chat", "doc"]);
+});
+
+it("prefers the selected file's owning conversation over an unrelated first tab", () => {
+  const source = fileTabs();
+  const [chat, finder, file] = source.dock.layout.views;
+  const other = { ...chat, id: "other", resource: { conversationId: "other" } };
+  source.dock.onLayoutChange(
+    selectDockView(
+      createDockLayout([
+        chat,
+        finder,
+        other,
+        { ...file, resource: { ...file.resource, conversationId: "other" } },
+      ]),
+      "doc",
+    ),
+  );
+  expect(navigationViews(source).handle({ type: "layout", id: "rows" })).toBe(true);
+  const { panes, focusedPaneId } = source.dock.layout;
+  expect(panes.map((pane) => pane.selectedViewId)).toEqual(["other", "doc"]);
+  expect(panes.flatMap((pane) => pane.viewIds)).toEqual(["other", "chat", "finder", "doc"]);
+  expect(focusedPaneId).toBe(panes[1].id);
 });

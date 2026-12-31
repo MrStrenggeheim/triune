@@ -217,6 +217,11 @@ export function sameDockResource(first: DockView, second: DockView): boolean {
   return first.kind === second.kind && jsonKey(first.resource) === jsonKey(second.resource);
 }
 
+/** Local comparison only. Resource data must stay out of native bridge packets. */
+export function dockResourceKey(view: DockView): string {
+  return jsonKey([view.kind, view.resource]);
+}
+
 function jsonKey(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(jsonKey).join(",")}]`;
   if (isRecord(value)) {
@@ -281,6 +286,25 @@ function tabIndex(index: number | undefined, length: number): number {
   return index === undefined || !Number.isFinite(index)
     ? length
     : Math.max(0, Math.min(length, Math.trunc(index)));
+}
+
+/** Reorder in place without activating the dragged tab or focusing its pane. */
+export function reorderDockView(layout: DockLayout, viewId: string, index: number): DockLayout {
+  const pane = dockPaneForView(layout, viewId);
+  if (
+    !pane ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= pane.viewIds.length ||
+    pane.viewIds[index] === viewId
+  )
+    return layout;
+  const viewIds = pane.viewIds.filter((id) => id !== viewId);
+  viewIds.splice(index, 0, viewId);
+  return {
+    ...keepDockView(layout, viewId),
+    panes: layout.panes.map((item) => (item === pane ? { ...pane, viewIds } : item)),
+  };
 }
 
 /** index refers to the final tab order, after removing the dragged tab. */

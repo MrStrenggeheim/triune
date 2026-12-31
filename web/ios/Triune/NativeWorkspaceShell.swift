@@ -109,10 +109,12 @@ struct NativeWorkspaceLayers: View {
         let rect = slot.bounds(in: geometry.size) ?? .zero
         let hidden = workspace.suspended || rect.isEmpty
         NativeComposerView(
-          state: slot.state, send: workspace.sender(.composer, token: slot.token),
+          state: slot.state, scope: slot.scope, recovery: workspace.composerRecovery,
+          send: workspace.sender(.composer, token: slot.token),
           suspended: hidden
         )
         .id(slot.token)
+        .id(ObjectIdentifier(workspace.composerRecovery))
         .frame(width: rect.width, height: rect.height)
         .contentShape(Rectangle())
         .opacity(hidden ? 0 : 1)

@@ -6,6 +6,7 @@ struct NativeApprovalSheet: View {
   let state: NativeApprovalState
   let send: NativeSend
 
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var submission = NativeApprovalSubmission()
   @State private var expanded = true
@@ -72,7 +73,7 @@ struct NativeApprovalSheet: View {
       }
       .disabled(closing)
     }
-    .presentationSizing(.page)
+    .presentationSizing(.form)
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
     .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(540), .large])
     .presentationDragIndicator(.visible)
@@ -136,7 +137,9 @@ struct NativeApprovalSheet: View {
       Button {
         decide(.accept)
       } label: {
-        Text("Allow once").frame(maxWidth: .infinity)
+        Text("Allow once")
+          .foregroundStyle(DesignTokens.accentForeground(colorScheme))
+          .frame(maxWidth: .infinity)
       }
       .buttonStyle(.borderedProminent)
     }

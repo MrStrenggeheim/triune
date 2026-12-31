@@ -907,6 +907,18 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     collect = workflow["jobs"]["native-ios"]["steps"][-2]["run"]
     run = tmp_path / "ios/run.fixture"
     (run / "Release.xcresult").mkdir(parents=True)
+    (run / "Device.xcresult").mkdir()
+    screens = (
+        "chats",
+        "chat",
+        "views",
+        "model",
+        "approval",
+        "receipt",
+        "selection",
+        "split",
+        "settings",
+    )
     (run / "Release.log").write_text("private build environment\nFile.swift:1: warning: test\n")
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -934,7 +946,7 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
                     "exportedFileName": "image.png",
                     "suggestedHumanReadableName": f"native-{name}.png",
                 }
-                for name in ("chats", "chat", "views", "model", "approval")
+                for name in screens
             ],
         }
         (directory / "manifest.json").write_text(json.dumps([case, workspace]))
@@ -958,7 +970,8 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     diagnostics = (evidence / "diagnostics.txt").read_text()
     assert diagnostics == "=== Release.log ===\nFile.swift:1: warning: test\n"
     assert (evidence / "iPhone-native-connect.png").read_bytes() == png
-    assert (evidence / "iPhone-native-chat.png").read_bytes() == png
+    for scene in screens:
+        assert (evidence / f"iPhone-native-{scene}.png").read_bytes() == png
     # A failed device still yields any named, validated captures for diagnosis.
     assert (evidence / "iPad-native-connect.png").exists() == (fault in {None, "no-tests"})
     assert (evidence / "iPad-native-views.png").exists() == (fault != "non-image")

@@ -4,14 +4,14 @@ import XCTest
 
 @MainActor
 final class NativeWorkspaceUITests: XCTestCase {
-  func testChooseChatModelSendAndReviewEdit() throws {
+  private func openReleaseChat(captureChats: Bool = false) throws -> XCUIApplication {
     continueAfterFailure = false
     let page = Data(workspacePage.utf8)
     let server = try MockHTTPServer { _, path in
       guard path == "/" else { return (404, [:], Data()) }
       return (200, ["content-type": "text/html; charset=utf-8"], page)
     }
-    defer { withExtendedLifetime(server) {} }
+    addTeardownBlock { withExtendedLifetime(server) {} }
     let app = XCUIApplication(bundleIdentifier: "io.github.mrstrenggeheim.triune.ios")
     app.launchArguments += [
       "--triune-reset-state", "--triune-server-url", "http://localhost:\(server.port)",
@@ -19,8 +19,9 @@ final class NativeWorkspaceUITests: XCTestCase {
     app.launch()
 
     guard app.buttons["workspace-usage"].waitForExistence(timeout: 20) else {
-      capture("native-diagnostic")
-      return XCTFail("The native toolbar did not accept the workspace.")
+      if captureChats { capture("native-diagnostic") }
+      XCTFail("The native toolbar did not accept the workspace.")
+      return app
     }
     let chat = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Release checklist"))
       .firstMatch
@@ -33,13 +34,19 @@ final class NativeWorkspaceUITests: XCTestCase {
     }
     XCTAssertTrue(chat.wait(for: \.isHittable, toEqual: true, timeout: 10))
     XCTAssertTrue(app.buttons["New chat"].exists)
-    capture("native-chats")
+    if captureChats { capture("native-chats") }
     chat.tap()
 
     let editor = app.textViews["Message the agent"]
     XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 10))
     XCTAssertEqual(editor.value as? String, "Review the release notes.")
     XCTAssertTrue(message("Check the saved draft", in: app).waitForExistence(timeout: 5))
+    return app
+  }
+
+  func testChooseChatModelSendAndReviewEdit() async throws {
+    let app = try openReleaseChat(captureChats: true)
+    let editor = app.textViews["Message the agent"]
     let model = app.buttons["Codex · High"]
     XCTAssertTrue(model.wait(for: \.isHittable, toEqual: true, timeout: 5))
     capture("native-chat")
@@ -68,13 +75,17 @@ final class NativeWorkspaceUITests: XCTestCase {
 
     XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(editor.value as? String, "Review the release notes.")
-    editor.tap()
     let send = app.buttons["Send"]
-    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    let keyboard = app.keyboards.firstMatch
+    let initialEditor = editor.frame
+    editor.tap()
+    let opened = keyboard.waitForExistence(timeout: 10)
+    capture("native-diagnostic")
+    guard opened else { return XCTFail("The software keyboard did not appear.") }
+    try await waitForComposer(editor, send: send, above: keyboard, initialEditor: initialEditor)
     // Select the single paragraph after focus moves the composer above the keyboard.
     // Type through the first responder so XCTest doesn't retain the pre-keyboard frame.
     editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
-    capture("native-diagnostic")
     let replacement = "Review the release notes. Check iOS 27"
     app.typeText(replacement)
     XCTAssertEqual(editor.value as? String, replacement)
@@ -85,7 +96,7 @@ final class NativeWorkspaceUITests: XCTestCase {
     let sent = "Review the release notes. Check iOS 26."
     XCTAssertEqual(editor.value as? String, sent)
     XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    try await waitForComposer(editor, send: send, above: keyboard, initialEditor: initialEditor)
     send.tap()
 
     let review = app.navigationBars["Review request"]
@@ -129,6 +140,148 @@ final class NativeWorkspaceUITests: XCTestCase {
     capture("native-receipt")
   }
 
+  private func waitForComposer(
+    _ editor: XCUIElement, send: XCUIElement, above keyboard: XCUIElement, initialEditor: CGRect
+  ) async throws {
+    // XCTest can fail the test just asking for a hit point under a moving keyboard.
+    // Wait for two matching layouts, including the draft's height after wrapping.
+    let deadline = ContinuousClock.now + .seconds(10)
+    var previous: [CGRect] = []
+    repeat {
+      if keyboard.exists && editor.exists && send.exists {
+        let keys = keyboard.frame
+        let text = editor.frame
+        let button = send.frame
+        let frames = [keys, text, button]
+        if frames != previous {
+          print("Keyboard \(keys), editor \(initialEditor) → \(text), Send \(button)")
+        }
+        if frames == previous, !frames.contains(where: \.isEmpty),
+          keys.intersects(initialEditor), text.minY < initialEditor.minY, text.midY < button.midY,
+          max(text.maxY, button.maxY) <= keys.minY
+        {
+          XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+          XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+          return
+        }
+        previous = frames
+      } else {
+        previous = []
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    } while ContinuousClock.now < deadline
+    XCTFail(
+      "Composer did not settle above the keyboard. "
+        + "Initial editor \(initialEditor), keyboard/editor/Send \(previous)")
+  }
+
+  func testChangeListDensityAndReturnToDraft() throws {
+    let app = try openReleaseChat()
+    let settings = app.navigationBars["Settings"]
+    let close = settings.buttons["Close"]
+    func openSettings() throws {
+      let more = app.navigationBars.buttons["More"]
+      XCTAssertTrue(more.wait(for: \.isHittable, toEqual: true, timeout: 5))
+      more.tap()
+      // The iPad sidebar can also contain a Settings button behind the menu.
+      let items = app.descendants(matching: .any).matching(identifier: "Settings")
+      XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+      try XCTUnwrap(items.allElementsBoundByIndex.first(where: \.isHittable)).tap()
+      XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    try openSettings()
+    let density = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "List density")
+    ).firstMatch
+    XCTAssertTrue(density.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    density.tap()
+    let comfortable = app.descendants(matching: .any).matching(identifier: "Comfortable")
+      .firstMatch
+    XCTAssertTrue(comfortable.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    comfortable.tap()
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(close.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    close.tap()
+    XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+
+    try openSettings()
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS 'Comfortable' OR value == 'Comfortable'")
+      ).firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Open full settings"].isEnabled)
+    capture("native-settings")
+    close.tap()
+    XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(app.textViews["Message the agent"].value as? String, "Review the release notes.")
+  }
+
+  func testReplyToSelectedMessageText() throws {
+    let app = try openReleaseChat()
+    let answer = message("Check the saved draft", in: app)
+    XCTAssertTrue(answer.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let source = (answer.value as? String) ?? answer.label
+    answer.press(forDuration: 1)
+    let menu = app.descendants(matching: .any)
+    let reply = menu.matching(identifier: "Reply").firstMatch
+    XCTAssertTrue(reply.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertTrue(menu.matching(identifier: "Copy").firstMatch.isHittable)
+    capture("native-selection")
+    reply.tap()
+
+    // A quoted draft belongs to the web composer. Only plain text uses the native editor.
+    XCTAssertTrue(app.textViews["Message the agent"].waitForNonExistence(timeout: 5))
+    let draft = "Review the release notes."
+    XCTAssertTrue(app.webViews.staticTexts[draft].waitForExistence(timeout: 5))
+    let quote = app.webViews.staticTexts.matching(NSPredicate(format: "label != %@", draft))
+      .firstMatch
+    XCTAssertTrue(quote.waitForExistence(timeout: 5))
+    XCTAssertFalse(quote.label.isEmpty)
+    XCTAssertTrue(source.contains(quote.label))
+  }
+
+  func testSplitFileBelowChatInPortrait() throws {
+    let device = XCUIDevice.shared
+    let original = device.orientation
+    device.orientation = .portrait
+    defer { if original.isLandscape { device.orientation = original } }
+    let app = try openReleaseChat()
+    XCTAssertGreaterThan(app.frame.height, app.frame.width)
+    let editor = app.textViews["Message the agent"]
+    let title = app.buttons["workspace-views"]
+    let views = app.navigationBars["Views"]
+    let file = app.webViews.staticTexts["Verify the phone layout before publishing."]
+    XCTAssertFalse(file.exists)
+    title.tap()
+    let actions = app.buttons["Actions for release-notes.md"]
+    XCTAssertTrue(actions.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    actions.tap()
+    let split = app.descendants(matching: .any).matching(identifier: "Split down").firstMatch
+    XCTAssertTrue(split.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    split.tap()
+    XCTAssertTrue(views.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(file.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    let answer = message("Check the saved draft", in: app)
+    XCTAssertTrue(answer.isHittable)
+    XCTAssertTrue(editor.isHittable)
+    XCTAssertEqual(editor.value as? String, "Review the release notes.")
+    XCTAssertLessThan(answer.frame.maxY, editor.frame.minY)
+    XCTAssertLessThan(editor.frame.maxY, file.frame.minY)
+    capture("native-split")
+
+    title.tap()
+    let single = app.buttons["Single panel"]
+    XCTAssertTrue(views.waitForExistence(timeout: 5))
+    if !single.exists || !single.isHittable { views.swipeUp() }
+    XCTAssertTrue(single.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    single.tap()
+    XCTAssertTrue(views.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(file.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    XCTAssertEqual(editor.value as? String, "Review the release notes.")
+  }
+
   private func message(_ text: String, in app: XCUIApplication) -> XCUIElement {
     app.collectionViews.cells.descendants(matching: .any).matching(
       NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
@@ -143,13 +296,26 @@ final class NativeWorkspaceUITests: XCTestCase {
   }
 }
 
-// Only the page side of the workspace protocol is synthetic. All visible controls belong to iOS.
+// The synthetic page owns the document and quoted draft. iOS renders the workspace controls.
 private let workspacePage = #"""
   <!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <style>
+    article, section {
+      position: fixed; inset: auto 0 0; overflow: auto; padding: 1em;
+      border-top: 1px solid GrayText; font: -apple-system-body;
+    }
+  </style>
   <body>
+  <article hidden>
+    <small>release-notes.md</small>
+    <h2>Release notes</h2>
+    <p>Verify the phone layout before publishing.</p>
+    <ul><li>Check saved drafts</li><li>Test Split down</li><li>Review installation notes</li></ul>
+  </article>
+  <section hidden><blockquote></blockquote><p></p></section>
   <script>
     const bridge = window.triuneNative;
     if (bridge.kind !== "ios" || bridge.workspaceVersion !== 1) throw Error("Expected iOS workspace v1");
@@ -160,6 +326,9 @@ private let workspacePage = #"""
     let serial = 0;
     let selected = "design";
     let composerHeight = 78;
+    const settings = {open: false, theme: "system", density: "compact"};
+    const notes = document.querySelector("article");
+    const draft = document.querySelector("section");
     const post = packet => bridge.postWorkspace(JSON.stringify({v: 1, epoch, ...packet}));
     function offer(surface, state, frame) {
       if (!tokens.has(surface)) tokens.set(surface, newID());
@@ -179,8 +348,11 @@ private let workspacePage = #"""
       const title = selected === "design" ? "Design system" : "Release checklist";
       const tab = {id: selected, title, kind: "conversation", selected: true,
         busy: false, temporary: false, pinned: false, canPin: true};
+      const file = {id: "notes", title: "release-notes.md", kind: "file", selected: !notes.hidden,
+        busy: false, temporary: false, pinned: false, canPin: false};
       offer("navigation", {
-        title, commands: [], unread: 0, filter: "all", filters: [{value: "all", label: "All chats"}],
+        title: notes.hidden ? title : "Chat + File",
+        commands: [], unread: 0, filter: "all", filters: [{value: "all", label: "All chats"}],
         loading: false, more: false, usage: [{label: "Five hours", percent: 64}, {label: "Week", percent: 32}],
         sections: [
           {id: "pinned", title: "Pinned", collapsed: false, rows: [
@@ -192,11 +364,12 @@ private let workspacePage = #"""
             chat("drafts", "Saved drafts", "All checks passed")
           ]}
         ],
-        views: {focused: "main", collapsed: false, presets: [], actions: [],
-          panes: [{id: "main", name: "Chat", edges: ["bottom"], views: [tab, {
-            id:"notes",title:"release-notes.md",kind:"file",selected:false,
-            busy:false, temporary:false, pinned:false, canPin:false
-          }]}]}
+        views: {focused: "main", collapsed: false, actions: [],
+          presets: notes.hidden ? [] : [{id: "single", label: "Single panel"}],
+          panes: notes.hidden ? [{id: "main", name: "Chat", edges: ["bottom"], views: [tab, file]}] : [
+            {id: "main", name: "Top pane", edges: [], views: [tab]},
+            {id: "document", name: "Bottom pane", edges: [], views: [file]}
+          ]}
       });
     }
 
@@ -219,7 +392,7 @@ private let workspacePage = #"""
         text: "1. Open a long conversation.\n2. Scroll up, then jump back to the latest reply.\n3. Type a draft and open a file beside the chat.",
         actions: ["copy", "fork", "link"]},
       {id: "question", kind: "user", text: "Anything else before we publish?"},
-      {id: "answer", kind: "assistant", actions: ["copy", "fork", "link"],
+      {id: "answer", kind: "assistant", actions: ["copy", "fork", "link", "reply", "ask", "sendTo"],
         text: "Check the saved draft after a reload. Then attach the final file and add the results to the release notes.",
         spans: [{start: 0, length: 36, style: "bold"}]}
     ];
@@ -232,15 +405,20 @@ private let workspacePage = #"""
     function layout() {
       if (!active.has("navigation")) return;
       const frame = {x: 0, y: 0, width: innerWidth, viewportWidth: innerWidth};
-      const height = Math.min(innerHeight, bridge.getKeyboardViewport()?.height ?? innerHeight);
+      // Match the production viewport lock during split-column and keyboard transitions.
+      const viewport = bridge.getKeyboardViewport();
+      const height = viewport && Math.abs(viewport.width - innerWidth) <= 1
+        ? Math.round(viewport.height) : Math.round(window.visualViewport?.height ?? innerHeight);
       const editing = selected === "release";
       const sideInset = 16;
       const bottomInset = 4;
-      const composerTop = height - bottomInset - composerHeight;
+      const chatBottom = notes.hidden ? height : Math.floor(height / 2);
+      notes.style.top = chatBottom + "px";
+      const composerTop = chatBottom - bottomInset - (draft.hidden ? composerHeight : draft.offsetHeight);
       const messages = editing ? rows : [{id: "tokens", kind: "assistant", text: "Color and spacing tokens"}];
       offer("transcript", {rows: messages, loading: false, follow: true, windowed: false, offset: 0},
         {...frame, height: editing ? composerTop : height});
-      if (editing) offer("composer", composer, {
+      if (editing && draft.hidden) offer("composer", composer, {
         ...frame, x: sideInset, width: innerWidth - 2 * sideInset, y: composerTop, height: composerHeight
       });
     }
@@ -252,7 +430,36 @@ private let workspacePage = #"""
         remove("navigation");
         selected = id;
         navigation();
+        offer("settings", settings);
         offer("model", model);
+      } else if (surface === "settings") {
+        if (type === "open" && !settings.open) settings.open = true;
+        else if (type === "dismiss" && settings.open) settings.open = false;
+        else if (type === "density" && settings.open && value !== settings.density &&
+                 ["compact", "comfortable"].includes(value)) {
+          settings.density = value;
+          composer.density = value;
+          layout();
+        } else return false;
+        offer("settings", settings);
+      } else if (surface === "navigation" && selected === "release" &&
+                 type === "split" && id === "notes" && value === "main" && detail === "bottom" && notes.hidden) {
+        notes.hidden = false;
+        navigation();
+        layout();
+      } else if (surface === "navigation" && type === "layout" && id === "single" && !notes.hidden) {
+        notes.hidden = true;
+        navigation();
+        layout();
+      } else if (surface === "transcript" && type === "reply" && id === "answer" && draft.hidden) {
+        const answer = rows.find(row => row.id === id);
+        if (!Number.isSafeInteger(index) || index < 0 || typeof value !== "string" || !value.trim() ||
+            !answer.text.startsWith(value, index)) return false;
+        draft.querySelector("blockquote").textContent = value.trim();
+        draft.querySelector("p").textContent = composer.text;
+        draft.hidden = false;
+        remove("composer");
+        layout();
       } else if (surface === "composer" && id === composer.id) {
         if (type === "height" && detail === composer.density && index > 0 && index <= 512) {
           composerHeight = index;
@@ -312,8 +519,18 @@ private let workspacePage = #"""
       serial = packet.serial;
       return command(surface, packet.action);
     });
-    bridge.onKeyboardViewportChanged(layout);
-    window.addEventListener("resize", layout);
+    let scheduled = 0;
+    function scheduleLayout() {
+      if (scheduled) return;
+      scheduled = requestAnimationFrame(() => {
+        scheduled = 0;
+        layout();
+      });
+    }
+    bridge.setDocumentScrollEnabled(false);
+    bridge.onKeyboardViewportChanged(scheduleLayout);
+    window.visualViewport?.addEventListener("resize", scheduleLayout);
+    window.addEventListener("resize", scheduleLayout);
     post({kind: "ready"});
   </script>
   """#

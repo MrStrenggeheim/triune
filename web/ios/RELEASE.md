@@ -41,7 +41,7 @@ Use macOS with [Xcode 26 and the iOS 26 SDK or newer](https://developer.apple.co
 Check the submission requirements again on the upload date.
 The deployment target is iOS 26.
 
-Use Ruby 3.3 or newer, the locked bundle, jq and an installed iOS 26+ simulator runtime.
+Use Ruby 3.3 or newer, the locked bundle, Python 3.11 or newer, zip, jq and an installed iOS 26+ simulator runtime.
 Run the [simulator checks](bin/verify-native.sh) on both device families.
 Use the local resource limiter where installed.
 
@@ -50,7 +50,9 @@ bundle check
 bash bin/verify-native.sh --all
 ```
 
-Require an unsigned Release simulator build and passing Debug unit and UI results.
+Require unsigned Release builds for both the simulator and device SDKs and passing Debug unit and UI results.
+The [binary checker](../../scripts/verify_mobile_binaries.py) inspects a local ZIP of the device build for packaged notices, privacy declarations, identity and transport settings.
+That ZIP cannot be installed or distributed.
 Debug simulator installation uses local ad hoc signing.
 Keep the Release archive and its distribution signature separate.
 
@@ -68,6 +70,22 @@ It does not sign in to a real account or send requests to a model.
 The [E2E UI workflow](../../.github/workflows/e2e-ui.yml) offers two manual checks on the public development branch.
 Choose `ios` for the Release build and both simulator families or `ios-client` for the compiled client on one iPhone.
 The default `browser` suite remains independent.
+
+The `ios` workspace tests drive native controls with a synthetic page, including text selection, a chat and file split, Settings and an approval receipt.
+The `ios-client` check follows a real message through the compiled client to a scripted server.
+Keep both sets of simulator captures separate from store screenshots.
+
+## Try a personal device before TestFlight
+
+For a local Debug install, open `web/ios/Triune.xcodeproj` on a Mac and select the connected iPhone or iPad.
+Choose your [Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account/) under Signing & Capabilities and use a separate development bundle identifier if needed.
+Keep team and identifier overrides local.
+Use a compatible test server reachable from the device and a synthetic account.
+The phone cannot reach a server on the Mac through the phone’s own loopback address.
+
+Free provisioning expires after seven days.
+Rebuild and reinstall through Xcode to keep testing.
+Test distribution signing and the registered OIDC callback separately with the actual team and identifier.
 
 ## Physical device checks
 

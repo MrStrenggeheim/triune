@@ -4,6 +4,10 @@ import XCTest
 
 @testable import Triune
 
+#if canImport(UIKit)
+  import SwiftUI
+#endif
+
 final class NativeModelTests: XCTestCase {
   private func picker(open: Bool = true, loading: Bool = false) throws -> NativeModelState {
     let json = """
@@ -49,4 +53,38 @@ final class NativeModelTests: XCTestCase {
     XCTAssertFalse(try picker(open: false).canConfirm(draft))
     XCTAssertFalse(try picker(loading: true).canConfirm(draft))
   }
+
+  #if canImport(UIKit)
+    @MainActor
+    func testProminentButtonForegroundContrastsWithAccentInBothAppearances() {
+      func luminance(_ color: Color.Resolved) -> Float {
+        XCTAssertEqual(color.opacity, 1)
+        return 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+      }
+
+      for scheme in [ColorScheme.light, .dark] {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let fill = luminance(Color("AccentColor").resolve(in: environment))
+        let label = luminance(DesignTokens.accentForeground(scheme).resolve(in: environment))
+        let ratio = (max(fill, label) + 0.05) / (min(fill, label) + 0.05)
+        XCTAssertGreaterThanOrEqual(ratio, 4.5, "Prominent button contrast in \(scheme)")
+      }
+    }
+
+    @MainActor
+    func testSheetExpandsForLargeTextAndLongListsBeforeSwitchingModels() throws {
+      let models = try picker().models
+      XCTAssertEqual(
+        NativeModelSheet.detents(for: models, typeSize: .large), [.height(480), .large])
+      XCTAssertEqual(NativeModelSheet.detents(for: models, typeSize: .xxLarge), [.large])
+      XCTAssertEqual(NativeModelSheet.detents(for: models, typeSize: .accessibility5), [.large])
+
+      let extra = NativeModelState.Model(id: "extra", label: "Extra", efforts: [])
+      XCTAssertEqual(NativeModelSheet.detents(for: models + [extra], typeSize: .large), [.large])
+      let levels = (1...5).map { NativeModelState.Effort(id: "\($0)", label: "Level \($0)") }
+      let other = NativeModelState.Model(id: "other", label: "Other", efforts: levels)
+      XCTAssertEqual(NativeModelSheet.detents(for: [models[0], other], typeSize: .large), [.large])
+    }
+  #endif
 }

@@ -76,7 +76,7 @@ export function SelectionPopup({
   const sourceRef = useRef<QuoteSource | null>(null);
   const replyAnchor = useRef<ReplyQuoteAnchor | undefined>(undefined);
   const [destinationSource, setDestinationSource] = useState<
-    (QuoteSource & { x: number; y: number; intent: "pick" | "subchat" }) | null
+    (QuoteSource & { x: number; y: number; intent: "pick" | "subchat" | "nativeSubchat" }) | null
   >(null);
   const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null);
   const selectedTextRef = useRef<string>("");
@@ -87,7 +87,7 @@ export function SelectionPopup({
   useLayoutEffect(() => {
     const pane = containerRef.current;
     if (!nativeAvailable || !pane || !sourceId || destinationSource || popupPos) return;
-    const open = (intent: "subchat" | "pick") => (source: QuoteSource) => {
+    const open = (intent: "nativeSubchat" | "pick") => (source: QuoteSource) => {
       const bounds = pane.getBoundingClientRect();
       setDestinationSource({ ...source, x: bounds.left, y: bounds.bottom, intent });
     };
@@ -95,7 +95,7 @@ export function SelectionPopup({
       conversationId: sourceId,
       reply: onReply,
       ask: navigation?.createSubchat
-        ? open("subchat")
+        ? open("nativeSubchat")
         : onAskInSideChat && ((source) => onAskInSideChat(source.text)),
       sendTo: navigation ? open("pick") : undefined,
     });

@@ -6,6 +6,7 @@ struct NativeModelSheet: View {
   let state: NativeModelState
   let send: NativeSend
 
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var draft: NativeModelState.Selection?
   @State private var submitting = false
@@ -16,9 +17,11 @@ struct NativeModelSheet: View {
     state.models.first { $0.id == choice.model }?.efforts ?? []
   }
 
-  private var detents: Set<PresentationDetent> {
+  static func detents(for models: [NativeModelState.Model], typeSize: DynamicTypeSize)
+    -> Set<PresentationDetent>
+  {
     // Keep the sheet height stable when a different model changes the reasoning list.
-    let longList = state.models.count > 4 || state.models.contains { $0.efforts.count > 4 }
+    let longList = models.count > 4 || models.contains { $0.efforts.count > 4 }
     return typeSize >= .xxLarge || longList ? [.large] : [.height(480), .large]
   }
 
@@ -88,10 +91,13 @@ struct NativeModelSheet: View {
           .labelStyle(.iconOnly)
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("Apply", systemImage: "checkmark") {
+          Button {
             let action = NativeAction(
               "confirm", id: choice.model, value: choice.effort, detail: state.revision)
             perform(action)
+          } label: {
+            Label("Apply", systemImage: "checkmark")
+              .foregroundStyle(DesignTokens.accentForeground(colorScheme))
           }
           .labelStyle(.iconOnly)
           .buttonStyle(.borderedProminent)
@@ -101,9 +107,9 @@ struct NativeModelSheet: View {
     }
     .disabled(submitting)
     .interactiveDismissDisabled(submitting)
-    .presentationSizing(.page)
+    .presentationSizing(.form)
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
-    .presentationDetents(detents)
+    .presentationDetents(Self.detents(for: state.models, typeSize: typeSize))
     .presentationDragIndicator(.visible)
     .onChange(of: state.current) { draft = nil }
   }

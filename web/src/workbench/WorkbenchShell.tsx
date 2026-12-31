@@ -2736,6 +2736,7 @@ function WorkbenchShellBody({
                           !openSidebar
                             ? {
                                 commands: focusedCommands,
+                                conversationId: focusedConversationId,
                                 parent:
                                   parent === parentId && parent !== focusedChatId ? parent : null,
                                 openParent: (id) => openConversation(id, { mode: "tab" }),
