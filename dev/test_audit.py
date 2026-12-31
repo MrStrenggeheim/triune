@@ -22,6 +22,15 @@ DEFAULT_ENABLED = frozenset(
         "FULL-AUDIT-b42cb0a6dfacd8",
         "FULL-AUDIT-9ce27379b73e9e",
         "FULL-AUDIT-76ca95bda630ac",
+        # KeyboardViewportTests.swift
+        "FULL-AUDIT-d75679a191f787",
+        "FULL-AUDIT-1c727498138195",
+        "FULL-AUDIT-8a424a9ae74c69",
+        "FULL-AUDIT-0bddf267f5a4e6",
+        "FULL-AUDIT-297de3876c0613",
+        "FULL-AUDIT-5705d8285f239b",
+        "FULL-AUDIT-f19641b9102544",
+        "AUDIT-20261203-186",
         # nativeBridge.test.ts
         "FULL-AUDIT-8bd61a609ee783",
         "FULL-AUDIT-1f91b14cda5d1c",

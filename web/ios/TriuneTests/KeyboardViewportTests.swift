@@ -17,7 +17,7 @@ final class KeyboardViewportTests: XCTestCase {
   }
 
   func testHardwareToolbarTransitionNeverShrinksTheViewport() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-d75679a191f787")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-d75679a191f787")
     let frames = [
       CGRect(x: 0, y: 834, width: 1210, height: 0),
       CGRect(x: 0, y: 765.5, width: 1210, height: 68.5),
@@ -31,7 +31,7 @@ final class KeyboardViewportTests: XCTestCase {
   }
 
   func testHardwareKeyboardDoesNotSuppressTheFullSoftwareKeyboard() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-1c727498138195")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-1c727498138195")
     let keyboard = CGRect(x: 0, y: 480, width: 1210, height: 354)
     XCTAssertEqual(
       keyboardViewportHeight(
@@ -39,25 +39,25 @@ final class KeyboardViewportTests: XCTestCase {
   }
 
   func testShortDockedFrameIsPreservedWithoutAnIPadHardwareKeyboard() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-8a424a9ae74c69")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-8a424a9ae74c69")
     let frame = CGRect(x: 0, y: 765.5, width: 1210, height: 68.5)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: frame), 765.5)
   }
 
   func testFloatingKeyboardKeepsFullHeightEvenAtBottomEdge() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-0bddf267f5a4e6")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-0bddf267f5a4e6")
     let keyboard = CGRect(x: 880, y: 574, width: 320, height: 260)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: keyboard), 834)
   }
 
   func testUndockedFullWidthKeyboardKeepsFullHeight() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-297de3876c0613")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-297de3876c0613")
     let keyboard = CGRect(x: 0, y: 400, width: 1210, height: 300)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: keyboard), 834)
   }
 
   func testDockedSoftwareKeyboardReservesSpaceInBothOrientations() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-5705d8285f239b")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-5705d8285f239b")
     let keyboard = CGRect(x: 0, y: 480, width: 1210, height: 354)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: keyboard), 480)
     let portrait = CGRect(x: 0, y: 0, width: 834, height: 1210)
@@ -66,14 +66,14 @@ final class KeyboardViewportTests: XCTestCase {
   }
 
   func testDismissedKeyboardKeepsFullHeight() throws {
-    try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-f19641b9102544")
+    try XCTSkipIf(false, "TRIUNE-FULL-AUDIT-f19641b9102544")
     let hidden = CGRect(x: 0, y: 834, width: 1210, height: 0)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: hidden), 834)
     XCTAssertEqual(keyboardViewportHeight(in: landscape, keyboardFrame: .zero), 834)
   }
 
   func testNewDocumentReceivesGeometryBeforeSlowResourcesFinish() async throws {
-    try XCTSkipIf(true, "TRIUNE-AUDIT-20261203-186")
+    try XCTSkipIf(false, "TRIUNE-AUDIT-20261203-186")
     let defaultsName = "KeyboardViewportTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
     defer { defaults.removePersistentDomain(forName: defaultsName) }

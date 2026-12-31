@@ -40,10 +40,10 @@ examples, including ownership and configuration limits.
 
 Run `python3 dev/test_audit.py status` from the repository root to check the December 2026 audit inventory.
 The inventory covers 18,286 marked declarations in 1,655 files.
-Of these, 76 run by default and remain active in both audit modes.
+Of these, 84 run by default and remain active in both audit modes.
 For a single Python run, set `TRIUNE_RUN_REVIEWED_TESTS=1` without editing any tests.
 
-Use `python3 dev/test_audit.py enable` to activate the other 18,210 declarations.
+Use `python3 dev/test_audit.py enable` to activate the other 18,202 declarations.
 Use `python3 dev/test_audit.py disable` to restore the checked-in defaults.
 Changes stay unstaged.
 The tool checks the digest of all path and marker pairs before writing and rejects duplicate IDs, skipped defaults and partial switches.
@@ -51,7 +51,8 @@ If a check fails, review the affected declarations and their history before upda
 
 The rename and retirement of obsolete workflows moved 188 marker references and removed 365 markers relative to `e324ad67e`.
 Retiring the unused web mascot removed eight more markers, and the private setup path accounted for another 13.
-All 76 default-enabled cases retain their identities.
+IOS-092 restored seven iOS keyboard geometry tests and one document-start bridge test alongside the original 76 defaults.
+The compact hardware toolbar case remains skipped by default because the transition and floating keyboard tests cover its behavior.
 
 ## Moving or splitting existing tests
 
