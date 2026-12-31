@@ -45,6 +45,7 @@ struct NativeComposerView: View {
   private enum Selection: Equatable {
     case photo(PhotosPickerItem)
     case file(URL)
+    case paste(NSItemProvider)
   }
 
   private var text: String { draft.local?.text ?? state.text }
@@ -81,12 +82,14 @@ struct NativeComposerView: View {
           text: text, placeholder: state.placeholder, focus: state.focus,
           paneFocused: state.ownsKeyboard, suspended: suspended, maxLength: state.maxTextLength,
           canStop: state.stopId != nil,
+          onImagePaste: ready && state.canAttach ? pasteImages : nil,
           onFocus: {
             guard !suspended, !state.ownsKeyboard else { return }
             Task { @MainActor in _ = await send(NativeAction("focus", id: state.id)) }
           },
           onStop: stop,
           onChange: { value, offset, marked in
+            transfer?.cancel()
             caret = offset
             draft.change(id: state.id, text: value, caret: offset, marked: marked)
             flush()
@@ -134,9 +137,13 @@ struct NativeComposerView: View {
       }
     }
     .onChange(of: state) { before, after in
+      if before.id != after.id || !after.canAttach || after.requiresWeb {
+        transfer?.cancel()
+      }
       if before.id != after.id && draft.settled { caret = nil }
       flush()
     }
+    .onChange(of: scope) { transfer?.cancel() }
     .photosPicker(isPresented: $photosOpen, selection: $photo, matching: .images)
     .onChange(of: photo) {
       if let photo { selection = .photo(photo) }
@@ -151,22 +158,11 @@ struct NativeComposerView: View {
     .onChange(of: selection) {
       guard let selection else { return }
       self.selection = nil
-      guard pickerRevision == state.id, ready, state.canAttach else {
+      guard pickerRevision == state.id else {
         failure = NativeAttachment.ImportError.interrupted.localizedDescription
         return
       }
-      transfer = Task { @MainActor in
-        defer { transfer = nil }
-        do {
-          try await attach(selection)
-        } catch is CancellationError {
-          return
-        } catch let error as NativeAttachment.ImportError {
-          failure = error.localizedDescription
-        } catch {
-          failure = NativeAttachment.ImportError.unavailable.localizedDescription
-        }
-      }
+      startAttachment(selection)
     }
     .onAppear {
       if let saved = recovery.take(
@@ -324,6 +320,33 @@ struct NativeComposerView: View {
     }
   }
 
+  private func pasteImages(_ providers: [NSItemProvider]) {
+    guard providers.count == 1, let provider = providers.first else {
+      failure = "Paste one image at a time."
+      return
+    }
+    startAttachment(.paste(provider))
+  }
+
+  private func startAttachment(_ source: Selection) {
+    guard ready, state.canAttach else {
+      failure = NativeAttachment.ImportError.interrupted.localizedDescription
+      return
+    }
+    transfer = Task { @MainActor in
+      defer { transfer = nil }
+      do {
+        try Task.checkCancellation()
+        try await attach(source)
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !Task.isCancelled else { return }
+        failure = (error as? NativeAttachment.ImportError ?? .unavailable).localizedDescription
+      }
+    }
+  }
+
   private func attach(_ source: Selection) async throws {
     let attachment: NativeAttachment
     switch source {
@@ -339,6 +362,8 @@ struct NativeComposerView: View {
         throw NativeAttachment.ImportError.unavailable
       }
       attachment = selected
+    case .paste(let provider):
+      attachment = try await NativeAttachment.pastedImage(from: provider, limit: state.maxFileSize)
     }
     try Task.checkCancellation()
     let id = state.id

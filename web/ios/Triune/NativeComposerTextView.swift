@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 struct NativeComposerTextView: UIViewRepresentable {
@@ -12,6 +13,7 @@ struct NativeComposerTextView: UIViewRepresentable {
   let suspended: Bool
   let maxLength: Int
   let canStop: Bool
+  let onImagePaste: (([NSItemProvider]) -> Void)?
   let onFocus: () -> Void
   let onStop: () -> Void
   let onChange: (String, Int, Bool) -> Void
@@ -21,8 +23,39 @@ struct NativeComposerTextView: UIViewRepresentable {
 
   final class Editor: UITextView {
     var interrupt: (() -> Void)?
+    var onImagePaste: (([NSItemProvider]) -> Void)?
     var heightChanged: ((Int) -> Void)?
     private var measured = 0
+
+    private var acceptsImages: Bool {
+      onImagePaste != nil && isFirstResponder && isEditable && isUserInteractionEnabled
+        && markedTextRange == nil && window?.windowScene?.activationState == .foregroundActive
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+      if super.canPerformAction(action, withSender: sender) { return true }
+      // Check availability only for the foreground editor. Never load a provider here.
+      return action == #selector(paste(_:)) && acceptsImages && UIPasteboard.general.hasImages
+    }
+
+    override func paste(_ sender: Any?) {
+      if acceptsImages, UIPasteboard.general.hasImages,
+        handleImagePaste(UIPasteboard.general.itemProviders)
+      {
+        return
+      }
+      super.paste(sender)
+    }
+
+    // Keep UIKit's text replacement, undo and marked input intact. An image is
+    // an attachment, so it must not replace the selection or insert a placeholder.
+    func handleImagePaste(_ providers: [NSItemProvider]) -> Bool {
+      guard let onImagePaste, markedTextRange == nil, !providers.isEmpty,
+        providers.allSatisfy({ $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
+      else { return false }
+      onImagePaste(providers)
+      return true
+    }
 
     override var keyCommands: [UIKeyCommand]? {
       var commands = super.keyCommands ?? []
@@ -107,6 +140,7 @@ struct NativeComposerTextView: UIViewRepresentable {
     let coordinator = context.coordinator
     let lostFocus = coordinator.owner.paneFocused && !paneFocused
     coordinator.owner = self
+    editor.onImagePaste = paneFocused && !suspended ? onImagePaste : nil
     editor.interrupt = paneFocused && !suspended && canStop ? onStop : nil
     editor.heightChanged = onHeight
     editor.accessibilityHint = placeholder

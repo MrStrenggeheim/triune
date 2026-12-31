@@ -2,11 +2,18 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import Foundation
 
+#if os(iOS)
+  import CoreTransferable
+  import ImageIO
+  import UniformTypeIdentifiers
+#endif
+
 struct NativeAttachment: Sendable {
   enum ImportError: LocalizedError {
     case unavailable
     case oversized
     case interrupted
+    case invalidImage
 
     var errorDescription: String? {
       switch self {
@@ -16,6 +23,8 @@ struct NativeAttachment: Sendable {
         return "This file exceeds the attachment limit. Choose a smaller file."
       case .interrupted:
         return "The attachment transfer stopped. Check the draft before trying again."
+      case .invalidImage:
+        return "Couldn’t read this image. Try Photos or Choose file."
       }
     }
   }
@@ -26,6 +35,46 @@ struct NativeAttachment: Sendable {
   let name: String
   let mime: String
   let data: Data
+
+  #if os(iOS)
+    /// Use the same bounded file representation as Photos, without decoding a full bitmap.
+    @MainActor
+    static func pastedImage(from provider: NSItemProvider, limit: Int) async throws -> Self {
+      try Task.checkCancellation()
+      let results = AsyncStream<Result<NativeAttachment, Error>> { continuation in
+        let progress = provider.loadTransferable(type: NativeAttachment.self) { result in
+          continuation.yield(result)
+          continuation.finish()
+        }
+        continuation.onTermination = { reason in
+          if case .cancelled = reason { progress.cancel() }
+        }
+      }
+      for await result in results {
+        try Task.checkCancellation()
+        return try await result.get().validatedImage(limit: limit)
+      }
+      throw CancellationError()
+    }
+
+    /// Trust the encoded image type, not a provider's temporary filename or declared MIME type.
+    func validatedImage(limit: Int) async throws -> Self {
+      try Task.checkCancellation()
+      guard data.count <= min(limit, Self.maximumBytes) else { throw ImportError.oversized }
+      guard !data.isEmpty,
+        let source = CGImageSourceCreateWithData(data as CFData, nil),
+        CGImageSourceGetCount(source) > 0,
+        let identifier = CGImageSourceGetType(source),
+        let type = UTType(identifier as String), type.conforms(to: .image),
+        let mime = type.preferredMIMEType, mime.hasPrefix("image/"),
+        let suffix = type.preferredFilenameExtension,
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let width = properties[kCGImagePropertyPixelWidth] as? Int, width > 0,
+        let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0
+      else { throw ImportError.invalidImage }
+      return Self(name: "image.\(suffix)", mime: mime, data: data)
+    }
+  #endif
 
   /// Photo provider URLs are temporary. Read inside the import callback, before returning.
   static func read(url: URL, mime: String, limit: Int) async throws -> Self {

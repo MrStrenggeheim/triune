@@ -49,6 +49,7 @@ Repeat with light and dark appearance, larger text, VoiceOver, increased contras
    Go back to Chats and reopen it.
    Check for one title, one editor and the same draft.
 2. Tap the title, open a file beside chat and choose a vertical split when offered.
+   Type a draft, tap the file and verify that the chat remains visible without taking keyboard focus.
    Show and hide the keyboard, rotate the phone and check that both panes return when space permits.
    Cancel closing an edited file and verify the edit remains.
 3. On iPad, hide and restore Chats, resize the window to compact width and widen it again.
@@ -56,12 +57,15 @@ Repeat with light and dark appearance, larger text, VoiceOver, increased contras
 4. On both devices, cancel a model change, then apply a supported pair.
    Open **Full composer** with a plain draft and return with **Use iOS composer**.
    Pick a test file, verify it appears in the web composer and send once.
+   Paste a single sample image into the native editor and check that it attaches without replacing selected text or sending.
+   Cancel the transfer or switch conversations during import and verify the image stays out of the new draft.
    Interrupt connectivity and inspect the queue and receipt before retrying.
 5. Scroll away from a streaming reply and load older messages.
    Verify the visible message stays in place, select text for **Reply**, then use **Jump to latest**.
    Open rich content and return with **Back to native chat**.
 6. Dismiss **Review request** and verify the request remains pending.
    Reopen it and decline once.
+   Check for the confirmed decision on the original request and in Notifications.
    If delivery is unconfirmed, check Approvals in that chat before acting again.
 7. Open **Settings**, change density and visit **Open full settings**.
    Switch test servers and verify the old chat and its actions disappear.

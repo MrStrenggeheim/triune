@@ -5,7 +5,66 @@ import XCTest
 
 @testable import Triune
 
+#if os(iOS)
+  import UIKit
+  import UniformTypeIdentifiers
+#endif
+
 final class NativeComposerTests: XCTestCase {
+  #if os(iOS)
+    @MainActor
+    func testImagePasteLeavesTextAndSelectionIntactAndDefersTextToUIKit() {
+      let editor = NativeComposerTextView.Editor()
+      editor.text = "Review this"
+      let range = NSRange(location: 7, length: 4)
+      editor.selectedRange = range
+      let text = NSItemProvider(object: "ordinary paste" as NSString)
+      let image = NSItemProvider(item: Data([1]) as NSData, typeIdentifier: UTType.png.identifier)
+      var received: [NSItemProvider] = []
+      XCTAssertFalse(editor.handleImagePaste([image]))
+      editor.onImagePaste = { received = $0 }
+      XCTAssertFalse(editor.handleImagePaste([text]))
+      XCTAssertFalse(editor.handleImagePaste([text, image]))
+      XCTAssertTrue(received.isEmpty)
+      XCTAssertTrue(editor.handleImagePaste([image]))
+      XCTAssertEqual(received.count, 1)
+      XCTAssertTrue(received.first === image)
+      XCTAssertEqual(editor.text, "Review this")
+      XCTAssertEqual(editor.selectedRange, range)
+      editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+      XCTAssertNotNil(editor.markedTextRange)
+      XCTAssertFalse(editor.handleImagePaste([image]))
+    }
+
+    @MainActor
+    func testImageProviderPreservesPNGBytesAndRejectsOversizeOrInvalidData() async throws {
+      let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+      let bytes = renderer.pngData { context in
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+      }
+      let provider = NSItemProvider()
+      provider.registerDataRepresentation(
+        forTypeIdentifier: UTType.png.identifier, visibility: .all
+      ) { completion in
+        completion(bytes, nil)
+        return nil
+      }
+      let image = try await NativeAttachment.pastedImage(from: provider, limit: bytes.count)
+      XCTAssertEqual(image.data, bytes)
+      XCTAssertEqual(image.name, "image.png")
+      XCTAssertEqual(image.mime, "image/png")
+      do {
+        _ = try await image.validatedImage(limit: bytes.count - 1)
+        XCTFail("Accepted an image above the current draft limit")
+      } catch NativeAttachment.ImportError.oversized {}
+      let invalid = NativeAttachment(name: "image.png", mime: "image/png", data: Data([1, 2, 3]))
+      do {
+        _ = try await invalid.validatedImage(limit: 3)
+        XCTFail("Accepted non-image bytes")
+      } catch NativeAttachment.ImportError.invalidImage {}
+    }
+  #endif
+
   func testDecodeDraftAndCommitOnlyAfterComposition() throws {
     let json = """
       {"id":"a","text":"","placeholder":"Message","model":"Codex","nativeModel":true,
@@ -169,6 +228,27 @@ final class NativeComposerTests: XCTestCase {
       return true
     }
     XCTAssertEqual(received, bytes)
+  }
+
+  @MainActor
+  func testCancellationDuringTransferStopsBeforeTheNextChunk() async throws {
+    let file = NativeAttachment(
+      name: "image.png", mime: "image/png",
+      data: Data(repeating: 42, count: NativeAttachment.chunkBytes + 1))
+    var offsets: [Int] = []
+    let transfer = Task { @MainActor in
+      try await file.transfer { offset, _ in
+        offsets.append(offset)
+        withUnsafeCurrentTask { $0?.cancel() }
+        return true
+      }
+    }
+    do {
+      try await transfer.value
+      XCTFail("Cancelled paste continued")
+    } catch is CancellationError {
+      XCTAssertEqual(offsets, [0])
+    }
   }
 
   func testImporterChecksLimitBeforeReading() async throws {

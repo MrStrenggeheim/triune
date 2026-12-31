@@ -16,7 +16,7 @@ SwiftUI provides navigation and sheets, while UIKit handles text entry and the s
 | --- | --- | --- |
 | [Chats and chat toolbar](../web/ios/Triune/NativeNavigationContainer.swift) | Search, filter, start a chat, swipe to pin or archive, open a parent chat. | Use **All sidebar controls** for management or **Show web controls** for additional tools. |
 | [Views](../web/ios/Triune/NativeViews.swift) | Tap the title to open, select, reorder, pin, move, split or close views. | The dock supplies valid layouts, local toolbars and unsaved-file prompts. |
-| [Composer](../web/src/components/composer/useNativeComposer.ts) | Edit plain text, pick a photo or file, send or interrupt when available. | Use **Full composer** for mentions, rich editing and app dictation. |
+| [Composer](../web/src/components/composer/useNativeComposer.ts) | Edit plain text, paste one image, pick a photo or file, send or interrupt when available. | Use **Full composer** for mentions, rich editing and app dictation. |
 | [Model and reasoning](../web/src/components/composer/useNativeModelPicker.ts) | Choose a supported combination and tap **Apply** for the next message. | Use the web controls for account or agent configuration and unsupported catalogs. |
 | [Transcript](../web/src/components/chat/useNativeTranscript.ts) | Load history, jump to latest, copy, branch or share a message link where available. | Open rich details in the web transcript and use **Back to native chat** to return. |
 | [Review request](../web/src/components/blocks/NativeApprovalDetails.ts) | Inspect a supported binary request, then **Allow once**, **Decline** or dismiss without answering. | Use the original card for other choices, complex targets or uncertain delivery. |
@@ -25,6 +25,7 @@ SwiftUI provides navigation and sheets, while UIKit handles text entry and the s
 On iPhone, Back returns to Chats.
 On a wide iPad, the Chats sidebar can stay beside the workspace.
 The sidebar and dock splits are independent.
+Focusing a file next to the chat keeps the visible draft and transcript in place.
 When the dock temporarily collapses a split, use Views to select a pane until both fit again.
 Terminals, code editors and interactive artifacts remain in the web workspace.
 
