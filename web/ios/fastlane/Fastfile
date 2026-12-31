@@ -38,20 +38,30 @@ def triune_run_command(label, command, chdir:)
   UI.user_error!("#{label} failed") unless success
 end
 
-def triune_require_live_site
+def triune_preflight(live: false, listing: false)
   repo_root = File.expand_path("../../..", __dir__)
   path = File.join(repo_root, "web/platform-assets/mobile-site.json")
   config = File.binread(path) if File.file?(path) && !File.symlink?(path)
-  triune_run_command(
-    "Verifying public mobile pages",
-    ["python3", "scripts/mobile_release_check.py", "--require-live-site"],
-    chdir: repo_root
-  )
+  command = ["python3", "-B", "web/ios/bin/release_check.py"]
+  command << "--listing" if listing
+  command << "--require-live-site" if live
+  triune_run_command("Checking iOS release inputs", command, chdir: repo_root)
+  return unless live
+
   # The release check validates the exact URL, DNS name and published pages.
   UI.user_error!("Mobile site changed during preflight") unless config && File.binread(path) == config
   base = JSON.parse(config).fetch("baseURL")
   UI.user_error!("Mobile site is unconfigured") unless base.is_a?(String) && !base.empty?
   base
+end
+
+def triune_confirm_build(options, intent)
+  unless options[:confirm] == intent
+    UI.user_error!("No release action authorized. Run python3 -B bin/release_check.py and read RELEASE.md.")
+  end
+  number = options[:build_number].to_s
+  UI.user_error!("Supply the approved build_number (1–9999)") unless number.match?(/\A[1-9][0-9]{0,3}\z/)
+  number
 end
 
 def triune_fetch_env(name)
@@ -112,13 +122,14 @@ end
 
 default_platform(:ios)
 
-# Builds are signed with the team's distribution cert via Xcode automatic
-# signing (-allowProvisioningUpdates). Upload + provisioning use an App Store
-# Connect API key supplied through env vars — see fastlane/.env.example.
-
 BUNDLE_ID = "io.github.mrstrenggeheim.triune.ios"
 
 platform :ios do
+  desc "Validate release inputs offline without signing or uploading"
+  lane :preflight do
+    triune_preflight
+  end
+
   desc "Run the TriuneTests unit tests"
   lane :tests do
     simulator = triune_default_simulator
@@ -215,104 +226,133 @@ platform :ios do
     end
   end
 
-  desc "Build the app and upload it to TestFlight"
-  lane :beta do
-    triune_require_live_site
-    load_asc_api_key
-    build(build_number: next_build_number)
-    upload_to_testflight(app_identifier: BUNDLE_ID, skip_waiting_for_build_processing: true)
+  desc "Export an internal-only Release build and confirm its TestFlight upload"
+  lane :beta do |options|
+    number = triune_confirm_build(options, "internal")
+    upload_build(number: number, internal: true)
   end
 
-  desc "Build the app and upload it to App Store Connect (no submission)"
-  lane :release do
-    # Upload a fresh, uniquely-numbered binary without submitting it for review.
-    triune_require_live_site
-    load_asc_api_key
-    build(build_number: next_build_number)
-    upload_to_app_store(
-      app_identifier: BUNDLE_ID,
-      submit_for_review: false,
-      skip_metadata: true,
-      skip_screenshots: true,
-      precheck_include_in_app_purchases: false
-    )
+  desc "Export a store-eligible Release build and confirm its binary upload"
+  lane :release do |options|
+    number = triune_confirm_build(options, "store")
+    upload_build(number: number, internal: false)
   end
 
-  desc "Prepare the App Store version using an already-uploaded build"
-  lane :prod do
-    site = triune_require_live_site
+  desc "Update the editable iOS listing for a manually selected, processed build"
+  lane :prod do |options|
+    number = triune_confirm_build(options, "listing")
     copyright = triune_fetch_env("TRIUNE_APP_COPYRIGHT").strip
-    unless copyright.match?(/\A[0-9]{4} [^\s©][^\n©]*\z/)
+    unless copyright.match?(/\A[0-9]{4} [^\s©][^\r\n©]*\z/)
       UI.user_error!("Set TRIUNE_APP_COPYRIGHT to the acquisition year and app rights holder")
     end
-    load_asc_api_key
-    build_number = ENV["TRIUNE_PROD_BUILD_NUMBER"] ||
-      latest_testflight_build_number(app_identifier: BUNDLE_ID, initial_build_number: 0).to_s
-    screenshot_files = Dir[File.join(__dir__, "screenshots/en-US", "*.png")]
-    UI.user_error!("Provide reviewed Release screenshots in fastlane/screenshots/en-US") if screenshot_files.empty?
+    site = triune_preflight(live: true, listing: true)
+    version = get_version_number(xcodeproj: "Triune.xcodeproj", target: "Triune", configuration: "Release")
+    api_key = load_asc_api_key
+    draft = Spaceship::ConnectAPI::App.find(BUNDLE_ID)&.get_edit_app_store_version
+    UI.user_error!("Select the editable iOS version #{version}") unless draft&.version_string == version
+    selected = draft.get_build
+    unless selected&.version == number && selected.processing_state == "VALID"
+      UI.user_error!("Select processed store build #{number} for #{version} in App Store Connect")
+    end
 
     upload_to_app_store(
+      api_key: api_key,
       app_identifier: BUNDLE_ID,
+      app_version: version,
+      skip_app_version_update: true,
+      edit_live: false,
       copyright: copyright,
       support_url: { "en-US" => "#{site}/support/" },
       privacy_url: { "en-US" => "#{site}/privacy/" },
-      app_version: ENV["TRIUNE_PROD_APP_VERSION"] || get_version_number(
-        xcodeproj: "Triune.xcodeproj", target: "Triune", configuration: "Release"
-      ),
-      build_number: build_number,
       skip_binary_upload: true,
       skip_metadata: false,
+      metadata_path: File.join(__dir__, "metadata"),
+      skip_screenshots: false,
       screenshots_path: File.join(__dir__, "screenshots"),
-      overwrite_screenshots: true,
+      overwrite_screenshots: false,
+      sync_screenshots: false,
       submit_for_review: false,
+      reject_if_possible: false,
       automatic_release: false,
-      force: true,
+      force: false,
       precheck_include_in_app_purchases: false
     )
   end
 
-  # --- helpers ---
-
-  desc "Archive the Release configuration into ./build"
-  private_lane :build do |options|
-    # Inject the build number as an xcodebuild setting override rather than
-    # mutating tracked files. CFBundleVersion is $(CURRENT_PROJECT_VERSION) in
-    # the Info.plists, so overriding CURRENT_PROJECT_VERSION here flows into the
-    # archived binary — and nothing in the repo changes (no agvtool, no churn).
+  private_lane :upload_build do |options|
+    number = options.fetch(:number)
+    internal = options.fetch(:internal)
     team = triune_fetch_env("TRIUNE_APPLE_TEAM_ID")
     UI.user_error!("Invalid Apple Developer team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
-    xcargs = ["-allowProvisioningUpdates", "DEVELOPMENT_TEAM=#{team}"]
-    xcargs << "CURRENT_PROJECT_VERSION=#{options[:build_number]}" if options[:build_number]
-    build_app(
+    site = triune_preflight(live: true)
+    destination = internal ? "internal-only TestFlight" : "App Store Connect (store eligible)"
+    name = "Triune-#{internal ? 'internal' : 'store'}-#{number}"
+    UI.message("Exporting #{destination} build #{number} with local signing assets")
+    ipa = build_app(
+      project: "Triune.xcodeproj",
       scheme: "Triune",
       configuration: "Release",
-      export_method: "app-store",
+      export_method: "app-store-connect",
       export_team_id: team,
-      xcargs: xcargs.join(" "),
+      export_options: {
+        destination: "export",
+        manageAppVersionAndBuildNumber: false,
+        testFlightInternalTestingOnly: internal
+      },
+      xcargs: "DEVELOPMENT_TEAM=#{team} CURRENT_PROJECT_VERSION=#{number}",
+      archive_path: "./build/#{name}.xcarchive",
+      skip_build_archive: false,
       output_directory: "./build",
+      output_name: "#{name}.ipa",
       clean: true
     )
-  end
 
-  desc "Next build number: one past the highest already on App Store Connect"
-  private_lane :next_build_number do
-    # TestFlight sees every build (App Store builds pass through it too).
-    # Requires the ASC API key to be loaded first.
-    latest_testflight_build_number(
+    unless UI.confirm("Review #{ipa} per RELEASE.md. Authorize #{destination} build #{number} upload?")
+      UI.user_error!("Upload cancelled")
+    end
+    UI.user_error!("Publisher site changed after export") unless triune_preflight(live: true) == site
+    repo_root = File.expand_path("../../..", __dir__)
+    triune_run_command(
+      "Checking exported Release IPA",
+      ["python3", "-B", "scripts/verify_mobile_binaries.py", "--ipa", ipa,
+       "--ios-build", number, "--require-signature-markers"],
+      chdir: repo_root
+    )
+    Dir.mktmpdir("triune-signature") do |dir|
+      triune_run_command("Extracting checked IPA", ["/usr/bin/ditto", "-x", "-k", ipa, dir], chdir: dir)
+      requirement = %(anchor apple generic and certificate leaf[subject.OU] = "#{team}" and identifier "#{BUNDLE_ID}")
+      triune_run_command(
+        "Verifying app signature, team and identifier",
+        ["/usr/bin/codesign", "--verify", "--strict", "-R=#{requirement}", "Payload/Triune.app"],
+        chdir: dir
+      )
+    end
+    upload_to_testflight(
+      api_key: load_asc_api_key,
       app_identifier: BUNDLE_ID,
-      initial_build_number: 0
-    ) + 1
+      ipa: ipa,
+      skip_submission: true,
+      skip_waiting_for_build_processing: false,
+      distribute_only: false,
+      distribute_external: false,
+      notify_external_testers: false,
+      submit_beta_review: false
+    )
+    UI.message("Verify build #{number} and its distribution status in App Store Connect before assigning testers.")
   end
 
-  desc "Load the App Store Connect API key from env vars into the session"
   private_lane :load_asc_api_key do
-    key_filepath = File.expand_path(triune_fetch_env("ASC_KEY_PATH"), __dir__)
-    UI.user_error!("App Store Connect API key file not found") unless File.file?(key_filepath)
+    key_filepath = triune_fetch_env("ASC_KEY_PATH")
+    unless key_filepath.start_with?("/") && File.file?(key_filepath) &&
+           !File.realpath(key_filepath).start_with?(File.expand_path("../../..", __dir__) + "/")
+      UI.user_error!("Supply an absolute ASC_KEY_PATH outside this checkout")
+    end
 
     app_store_connect_api_key(
       key_id: triune_fetch_env("ASC_KEY_ID"),
       issuer_id: triune_fetch_env("ASC_ISSUER_ID"),
       key_filepath: key_filepath,
+      set_spaceship_token: true,
       in_house: false
     )
   end

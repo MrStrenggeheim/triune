@@ -99,6 +99,24 @@ The revision guards against stale consent on cooperating clients.
 It cannot establish operator trust or enforce undisclosed routing behavior.
 Older installations need a [separate, verified migration](managed-updater-migration.md) before switching to the renamed build.
 
+### Check a deployment before inviting testers
+
+Use the [mobile server checker](../scripts/check_mobile_server.py) with the app's exact HTTPS address.
+For example, replace the sample host and mount in this command.
+
+```sh
+python3 scripts/check_mobile_server.py --live https://server.example.com/triune
+```
+
+The checker requests the origin-root manifest first.
+It then checks the mounted workspace's public `/v1/info` without cookies, login, proxy forwarding or redirects.
+Use `--offline` to validate saved JSON with `manifest` and `info` fields without making requests.
+Never include credentials in a URL or saved response.
+
+For a 404, verify the server version and the reverse proxy’s root route independently.
+Stop before login if the disclosure is absent, invalid or inconsistent.
+Verify account access, permission withdrawal, policy accuracy and a confirmed report on the actual device separately.
+
 ## Verify the build
 
 Use a disposable checkout, the frozen dependencies and synthetic data.
