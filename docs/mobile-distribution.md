@@ -44,6 +44,14 @@ The live command reads the public pages without signing in or changing them.
 
 ## Qualify a server
 
+For an owner-only internal TestFlight beta, the server can stay private if the authorized devices can reach it over trusted HTTPS.
+Use isolated synthetic accounts and data.
+The [iOS upload checks](../web/ios/RELEASE.md#before-either-upload) still require verified public publisher pages and a qualified review environment.
+
+For [reviewer access](../deploy/mobile-review/reviewer-access.md), provide a separate externally reachable HTTPS server and a reusable, pre-provisioned non-admin account.
+Reviewers must be able to sign in without a VPN, invitation, one-time code or operator assistance.
+Keep registration and automatic provisioning unavailable to reviewers.
+
 The store client checks the server manifest and the loaded workspace checks its disclosure.
 This is a compatibility check.
 A server can describe itself inaccurately.
@@ -88,7 +96,7 @@ Connect only to a server and operator the user trusts.
 }
 ```
 
-With this configuration, check both `/.well-known/triune.json` and `/v1/info`.
+With this configuration, check the origin-root `/.well-known/triune.json` and the workspace’s `<mount>/v1/info`.
 Their `mobile_companion` values should agree exactly.
 Check for numeric version 1 and both accepted native redirects when using OIDC.
 No profile is advertised by default.
@@ -98,6 +106,25 @@ The store client sends that revision on mutations and the server rejects an obso
 The revision guards against stale consent on cooperating clients.
 It cannot establish operator trust or enforce undisclosed routing behavior.
 Older installations need a [separate, verified migration](managed-updater-migration.md) before switching to the renamed build.
+
+### Mount a server with OIDC
+
+For `https://server.example.com/triune`, set `TRIUNE_WEB_BASE_PATH=/triune`.
+Forward `/.well-known/triune.json` directly to the same deployment without authentication or redirects.
+Keep the workspace, assets, API, WebSocket upgrades, `/auth/` and `/oauth/` under `/triune`.
+Use one trusted deployment per origin because iOS stores credentials and website data by origin.
+
+Set `TRIUNE_OIDC_REDIRECT_URI=https://server.example.com/triune/auth/callback` and register that exact HTTPS URL with the identity provider.
+The [domain default](../triune/server/oidc.py) omits the mount.
+The server returns the one-time code to the installed app’s [private-use callback](#client-identity).
+Provision the OIDC member in the intended workspace before native sign-in and verify browser admission rules separately.
+
+The [mounted iOS rehearsal](../tests/server/integration/test_oidc_native_login.py) runs the application in process with a synthetic member and a mocked identity provider.
+It checks discovery, code exchange, identity, renewal and revocation without exercising TLS, the reverse proxy or the iOS sign-in sheet.
+
+```sh
+heavy-job -- .venv/bin/python -B -m pytest -q --reruns 0 tests/server/integration/test_oidc_native_login.py::test_mounted_ios_oidc_session
+```
 
 ### Check a deployment before inviting testers
 

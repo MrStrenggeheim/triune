@@ -17,6 +17,10 @@ import httpx
 import jwt
 import pytest
 
+from scripts.check_mobile_server import check_info, check_manifest
+from tests._helpers.providers import isolate_provider_resolution
+from tests.server.integration.test_well_known_auth import _app, _oidc_config
+from tests.server.routes.test_mobile_companion import configured as configured
 from triune.db.db_models import workspace_scope
 from triune.server.accounts_store import SqlAlchemyAccountStore
 from triune.server.admin_list import AdminList, resolve_admin_list_path
@@ -431,6 +435,77 @@ async def test_app_sign_in_delivers_code_to_app_scheme_and_exchanges(redirect: s
     assert "ap_session" not in callback.cookies
     assert resp.status_code == 200
     assert resp.json()["user_id"] == "alice@example.com"
+
+
+@pytest.mark.usefixtures("configured", "runtime_init")
+async def test_mounted_ios_oidc_session(
+    db_uri: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rehearse Release discovery and cookie renewal against the mounted application."""
+    origin = "https://beta.example"
+    mount = "/team/triune"
+    server = origin + mount
+    callback_uri = server + "/auth/callback"
+    email = "member@example.com"
+    isolate_provider_resolution(monkeypatch, tmp_path / "config")
+    monkeypatch.setenv("TRIUNE_WEB_BASE_PATH", mount)
+    SqlAlchemyPermissionStore(db_uri).ensure_user(email)
+    provider = UnifiedAuthProvider(source="oidc", oidc_config=_oidc_config(callback_uri))
+    transport = httpx.ASGITransport(app=_app(db_uri, tmp_path, provider))
+
+    # Keep the system sign-in sheet's cookies separate from the native client.
+    async with (
+        httpx.AsyncClient(transport=transport, base_url=server) as native,
+        httpx.AsyncClient(transport=transport, base_url=server) as browser,
+    ):
+        discovery = await native.get(origin + "/.well-known/triune.json")
+        info = await native.get("/v1/info")
+        assert discovery.status_code == info.status_code == 200
+        assert discovery.headers["content-type"].split(";")[0] == "application/json"
+        manifest = discovery.json()
+        mode, profile = check_manifest(manifest)
+        assert mode == "oidc"
+        check_info(info.json(), mode, profile)
+        cookie = manifest["auth"]["session_cookie"]
+        assert cookie == "__Host-ap_session"
+        assert (await native.get("/v1/me")).status_code == 401
+
+        login = await browser.get(
+            "/auth/login", params=_native_params(native_redirect_uri=_IOS_REDIRECT)
+        )
+        assert login.status_code == 302
+        params = parse_qs(urlparse(login.headers["location"]).query)
+        assert params["redirect_uri"] == [callback_uri]
+        with patch.object(auth_routes.httpx, "AsyncClient", return_value=_idp_client(email=email)):
+            callback = await browser.get(
+                callback_uri, params={"code": "idp-code", "state": params["state"][0]}
+            )
+        query = _app_query(callback, _IOS_REDIRECT)
+        assert query["state"] == _NATIVE_STATE
+        assert cookie not in browser.cookies
+        exchange = await _exchange(
+            native, code=query["code"], code_verifier=_VERIFIER, redirect_uri=_IOS_REDIRECT
+        )
+        assert exchange.status_code == 200
+        session = exchange.json()
+        assert session["user_id"] == email
+        expected = {"user_id": email, "is_admin": False}
+        me = await native.get("/v1/me", headers={"Cookie": f"{cookie}={session['token']}"})
+        assert me.status_code == 200 and me.json() == expected
+
+        grant = {"refresh_token": session["refresh_token"]}
+        refresh = {"grant_type": "refresh_token", **grant}
+        renewed = await native.post("/oauth/token", data=refresh)
+        assert renewed.status_code == 200
+        headers = {"Cookie": f"{cookie}={renewed.json()['access_token']}"}
+        me = await native.get("/v1/me", headers=headers)
+        assert me.status_code == 200 and me.json() == expected
+
+        revoked = await native.post("/oauth/revoke", data=grant)
+        assert revoked.status_code == 200
+        assert (await native.get("/v1/me", headers=headers)).status_code == 401
+        retry = await native.post("/oauth/token", data=refresh)
+        assert retry.status_code == 400 and retry.json()["error"] == "invalid_grant"
 
 
 @pytest.mark.parametrize("redirect", [*_APP_REDIRECTS, _REDIRECT])

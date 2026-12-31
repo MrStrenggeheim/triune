@@ -16,7 +16,7 @@ Triune is a free companion for members with an existing account on a compatible 
 The server and its host execute chat requests.
 Use only the assigned review workspace and synthetic data.
 
-1. Open Triune, enter [assigned HTTPS server URL] in Server URL and tap Connect.
+1. Open Triune, enter [assigned HTTPS server URL] in Server URL and tap Continue.
    If another server is already open, choose Connect to New Server first.
    At Sign in, use the existing account supplied in App Review Information.
 2. On Allow AI chat?, review the operator, listed recipients and Privacy policy.
