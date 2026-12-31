@@ -99,15 +99,26 @@ final class WebViewModel: ObservableObject {
     else { return }
     let route = delivery.activation.route
     let target = delivery.subscription
-    webView.callAsyncJavaScript(
-      "return window.__triuneNativeActivate?.(doc, token, id, notification, path)",
-      arguments: [
-        "doc": target.document.uuidString, "token": target.token, "id": route.id.uuidString,
-        "notification": delivery.activation.notification, "path": route.path,
-      ], in: nil, contentWorld: .page
-    ) { [weak self] result in
+    Task { @MainActor [weak self, weak webView] in
       guard let self else { return }
-      let receipt = try? result.get() as? String
+      var receipt: String? = "unavailable"
+      if let webView, self.webView === webView, self.routeAdmitted?() == true,
+        self.subscription == target, !self.isAuthenticating, !self.hidesPage, !self.isLoading
+      {
+        do {
+          receipt =
+            try await webView.callAsyncJavaScript(
+              "return window.__triuneNativeActivate?.(doc, token, id, notification, path)",
+              arguments: [
+                "doc": target.document.uuidString, "token": target.token, "id": route.id.uuidString,
+                "notification": delivery.activation.notification, "path": route.path,
+              ], in: nil, contentWorld: .page
+            ) as? String
+        } catch {
+          // A lost reply after invocation is ambiguous. Never navigate twice.
+          receipt = nil
+        }
+      }
       if self.routes.finish(delivery, receipt: receipt) == .unconfirmed {
         NSLog("[triune] route delivery could not be confirmed")
       }
