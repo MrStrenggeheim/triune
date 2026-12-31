@@ -282,6 +282,10 @@ platform :ios do
   private_lane :upload_build do |options|
     number = options.fetch(:number)
     internal = options.fetch(:internal)
+    # Pilot enters its metadata path even for a binary-only upload with a changelog.
+    if ENV.key?("PILOT_CHANGELOG") || lane_context[:FL_CHANGELOG]
+      UI.user_error!("Remove the inherited Pilot changelog before uploading a binary.")
+    end
     team = triune_fetch_env("TRIUNE_APPLE_TEAM_ID")
     UI.user_error!("Invalid Apple Developer team ID") unless team.match?(/\A[A-Z0-9]{10}\z/)
     site = triune_preflight(live: true)
@@ -292,7 +296,8 @@ platform :ios do
       project: "Triune.xcodeproj",
       scheme: "Triune",
       configuration: "Release",
-      export_method: "app-store-connect",
+      # Use the store export method supported by the locked Gym validator.
+      export_method: "app-store",
       export_team_id: team,
       export_options: {
         destination: "export",
@@ -332,13 +337,12 @@ platform :ios do
       app_identifier: BUNDLE_ID,
       ipa: ipa,
       skip_submission: true,
-      skip_waiting_for_build_processing: false,
+      skip_waiting_for_build_processing: true,
       distribute_only: false,
       distribute_external: false,
-      notify_external_testers: false,
       submit_beta_review: false
     )
-    UI.message("Verify build #{number} and its distribution status in App Store Connect before assigning testers.")
+    UI.message("Uploaded build #{number}. Wait for processing and verify distribution settings in App Store Connect.")
   end
 
   private_lane :load_asc_api_key do

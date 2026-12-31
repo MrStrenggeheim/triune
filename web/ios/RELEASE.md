@@ -41,7 +41,7 @@ Use macOS with [Xcode 26 and the iOS 26 SDK or newer](https://developer.apple.co
 Check the submission requirements again on the upload date.
 The deployment target is iOS 26.
 
-Use the locked Ruby bundle, jq and an installed iOS 26+ simulator runtime.
+Use Ruby 3.3 or newer, the locked bundle, jq and an installed iOS 26+ simulator runtime.
 Run the [simulator checks](bin/verify-native.sh) on both device families.
 Use the local resource limiter where installed.
 
@@ -115,9 +115,11 @@ Record the revision, build, SDK, device, OS and outcomes with the private releas
    Confirm the packaged licenses and notices match [the repository](../../LICENSING.md).
    Decline the prompt on any discrepancy.
 4. Approval reruns the live check, checks the exact IPA with [the archive verifier](../../scripts/verify_mobile_binaries.py) and verifies the app signature, team and identifier with `codesign`.
-   [Fastlane Pilot](https://docs.fastlane.tools/actions/upload_to_testflight/) uploads that IPA, waits for processing and disables automatic external tester notifications for the build.
+   [Fastlane Pilot](https://docs.fastlane.tools/actions/upload_to_testflight/) uploads the binary and returns before processing.
+   Keep the upload separate from changelogs, tester notifications and review submissions.
+   Existing group distribution settings still apply.
    If interrupted, check [build status](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) before retrying.
-5. Confirm the processed version and build carry the **Internal** indicator.
+5. Wait for processing in App Store Connect and confirm the exact version and build carry the **Internal** indicator.
    Resolve warnings and export compliance before continuing.
    Choose the group, Add Builds, the exact build and What to Test.
    Invite only the authorized users.

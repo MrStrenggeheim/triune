@@ -42,6 +42,10 @@ class ReleaseLanes
   attr_accessor :fail_command
   attr_reader :events, :archive, :upload, :listing
 
+  def lane_context
+    @lane_context ||= {}
+  end
+
   def initialize
     @events = []
   end
@@ -128,6 +132,17 @@ class ReleaseTest < Minitest::Test
     assert_nil @lanes.upload
   end
 
+  def test_binary_upload_rejects_an_inherited_changelog_before_export
+    @lanes.lane_context[:FL_CHANGELOG] = "Other build"
+    assert_raises(ArgumentError) { @lanes.beta(confirm: "internal", build_number: "2") }
+    @lanes.lane_context.clear
+    ENV.stub(:key?, ->(key) { key == "PILOT_CHANGELOG" }) do
+      assert_raises(ArgumentError) { @lanes.release(confirm: "store", build_number: "2") }
+    end
+    assert_empty @lanes.events
+    assert_nil @lanes.upload
+  end
+
   def test_beta_and_store_exports_are_distinct_and_never_request_distribution
     { beta: "internal", release: "store" }.each do |lane, intent|
       lanes = ReleaseLanes.new
@@ -137,6 +152,7 @@ class ReleaseTest < Minitest::Test
         end
       end
       assert_equal(lane == :beta, lanes.archive[:export_options][:testFlightInternalTestingOnly])
+      assert_equal "app-store", lanes.archive[:export_method]
       assert_equal false, lanes.archive[:export_options][:manageAppVersionAndBuildNumber]
       assert_includes lanes.archive[:xcargs], "CURRENT_PROJECT_VERSION=42"
       assert_includes lanes.events.fetch(1), "--require-signature-markers"
@@ -144,7 +160,9 @@ class ReleaseTest < Minitest::Test
       assert_equal [:authenticate, :upload], lanes.events.last(2)
       assert_equal "export.ipa", lanes.upload[:ipa]
       assert lanes.upload[:skip_submission]
-      assert_equal false, lanes.upload[:skip_waiting_for_build_processing]
+      assert lanes.upload[:skip_waiting_for_build_processing]
+      refute lanes.upload.key?(:notify_external_testers)
+      refute lanes.upload.key?(:changelog)
       assert_equal false, lanes.upload[:distribute_external]
       assert_equal false, lanes.upload[:submit_beta_review]
     end
