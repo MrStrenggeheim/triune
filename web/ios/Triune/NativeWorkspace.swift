@@ -139,6 +139,8 @@ private struct WorkspaceResponse: Encodable {
       message.v == 1, !message.epoch.isEmpty, message.epoch.utf8.count <= 128
     else { return nil }
     if message.kind == "ready" {
+      // Replies can finish out of order. Only a new epoch replaces this workspace.
+      // Each control still needs its own confirmed offer before it appears.
       if epoch != message.epoch { reset() }
       epoch = message.epoch
       return respond(WorkspaceResponse(kind: "ready", epoch: message.epoch))
@@ -245,8 +247,6 @@ private struct WorkspaceResponse: Encodable {
       if let surface = message.surface, let offerID, self.pending[surface]?.id == offerID {
         let latest = self.pending.removeValue(forKey: surface)
         if handled { latest?.commit(self) }
-      } else if !handled, message.kind == "ready" {
-        self.reset()
       }
     }
   }

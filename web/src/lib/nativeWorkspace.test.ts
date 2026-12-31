@@ -75,6 +75,78 @@ afterEach(() => {
 });
 
 describe("native control ownership", () => {
+  it("retries a lost ready in the same epoch and accepts duplicate replies without replay", async () => {
+    const peer = shell();
+    const handle = vi.fn(() => true);
+    stop = startNativeWorkspace();
+    const view = renderHook(() => useNativeSurface("navigation", "chat", {}, handle));
+    const first = peer.packets[0];
+    act(() => vi.advanceTimersToNextTimer());
+    expect(peer.packets).toEqual([first, first]);
+    expect(view.result.current).toBe(false);
+    await peer.ready();
+    tick();
+    const offer = peer.packets.at(-1)!;
+    expect(offer.kind).toBe("offer");
+    await peer.accept(offer);
+    tick();
+    expect(vi.getTimerCount()).toBe(0);
+    const command = { ...offer, kind: "action", serial: 1, action: { type: "select" } };
+    expect(await peer.send(command)).toBe(true);
+    expect(await peer.send(first)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await peer.send(command)).toBe(false);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(peer.packets).toEqual([first, first, offer]);
+    expect(view.result.current).toBe(true);
+    expect(handle).toHaveBeenCalledOnce();
+  });
+
+  it("recovers a failed post without retrying while permission is paused", async () => {
+    const peer = shell();
+    const post = vi.spyOn(peer.api, "postWorkspace").mockImplementationOnce(() => {
+      throw new Error("bridge unavailable");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stop = startNativeWorkspace();
+    warn.mockRestore();
+    setMobileChatAccess(() => false);
+    act(() => vi.advanceTimersToNextTimer());
+    expect(post).toHaveBeenCalledOnce();
+    setMobileChatAccess(() => true);
+    act(() => vi.advanceTimersToNextTimer());
+    expect(peer.packets).toEqual([JSON.parse(post.mock.calls[0][0])]);
+    await peer.ready();
+    expect(renderHook(useNativeAvailable).result.current).toBe(true);
+  });
+
+  it("keeps web controls after bounded retries when the shell never replies", () => {
+    const peer = shell();
+    stop = startNativeWorkspace();
+    const view = renderHook(useNativeAvailable);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(peer.packets).toHaveLength(4);
+    expect(peer.packets.every((packet) => packet.kind === "ready")).toBe(true);
+    expect(view.result.current).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels retries on teardown and ignores a late reply from the previous viewer", async () => {
+    const peer = shell();
+    stop = startNativeWorkspace("first");
+    const stale = peer.packets[0];
+    stop?.();
+    expect(vi.getTimerCount()).toBe(0);
+    stop = startNativeWorkspace("second");
+    const current = peer.packets.at(-1)!;
+    expect(current.epoch).not.toBe(stale.epoch);
+    expect(await peer.send(stale)).toBe(false);
+    await peer.ready();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(peer.packets).toEqual([stale, { ...stale, kind: "end" }, current]);
+    expect(renderHook(useNativeAvailable).result.current).toBe(true);
+  });
+
   it("blocks foreground writes until the current disclosure is valid", async () => {
     const peer = shell();
     stop = startNativeWorkspace();

@@ -23,6 +23,27 @@ final class NativeWorkspaceTests: XCTestCase {
     ]
   }
 
+  func testReadyRetrySurvivesEarlierFailureAndDuplicateReplies() async throws {
+    let workspace = NativeWorkspace()
+    let ready = #"{"v":1,"kind":"ready","epoch":"current"}"#
+    workspace.exchange = { _ in
+      // The retry reaches the page before WebKit reports failure for the first reply.
+      workspace.exchange = { _ in true }
+      await workspace.receive(ready)?.value
+      return false
+    }
+    await workspace.receive(ready)?.value
+    try await post(workspace, "offer", fields: settings("sheet"))
+    let slot = try XCTUnwrap(workspace.settings)
+    let send = workspace.sender(.settings, token: slot.token)
+    workspace.exchange = { _ in false }
+    await workspace.receive(ready)?.value
+    XCTAssertEqual(workspace.settings, slot)
+    workspace.exchange = { _ in true }
+    let delivered = await send(NativeAction("dismiss"))
+    XCTAssertTrue(delivered)
+  }
+
   func testFullAttachmentChunkOfBase64SlashesFitsWorkspaceEnvelope() async throws {
     let workspace = NativeWorkspace()
     workspace.exchange = { _ in true }

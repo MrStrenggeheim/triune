@@ -43,6 +43,7 @@ function notify() {
 }
 
 const sizeLimit = 2 * 1024 * 1024;
+const readyRetryDelays = [250, 750, 2000];
 const encoder = new TextEncoder();
 const modalSelector = [
   '[role="dialog"][aria-modal="true"]',
@@ -106,6 +107,7 @@ class Workspace {
   readonly offers = new Map<NativeSurface, Offer>();
   private transport: Transport;
   private unlisten?: () => void;
+  private readyTimer?: number;
   private frame = 0;
   private modal = false;
   private suspensions = 0;
@@ -121,7 +123,7 @@ class Workspace {
   start(viewer?: string) {
     this.unlisten = this.transport.listen(this.receive);
     if (viewer) this.transport.viewer?.(viewer);
-    if (!this.post({ kind: "ready" })) return false;
+    this.requestReady();
     window.addEventListener("resize", this.schedule);
     window.addEventListener("scroll", this.onScroll, true);
     window.visualViewport?.addEventListener("resize", this.schedule);
@@ -136,10 +138,20 @@ class Workspace {
       attributeFilter: ["aria-modal", "open", "data-state", "hidden"],
     });
     this.checkModals();
-    return true;
+  }
+
+  // Only the handshake is safe to repeat. A bridge can also reply synchronously.
+  private requestReady(attempt = 0) {
+    if (current !== this || this.ready) return;
+    const delay = readyRetryDelays[attempt];
+    if (delay !== undefined) {
+      this.readyTimer = window.setTimeout(() => this.requestReady(attempt + 1), delay);
+    }
+    if (attempt === 0 || mobileChatAllowed()) this.post({ kind: "ready" });
   }
 
   stop() {
+    window.clearTimeout(this.readyTimer);
     this.ready = false;
     this.post({ kind: "end" });
     try {
@@ -316,6 +328,8 @@ class Workspace {
     if (!isRecord(packet) || packet.epoch !== this.epoch || packet.v !== 1 || current !== this)
       return false;
     if (packet.kind === "ready") {
+      if (this.ready) return true;
+      window.clearTimeout(this.readyTimer);
       this.ready = true;
       this.updateSuspension();
       notify();
@@ -364,7 +378,8 @@ export function startNativeWorkspace(viewer?: string) {
     try {
       session = new Workspace(transport);
       current = session;
-      if (session.start(viewer)) return true;
+      session.start(viewer);
+      return true;
     } catch {
       console.warn("The iOS shell could not start. Keeping web controls.");
     }
