@@ -1,0 +1,48 @@
+{
+  "id": "check-ios-workspace-handoff",
+  "type": "scenario",
+  "title": "Confirm iOS controls replace exactly one eligible web control",
+  "body": "Exercise active and stale ownership, permission, suspension and the six shared controls. Compare with the compiled mobile browser tests and the device checks in web/ios/RELEASE.md before distribution.",
+  "files": [
+    "web/src/lib/nativeWorkspace.ts",
+    "web/src/mobile/IOSWorkspaceSession.tsx",
+    "web/src/lib/nativeBridge.ts",
+    "web/src/lib/iosSettings.ts",
+    "web/src/workbench/NativeNavigation.ts",
+    "web/src/components/chat/useNativeTranscript.ts",
+    "web/src/components/composer/useNativeComposer.ts",
+    "web/src/components/composer/useNativeLandingComposer.ts",
+    "web/src/components/composer/useNativeModelPicker.ts",
+    "web/src/components/blocks/NativeApprovalActions.tsx",
+    "web/src/lib/nativeWorkspace.test.ts",
+    "web/src/workbench/NativeNavigation.test.tsx",
+    "web/src/lib/iosSettings.test.tsx",
+    "web/src/components/chat/NativeTranscript.test.tsx",
+    "web/src/components/composer/NativeComposer.test.tsx",
+    "web/src/components/composer/NativeLandingComposer.test.tsx",
+    "web/src/components/composer/NativeModelPicker.test.tsx",
+    "web/src/components/blocks/NativeApproval.test.tsx"
+  ],
+  "command": [
+    "heavy-job",
+    "--",
+    "pnpm",
+    "--filter",
+    "web",
+    "exec",
+    "vitest",
+    "run",
+    "src/lib/nativeWorkspace.test.ts",
+    "src/workbench/NativeNavigation.test.tsx",
+    "src/lib/iosSettings.test.tsx",
+    "src/components/chat/NativeTranscript.test.tsx",
+    "src/components/composer/NativeComposer.test.tsx",
+    "src/components/composer/NativeLandingComposer.test.tsx",
+    "src/components/composer/NativeModelPicker.test.tsx",
+    "src/components/blocks/NativeApproval.test.tsx",
+    "--maxWorkers=1"
+  ],
+  "links": [
+    "ios-092-native-workspace"
+  ]
+}

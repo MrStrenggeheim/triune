@@ -29,6 +29,21 @@
   ],
   "files": [
     "web/ios/Triune/ConnectView.swift",
+    "web/ios/Triune/NativeWorkspace.swift",
+    "web/ios/Triune/NativeWorkspaceShell.swift",
+    "web/ios/Triune/NativeNavigationContainer.swift",
+    "web/ios/Triune/NativeChats.swift",
+    "web/ios/Triune/NativeViews.swift",
+    "web/ios/Triune/NativeModelSheet.swift",
+    "web/ios/Triune/NativeSettingsSheet.swift",
+    "web/ios/Triune/NativeTranscriptView.swift",
+    "web/ios/Triune/NativeSelectionTextView.swift",
+    "web/ios/Triune/NativeComposerView.swift",
+    "web/ios/Triune/NativeApprovalSheet.swift",
+    "web/ios/TriuneUITests/NativeWorkspaceUITests.swift",
+    "tests/e2e_ui/mobile/test_ios_workspace_native.py",
+    "web/src/lib/nativeWorkspace.ts",
+    "web/src/shell/NewChatDialog.tsx",
     "web/ios/Triune/WebShellView.swift",
     "web/ios/Triune/TriuneWebView.swift",
     "web/src/pages/ChatPage.tsx",
@@ -40,7 +55,12 @@
     "web/src/components/chat/SelectionPopup.tsx",
     "web/src/components/blocks/ApprovalCard.tsx"
   ],
+  "check": {
+    "kind": "scenario",
+    "id": "check-ios-workspace-handoff"
+  },
   "links": [
+    "check-ios-workspace-handoff",
     "design-087-review",
     "companion-server-access",
     "companion-future-concepts",
