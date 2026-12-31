@@ -4,11 +4,14 @@ set -euo pipefail
 
 usage() {
   cat <<'HELP'
-Usage: verify-native.sh [--build-only | --tests | --ui | --all]
+Usage: verify-native.sh [--build-only | --tests | --ui | --client | --all]
   --build-only   Unsigned Release build for generic iOS Simulator
   --tests        Debug TriuneTests on a disposable iPhone and iPad
   --ui           Debug connect, managed servers and redirect consent on both
-  --all          Run all three lanes (default)
+  --all          Run the three lanes above (default)
+  --client       Opt-in compiled SPA round trip on one disposable iPhone
+                 Requires a built web UI and aiohttp in .venv/bin/python
+                 or an absolute TRIUNE_DEMO_PYTHON interpreter path.
 Requires macOS, Xcode 26+ and, for tests, jq and an installed iOS 26+ runtime.
 Set DEVELOPER_DIR to pin Xcode. Results are retained under
 artifacts/ios-092/simulator/ (override with TRIUNE_IOS_RESULTS).
@@ -24,13 +27,18 @@ if (( $# > 1 )); then usage >&2; exit 2; fi
 lane=${1-"--all"}
 case "$lane" in
   --help|-h) usage; exit 0 ;;
-  --build-only|--tests|--ui|--all) ;;
+  --build-only|--tests|--ui|--client|--all) ;;
   *) usage >&2; exit 2 ;;
 esac
 
 [[ $(uname -s) == Darwin ]] || fail "macOS with Xcode 26+ is required."
 ios=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 root=$(cd "$ios/../.." && pwd -P)
+if [[ $lane == --client ]]; then
+  python=${TRIUNE_DEMO_PYTHON:-"$root/.venv/bin/python"}
+  [[ $python == /* && -x $python && -f $python ]] || fail "Need an absolute executable TRIUNE_DEMO_PYTHON."
+  [[ -f "$root/triune/server/static/web-ui/index.html" ]] || fail "Build the web SPA first."
+fi
 candidates=("${DEVELOPER_DIR:-}")
 if [[ -z ${DEVELOPER_DIR:-} ]]; then
   active=$(xcode-select -p) || active=
@@ -88,7 +96,13 @@ selection=$(jq -er '
 read -r runtime phone tablet <<< "$selection"
 
 udid=
+demo_pid=
 dispose() {
+  if [[ -n $demo_pid ]]; then
+    kill "$demo_pid" 2>/dev/null || echo "Demo already stopped." >&2
+    wait "$demo_pid" || true
+    demo_pid=
+  fi
   [[ -n $udid ]] || return 0
   # A failed boot or test can leave the simulator already shut down.
   xcrun simctl shutdown "$udid" || echo "Shutdown failed for $udid, trying deletion." >&2
@@ -99,6 +113,35 @@ trap dispose EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+
+run_client() {
+  local log="$run/demo.log" port attempt
+  mkdir "$run/demo-home"
+  env -i HOME="$run/demo-home" PATH=/usr/bin:/bin \
+    "$python" -I -B "$root/deploy/mobile-review/review.py" --port 0 > "$log" 2>&1 &
+  demo_pid=$!
+  # Read the bound port from our child. Never probe a pre-existing server.
+  for ((attempt=0; attempt<150; attempt++)); do
+    kill -0 "$demo_pid" 2>/dev/null || fail "Demo exited before startup. See $log"
+    port=$(sed -nE 's|^Triune synthetic demo · open http://127\.0\.0\.1:([0-9]+)/ in an isolated browser\..*$|\1|p' "$log")
+    [[ -z $port ]] || break
+    sleep 0.2
+  done
+  [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 && $port != 6767 ]] || fail "Invalid demo startup. See $log"
+  curl -q --noproxy '*' -fsS --max-time 5 "http://127.0.0.1:$port/.well-known/triune.json" |
+    jq -e '.mobile_companion.demo == true and .auth.mode == "none" and .server_version == "synthetic-demo"' >/dev/null ||
+    fail "Synthetic demo discovery failed."
+
+  # Xcode strips TEST_RUNNER_ when forwarding variables to the test process.
+  TEST_RUNNER_TRIUNE_CLIENT_PORT=$port verify iPhone-client "${debug[@]}" \
+    -only-testing:TriuneUITests/TriuneUITests/testCompiledClientRoundTrip test
+  kill -0 "$demo_pid" 2>/dev/null || fail "Demo exited during the test."
+  xcrun xcresulttool get test-results tests --path "$run/iPhone-client.xcresult" |
+    jq -e '[.testNodes[] | .. | objects | select(.nodeType == "Test Case")] |
+      length == 1 and .[0].result == "Passed" and
+      (.[0].nodeIdentifier | test("(^|[./])TriuneUITests/testCompiledClientRoundTrip(\\(\\))?$"))' >/dev/null ||
+    fail "Expected exactly one passing testCompiledClientRoundTrip."
+}
 
 status=0
 for family in iPhone iPad; do
@@ -118,6 +161,10 @@ for family in iPhone iPad; do
   debug=(-configuration Debug -destination "platform=iOS Simulator,id=$udid"
          CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics on-failure
          -testLanguage en -testRegion US)
+  if [[ $lane == --client ]]; then
+    run_client
+    exit 0
+  fi
   if [[ $lane != --ui ]]; then
     verify "$family-tests" "${debug[@]}" -only-testing:TriuneTests test || status=$?
   fi

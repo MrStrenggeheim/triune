@@ -796,7 +796,7 @@ def test_workflows_connect_selection_to_jobs():
         )
         assert matrix["env"]["RUN_TESTS"] == "${{ steps.scope.outputs." + output + " }}"
     ui = workflows["e2e-ui"]["jobs"]
-    ios_suffix = "${{ inputs.native_ios && ' (iOS only)' || '' }}"
+    ios_suffix = "${{ startsWith(inputs.suite, 'ios') && ' (iOS only)' || '' }}"
     assert ui["setup"]["name"] == "UI coverage scope" + ios_suffix
     assert ui["browser-contract"]["name"] == "Browser Contract UI" + ios_suffix
     shard = next(step for step in ui["setup"]["steps"] if step.get("id") == "matrix")
@@ -810,7 +810,7 @@ def test_workflows_connect_selection_to_jobs():
         (
             workflows["e2e-ui"],
             "setup",
-            "${{ inputs.native_ios && 'Native iOS result' || 'E2E UI result' }}",
+            "${{ startsWith(inputs.suite, 'ios') && 'Native iOS result' || 'E2E UI result' }}",
             "ui",
         ),
         (workflows["web-tests"], "scope", "Web result", "web"),
@@ -841,28 +841,56 @@ def test_native_ios_only_runs_on_explicit_public_dev_dispatch():
     workflow = yaml.safe_load((ROOT / ".github/workflows/e2e-ui.yml").read_text())
     assert set(workflow[True]) == {"pull_request", "schedule", "workflow_dispatch"}
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"native_ios"}
-    assert inputs["native_ios"]["type"] == "boolean" and inputs["native_ios"]["default"] is False
+    assert set(inputs) == {"suite"}
+    assert inputs["suite"]["type"] == "choice"
+    assert inputs["suite"]["options"] == ["browser", "ios", "ios-client"]
+    assert inputs["suite"]["default"] == "browser"
     jobs = workflow["jobs"]
-    assert jobs["gate"]["if"] == "github.event_name != 'workflow_dispatch' || !inputs.native_ios"
+    assert jobs["gate"]["if"] == (
+        "github.event_name != 'workflow_dispatch' || !startsWith(inputs.suite, 'ios')"
+    )
     ios = jobs["native-ios"]
-    requested = "github.event_name == 'workflow_dispatch' && inputs.native_ios"
+    requested = (
+        "github.event_name == 'workflow_dispatch' && "
+        "(inputs.suite == 'ios' || inputs.suite == 'ios-client')"
+    )
     assert ios["if"] == (
         f"{requested} && github.repository == 'MrStrenggeheim/triune' && "
         "github.event.repository.visibility == 'public' && github.ref == 'refs/heads/dev'"
     )
     assert ios["runs-on"] == "macos-26"
     assert ios.get("permissions", workflow["permissions"]) == {"contents": "read"}
-    checkout, verify, collect, upload = ios["steps"]
+    checkout, pnpm, uv, build, verify, collect, upload = ios["steps"]
+    assert ios["env"]["CLIENT_ONLY"] == "${{ inputs.suite == 'ios-client' }}"
+    for step in (pnpm, uv, build):
+        assert step["if"] == "inputs.suite == 'ios-client'"
+    assert pnpm["uses"] == "./.github/actions/setup-pnpm"
+    assert uv["uses"] == "./.github/actions/setup-uv"
+    assert "uv sync --frozen --only-group mobile-review" in build["run"]
+    assert "pnpm install --frozen-lockfile --filter web" in build["run"]
     assert checkout["uses"] == jobs["setup"]["steps"][0]["uses"]
     assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
-    assert verify["run"].endswith("bash web/ios/bin/verify-native.sh --all")
+    for client, expected in (("true", "--client"), ("false", "--all")):
+        result = subprocess.run(
+            [
+                "bash",
+                "-ec",
+                'xcode-select(){ echo Xcode; }; bash(){ echo "$2"; };\n' + verify["run"],
+            ],
+            env=dict(os.environ, CLIENT_ONLY=client),
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        assert result.stdout.strip() == expected
     assert upload["uses"] == jobs["build-sidecar"]["steps"][-1]["uses"]
     assert upload["with"]["if-no-files-found"] == "error"
     assert collect["if"] == upload["if"] == "${{ !cancelled() }}"
     result = jobs["result"]
     guard, checkout, validate = result["steps"]
-    assert result["env"]["NATIVE_IOS"] == "${{ " + requested + " }}"
+    assert result["env"]["NATIVE_IOS"] == (
+        "${{ github.event_name == 'workflow_dispatch' && startsWith(inputs.suite, 'ios') }}"
+    )
     assert checkout["if"] == validate["if"] == "env.NATIVE_IOS != 'true'"
     assert guard["env"]["IOS_RESULT"] == "${{ needs.native-ios.result }}"
     for status in ("success", "failure", "cancelled", "skipped", ""):
@@ -876,7 +904,7 @@ def test_native_ios_only_runs_on_explicit_public_dev_dispatch():
 @pytest.mark.parametrize("fault", [None, "no-tests", "no-capture", "non-image"])
 def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     workflow = yaml.safe_load((ROOT / ".github/workflows/e2e-ui.yml").read_text())
-    collect = workflow["jobs"]["native-ios"]["steps"][2]["run"]
+    collect = workflow["jobs"]["native-ios"]["steps"][-2]["run"]
     run = tmp_path / "ios/run.fixture"
     (run / "Release.xcresult").mkdir(parents=True)
     (run / "Release.log").write_text("private build environment\nFile.swift:1: warning: test\n")
@@ -923,7 +951,7 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     process = subprocess.run(
         ["bash", "-c", xcrun + collect],
         cwd=tmp_path,
-        env=dict(os.environ, RUNNER_TEMP=str(tmp_path), FAULT=fault or ""),
+        env=dict(os.environ, RUNNER_TEMP=str(tmp_path), CLIENT_ONLY="false", FAULT=fault or ""),
     )
     assert (process.returncode == 0) == (fault is None)
     evidence = tmp_path / "ios-evidence"
@@ -934,6 +962,42 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     # A failed device still yields any named, validated captures for diagnosis.
     assert (evidence / "iPad-native-connect.png").exists() == (fault in {None, "no-tests"})
     assert (evidence / "iPad-native-views.png").exists() == (fault != "non-image")
+
+
+def test_native_ios_client_collects_only_the_compiled_loopback_screen(tmp_path):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/e2e-ui.yml").read_text())
+    collect = workflow["jobs"]["native-ios"]["steps"][-2]["run"]
+    (tmp_path / "ios/run.fixture").mkdir(parents=True)
+    directory = tmp_path / "iPhone"
+    directory.mkdir()
+    screenshot = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    (directory / "image.png").write_bytes(screenshot)
+    case = {
+        "testIdentifier": "TriuneUITests/testCompiledClientRoundTrip()",
+        "attachments": [
+            {"exportedFileName": "image.png", "suggestedHumanReadableName": "native-client.png"}
+        ],
+    }
+    (directory / "manifest.json").write_text(json.dumps([case]))
+    xcrun = """
+        xcrun() {
+          [[ $* == *"iPhone-client.xcresult"* ]] || return 1
+          if [[ $* != *"export attachments"* ]]; then
+            echo '{"passedTests":1,"failedTests":0}'
+          fi
+        }
+    """
+    subprocess.run(
+        ["bash", "-c", xcrun + collect],
+        cwd=tmp_path,
+        check=True,
+        env=dict(os.environ, RUNNER_TEMP=str(tmp_path), CLIENT_ONLY="true"),
+    )
+    evidence = tmp_path / "ios-evidence"
+    assert (evidence / "iPhone-native-client.png").read_bytes() == screenshot
+    assert len(list(evidence.glob("*.png"))) == 1
 
 
 def _run_merge_gate(

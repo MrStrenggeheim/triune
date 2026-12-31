@@ -51,6 +51,26 @@ bash bin/verify-native.sh --all
 ```
 
 Require an unsigned Release simulator build and passing Debug unit and UI results.
+Debug simulator installation uses local ad hoc signing.
+Keep the Release archive and its distribution signature separate.
+
+To check the real web bundle inside WKWebView, run these commands from the repository root in a disposable checkout.
+
+```sh
+pnpm install --frozen-lockfile --filter web
+pnpm --filter web run build
+UV_PROJECT_ENVIRONMENT="$PWD/web/ios/build/demo-env" uv sync --frozen --only-group mobile-review --python 3.12
+TRIUNE_DEMO_PYTHON="$PWD/web/ios/build/demo-env/bin/python" bash web/ios/bin/verify-native.sh --client
+```
+
+The test starts the [local synthetic demo](../../deploy/mobile-review/README.md), grants demo access and requires the scripted reply in the native transcript.
+It does not sign in to a real account or send requests to a model.
+The [E2E UI workflow](../../.github/workflows/e2e-ui.yml) offers two manual checks on the public development branch.
+Choose `ios` for the Release build and both simulator families or `ios-client` for the compiled client on one iPhone.
+The default `browser` suite remains independent.
+
+## Physical device checks
+
 Run Release on physical iPhone and iPad with synthetic accounts and trusted HTTPS fixtures, including fresh installs and upgrades.
 Record the revision, build, SDK, device, OS and outcomes with the private release evidence.
 

@@ -5016,6 +5016,9 @@ lint = [
     { name = "pyrefly" },
     { name = "ruff" },
 ]
+mobile-review = [
+    { name = "aiohttp" },
+]
 test = [
     { name = "asgiref" },
     { name = "boto3" },
@@ -5162,6 +5165,7 @@ lint = [
     { name = "pyrefly", specifier = "==1.1.1" },
     { name = "ruff", specifier = ">=0.6" },
 ]
+mobile-review = [{ name = "aiohttp", specifier = ">=3.12,<4" }]
 test = [
     { name = "asgiref", specifier = ">=3.0,<4" },
     { name = "boto3", specifier = ">=1.30,<2" },

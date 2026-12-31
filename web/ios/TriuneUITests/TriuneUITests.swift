@@ -55,6 +55,58 @@ final class TriuneUITests: XCTestCase {
     snapshot("03-connected", timeWaitingForIdle: 5)
   }
 
+  func testCompiledClientRoundTrip() throws {
+    // Only verify-native.sh --client supplies a port from its own disposable demo.
+    guard let raw = ProcessInfo.processInfo.environment["TRIUNE_CLIENT_PORT"] else {
+      throw XCTSkip("Run verify-native.sh --client to start the synthetic demo.")
+    }
+    let port = try XCTUnwrap(UInt16(raw))
+    guard port > 0, port != 6767 else { return XCTFail("Invalid demo port") }
+    let server = "http://127.0.0.1:\(port)"
+    let app = XCUIApplication(bundleIdentifier: "io.github.mrstrenggeheim.triune.ios")
+    app.launchArguments += [
+      "--triune-reset-state", "--triune-server-url", server, "-FASTLANE_SNAPSHOT", "YES",
+    ]
+    app.launchEnvironment["TRIUNE_SCREENSHOT_APP_URL"] = server
+    app.launch()
+
+    let address = app.textFields["server-url-field"]
+    XCTAssertTrue(address.waitForExistence(timeout: 15))
+    XCTAssertEqual(address.value as? String, server)
+    app.buttons["connect-button"].tap()
+    let web = app.webViews.firstMatch
+    XCTAssertTrue(web.staticTexts["Allow demo chat?"].waitForExistence(timeout: 60))
+    web.buttons["Allow for this launch"].tap()
+
+    func message(_ phrase: String) -> XCUIElement {
+      app.collectionViews.cells.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", phrase, phrase)
+      ).firstMatch
+    }
+    XCTAssertTrue(message("Synthetic chat").waitForExistence(timeout: 30))
+    let title = app.buttons["workspace-views"]
+    XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    let reply = message("Fold both wings")
+    XCTAssertFalse(reply.exists)
+    let editor = app.textViews["Message the agent"]
+    XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    XCTAssertEqual(editor.value as? String ?? "", "")
+    editor.tap()
+    // Type through the first responder as the keyboard moves the empty editor.
+    app.typeText("tip")
+    XCTAssertEqual(editor.value as? String, "tip")
+    let send = app.buttons["Send"]
+    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    send.tap()
+    XCTAssertTrue(reply.waitForExistence(timeout: 30))
+    XCTAssertEqual(editor.value as? String ?? "", "")
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = "native-client"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
   // MARK: - Deep links (F-CR-6 end-to-end)
 
   /// Launch the app with a deep link routed through the REAL handler via the

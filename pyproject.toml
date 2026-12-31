@@ -303,6 +303,8 @@ loadtest = [
 # Repository-only workflows use PEP 735 dependency groups so development
 # tooling is not published as an installable Triune capability.
 [dependency-groups]
+# Loopback screenshot server for the iOS simulator. It needs no agent providers.
+mobile-review = ["aiohttp>=3.12,<4"]
 lint = [
     "ruff>=0.6",
     "pyrefly==1.1.1",

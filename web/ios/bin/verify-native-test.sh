@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Exercise the verifier without Xcode or access to any simulator.
+# Pass --client to include the real loopback server and prebuilt SPA.
 set -euo pipefail
 
 bin=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -17,11 +18,35 @@ uname() { echo Darwin; }
 xcodebuild() {
   if [[ $1 == -version ]]; then echo "Xcode ${xcode:-27.1}"; return; fi
   echo "build $*" >> "$trace"
+  if [[ $* == *iPhone-client* ]]; then
+    local forwarded
+    forwarded=$(printenv TEST_RUNNER_TRIUNE_CLIENT_PORT) || return 1
+    [[ $forwarded == "${port:?}" ]] || return 1
+    echo "demo ${demo_pid:?}" >> "$trace"
+    # Follow the cookie-bound redirect and check the compiled entry point.
+    curl -q --noproxy '*' -fsSL --max-time 5 -b '' "http://127.0.0.1:$forwarded/" |
+      grep 'assets/index-.*\.js' >/dev/null || return 1
+    if [[ $scenario == build_error ]]; then return 65; fi
+  fi
   if [[ $scenario == failure && $* == *iPhone-tests* ]]; then return 65; fi
 }
 xcrun() {
   echo "$*" >> "$trace"
   case "$1 $2" in
+    'xcresulttool get')
+      [[ $* == "xcresulttool get test-results tests --path ${run:?}/iPhone-client.xcresult" ]] || return 1
+      local name=testCompiledClientRoundTrip result=Passed count=1
+      case "$scenario" in
+        skipped) result=Skipped ;;
+        failed) result=Failed ;;
+        wrong) name=testLocalServerSnapshot ;;
+        empty) count=0 ;;
+        extra) count=2 ;;
+      esac
+      jq -n --arg name "$name" --arg result "$result" --argjson count "$count" '
+        {testNodes:[{children:[range($count) | {nodeType:"Test Case",
+          nodeIdentifier:("TriuneUITests/" + $name + "()"), result:$result}]}]}'
+      ;;
     '--sdk iphonesimulator') echo 27.1 ;;
     'simctl list')
       jq -n '{runtimes: [ "18.5","26.4","27.2","27.10","28.0" |
@@ -81,4 +106,19 @@ for id in "$phone_id" "$tablet_id"; do
   [[ $(grep -c "platform=iOS Simulator,id=$id " "$trace") == 2 ]]
   [[ $(grep -cx "simctl delete $id" "$trace") == 1 ]]
 done
+TRIUNE_DEMO_PYTHON=relative check invalid_python 1 --client
+[[ ! -s $trace ]]
+if [[ ${1:-} == --client ]]; then
+  for scenario in client skipped failed wrong empty extra build_error; do
+    expected=1
+    if [[ $scenario == client ]]; then expected=0; fi
+    if [[ $scenario == build_error ]]; then expected=65; fi
+    check "$scenario" "$expected" --client
+    [[ $(grep -c '^build ' "$trace") == 1 ]]
+    grep -q ' -only-testing:TriuneUITests/TriuneUITests/testCompiledClientRoundTrip test$' "$trace"
+    grep -qx "simctl delete $phone_id" "$trace"
+    pid=$(awk '/^demo / {print $2}' "$trace")
+    [[ -n $pid ]] && ! kill -0 "$pid" 2>/dev/null || exit 1
+  done
+fi
 echo "Native verifier checks passed."
