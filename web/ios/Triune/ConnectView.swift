@@ -1,5 +1,6 @@
 // Modified for Triune.
 import SwiftUI
+import UIKit
 
 struct ConnectView: View {
   let prefill: String?
@@ -23,108 +24,151 @@ struct ConnectView: View {
   }
 
   var body: some View {
-    VStack {
-      Spacer(minLength: 24)
+    NavigationStack {
+      ScrollViewReader { reader in
+        Form {
+          introduction
 
-      VStack(spacing: 0) {
-        Image(colorScheme == .dark ? "TriuneLogoReverse" : "TriuneLogo")
-          .resizable()
-          .scaledToFit()
-          .frame(height: 80)
-          .padding(.bottom, 12)
+          if !managedConfiguration.serverURLs.isEmpty {
+            serverSection(
+              title: "Provided by your organization",
+              servers: managedConfiguration.serverURLs.map(\.absoluteString),
+              symbol: "building.2",
+              identifier: "managed-servers"
+            )
+          }
 
-        Text("Enter the URL of the Triune server.")
-          .font(.system(size: 14))
-          .lineSpacing(2)
-          .multilineTextAlignment(.center)
-          .foregroundStyle(DesignTokens.mutedForeground(colorScheme))
-          .padding(.bottom, 24)
+          if !visibleRecentServers.isEmpty {
+            serverSection(
+              title: "Recent servers",
+              servers: visibleRecentServers,
+              symbol: "clock",
+              identifier: "recent-servers"
+            )
+          }
 
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Server URL")
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(DesignTokens.foreground(colorScheme))
-
-          TextField(defaultServerURL, text: $serverURL)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(.URL)
-            .accessibilityIdentifier("server-url-field")
-            .font(.system(size: 14))
-            .padding(.horizontal, 12)
-            .frame(height: 38)
-            .overlay {
-              RoundedRectangle(cornerRadius: DesignTokens.radius)
-                .stroke(DesignTokens.border(colorScheme), lineWidth: 1)
-            }
-            .submitLabel(.go)
-            .onSubmit(connect)
-            .disabled(isConnecting)
+          addressSection
+          connectButton
+            .id("connect")
         }
-
-        Button(action: connect) {
-          if isConnecting {
-            HStack(spacing: 8) {
-              ProgressView()
-                .tint(primaryForeground)
-              Text("Connecting…")
-            }
-          } else {
-            Text("Connect")
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: message, initial: true) { _, message in
+          if message != nil {
+            reader.scrollTo("connect", anchor: .bottom)
           }
         }
-        .buttonStyle(PrimaryButtonStyle(background: primary, foreground: primaryForeground))
-        .accessibilityIdentifier("connect-button")
-        .padding(.top, 16)
-        .disabled(isConnecting)
-        // Fires the moment connect() flips isConnecting, so the tap is
-        // acknowledged by touch even before the spinner appears.
-        .sensoryFeedback(.impact(weight: .light), trigger: isConnecting)
-
-        Text(message ?? "")
-          .font(.system(size: 13))
-          .lineSpacing(2)
-          .foregroundStyle(Color(red: 0.784, green: 0.196, blue: 0.298))
-          .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-          .padding(.top, 12)
-
-        // Preset servers sit above recents under their own heading, so an entry
-        // the organization vouches for doesn't read as something the user
-        // happened to type before.
-        if !managedConfiguration.serverURLs.isEmpty {
-          serverSection(
-            title: "Provided by your organization",
-            servers: managedConfiguration.serverURLs.map(\.absoluteString),
-            identifier: "managed-servers"
-          )
-        }
-
-        if !visibleRecentServers.isEmpty {
-          serverSection(
-            title: "Recent servers",
-            servers: visibleRecentServers,
-            identifier: "recent-servers"
-          )
+      }
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if !InfoLink.bundled.isEmpty {
+          ToolbarItem(placement: .topBarTrailing) {
+            infoMenu
+          }
         }
       }
-      .frame(maxWidth: 384)
-
-      Spacer(minLength: 24)
     }
-    .padding(.horizontal, 16)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(DesignTokens.background(colorScheme))
-    .overlay(alignment: .topTrailing) {
-      if !InfoLink.bundled.isEmpty {
-        infoMenu
-          .padding(.trailing, 16)
-          .padding(.top, 8)
-      }
-    }
+    .tint(
+      colorScheme == .dark
+        ? Color(red: 0.79, green: 0.70, blue: 0.96)
+        : Color(red: 0.40, green: 0.30, blue: 0.59)
+    )
     .sheet(item: $infoLink) { link in
       SafariView(url: link.url)
         .ignoresSafeArea()
     }
+  }
+
+  private var introduction: some View {
+    VStack(spacing: 10) {
+      logo
+        .accessibilityHidden(true)
+      Text("Connect to Triune")
+        .font(.title.bold())
+        .accessibilityAddTraits(.isHeader)
+      Text("Open your own workspace.")
+        .foregroundStyle(.secondary)
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+    .listRowBackground(Color.clear)
+  }
+
+  @ViewBuilder private var logo: some View {
+    if let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
+      let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+      let files = primary["CFBundleIconFiles"] as? [String],
+      let name = files.last, let icon = UIImage(named: name)
+    {
+      Image(uiImage: icon)
+        .resizable()
+        .frame(width: 76, height: 76)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    } else {
+      Image(colorScheme == .dark ? "TriuneLogoReverse" : "TriuneLogo")
+        .resizable()
+        .scaledToFit()
+        .frame(maxHeight: 76)
+    }
+  }
+
+  private var addressSection: some View {
+    Section {
+      HStack {
+        Image(systemName: "link")
+          .foregroundStyle(.tint)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading) {
+          Text("Server URL")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          TextField("Server URL", text: $serverURL, prompt: Text(defaultServerURL))
+            .textContentType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            .accessibilityIdentifier("server-url-field")
+            .submitLabel(.go)
+            .onSubmit(connect)
+            .disabled(isConnecting)
+        }
+      }
+      if let message {
+        Text(message)
+          .font(.subheadline)
+          .foregroundStyle(.red)
+          .accessibilityIdentifier("connection-error")
+      }
+    } header: {
+      Text("Add a server").textCase(nil)
+    } footer: {
+      Text("Your server handles sign-in and stores your conversations.")
+    }
+  }
+
+  private var connectButton: some View {
+    Button(action: connect) {
+      HStack {
+        if isConnecting {
+          ProgressView()
+            .tint(.white)
+        }
+        Text(isConnecting ? "Connecting…" : "Continue")
+          .font(.headline)
+      }
+      .frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.borderedProminent)
+    .controlSize(.large)
+    .tint(
+      colorScheme == .dark
+        ? Color(red: 0.53, green: 0.38, blue: 0.72)
+        : Color(red: 0.41, green: 0.32, blue: 0.55)
+    )
+    .accessibilityIdentifier("connect-button")
+    .disabled(isConnecting)
+    .sensoryFeedback(.impact(weight: .light), trigger: isConnecting)
+    .listRowInsets(EdgeInsets())
+    .listRowBackground(Color.clear)
   }
 
   private var infoMenu: some View {
@@ -142,11 +186,7 @@ struct ConnectView: View {
         }
       }
     } label: {
-      Image(systemName: "info.circle")
-        .font(.system(size: 20))
-        .foregroundStyle(DesignTokens.mutedForeground(colorScheme))
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
+      Image(systemName: "ellipsis")
     }
     .accessibilityLabel("About Triune")
   }
@@ -156,47 +196,41 @@ struct ConnectView: View {
       settings.recentServers, excludingManaged: managedConfiguration.serverURLs)
   }
 
-  private func serverSection(title: String, servers: [String], identifier: String) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(title)
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(DesignTokens.mutedForeground(colorScheme))
-
+  private func serverSection(
+    title: String, servers: [String], symbol: String, identifier: String
+  ) -> some View {
+    Section {
       ForEach(servers, id: \.self) { server in
         Button {
           serverURL = server
           connect()
         } label: {
-          Text(server)
-            .font(.system(size: 14))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .overlay {
-              RoundedRectangle(cornerRadius: DesignTokens.radius)
-                .stroke(DesignTokens.border(colorScheme), lineWidth: 1)
+          HStack {
+            Image(systemName: symbol)
+              .foregroundStyle(.tint)
+            VStack(alignment: .leading) {
+              if let url = URL(string: server) {
+                Text(url.triuneHostLabel)
+                  .foregroundStyle(.primary)
+              }
+              Text(server)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
-            // Without this only the URL's glyphs are hit-testable, so a tap on
-            // the empty part of the pill does nothing.
-            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.radius))
+            Spacer()
+            Image(systemName: "chevron.forward")
+              .font(.caption.bold())
+              .foregroundStyle(.tertiary)
+          }
+          .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(DesignTokens.foreground(colorScheme))
+        .accessibilityLabel(Text(server))
         .accessibilityIdentifier("\(identifier)-row")
       }
+    } header: {
+      Text(title).textCase(nil)
     }
-    .padding(.top, 12)
     .disabled(isConnecting)
-  }
-
-  private var primary: Color {
-    colorScheme == .dark ? DesignTokens.darkForeground : DesignTokens.lightForeground
-  }
-
-  private var primaryForeground: Color {
-    colorScheme == .dark ? DesignTokens.lightForeground : .white
   }
 
   private func connect() {
@@ -265,28 +299,6 @@ enum InfoLink: Identifiable, Equatable {
       "onion", "test",
     ]
     return excluded.contains(String(suffix)) ? nil : url
-  }
-}
-
-// Primary (filled) button appearance plus an instant touch-down response.
-// `.buttonStyle(.plain)` gave no press feedback, so the tap felt dead until
-// the spinner swapped in; the opacity/scale here acknowledges the press the
-// moment the finger lands.
-private struct PrimaryButtonStyle: ButtonStyle {
-  let background: Color
-  let foreground: Color
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.system(size: 14, weight: .medium))
-      .frame(maxWidth: .infinity)
-      .frame(height: 38)
-      .background(background)
-      .foregroundStyle(foreground)
-      .clipShape(RoundedRectangle(cornerRadius: DesignTokens.radius))
-      .opacity(configuration.isPressed ? 0.85 : 1)
-      .scaleEffect(configuration.isPressed ? 0.98 : 1)
-      .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
   }
 }
 

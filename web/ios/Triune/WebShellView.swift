@@ -33,8 +33,30 @@ struct WebShellView: View {
   func showsServerSwitcher(for model: WebViewModel) -> Bool { !model.serverSwitcherHidden }
 
   var body: some View {
-    let showsServerSwitcher = self.showsServerSwitcher(for: model)
-    GeometryReader { geometry in
+    NativeWorkspaceShell(workspace: model.workspace) {
+      serverSwitcher(maxWidth: .infinity).toolbarMenu
+    } detail: { native in
+      workspaceView(native: native)
+    }
+  }
+
+  private func serverSwitcher(maxWidth: CGFloat) -> ServerSwitcher {
+    ServerSwitcher(
+      currentURL: initialURL,
+      recents: ManagedServers.merged(
+        managed: managedConfiguration.serverURLs, recents: settings.recentServers),
+      isLoading: model.isLoading,
+      maxWidth: maxWidth,
+      switchServer: switchServer,
+      connectToNewServer: connectToNewServer,
+      reload: model.reload,
+      signOut: model.signOut
+    )
+  }
+
+  private func workspaceView(native: Bool) -> some View {
+    let showsServerSwitcher = !native && self.showsServerSwitcher(for: model)
+    return GeometryReader { geometry in
       ZStack(alignment: .top) {
         TriuneWebView(
           initialURL: initialURL,
@@ -56,7 +78,12 @@ struct WebShellView: View {
           serverSignedOut: serverSignedOut
         )
         .id(connectionID)
-        .ignoresSafeArea()
+        .overlay {
+          if !model.isAuthenticating && !model.hidesPage && !needsReauthentication {
+            NativeWorkspaceLayers(workspace: model.workspace)
+          }
+        }
+        .ignoresSafeArea(.container, edges: native ? [] : .all)
 
         if model.isAuthenticating {
           VStack(spacing: 16) {
@@ -71,22 +98,12 @@ struct WebShellView: View {
             .background(DesignTokens.background(colorScheme))
         }
 
-        ServerSwitcher(
-          currentURL: initialURL,
-          recents: ManagedServers.merged(
-            managed: managedConfiguration.serverURLs, recents: settings.recentServers),
-          isLoading: model.isLoading,
-          maxWidth: ServerSwitcherMetrics.maxWidth(for: geometry.size.width),
-          switchServer: switchServer,
-          connectToNewServer: connectToNewServer,
-          reload: model.reload,
-          signOut: model.signOut
-        )
-        .padding(.top, InsetMetrics.serverSwitcherTopPadding)
-        .opacity(showsServerSwitcher ? 1 : 0)
-        .scaleEffect(showsServerSwitcher ? 1 : 0.96, anchor: .top)
-        .allowsHitTesting(showsServerSwitcher)
-        .accessibilityHidden(!showsServerSwitcher)
+        serverSwitcher(maxWidth: ServerSwitcherMetrics.maxWidth(for: geometry.size.width))
+          .padding(.top, InsetMetrics.serverSwitcherTopPadding)
+          .opacity(showsServerSwitcher ? 1 : 0)
+          .scaleEffect(showsServerSwitcher ? 1 : 0.96, anchor: .top)
+          .allowsHitTesting(showsServerSwitcher)
+          .accessibilityHidden(!showsServerSwitcher)
       }
       .animation(.easeInOut(duration: 0.16), value: model.serverSwitcherHidden)
       .ignoresSafeArea(.keyboard)
@@ -212,46 +229,59 @@ private struct ServerSwitcher: View {
 
   @Environment(\.colorScheme) private var colorScheme
 
+  @ViewBuilder private var actions: some View {
+    Button {
+    } label: {
+      Label(currentURL.triuneHostLabel, systemImage: "checkmark")
+    }
+    .disabled(true)
+
+    let otherServers = recents.filter {
+      guard let url = URL(string: $0) else { return false }
+      return url.triuneOrigin != currentURL.triuneOrigin
+    }
+    if !otherServers.isEmpty {
+      Divider()
+      ForEach(otherServers, id: \.self) { recent in
+        Button {
+          switchServer(recent)
+        } label: {
+          Text(URL(string: recent)?.triuneHostLabel ?? recent)
+        }
+      }
+    }
+
+    Divider()
+
+    Button(action: reload) {
+      Label("Reload", systemImage: "arrow.clockwise")
+    }
+
+    Divider()
+
+    Button(action: connectToNewServer) {
+      Label("Connect to New Server", systemImage: "plus")
+    }
+    if let signOut {
+      Divider()
+      Button(role: .destructive, action: signOut) {
+        Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+      }
+    }
+  }
+
+  var toolbarMenu: some View {
+    Menu {
+      actions
+    } label: {
+      Label("Switch server", systemImage: "person.crop.circle")
+    }
+    .accessibilityLabel("Switch server")
+  }
+
   var body: some View {
     Menu {
-      Button {
-      } label: {
-        Label(currentURL.triuneHostLabel, systemImage: "checkmark")
-      }
-      .disabled(true)
-
-      let otherServers = recents.filter {
-        guard let url = URL(string: $0) else { return false }
-        return url.triuneOrigin != currentURL.triuneOrigin
-      }
-      if !otherServers.isEmpty {
-        Divider()
-        ForEach(otherServers, id: \.self) { recent in
-          Button {
-            switchServer(recent)
-          } label: {
-            Text(URL(string: recent)?.triuneHostLabel ?? recent)
-          }
-        }
-      }
-
-      Divider()
-
-      Button(action: reload) {
-        Label("Reload", systemImage: "arrow.clockwise")
-      }
-
-      Divider()
-
-      Button(action: connectToNewServer) {
-        Label("Connect to New Server", systemImage: "plus")
-      }
-      if let signOut {
-        Divider()
-        Button(role: .destructive, action: signOut) {
-          Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-        }
-      }
+      actions
     } label: {
       HStack(spacing: 6) {
         Text(currentURL.triuneHostLabel)

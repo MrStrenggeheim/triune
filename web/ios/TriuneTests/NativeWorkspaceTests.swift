@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
+import XCTest
+
+@testable import Triune
+
+@MainActor
+final class NativeWorkspaceTests: XCTestCase {
+  private func post(
+    _ workspace: NativeWorkspace, _ kind: String, epoch: String = "current",
+    fields: [String: Any] = [:]
+  ) throws {
+    var message: [String: Any] = ["kind": kind, "v": 1, "epoch": epoch]
+    message.merge(fields, uniquingKeysWith: { _, rhs in rhs })
+    let data = try JSONSerialization.data(withJSONObject: message)
+    workspace.receive(String(decoding: data, as: UTF8.self))
+  }
+
+  private func settings(_ token: String) -> [String: Any] {
+    [
+      "token": token, "scope": "appearance", "surface": "settings",
+      "state": ["open": true, "theme": "system", "density": "comfortable"],
+    ]
+  }
+
+  func testSwitchingAccountsRevokesSheetActionsEvenIfTheNewViewerUsesTheSameWorkspace() async throws
+  {
+    let workspace = NativeWorkspace()
+    var sent: [String] = []
+    workspace.exchange = { message in
+      sent.append(message)
+      return true
+    }
+    try post(workspace, "ready")
+    try post(workspace, "offer", fields: settings("original"))
+    let token = try XCTUnwrap(workspace.settings?.token)
+    let original = workspace.sender(.settings, token: token)
+    let changed = await original(NativeAction("theme", value: "dark"))
+    XCTAssertTrue(changed)
+    let delivered = try XCTUnwrap(sent.first)
+    let payload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(delivered.utf8)) as? [String: Any])
+    XCTAssertEqual(payload["kind"] as? String, "action")
+    XCTAssertEqual((payload["action"] as? [String: String])?["value"], "dark")
+
+    try post(workspace, "ready", epoch: "next")
+    XCTAssertNil(workspace.settings)
+    try post(workspace, "offer", epoch: "next", fields: settings("original"))
+    let stale = await original(NativeAction("dismiss"))
+    XCTAssertFalse(stale)
+    try post(workspace, "end")
+    XCTAssertEqual(workspace.settings?.state.density, .comfortable)
+    try post(workspace, "end", epoch: "next")
+    XCTAssertNil(workspace.settings)
+  }
+
+  func testRebindDoesNotAllowOldControlsToCloseTheReplacement() async throws {
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    try post(workspace, "ready")
+    try post(workspace, "offer", fields: settings("original"))
+    let obsolete = workspace.sender(.settings, token: "original")
+    try post(workspace, "offer", fields: settings("replacement"))
+    try post(workspace, "remove", fields: settings("original"))
+    XCTAssertEqual(workspace.settings?.token, "replacement")
+    let stale = await obsolete(NativeAction("theme", value: "dark"))
+    XCTAssertFalse(stale)
+    let send = workspace.sender(.settings, token: "replacement")
+    try post(workspace, "suspend", fields: ["suspended": true])
+    let blocked = await send(NativeAction("theme", value: "dark"))
+    XCTAssertFalse(blocked)
+    try post(workspace, "suspend", fields: ["suspended": false])
+    let delivered = await send(NativeAction("dismiss"))
+    XCTAssertTrue(delivered)
+    workspace.reset()
+    let afterReload = await send(NativeAction("open"))
+    XCTAssertFalse(afterReload)
+  }
+
+  func testTranscriptFollowsItsOwnPaneAndRejectsBadFrames() throws {
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    var fields: [String: Any] = [
+      "surface": "transcript", "scope": "chat", "token": "first",
+      "state": ["loading": false, "follow": true, "windowed": false, "offset": 0, "rows": []]
+        as [String: Any],
+      "frame": ["x": 10, "y": 20, "width": 190, "height": 140, "viewportWidth": 400],
+    ]
+    try post(workspace, "ready")
+    try post(workspace, "offer", fields: fields)
+    let slot = try XCTUnwrap(workspace.transcript)
+    XCTAssertEqual(
+      slot.bounds(in: CGSize(width: 600, height: 400)),
+      CGRect(x: 15, y: 30, width: 285, height: 210))
+    XCTAssertNil(slot.bounds(in: .zero))
+    fields["frame"] = ["x": 10, "y": 20, "width": 0, "height": 120, "viewportWidth": 400]
+    try post(workspace, "offer", fields: fields)
+    XCTAssertNil(workspace.transcript)
+    fields["frame"] = nil
+    try post(workspace, "offer", fields: fields)
+    XCTAssertNil(workspace.transcript)
+  }
+
+  func testRejectsOlderProtocolAndMalformedControls() throws {
+    let workspace = NativeWorkspace()
+    workspace.exchange = { _ in true }
+    try post(workspace, "ready", fields: ["v": 0])
+    try post(workspace, "offer", fields: settings("future"))
+    XCTAssertNil(workspace.settings)
+    try post(workspace, "ready")
+    var invalid = settings("invalid")
+    invalid["state"] = ["density": "unknown"]
+    try post(workspace, "offer", fields: invalid)
+    XCTAssertNil(workspace.settings)
+    try post(workspace, "offer", fields: settings("working"))
+    XCTAssertEqual(workspace.settings?.state.theme, .system)
+  }
+}

@@ -10,6 +10,7 @@ enum WebViewMode: String {
 
 @MainActor
 final class WebViewModel: ObservableObject {
+  let workspace = NativeWorkspace()
   @Published var currentURL: URL?
   @Published var isLoading = false
   @Published var isAuthenticating = false

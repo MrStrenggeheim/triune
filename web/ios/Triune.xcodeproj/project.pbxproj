@@ -24,6 +24,26 @@
 		B10000000000000000000006 /* ServerURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* ServerURL.swift */; };
 		B10000000000000000000014 /* DeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* DeepLink.swift */; };
 		B10000000000000000000008 /* NativeNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000008 /* NativeNotificationManager.swift */; };
+		B19999999999999999999001 /* NativeApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999001 /* NativeApprovalSheet.swift */; };
+		B19999999999999999999002 /* NativeApprovalState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999002 /* NativeApprovalState.swift */; };
+		B19999999999999999999003 /* NativeAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999003 /* NativeAttachment.swift */; };
+		B19999999999999999999004 /* NativeChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999004 /* NativeChats.swift */; };
+		B19999999999999999999005 /* NativeComposerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999005 /* NativeComposerState.swift */; };
+		B19999999999999999999006 /* NativeComposerTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999006 /* NativeComposerTextView.swift */; };
+		B19999999999999999999007 /* NativeComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999007 /* NativeComposerView.swift */; };
+		B19999999999999999999008 /* NativeModelSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999008 /* NativeModelSheet.swift */; };
+		B19999999999999999999009 /* NativeModelState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999009 /* NativeModelState.swift */; };
+		B19999999999999999999010 /* NativeNavigationContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999010 /* NativeNavigationContainer.swift */; };
+		B19999999999999999999011 /* NativeNavigationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999011 /* NativeNavigationState.swift */; };
+		B19999999999999999999012 /* NativeSelectionTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999012 /* NativeSelectionTextView.swift */; };
+		B19999999999999999999013 /* NativeSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999013 /* NativeSettingsSheet.swift */; };
+		B19999999999999999999014 /* NativeSettingsState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999014 /* NativeSettingsState.swift */; };
+		B19999999999999999999015 /* NativeTranscriptCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999015 /* NativeTranscriptCell.swift */; };
+		B19999999999999999999016 /* NativeTranscriptState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999016 /* NativeTranscriptState.swift */; };
+		B19999999999999999999017 /* NativeTranscriptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999017 /* NativeTranscriptView.swift */; };
+		B19999999999999999999018 /* NativeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999018 /* NativeViews.swift */; };
+		B19999999999999999999019 /* NativeWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999019 /* NativeWorkspace.swift */; };
+		B19999999999999999999020 /* NativeWorkspaceShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19999999999999999999020 /* NativeWorkspaceShell.swift */; };
 		B10000000000000000000009 /* WebShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* WebShellView.swift */; };
 		B1000000000000000000000A /* WebViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000A /* WebViewModel.swift */; };
 		B1000000000000000000000B /* TriuneWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* TriuneWebView.swift */; };
@@ -48,10 +68,19 @@
 		B40000000000000000000002 /* SnapshotHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000002 /* SnapshotHelper.swift */; };
 		B40000000000000000000003 /* RedirectConsentUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000003 /* RedirectConsentUITests.swift */; };
 		B40000000000000000000005 /* ManagedServersUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000005 /* ManagedServersUITests.swift */; };
+		B49999999999999999999001 /* NativeConnectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49999999999999999999001 /* NativeConnectTests.swift */; };
+		B49999999999999999999002 /* NativeWorkspaceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A49999999999999999999002 /* NativeWorkspaceUITests.swift */; };
 		B2000000000000000000000A /* ConnectionErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* ConnectionErrorTests.swift */; };
 		B20000000000000000000105 /* KeyboardViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000105 /* KeyboardViewportTests.swift */; };
 		B20000000000000000000106 /* ServerSwitcherVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */; };
 		B20000000000000000000107 /* ThemeBackgroundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000107 /* ThemeBackgroundTests.swift */; };
+		B29999999999999999999001 /* NativeApprovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999001 /* NativeApprovalTests.swift */; };
+		B29999999999999999999002 /* NativeComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999002 /* NativeComposerTests.swift */; };
+		B29999999999999999999003 /* NativeModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999003 /* NativeModelTests.swift */; };
+		B29999999999999999999004 /* NativeNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999004 /* NativeNavigationTests.swift */; };
+		B29999999999999999999005 /* NativeSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999005 /* NativeSettingsTests.swift */; };
+		B29999999999999999999006 /* NativeTranscriptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999006 /* NativeTranscriptTests.swift */; };
+		B29999999999999999999007 /* NativeWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29999999999999999999007 /* NativeWorkspaceTests.swift */; };
 		B10000000000000000000024 /* WebAuthenticationBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* WebAuthenticationBrowser.swift */; };
 		B10000000000000000000025 /* ServerManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* ServerManifest.swift */; };
 		B10000000000000000000026 /* OAuthSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* OAuthSupport.swift */; };
@@ -99,6 +128,26 @@
 		A10000000000000000000006 /* ServerURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerURL.swift; sourceTree = "<group>"; };
 		A10000000000000000000014 /* DeepLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLink.swift; sourceTree = "<group>"; };
 		A10000000000000000000008 /* NativeNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNotificationManager.swift; sourceTree = "<group>"; };
+		A19999999999999999999001 /* NativeApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeApprovalSheet.swift; sourceTree = "<group>"; };
+		A19999999999999999999002 /* NativeApprovalState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeApprovalState.swift; sourceTree = "<group>"; };
+		A19999999999999999999003 /* NativeAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAttachment.swift; sourceTree = "<group>"; };
+		A19999999999999999999004 /* NativeChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChats.swift; sourceTree = "<group>"; };
+		A19999999999999999999005 /* NativeComposerState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposerState.swift; sourceTree = "<group>"; };
+		A19999999999999999999006 /* NativeComposerTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposerTextView.swift; sourceTree = "<group>"; };
+		A19999999999999999999007 /* NativeComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposerView.swift; sourceTree = "<group>"; };
+		A19999999999999999999008 /* NativeModelSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeModelSheet.swift; sourceTree = "<group>"; };
+		A19999999999999999999009 /* NativeModelState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeModelState.swift; sourceTree = "<group>"; };
+		A19999999999999999999010 /* NativeNavigationContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNavigationContainer.swift; sourceTree = "<group>"; };
+		A19999999999999999999011 /* NativeNavigationState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNavigationState.swift; sourceTree = "<group>"; };
+		A19999999999999999999012 /* NativeSelectionTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSelectionTextView.swift; sourceTree = "<group>"; };
+		A19999999999999999999013 /* NativeSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSettingsSheet.swift; sourceTree = "<group>"; };
+		A19999999999999999999014 /* NativeSettingsState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSettingsState.swift; sourceTree = "<group>"; };
+		A19999999999999999999015 /* NativeTranscriptCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptCell.swift; sourceTree = "<group>"; };
+		A19999999999999999999016 /* NativeTranscriptState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptState.swift; sourceTree = "<group>"; };
+		A19999999999999999999017 /* NativeTranscriptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptView.swift; sourceTree = "<group>"; };
+		A19999999999999999999018 /* NativeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeViews.swift; sourceTree = "<group>"; };
+		A19999999999999999999019 /* NativeWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorkspace.swift; sourceTree = "<group>"; };
+		A19999999999999999999020 /* NativeWorkspaceShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorkspaceShell.swift; sourceTree = "<group>"; };
 		A10000000000000000000009 /* WebShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebShellView.swift; sourceTree = "<group>"; };
 		A1000000000000000000000A /* WebViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewModel.swift; sourceTree = "<group>"; };
 		A1000000000000000000000B /* TriuneWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriuneWebView.swift; sourceTree = "<group>"; };
@@ -125,12 +174,21 @@
 		A40000000000000000000002 /* SnapshotHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotHelper.swift; sourceTree = "<group>"; };
 		A40000000000000000000003 /* RedirectConsentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedirectConsentUITests.swift; sourceTree = "<group>"; };
 		A40000000000000000000005 /* ManagedServersUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagedServersUITests.swift; sourceTree = "<group>"; };
+		A49999999999999999999001 /* NativeConnectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeConnectTests.swift; sourceTree = "<group>"; };
+		A49999999999999999999002 /* NativeWorkspaceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorkspaceUITests.swift; sourceTree = "<group>"; };
 		A30000000000000000000001 /* Triune.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Triune.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A30000000000000000000002 /* TriuneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TriuneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000A /* ConnectionErrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionErrorTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000105 /* KeyboardViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewportTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSwitcherVisibilityTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000107 /* ThemeBackgroundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeBackgroundTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999001 /* NativeApprovalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeApprovalTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999002 /* NativeComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposerTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999003 /* NativeModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeModelTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999004 /* NativeNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNavigationTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999005 /* NativeSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSettingsTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999006 /* NativeTranscriptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeTranscriptTests.swift; sourceTree = "<group>"; };
+		A29999999999999999999007 /* NativeWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorkspaceTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001D /* Triune.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Triune.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000024 /* WebAuthenticationBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebAuthenticationBrowser.swift; sourceTree = "<group>"; };
 		A10000000000000000000025 /* ServerManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerManifest.swift; sourceTree = "<group>"; };
@@ -210,6 +268,26 @@
 				A10000000000000000000006 /* ServerURL.swift */,
 				A10000000000000000000014 /* DeepLink.swift */,
 				A10000000000000000000008 /* NativeNotificationManager.swift */,
+				A19999999999999999999001 /* NativeApprovalSheet.swift */,
+				A19999999999999999999002 /* NativeApprovalState.swift */,
+				A19999999999999999999003 /* NativeAttachment.swift */,
+				A19999999999999999999004 /* NativeChats.swift */,
+				A19999999999999999999005 /* NativeComposerState.swift */,
+				A19999999999999999999006 /* NativeComposerTextView.swift */,
+				A19999999999999999999007 /* NativeComposerView.swift */,
+				A19999999999999999999008 /* NativeModelSheet.swift */,
+				A19999999999999999999009 /* NativeModelState.swift */,
+				A19999999999999999999010 /* NativeNavigationContainer.swift */,
+				A19999999999999999999011 /* NativeNavigationState.swift */,
+				A19999999999999999999012 /* NativeSelectionTextView.swift */,
+				A19999999999999999999013 /* NativeSettingsSheet.swift */,
+				A19999999999999999999014 /* NativeSettingsState.swift */,
+				A19999999999999999999015 /* NativeTranscriptCell.swift */,
+				A19999999999999999999016 /* NativeTranscriptState.swift */,
+				A19999999999999999999017 /* NativeTranscriptView.swift */,
+				A19999999999999999999018 /* NativeViews.swift */,
+				A19999999999999999999019 /* NativeWorkspace.swift */,
+				A19999999999999999999020 /* NativeWorkspaceShell.swift */,
 				A10000000000000000000009 /* WebShellView.swift */,
 				A1000000000000000000000A /* WebViewModel.swift */,
 				A1000000000000000000000B /* TriuneWebView.swift */,
@@ -247,6 +325,13 @@
 				A20000000000000000000105 /* KeyboardViewportTests.swift */,
 				A20000000000000000000106 /* ServerSwitcherVisibilityTests.swift */,
 				A20000000000000000000107 /* ThemeBackgroundTests.swift */,
+				A29999999999999999999001 /* NativeApprovalTests.swift */,
+				A29999999999999999999002 /* NativeComposerTests.swift */,
+				A29999999999999999999003 /* NativeModelTests.swift */,
+				A29999999999999999999004 /* NativeNavigationTests.swift */,
+				A29999999999999999999005 /* NativeSettingsTests.swift */,
+				A29999999999999999999006 /* NativeTranscriptTests.swift */,
+				A29999999999999999999007 /* NativeWorkspaceTests.swift */,
 				A20000000000000000000013 /* WebAuthenticationBrowserTests.swift */,
 				A20000000000000000000014 /* ServerManifestTests.swift */,
 				A20000000000000000000015 /* OidcCredentialsTests.swift */,
@@ -263,6 +348,8 @@
 				A40000000000000000000002 /* SnapshotHelper.swift */,
 				A40000000000000000000003 /* RedirectConsentUITests.swift */,
 				A40000000000000000000005 /* ManagedServersUITests.swift */,
+				A49999999999999999999001 /* NativeConnectTests.swift */,
+				A49999999999999999999002 /* NativeWorkspaceUITests.swift */,
 			);
 			path = TriuneUITests;
 			sourceTree = "<group>";
@@ -424,6 +511,26 @@
 				B10000000000000000000006 /* ServerURL.swift in Sources */,
 				B10000000000000000000014 /* DeepLink.swift in Sources */,
 				B10000000000000000000008 /* NativeNotificationManager.swift in Sources */,
+				B19999999999999999999001 /* NativeApprovalSheet.swift in Sources */,
+				B19999999999999999999002 /* NativeApprovalState.swift in Sources */,
+				B19999999999999999999003 /* NativeAttachment.swift in Sources */,
+				B19999999999999999999004 /* NativeChats.swift in Sources */,
+				B19999999999999999999005 /* NativeComposerState.swift in Sources */,
+				B19999999999999999999006 /* NativeComposerTextView.swift in Sources */,
+				B19999999999999999999007 /* NativeComposerView.swift in Sources */,
+				B19999999999999999999008 /* NativeModelSheet.swift in Sources */,
+				B19999999999999999999009 /* NativeModelState.swift in Sources */,
+				B19999999999999999999010 /* NativeNavigationContainer.swift in Sources */,
+				B19999999999999999999011 /* NativeNavigationState.swift in Sources */,
+				B19999999999999999999012 /* NativeSelectionTextView.swift in Sources */,
+				B19999999999999999999013 /* NativeSettingsSheet.swift in Sources */,
+				B19999999999999999999014 /* NativeSettingsState.swift in Sources */,
+				B19999999999999999999015 /* NativeTranscriptCell.swift in Sources */,
+				B19999999999999999999016 /* NativeTranscriptState.swift in Sources */,
+				B19999999999999999999017 /* NativeTranscriptView.swift in Sources */,
+				B19999999999999999999018 /* NativeViews.swift in Sources */,
+				B19999999999999999999019 /* NativeWorkspace.swift in Sources */,
+				B19999999999999999999020 /* NativeWorkspaceShell.swift in Sources */,
 				B10000000000000000000009 /* WebShellView.swift in Sources */,
 				B1000000000000000000000A /* WebViewModel.swift in Sources */,
 				B1000000000000000000000B /* TriuneWebView.swift in Sources */,
@@ -456,6 +563,13 @@
 				B20000000000000000000105 /* KeyboardViewportTests.swift in Sources */,
 				B20000000000000000000106 /* ServerSwitcherVisibilityTests.swift in Sources */,
 				B20000000000000000000107 /* ThemeBackgroundTests.swift in Sources */,
+				B29999999999999999999001 /* NativeApprovalTests.swift in Sources */,
+				B29999999999999999999002 /* NativeComposerTests.swift in Sources */,
+				B29999999999999999999003 /* NativeModelTests.swift in Sources */,
+				B29999999999999999999004 /* NativeNavigationTests.swift in Sources */,
+				B29999999999999999999005 /* NativeSettingsTests.swift in Sources */,
+				B29999999999999999999006 /* NativeTranscriptTests.swift in Sources */,
+				B29999999999999999999007 /* NativeWorkspaceTests.swift in Sources */,
 				B20000000000000000000013 /* WebAuthenticationBrowserTests.swift in Sources */,
 				B20000000000000000000014 /* ServerManifestTests.swift in Sources */,
 				B20000000000000000000015 /* OidcCredentialsTests.swift in Sources */,
@@ -472,6 +586,8 @@
 				B40000000000000000000002 /* SnapshotHelper.swift in Sources */,
 				B40000000000000000000003 /* RedirectConsentUITests.swift in Sources */,
 				B40000000000000000000005 /* ManagedServersUITests.swift in Sources */,
+				B49999999999999999999001 /* NativeConnectTests.swift in Sources */,
+				B49999999999999999999002 /* NativeWorkspaceUITests.swift in Sources */,
 				B40000000000000000000004 /* MockHTTPServer.swift in Sources (TriuneUITests) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

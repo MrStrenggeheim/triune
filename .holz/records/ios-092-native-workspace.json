@@ -1,0 +1,57 @@
+{
+  "id": "ios-092-native-workspace",
+  "type": "decision",
+  "title": "IOS-092 · Implement all nine native iPhone and iPad proposals and native Settings",
+  "status": "authorized",
+  "action": "adopt",
+  "createdAt": "2026-12-31",
+  "scope": "Triune App Store app on iPhone and iPad, iOS and iPadOS 26+, in light and dark appearance.",
+  "source": "IOS-092 · The owner approved implementation on 2026-12-31 based on the DESIGN-087 ios-proposal review and explicitly included native Settings.",
+  "evidence": [
+    "design-087/ios-proposal/Triune-iOS.html · SHA-256 844aa285cd5771fde418b4f051cc429680bc534dc31b7e21b35f95a2e0f63825",
+    "design-087/ios-proposal/Component-plan.md · SHA-256 3b517a6b92ae097e5582dd5df4b059d7b8cf10906359fe2ccc1a4dd44244b4d8",
+    "The nine light and dark proposal pairs and preview.js illustrate the approved interactions. Current is the web comparison. Settings has no separate pictured proposal."
+  ],
+  "aliases": [
+    "iOS model sheet",
+    "native transcript selection",
+    "iPhone portrait split",
+    "iPad sidebar",
+    "native Settings"
+  ],
+  "body": "Use standard SwiftUI and UIKit controls, system insets, Dynamic Type, semantic colors and system accessibility behavior. Keep Triune’s mark, accent, usage bars and local tools.\n\nConnect — Use a grouped form with recent servers, URL entry and system sign-in. Preserve trust, disclosure, consent, recovery and server switching.\n\nChats — Use a searchable sectioned list with permitted swipe, context and VoiceOver actions including Pin and Archive. Preserve selection and scroll position.\n\nChat — Use one navigation bar with system Back to Chats, a title that opens Views, usage and More with Notifications. Keep parent chat navigation distinct. Use a growing text view above the keyboard with dictation, mentions, paste, photo and file pickers. Preserve marked text, drafts, attachments, queue, retries and recovery with one active editor and one submission path.\n\nModel — Show Account or agent above adjacent Model and Reasoning lists in a system sheet. Stack for larger text when needed. Stage only supported choices for this session. One checkmark confirms the pair once. Dismissal discards the staged pair.\n\nSelection — Use self-sizing transcript cells and one text selection owner. Offer eligible Reply, Ask subchat and Send to actions beside the selected text in the system edit menu. Preserve Copy and other system actions. Keep Jump to latest independently reachable. Preserve streaming order and anchor older history inserts by visible message and offset. Follow at the bottom and hold the reader’s place when they scroll away.\n\nViews — Use a selectable, reorderable sheet from the title. Keep Open, pin, move, close, destination pane, unsaved work confirmation and pane focus. Offer only layouts that fit.\n\nSplit down — Let the user opt into chat above a file in portrait with one navigation bar, local toolbars and one keyboard focus. Temporarily collapse when space runs out and restore both panes when it returns. Keep Single panel available.\n\nApproval — Show the actual requester, target and scope. Bind the offered decision to its request, submit once and show success only after matching server acknowledgement. Dismissal leaves it pending.\n\niPad — Use NavigationSplitView with a collapsible Chats sidebar and a file detail or inspector alongside chat when space permits. Preserve independent chat and file selections, drafts and active work across resizing.\n\nNative Settings — Present supported settings with system controls. Preserve existing settings ownership, permission controls, navigation back to the workspace and access to the full web settings.",
+  "exceptions": [
+    "Only the native iOS model sheet adds a single confirmation. Web and fallback composer menus keep direct choices without Apply.",
+    "Only native selection uses this near-text iOS placement. Preserve web pointer-specific anchors and defer cross-block selection pending code and Markdown testing.",
+    "Keep one authenticated workspace mounted across navigation. Hide a web control only after its native replacement takes ownership. Retain or restore working web controls for older shells or servers, unsupported content, actions or layouts, and failed handoffs.",
+    "Keep complex approval review and selections without a valid source on the web. Terminal, full code editor and interactive artifacts may stay embedded.",
+    "Existing browser, PWA, Android and other platform decisions remain in force. No new notification permissions, push enrollment, Share extension or publication is authorized. The proposals do not establish device verification."
+  ],
+  "files": [
+    "web/ios/Triune/ConnectView.swift",
+    "web/ios/Triune/WebShellView.swift",
+    "web/ios/Triune/TriuneWebView.swift",
+    "web/src/pages/ChatPage.tsx",
+    "web/src/pages/SettingsPage.tsx",
+    "web/src/shell/Sidebar.tsx",
+    "web/src/workbench/MobileViewsSheet.tsx",
+    "web/src/workbench/DockWorkspace.tsx",
+    "web/src/components/chat/Transcript.tsx",
+    "web/src/components/chat/SelectionPopup.tsx",
+    "web/src/components/blocks/ApprovalCard.tsx"
+  ],
+  "links": [
+    "design-087-review",
+    "companion-server-access",
+    "companion-future-concepts",
+    "mobile-title-views",
+    "compact-workbench-split",
+    "composer-model-menu",
+    "composer-choice-columns",
+    "message-delivery-places",
+    "external-mobile-select-and-selection",
+    "transcript-streaming-follow",
+    "mobile-settings-controls",
+    "external-settings-back"
+  ]
+}

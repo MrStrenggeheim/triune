@@ -163,6 +163,9 @@ struct TriuneWebView: UIViewRepresentable {
       }
       const callbacks = new Set();
       const openPathCallbacks = new Set();
+      let pendingNotification = null;
+      let pendingOpen = null;
+      let workspaceListener = null;
       const viewModeCallbacks = new Set();
       const defineEmit = (name, fn) => {
         Object.defineProperty(window, name, {
@@ -174,12 +177,14 @@ struct TriuneWebView: UIViewRepresentable {
       };
       defineEmit("__triuneNativeEmitNotificationActivated", (path) => {
         if (typeof path !== "string" || !path.startsWith("/")) return;
+        pendingNotification = callbacks.size === 0 ? path : null;
         for (const callback of callbacks) {
           try { callback(path); } catch {}
         }
       });
       defineEmit("__triuneNativeEmitOpenPath", (path) => {
         if (typeof path !== "string" || !path.startsWith("/")) return;
+        pendingOpen = openPathCallbacks.size === 0 ? path : null;
         for (const callback of openPathCallbacks) {
           try { callback(path); } catch {}
         }
@@ -237,8 +242,25 @@ struct TriuneWebView: UIViewRepresentable {
           }
         },
       });
+      defineEmit("__triuneNativeWorkspaceReceive", async (json) => {
+        if (!workspaceListener || typeof json !== "string") return false;
+        const message = JSON.parse(json);
+        return (await workspaceListener(message)) === true;
+      });
       window.triuneNative = Object.freeze({
         kind: "ios",
+        workspaceVersion: 1,
+        onWorkspaceCommand(listener) {
+          if (typeof listener !== "function") return () => {};
+          workspaceListener = listener;
+          return () => {
+            if (workspaceListener === listener) workspaceListener = null;
+          };
+        },
+        postWorkspace(payload) {
+          if (typeof payload !== "string" || payload.length > 2097152) return;
+          window.webkit.messageHandlers.triuneNative.postMessage({method: "workspace", payload});
+        },
         storeRelease: \(storeRelease),
         setColorScheme(scheme) {
           if (scheme !== "light" && scheme !== "dark" && scheme !== "system") return;
@@ -268,11 +290,21 @@ struct TriuneWebView: UIViewRepresentable {
         onNotificationActivated(callback) {
           if (typeof callback !== "function") return () => {};
           callbacks.add(callback);
+          if (pendingNotification !== null) {
+            const path = pendingNotification;
+            pendingNotification = null;
+            callback(path);
+          }
           return () => callbacks.delete(callback);
         },
         onOpenPath(callback) {
           if (typeof callback !== "function") return () => {};
           openPathCallbacks.add(callback);
+          if (pendingOpen !== null) {
+            const path = pendingOpen;
+            pendingOpen = null;
+            callback(path);
+          }
           return () => openPathCallbacks.delete(callback);
         },
         onSidebarDrag(callback) {
@@ -385,6 +417,20 @@ struct TriuneWebView: UIViewRepresentable {
     func attach(_ webView: WKWebView) {
       webView.scrollView.delegate = self
       self.webView = webView
+      parent.model.workspace.exchange = { [weak self, weak webView] json in
+        guard let self, let webView, self.isCurrent(webView),
+          webView.url.map(self.isAdmittedPage) == true, !self.oidcSignInRequired
+        else { return false }
+        do {
+          let result = try await webView.callAsyncJavaScript(
+            "return await window.__triuneNativeWorkspaceReceive?.(packet)",
+            arguments: ["packet": json], in: nil, contentWorld: .page)
+          return self.isCurrent(webView) && (result as? Bool == true)
+        } catch {
+          // A navigation can destroy the JavaScript context during an action.
+          return false
+        }
+      }
       activationObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
       ) { [weak self] _ in
@@ -414,6 +460,7 @@ struct TriuneWebView: UIViewRepresentable {
       detachedWebView?.uiDelegate = nil
       let model = parent.model
       if model.webView === detachedWebView {
+        model.workspace.exchange = nil
         model.cancelServerSwitcherWatchdog()
         model.cancelAuthentication = nil
         model.signOut = nil
@@ -425,6 +472,7 @@ struct TriuneWebView: UIViewRepresentable {
         // re-enter graph invalidation, so wait until teardown completes and skip replacements.
         DispatchQueue.main.async { [weak model] in
           guard model?.webView == nil else { return }
+          model?.workspace.reset()
           model?.isAuthenticating = false
           model?.hidesPage = false
         }
@@ -442,6 +490,11 @@ struct TriuneWebView: UIViewRepresentable {
     // the native back gesture (disabled above), which owned this same edge.
     private static let openProgressThreshold = 0.33
     private static let openVelocityThreshold: CGFloat = 600
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      // Only the fallback sidebar uses this edge. Native Back owns it once negotiated.
+      parent.model.workspace.navigation == nil
+    }
 
     @objc func handleLeftEdgePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
       guard let view = recognizer.view, view.bounds.width > 0 else { return }
@@ -486,6 +539,7 @@ struct TriuneWebView: UIViewRepresentable {
       pinnedURL = url
       pinnedOrigin = nil
       publishModelChanges { model in
+        model.workspace.reset()
         model.currentURL = url
         model.isAuthenticating = false
         model.serverSwitcherHidden = true
@@ -759,6 +813,7 @@ struct TriuneWebView: UIViewRepresentable {
     /// reload it, unless it asked again right after a renewal.
     private func recoverOidcSession() {
       guard let connection = oidcConnection, !oidcSignInRequired else { return }
+      parent.model.workspace.reset()
       guard oidcRenewalGuard.shouldRenew(now: Date(), renewalPending: oidcRenewalTask != nil)
       else {
         failOidcSession(OidcSignInError.sessionRejected(host: connection.host))
@@ -833,6 +888,7 @@ struct TriuneWebView: UIViewRepresentable {
         return
       }
       oidcSignInRequired = true
+      parent.model.workspace.reset()
       oidcRenewalTimer?.cancel()
       oidcRenewalTimer = nil
       webView?.stopLoading()
@@ -851,6 +907,7 @@ struct TriuneWebView: UIViewRepresentable {
         let store = webView?.configuration.websiteDataStore.httpCookieStore
       else { return }
       OidcSignOutGenerations.shared.signOut(origin: connection.origin)
+      parent.model.workspace.reset()
       var complete = true
       do {
         try oidcCredentials.signOut(serverURL: connection.serverURL)
@@ -953,6 +1010,9 @@ struct TriuneWebView: UIViewRepresentable {
         return
       }
       switch method {
+      case "workspace":
+        guard !oidcSignInRequired, let payload = body["payload"] as? String else { return }
+        parent.model.workspace.receive(payload)
       case "setDocumentScrollEnabled":
         guard let enabled = body["enabled"] as? Bool else { return }
         webView?.scrollView.isScrollEnabled = enabled
@@ -1029,6 +1089,7 @@ struct TriuneWebView: UIViewRepresentable {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
       guard isCurrent(webView) else { return }
+      parent.model.workspace.reset()
       // Failed or cancelled provisional loads leave the old document's lock intact.
       webView.scrollView.isScrollEnabled = true
       if let url = webView.url { rememberOidcPage(url) }
@@ -1059,6 +1120,7 @@ struct TriuneWebView: UIViewRepresentable {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
       guard isCurrent(webView) else { return }
+      parent.model.workspace.reset()
       webView.reload()
     }
 
