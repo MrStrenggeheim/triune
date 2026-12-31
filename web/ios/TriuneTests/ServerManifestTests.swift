@@ -314,6 +314,96 @@ final class ServerManifestTests: XCTestCase {
     }
   }
 
+  func testOrdinaryDiscoveryDoesNotRepeatATimeout() async throws {
+    let server = URL(string: "https://studio.example")!
+    var attempts = 0
+    do {
+      _ = try await ServerManifest.fetch(for: server) { _ in
+        attempts += 1
+        throw URLError(.timedOut)
+      }
+      XCTFail("Expected a network timeout")
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .timedOut)
+    }
+    XCTAssertEqual(attempts, 1)
+  }
+
+  #if DEBUG
+    func testDevelopmentLoopbackStillUsesBaselineOnFirstTimeout() async throws {
+      let server = URL(string: "http://localhost:9000")!
+      var attempts = 0
+      let manifest = try await ServerManifest.fetch(for: server) { _ in
+        attempts += 1
+        throw URLError(.timedOut)
+      }
+      XCTAssertEqual(attempts, 1)
+      XCTAssertEqual(manifest, .baseline)
+    }
+  #endif
+
+  #if DEBUG && targetEnvironment(simulator)
+    func testDiscoveryTimeoutRetriesOnlyTheAnonymousOriginRequest() async throws {
+      let server = try ServerURL.connectionURL("studio.example:443/team/", storeRelease: true)
+      let url = URL(string: "https://studio.example/.well-known/triune.json")!
+      let response = HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: Self.json)!
+      let body = try Self.storeBody()
+      var attempts = 0
+      let manifest = try await ServerManifest.fetchSnapshot(for: server) { request in
+        attempts += 1
+        XCTAssertEqual(request.url, url)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertFalse(request.httpShouldHandleCookies)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        if attempts == 1 { throw URLError(.timedOut) }
+        return (body, response)
+      }
+      XCTAssertEqual(attempts, 2)
+      XCTAssertTrue(manifest.allowsConnection(to: server, storeRelease: true))
+    }
+
+    func testSnapshotDiscoveryPreservesTimeoutAfterOneRetry() async throws {
+      let server = URL(string: "https://studio.example")!
+      var attempts = 0
+      do {
+        _ = try await ServerManifest.fetchSnapshot(for: server) { _ in
+          attempts += 1
+          throw URLError(.timedOut)
+        }
+        XCTFail("Expected a network timeout")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .timedOut)
+      }
+      XCTAssertEqual(attempts, 2)
+    }
+
+    func testDiscoveryNeverRetriesAResponseOrTrustFailure() async throws {
+      let server = URL(string: "https://studio.example")!
+      let valid = try Self.storeBody()
+      let invalid = try Self.storeBody(profile: ["version": true])
+      for (status, body) in [(200, invalid), (302, valid), (401, valid), (503, valid)] {
+        var attempts = 0
+        let manifest = try await ServerManifest.fetchSnapshot(for: server) { request in
+          attempts += 1
+          let response = HTTPURLResponse(
+            url: request.url!, statusCode: status, httpVersion: nil, headerFields: Self.json)!
+          return (body, response)
+        }
+        XCTAssertEqual(attempts, 1)
+        XCTAssertFalse(manifest.allowsConnection(to: server, storeRelease: true))
+      }
+      var attempts = 0
+      let manifest = try await ServerManifest.fetchSnapshot(for: server) { _ in
+        attempts += 1
+        throw URLError(.serverCertificateUntrusted)
+      }
+      XCTAssertEqual(attempts, 1)
+      XCTAssertEqual(manifest, .baseline)
+    }
+  #endif
+
   func testRedirectIsNotFollowed() async throws {
     let server = try MockHTTPServer { _, path in
       if path == "/.well-known/triune.json" {

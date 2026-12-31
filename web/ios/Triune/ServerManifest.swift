@@ -3,7 +3,7 @@ import Foundation
 
 /// A server's `/.well-known/triune.json`, read before loading so the shell can adapt to it.
 ///
-/// A failed fetch yields the baseline. Only loopback development servers can use it.
+/// Only loopback development servers can use the baseline when discovery fails.
 /// The companion version is independent of the manifest schema version.
 struct ServerManifest: Equatable {
   struct Auth: Equatable {
@@ -44,7 +44,7 @@ struct ServerManifest: Equatable {
 
   private static let sessionCookieNames: Set<String> = ["__Host-ap_session", "ap_session"]
 
-  /// A cookie-less, cache-less session whose whole fetch is bounded by ``fetchTimeout``.
+  /// A cookie-less, cache-less session with a resource deadline per attempt.
   static let defaultSession: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieAcceptPolicy = .never
@@ -66,25 +66,59 @@ struct ServerManifest: Equatable {
   }
 
   /// Reads the manifest at `serverURL`'s origin (its path is ignored), without following
-  /// redirects. Throws only when the calling task is cancelled; every failure yields ``baseline``.
+  /// redirects. Propagate cancellation and exhausted timeouts when discovery is required.
   static func fetch(
     for serverURL: URL, session: URLSession = ServerManifest.defaultSession
+  ) async throws -> ServerManifest {
+    func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+      try await session.data(for: request, delegate: ServerManifestRedirectBlocker())
+    }
+    #if DEBUG && targetEnvironment(simulator)
+      if ServerURL.usesCompanionInterface(for: serverURL) {
+        return try await fetchSnapshot(for: serverURL, load: load)
+      }
+    #endif
+    return try await fetch(for: serverURL, load: load)
+  }
+
+  #if DEBUG && targetEnvironment(simulator)
+    // A cold simulator can spend the resource deadline starting networking.
+    // Give only the screenshot's anonymous discovery GET one more attempt.
+    static func fetchSnapshot(
+      for serverURL: URL, load: (URLRequest) async throws -> (Data, URLResponse)
+    ) async throws -> ServerManifest {
+      do {
+        return try await fetch(for: serverURL, load: load)
+      } catch let error as URLError where error.code == .timedOut {
+        return try await fetch(for: serverURL, load: load)
+      }
+    }
+  #endif
+
+  static func fetch(
+    for serverURL: URL, load: (URLRequest) async throws -> (Data, URLResponse)
   ) async throws -> ServerManifest {
     try Task.checkCancellation()
     guard let url = discoveryURL(for: serverURL) else { return baseline }
     var request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: fetchTimeout)
+    request.httpShouldHandleCookies = false
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     let data: Data
     let response: URLResponse
     do {
-      (data, response) = try await session.data(
-        for: request, delegate: ServerManifestRedirectBlocker())
+      (data, response) = try await load(request)
     } catch {
-      // Only the caller's cancellation propagates; a transport-level cancel is a failed fetch.
       try Task.checkCancellation()
+      if (error as? URLError)?.code == .timedOut,
+        !baseline.allowsConnection(
+          to: serverURL, storeRelease: ServerURL.usesCompanionInterface(for: serverURL))
+      {
+        throw error
+      }
       return baseline
     }
+    try Task.checkCancellation()
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
       http.url == url, let contentType = http.value(forHTTPHeaderField: "Content-Type"),
       contentType.prefix(while: { $0 != ";" }).trimmingCharacters(in: .whitespaces)

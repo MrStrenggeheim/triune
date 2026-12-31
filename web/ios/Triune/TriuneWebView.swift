@@ -634,12 +634,20 @@ struct TriuneWebView: UIViewRepresentable {
       authenticationTask = Task { [weak self, weak webView] in
         guard let self else { return }
         defer { if navigationID == id { authenticationTask = nil } }
-        guard let manifest = try? await ServerManifest.fetch(for: serverURL),
-          navigationID == id, let webView, isCurrent(webView)
-        else { return }
+        let manifest: ServerManifest
+        do {
+          manifest = try await ServerManifest.fetch(for: serverURL)
+        } catch {
+          guard !Task.isCancelled, navigationID == id, let webView, isCurrent(webView) else {
+            return
+          }
+          showConnectionFailure(error)
+          return
+        }
+        guard navigationID == id, let webView, isCurrent(webView) else { return }
         let companion = ServerURL.usesCompanionInterface(for: serverURL)
         guard manifest.allowsConnection(to: serverURL, storeRelease: companion) else {
-          showConnectionFailure(ServerURLError.unsupportedServer)
+          showConnectionFailure(ServerURLError.unsupportedServer, rejectedManifest: manifest)
           return
         }
         guard let cookieName = manifest.nativeSignInCookieName else {
@@ -1031,7 +1039,19 @@ struct TriuneWebView: UIViewRepresentable {
       return error.localizedDescription
     }
 
-    private func showConnectionFailure(_ error: Error) {
+    private func showConnectionFailure(_ error: Error, rejectedManifest: ServerManifest? = nil) {
+      var message = Self.connectionErrorMessage(error)
+      #if DEBUG && targetEnvironment(simulator)
+        if ServerURL.usesCompanionInterface(for: serverURL),
+          error as? ServerURLError == .unsupportedServer
+        {
+          if let rejectedManifest {
+            message?.append(rejectedManifest == .baseline ? " [discovery]" : " [profile]")
+          } else {
+            message?.append(" [navigation]")
+          }
+        }
+      #endif
       navigationID = UUID()
       pinnedOrigin = nil
       let id = navigationID
@@ -1049,7 +1069,7 @@ struct TriuneWebView: UIViewRepresentable {
         parent.model.isLoading = false
         parent.model.hidesPage = false
         parent.model.cancelServerSwitcherWatchdog()
-        parent.loadFailed(parent.initialURL, Self.connectionErrorMessage(error))
+        parent.loadFailed(parent.initialURL, message)
       }
     }
 
