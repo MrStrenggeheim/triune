@@ -23,7 +23,17 @@ struct NativeComposerState: Decodable, Equatable {
   var verticalInset: Int { 4 }
 
   func cardHeight(editor: Int) -> Int {
-    editor + actionSize + 2 * verticalInset
+    min(editor + actionSize + 2 * verticalInset, 512)
+  }
+
+  struct Measurement: Equatable {
+    let height: Int
+    let density: String?
+  }
+
+  func measurement(editor: Int, accepted: Measurement?) -> Measurement? {
+    let next = Measurement(height: cardHeight(editor: editor), density: density)
+    return editor > 0 && next != accepted ? next : nil
   }
 }
 
@@ -48,7 +58,8 @@ struct NativeComposerDraft {
   }
 
   /// Send one edit per echo, coalescing any keystrokes that arrived during the round trip.
-  mutating func next(id: String, text: String) -> Edit? {
+  mutating func next(id: String, text: String, suspended: Bool = false) -> Edit? {
+    guard !suspended else { return nil }
     if let pending = inFlight {
       guard pending.id != id else { return nil }
       inFlight = nil

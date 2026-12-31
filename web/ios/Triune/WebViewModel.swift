@@ -64,23 +64,55 @@ final class WebViewModel: ObservableObject {
     serverSwitcherWatchdog = nil
   }
 
-  func emitNotificationActivation(_ path: String) {
-    guard path.starts(with: "/") else { return }
-    let script =
-      "window.__triuneNativeEmitNotificationActivated?.(\(Self.javascriptString(path)));"
-    webView?.evaluateJavaScript(script)
+  private var routes = RouteQueue()
+  var routesRevoked: Bool { routes.revoked }
+  private(set) var routeDocument = UUID()
+  var routeAdmitted: (() -> Bool)?
+  var subscription: RouteSubscription? { routes.subscription }
+
+  func resetRoutes(discardPending: Bool = false) {
+    routeDocument = UUID()
+    routes.subscribe(nil, revoked: discardPending)
   }
 
-  /// Push a deep-link in-app path (`/c/<id>`) to the SPA so it routes to it
-  /// in-place, without a reload — the deep-link analog of
-  /// `emitNotificationActivation`, kept on a separate JS channel so a deep
-  /// link isn't mislabeled as a notification. Only the main process / app
-  /// shell invokes this for a window currently on its pinned server, so the
-  /// SPA's `onOpenPath` subscriber (mounted once the SPA loads) is the receiver.
-  func emitOpenPath(_ path: String) {
-    guard path.starts(with: "/") else { return }
-    let script = "window.__triuneNativeEmitOpenPath?.(\(Self.javascriptString(path)));"
-    webView?.evaluateJavaScript(script)
+  func bindRoutes() {
+    guard routeAdmitted?() == true else { return }
+    webView?.evaluateJavaScript(
+      "window.__triuneNativeBindRoutes?.(\(Self.javascriptString(routeDocument.uuidString)))")
+  }
+
+  func updateRoutes(_ state: RouteSubscription, revoked: Bool) {
+    guard state.document == routeDocument else { return }
+    routes.subscribe(state, revoked: revoked)
+    dispatchRoutes()
+  }
+
+  func enqueueRoutes(_ activations: [RouteActivation]) {
+    guard !routes.revoked else { return }
+    routes.enqueue(activations)
+    dispatchRoutes()
+  }
+
+  func dispatchRoutes() {
+    guard !isLoading, !isAuthenticating, !hidesPage, routeAdmitted?() == true,
+      let webView, let delivery = routes.begin()
+    else { return }
+    let route = delivery.activation.route
+    let target = delivery.subscription
+    webView.callAsyncJavaScript(
+      "return window.__triuneNativeActivate?.(doc, token, id, notification, path)",
+      arguments: [
+        "doc": target.document.uuidString, "token": target.token, "id": route.id.uuidString,
+        "notification": delivery.activation.notification, "path": route.path,
+      ], in: nil, contentWorld: .page
+    ) { [weak self] result in
+      guard let self else { return }
+      let receipt = try? result.get() as? String
+      if self.routes.finish(delivery, receipt: receipt) == .unconfirmed {
+        NSLog("[triune] route delivery could not be confirmed")
+      }
+      self.dispatchRoutes()
+    }
   }
 
   /// Push the footprint (in CSS px, excluding the OS safe area which the web

@@ -906,7 +906,7 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
                     "exportedFileName": "image.png",
                     "suggestedHumanReadableName": f"native-{name}.png",
                 }
-                for name in ("chats", "chat", "model", "approval")
+                for name in ("chats", "chat", "views", "model", "approval")
             ],
         }
         (directory / "manifest.json").write_text(json.dumps([case, workspace]))
@@ -931,7 +931,9 @@ def test_native_ios_evidence_uses_only_named_fixture_images(tmp_path, fault):
     assert diagnostics == "=== Release.log ===\nFile.swift:1: warning: test\n"
     assert (evidence / "iPhone-native-connect.png").read_bytes() == png
     assert (evidence / "iPhone-native-chat.png").read_bytes() == png
-    assert (evidence / "iPad-native-connect.png").exists() == (fault is None)
+    # A failed device still yields any named, validated captures for diagnosis.
+    assert (evidence / "iPad-native-connect.png").exists() == (fault in {None, "no-tests"})
+    assert (evidence / "iPad-native-views.png").exists() == (fault != "non-image")
 
 
 def _run_merge_gate(

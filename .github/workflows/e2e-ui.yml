@@ -543,31 +543,46 @@ jobs:
             echo "=== ${log##*/} ==="
             awk '/(error|warning): |Executed [0-9]+ tests|^\*\* (BUILD|TEST)/' "$log"
           done > "$evidence/diagnostics.txt"
-          test -d "$run/Release.xcresult"
+          status=0
+          test -d "$run/Release.xcresult" || status=1
           for family in iPhone iPad; do
             for suite in tests ui; do
               bundle="$run/$family-$suite.xcresult"
               xcrun xcresulttool get test-results summary --path "$bundle" |
-                jq -e '.passedTests > 0 and .failedTests == 0'
+                jq -e '.passedTests > 0 and .failedTests == 0' || status=1
             done
             export_dir="$RUNNER_TEMP/$family"
-            xcrun xcresulttool export attachments --path "$run/$family-ui.xcresult" --output-path "$export_dir"
+            if ! xcrun xcresulttool export attachments --path "$run/$family-ui.xcresult" --output-path "$export_dir"; then
+              status=1
+              continue
+            fi
             # Only the named loopback captures can leave the disposable simulator.
-            for scene in connect chats chat model approval; do
+            for scene in connect chats chat views model approval diagnostic; do
               suite=NativeWorkspaceUITests
               if [[ "$scene" == connect ]]; then suite=NativeConnectTests; fi
               file=$(jq -er --arg name "native-$scene" --arg suite "$suite" '
-                [.[] | select(.testIdentifier | startswith($suite + "/"))
+                [.[] | select(.testIdentifier | split("/") | any(. == $suite or endswith("." + $suite)))
                  | .attachments[] | select(.suggestedHumanReadableName |
                      test("^" + $name + "(_[0-9]+_[A-Fa-f0-9-]+)?([.](png|jpeg|jpg))?$"))
                  | .exportedFileName | select(test("^[a-zA-Z0-9_-]+[.](png|jpeg|jpg)$"))]
-                | if length == 1 then .[0] else error("Expected one " + $name + " screenshot") end
+                | if length == 1 then .[0] elif length == 0 then "" else error("Duplicate " + $name) end
               ' "$export_dir/manifest.json")
-              test ! -L "$export_dir/$file"
-              file -b --mime-type "$export_dir/$file" | grep -Ex 'image/(png|jpeg)'
+              if [[ -z "$file" ]]; then
+                if [[ $scene != diagnostic ]]; then
+                  echo "::error::Missing $family native-$scene screenshot"
+                  status=1
+                fi
+                continue
+              fi
+              if [[ ! -f "$export_dir/$file" || -L "$export_dir/$file" ]] ||
+                ! file -b --mime-type "$export_dir/$file" | grep -Ex 'image/(png|jpeg)'; then
+                status=1
+                continue
+              fi
               cp "$export_dir/$file" "$evidence/$family-native-$scene.${file##*.}"
             done
           done
+          exit "$status"
       - name: Upload diagnostics and synthetic screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

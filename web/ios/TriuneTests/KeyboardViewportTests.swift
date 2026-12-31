@@ -160,15 +160,24 @@ final class KeyboardViewportTests: XCTestCase {
     coordinator.attach(webView)
     defer { coordinator.detach() }
 
+    // UIKit can snap 68.5 points to a pixel boundary before the delegate sees the offset.
+    let requested = CGPoint(x: 0, y: 68.5)
+    let innerScroller = UIScrollView()
+    innerScroller.contentOffset = requested
+    let aligned = innerScroller.contentOffset
+    let scale = innerScroller.contentScaleFactor
+    XCTAssertEqual(aligned.y * scale, requested.y * scale, accuracy: 0.5)
+
     webView.scrollView.isScrollEnabled = false
-    webView.scrollView.contentOffset = CGPoint(x: 0, y: 68.5)
+    webView.scrollView.contentOffset = requested
     coordinator.scrollViewDidScroll(webView.scrollView)
     XCTAssertEqual(webView.scrollView.contentOffset, .zero)
 
-    let innerScroller = UIScrollView()
-    innerScroller.contentOffset = CGPoint(x: 0, y: 68.5)
     coordinator.scrollViewDidScroll(innerScroller)
-    XCTAssertEqual(innerScroller.contentOffset.y, 68.5)
+    XCTAssertEqual(innerScroller.contentOffset, aligned)
+    innerScroller.isScrollEnabled = false
+    coordinator.scrollViewDidScroll(innerScroller)
+    XCTAssertEqual(innerScroller.contentOffset, aligned)
 
     coordinator.webView(webView, didStartProvisionalNavigation: nil)
     XCTAssertFalse(webView.scrollView.isScrollEnabled)
@@ -176,9 +185,9 @@ final class KeyboardViewportTests: XCTestCase {
     XCTAssertFalse(webView.scrollView.isScrollEnabled)
     coordinator.webView(webView, didCommit: nil)
     XCTAssertTrue(webView.scrollView.isScrollEnabled)
-    webView.scrollView.contentOffset = CGPoint(x: 0, y: 68.5)
+    webView.scrollView.contentOffset = requested
     coordinator.scrollViewDidScroll(webView.scrollView)
-    XCTAssertEqual(webView.scrollView.contentOffset.y, 68.5)
+    XCTAssertEqual(webView.scrollView.contentOffset, aligned)
   }
 }
 

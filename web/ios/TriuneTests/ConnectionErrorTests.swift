@@ -21,7 +21,7 @@ final class ConnectionErrorTests: XCTestCase {
     let reopened = WKWebsiteDataStore(forIdentifier: server.triuneStoreIdentifier)
     let saved = await OidcWebSession.persistedCookies(in: reopened)
     let isolated = await OidcWebSession.persistedCookies(in: second)
-    await first.httpCookieStore.delete(cookie)
+    await first.httpCookieStore.deleteCookie(cookie)
     XCTAssertEqual(saved.first { $0.name == "ap_session" }?.value, "synthetic")
     XCTAssertTrue(isolated.isEmpty)
   }

@@ -43,6 +43,52 @@ final class NativeNavigationTests: XCTestCase {
     XCTAssertFalse(group.rows.contains(where: \.canArchive))
   }
 
+  func testBackSurvivesTemporaryFallbackAndExpansionUntilAnotherViewOpens() throws {
+    let active = try XCTUnwrap(decode().views.focusedViewID)
+    var navigation = NativeCompactNavigation()
+    navigation.focusChanged(to: active)
+    XCTAssertFalse(navigation.showsChats)
+    navigation.systemChanged(showsChats: true, compact: true, active: true)
+    XCTAssertTrue(navigation.showsChats)
+
+    navigation.focusChanged(to: nil)
+    navigation.systemChanged(showsChats: false, compact: true, active: false)
+    navigation.systemChanged(showsChats: false, compact: false, active: true)
+    navigation.focusChanged(to: active)
+    XCTAssertTrue(navigation.showsChats)
+
+    navigation.focusChanged(to: "other-chat")
+    XCTAssertFalse(navigation.showsChats)
+  }
+
+  func testCompactNavigationHonorsForwardAndIgnoresInactiveBack() {
+    var navigation = NativeCompactNavigation()
+    navigation.systemChanged(showsChats: true, compact: true, active: false)
+    XCTAssertFalse(navigation.showsChats)
+    navigation.systemChanged(showsChats: true, compact: true, active: true)
+    navigation.systemChanged(showsChats: false, compact: true, active: true)
+    XCTAssertFalse(navigation.showsChats)
+  }
+
+  func testChatPositionFollowsIdentityThroughReorderingAndPrepending() throws {
+    let order = try decode().sections.flatMap { $0.rows.map(\.id) }
+    let first = try XCTUnwrap(NativeChatPosition(id: "a", order: order))
+    XCTAssertEqual(first.restoredID(in: ["new", "b", "a"]), "a")
+    let second = try XCTUnwrap(NativeChatPosition(id: "b", order: order))
+    XCTAssertEqual(second.restoredID(in: ["b", "a"]), "b")
+    XCTAssertNil(second.restoredID(in: []))
+    XCTAssertEqual(second.restoredID(in: order), "b")
+  }
+
+  func testArchivedChatRestoresASurvivingNeighborOnly() throws {
+    let order = ["before", "archived", "after"]
+    let position = try XCTUnwrap(NativeChatPosition(id: "archived", order: order))
+    XCTAssertEqual(position.restoredID(in: ["after", "before"]), "after")
+    XCTAssertEqual(position.restoredID(in: ["other", "before"]), "before")
+    XCTAssertNil(position.restoredID(in: ["other"]))
+    XCTAssertNil(NativeChatPosition(id: "missing", order: order))
+  }
+
   func testMoveUsesFinalTabOrderAndRejectsBusyOrMissingRows() throws {
     let state = try decode()
     let pane = try XCTUnwrap(state.views.panes.first)

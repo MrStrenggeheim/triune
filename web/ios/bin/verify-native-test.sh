@@ -35,6 +35,7 @@ xcrun() {
       elif [[ $4 == phone ]]; then echo "$phone_id"
       else echo "$tablet_id"; fi ;;
     'simctl bootstatus') [[ $scenario != boot ]] ;;
+    'simctl ui') [[ ($3 == "$phone_id" && $5 == light) || ($3 == "$tablet_id" && $5 == dark) ]] ;;
     'simctl shutdown'|'simctl delete') [[ $3 == "$phone_id" || $3 == "$tablet_id" ]] ;;
     *) return 99 ;;
   esac

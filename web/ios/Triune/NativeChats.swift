@@ -7,25 +7,33 @@ struct NativeChats<ServerMenu: View>: View {
   let showDetail: () -> Void
   let openSettings: (() -> Void)?
   let serverMenu: () -> ServerMenu
-  @Binding var firstRow: Int?
+  @Binding var position: NativeChatPosition?
   @State private var query = ""
+  @FocusState private var searchFocused: Bool
   @State private var submitting = false
   @State private var rejected = false
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var width
 
   var body: some View {
+    let order: [String] = query.isEmpty ? state.sections.flatMap { $0.rows.map(\.id) } : []
     ScrollViewReader { reader in
-      chats.onAppear {
-        let rows = state.sections.flatMap(\.rows)
-        if let firstRow, firstRow > 0, rows.indices.contains(firstRow) {
-          reader.scrollTo(rows[firstRow].id, anchor: .top)
+      chats(order: order)
+        .onAppear {
+          if let id = position?.restoredID(in: order) {
+            reader.scrollTo(id, anchor: .top)
+          }
         }
-      }
+        .onChange(of: order) { before, after in
+          guard let id = position?.restoredID(in: after),
+            before.firstIndex(of: id) != after.firstIndex(of: id)
+          else { return }
+          reader.scrollTo(id, anchor: .top)
+        }
     }
   }
 
-  private var chats: some View {
+  private func chats(order: [String]) -> some View {
     List {
       if !query.isEmpty {
         Button("Search all chats", systemImage: "magnifyingglass") { search() }
@@ -41,8 +49,10 @@ struct NativeChats<ServerMenu: View>: View {
                   let frame = geometry.frame(in: .scrollView)
                   return frame.minY <= 0 && frame.maxY > 0
                 } action: { atTop in
-                  if atTop && query.isEmpty {
-                    firstRow = state.sections.flatMap(\.rows).firstIndex { $0.id == row.id }
+                  if atTop && query.isEmpty,
+                    let anchor = NativeChatPosition(id: row.id, order: order)
+                  {
+                    position = anchor
                   }
                 }
             }
@@ -83,6 +93,7 @@ struct NativeChats<ServerMenu: View>: View {
     .listStyle(.insetGrouped)
     .navigationTitle("Chats")
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+    .searchFocused($searchFocused)
     .onSubmit(of: .search, search)
     .toolbar {
       ToolbarItem(placement: .topBarLeading) { serverMenu() }
@@ -117,13 +128,17 @@ struct NativeChats<ServerMenu: View>: View {
   private func chat(_ row: NativeNavigationState.Chat) -> some View {
     HStack {
       if let expanded = row.expanded {
-        Button(
-          expanded ? "Collapse subchats" : "Expand subchats",
-          systemImage: expanded ? "chevron.down" : "chevron.right"
-        ) {
+        Button {
           perform(NativeAction("branch", id: row.id))
+        } label: {
+          Label(
+            expanded ? "Collapse subchats" : "Expand subchats",
+            systemImage: expanded ? "chevron.down" : "chevron.right"
+          )
+          .labelStyle(.iconOnly)
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
         }
-        .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
       }
       Button {
@@ -148,6 +163,7 @@ struct NativeChats<ServerMenu: View>: View {
             if typeSize.isAccessibilitySize { updated(row) }
           }
         }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
@@ -228,9 +244,9 @@ struct NativeChats<ServerMenu: View>: View {
         rejected = true
         return
       }
-      switch action.type {
-      case "chat", "newChat", "sidebar", "chatMenu", "search": showDetail()
-      default: break
+      if action.type == "chat" || action.type == "newChat" {
+        searchFocused = false
+        showDetail()
       }
     }
   }

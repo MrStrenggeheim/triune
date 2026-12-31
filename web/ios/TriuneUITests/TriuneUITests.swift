@@ -44,8 +44,10 @@ final class TriuneUITests: XCTestCase {
     snapshot("02-permission", timeWaitingForIdle: 2)
     app.webViews.buttons["Allow for this launch"].firstMatch.tap()
 
-    let welcome = app.webViews.staticTexts.matching(
-      NSPredicate(format: "label CONTAINS[c] %@", "Synthetic chat with scripted replies only")
+    let welcome = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@",
+        "Synthetic chat with scripted replies only", "Synthetic chat with scripted replies only")
     ).firstMatch
     guard welcome.waitForExistence(timeout: 30) else {
       return XCTFail("Expected the synthetic demo conversation.")

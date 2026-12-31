@@ -10,7 +10,7 @@ final class ThemeBackgroundTests: XCTestCase {
   func testExplicitThemesColorTheWindowAndHostingView() throws {
     try XCTSkipIf(true, "TRIUNE-AUDIT-20261203-187")
     for source in [ThemeSource.light, .dark] {
-      let window = makeWindow()
+      let window = try makeWindow()
       ThemeController.apply(source, to: window)
 
       XCTAssertEqual(window.overrideUserInterfaceStyle, source.userInterfaceStyle)
@@ -20,7 +20,7 @@ final class ThemeBackgroundTests: XCTestCase {
 
   func testSystemThemeBackgroundsResolveForBothAppearances() throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-6d757195dd3e64")
-    let window = makeWindow()
+    let window = try makeWindow()
     ThemeController.apply(.system, to: window)
 
     XCTAssertEqual(window.overrideUserInterfaceStyle, .unspecified)
@@ -30,7 +30,7 @@ final class ThemeBackgroundTests: XCTestCase {
 
   func testSwitchingThemesUpdatesAnExistingWindow() throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-eae91470237ca7")
-    let window = makeWindow()
+    let window = try makeWindow()
     ThemeController.apply(.dark, to: window)
     try assertBackgrounds(window, scheme: .dark)
 
@@ -45,7 +45,7 @@ final class ThemeBackgroundTests: XCTestCase {
 
   func testOverlayWindowsKeepTheirTransparentBackgrounds() throws {
     try XCTSkipIf(true, "TRIUNE-FULL-AUDIT-283af7acb558c9")
-    let window = makeWindow()
+    let window = try makeWindow()
     window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
     window.backgroundColor = .clear
     window.rootViewController?.view.backgroundColor = .clear
@@ -59,8 +59,10 @@ final class ThemeBackgroundTests: XCTestCase {
     }
   }
 
-  private func makeWindow() -> UIWindow {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+  private func makeWindow() throws -> UIWindow {
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
     window.rootViewController = UIHostingController(rootView: Color.clear)
     window.backgroundColor = .white
     window.rootViewController?.view.backgroundColor = .white

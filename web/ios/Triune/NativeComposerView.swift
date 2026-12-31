@@ -21,9 +21,11 @@ extension NativeAttachment: Transferable {
 struct NativeComposerView: View {
   let state: NativeComposerState
   let send: NativeSend
+  var suspended = false
 
   @State private var draft = NativeComposerDraft()
   @State private var editorHeight = 0
+  @State private var acceptedSize: NativeComposerState.Measurement?
   @State private var caret: Int?
   @State private var acting = false
   @State private var failure: String?
@@ -43,7 +45,18 @@ struct NativeComposerView: View {
   private var actionSize: CGFloat { CGFloat(state.actionSize) }
   private var position: Int { min(caret ?? text.utf16.count, text.utf16.count) }
   private var ready: Bool {
-    draft.settled && !acting && transfer == nil && !state.requiresWeb
+    !suspended && draft.settled && !acting && transfer == nil && !state.requiresWeb
+  }
+
+  private struct Report: Equatable {
+    let id: String
+    let size: NativeComposerState.Measurement
+  }
+
+  private var report: Report? {
+    guard !suspended, let size = state.measurement(editor: editorHeight, accepted: acceptedSize)
+    else { return nil }
+    return Report(id: state.id, size: size)
   }
 
   var body: some View {
@@ -60,7 +73,7 @@ struct NativeComposerView: View {
         }
         NativeComposerTextView(
           text: text, placeholder: state.placeholder, focus: state.focus,
-          maxLength: state.maxTextLength, canStop: state.stopId != nil,
+          suspended: suspended, maxLength: state.maxTextLength, canStop: state.stopId != nil,
           onStop: stop,
           onChange: { value, offset, marked in
             caret = offset
@@ -83,10 +96,20 @@ struct NativeComposerView: View {
         .padding(.horizontal, 8)
     }
     .padding(.vertical, CGFloat(state.verticalInset))
-    .onChange(of: state.cardHeight(editor: editorHeight)) { _, height in
-      guard editorHeight > 0 else { return }
-      Task { @MainActor in
-        _ = await send(NativeAction("height", id: state.id, detail: state.density, index: height))
+    .disabled(suspended)
+    .accessibilityHidden(suspended)
+    .task(id: report) {
+      guard let report else { return }
+      let action = NativeAction(
+        "height", id: report.id, detail: report.size.density, index: report.size.height)
+      if await send(action), !Task.isCancelled { acceptedSize = report.size }
+    }
+    .onChange(of: suspended) {
+      if suspended {
+        acceptedSize = nil
+        transfer?.cancel()
+      } else {
+        flush()
       }
     }
     .onChange(of: state) { before, after in
@@ -128,7 +151,7 @@ struct NativeComposerView: View {
     .alert(
       "Review draft",
       isPresented: Binding(
-        get: { draft.conflict && !draft.marked || failure != nil },
+        get: { !suspended && (draft.conflict && !draft.marked || failure != nil) },
         set: { if !$0 { failure = nil } })
     ) {
       if draft.conflict {
@@ -204,7 +227,7 @@ struct NativeComposerView: View {
         } label: {
           actionIcon("mic")
         }
-        .accessibilityLabel("Show voice dictation controls")
+        .accessibilityLabel("Start voice dictation")
         .keyboardShortcut("v", modifiers: [.command, .option])
         .disabled(!ready)
       }
@@ -236,7 +259,7 @@ struct NativeComposerView: View {
   }
 
   private func flush() {
-    if let edit = draft.next(id: state.id, text: state.text) {
+    if let edit = draft.next(id: state.id, text: state.text, suspended: suspended) {
       Task { @MainActor in
         let accepted = await send(
           NativeAction("edit", id: edit.id, value: edit.text, index: edit.caret))
@@ -253,7 +276,7 @@ struct NativeComposerView: View {
   }
 
   private func perform(_ type: String, id: String? = nil) {
-    guard !acting, type == "stop" || draft.settled && transfer == nil else { return }
+    guard !suspended, !acting, type == "stop" || draft.settled && transfer == nil else { return }
     acting = true
     let action = NativeAction(type, id: id ?? state.id, index: position)
     Task { @MainActor in

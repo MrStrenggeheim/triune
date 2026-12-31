@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
-import Combine
 import Foundation
+import Observation
 
 enum NativeSurface: String, Codable, CaseIterable {
   case navigation, composer, transcript, model, approval, settings
@@ -40,7 +40,9 @@ struct NativeSlot<State: Decodable & Equatable>: Equatable {
     guard let frame, let viewportWidth, size.width > 0, size.height > 0 else { return nil }
     let scale = size.width / viewportWidth
     guard scale.isFinite, scale > 0 else { return nil }
-    let rect = frame.applying(CGAffineTransform(scaleX: scale, y: scale))
+    let rect = CGRect(
+      x: frame.minX * scale, y: frame.minY * scale,
+      width: frame.width * scale, height: frame.height * scale)
     return rect.intersects(CGRect(origin: .zero, size: size)) ? rect : nil
   }
 }
@@ -99,77 +101,106 @@ private struct WorkspaceResponse: Encodable {
 /// Each side must acknowledge the current document before replacing a control.
 /// A different account, mount, pane or conversation invalidates captured actions.
 @MainActor
-final class NativeWorkspace: ObservableObject {
-  @Published private(set) var navigation: NativeSlot<NativeNavigationState>?
-  @Published private(set) var composer: NativeSlot<NativeComposerState>?
-  @Published private(set) var transcript: NativeSlot<NativeTranscriptState>?
-  @Published private(set) var model: NativeSlot<NativeModelState>?
-  @Published private(set) var approval: NativeSlot<NativeApprovalState>?
-  @Published private(set) var settings: NativeSlot<NativeSettingsState>?
-  @Published private(set) var suspended = false
-  private var epoch: String?
-  private var serial = 0
+@Observable final class NativeWorkspace {
+  private(set) var navigation: NativeSlot<NativeNavigationState>?
+  private(set) var composer: NativeSlot<NativeComposerState>?
+  private(set) var transcript: NativeSlot<NativeTranscriptState>?
+  private(set) var model: NativeSlot<NativeModelState>?
+  private(set) var approval: NativeSlot<NativeApprovalState>?
+  private(set) var settings: NativeSlot<NativeSettingsState>?
+  private(set) var suspended = false
+  private typealias Commit = @MainActor (NativeWorkspace) -> Void
+  private struct Pending {
+    let token: String
+    let id = UUID()
+    var commit: Commit
+  }
+  @ObservationIgnored private var pending: [NativeSurface: Pending] = [:]
+  @ObservationIgnored private var epoch: String?
+  @ObservationIgnored private var serial = 0
 
   /// The web view coordinator checks the admitted page at every call.
-  var exchange: (@MainActor (String) async -> Bool)?
+  @ObservationIgnored var exchange: (@MainActor (String) async -> Bool)?
 
   func reset() {
     epoch = nil
+    pending.removeAll()
     for surface in NativeSurface.allCases where token(for: surface) != nil { clear(surface) }
     if suspended { suspended = false }
   }
 
-  func receive(_ json: String) {
-    guard json.utf8.count <= 2 * 1024 * 1024 else { return }
+  @discardableResult func receive(_ json: String) -> Task<Void, Never>? {
+    guard json.utf8.count <= 2 * 1024 * 1024 else { return nil }
     let data = Data(json.utf8)
     guard let message = try? JSONDecoder().decode(WorkspacePacket.self, from: data),
       message.v == 1, !message.epoch.isEmpty, message.epoch.utf8.count <= 128
-    else { return }
+    else { return nil }
     if message.kind == "ready" {
       if epoch != message.epoch { reset() }
       epoch = message.epoch
-      respond(WorkspaceResponse(kind: "ready", epoch: message.epoch))
-      return
+      return respond(WorkspaceResponse(kind: "ready", epoch: message.epoch))
     }
-    guard message.epoch == epoch else { return }
+    guard message.epoch == epoch else { return nil }
     switch message.kind {
     case "end":
       reset()
     case "suspend":
       if let value = message.suspended, value != suspended { suspended = value }
     case "remove":
-      if let surface = message.surface, let token = message.token, token == self.token(for: surface)
+      if let surface = message.surface, let token = message.token,
+        token == self.token(for: surface) || token == pending[surface]?.token
       {
         clear(surface)
       }
     case "offer":
-      guard let surface = message.surface, let token = message.token else { return }
-      let previous = self.token(for: surface)
-      let accepted = install(surface, message, data)
-      if !accepted || previous != token {
-        respond(
-          WorkspaceResponse(
-            kind: "accept", epoch: message.epoch, surface: surface,
-            token: token, accepted: accepted))
+      guard let surface = message.surface, let token = message.token else { return nil }
+      var reply = WorkspaceResponse(
+        kind: "accept", epoch: message.epoch, surface: surface, token: token, accepted: false)
+      guard let commit = prepare(surface, message, data) else {
+        clear(surface)
+        return respond(reply)
+      }
+      if self.token(for: surface) == token {
+        commit(self)
+      } else if pending[surface]?.token == token {
+        // Streaming updates can arrive while WebKit is confirming a handoff.
+        pending[surface]?.commit = commit
+      } else {
+        if self.token(for: surface) != nil { clear(surface) }
+        let offer = Pending(token: token, commit: commit)
+        pending[surface] = offer
+        reply.accepted = true
+        return respond(reply, offerID: offer.id)
       }
     default:
-      return
+      break
     }
+    return nil
   }
 
-  private func install(_ surface: NativeSurface, _ message: WorkspacePacket, _ data: Data) -> Bool {
-    switch surface {
-    case .navigation: navigation = message.slot(data)
-    case .composer: composer = message.slot(data)
-    case .transcript: transcript = message.slot(data)
-    case .model: model = message.slot(data)
-    case .approval: approval = message.slot(data)
-    case .settings: settings = message.slot(data)
+  /// Validate before asking the page to retire the web control. Publish only
+  /// when that exact page still owns the request and confirms the handoff.
+  private func prepare(_ surface: NativeSurface, _ message: WorkspacePacket, _ data: Data)
+    -> Commit?
+  {
+    func bind<State>(_ path: ReferenceWritableKeyPath<NativeWorkspace, NativeSlot<State>?>)
+      -> Commit?
+    where State: Equatable & Decodable {
+      guard let value: NativeSlot<State> = message.slot(data) else { return nil }
+      return { workspace in workspace[keyPath: path] = value }
     }
-    return token(for: surface) != nil
+    switch surface {
+    case .navigation: return bind(\.navigation)
+    case .composer: return bind(\.composer)
+    case .transcript: return bind(\.transcript)
+    case .model: return bind(\.model)
+    case .approval: return bind(\.approval)
+    case .settings: return bind(\.settings)
+    }
   }
 
   private func clear(_ surface: NativeSurface) {
+    pending.removeValue(forKey: surface)
     switch surface {
     case .navigation: navigation = nil
     case .composer: composer = nil
@@ -199,19 +230,16 @@ final class NativeWorkspace: ObservableObject {
     return await exchange(json)
   }
 
-  private func respond(_ message: WorkspaceResponse) {
+  private func respond(_ message: WorkspaceResponse, offerID: UUID? = nil) -> Task<Void, Never> {
     Task { @MainActor [weak self] in
       guard let self, self.epoch == message.epoch else { return }
-      if let surface = message.surface, message.accepted == true,
-        self.token(for: surface) != message.token
-      {
-        return
-      }
+      if let surface = message.surface, let offerID, self.pending[surface]?.id != offerID { return }
       let handled = await self.deliver(message)
-      guard !handled, self.epoch == message.epoch else { return }
-      if let surface = message.surface {
-        if self.token(for: surface) == message.token { self.clear(surface) }
-      } else {
+      guard self.epoch == message.epoch else { return }
+      if let surface = message.surface, let offerID, self.pending[surface]?.id == offerID {
+        let latest = self.pending.removeValue(forKey: surface)
+        if handled { latest?.commit(self) }
+      } else if !handled, message.kind == "ready" {
         self.reset()
       }
     }

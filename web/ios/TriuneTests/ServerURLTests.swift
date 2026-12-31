@@ -200,19 +200,24 @@ final class AppDeviceSupportTests: XCTestCase {
     XCTAssertEqual(deviceFamilies, [1, 2])
   }
 
+  @MainActor
   func testIPadSupportsAllOrientations() throws {
-    let orientations = try XCTUnwrap(
-      Bundle.main.object(forInfoDictionaryKey: "UISupportedInterfaceOrientations~ipad")
-        as? [String])
+    // Bundle resolves device qualifiers, so inspect both declarations in the built plist first.
+    let data = try Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Info.plist"))
+    let info = try XCTUnwrap(
+      PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    let key = "UISupportedInterfaceOrientations"
+    let phone: Set<String> = [
+      "UIInterfaceOrientationPortrait",
+      "UIInterfaceOrientationLandscapeLeft",
+      "UIInterfaceOrientationLandscapeRight",
+    ]
+    let pad = phone.union(["UIInterfaceOrientationPortraitUpsideDown"])
+    XCTAssertEqual(Set(try XCTUnwrap(info[key] as? [String])), phone)
+    XCTAssertEqual(Set(try XCTUnwrap(info[key + "~ipad"] as? [String])), pad)
 
-    XCTAssertEqual(
-      Set(orientations),
-      Set([
-        "UIInterfaceOrientationPortrait",
-        "UIInterfaceOrientationPortraitUpsideDown",
-        "UIInterfaceOrientationLandscapeLeft",
-        "UIInterfaceOrientationLandscapeRight",
-      ]))
+    let resolved = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: key) as? [String])
+    XCTAssertEqual(Set(resolved), UIDevice.current.userInterfaceIdiom == .pad ? pad : phone)
   }
 }
 

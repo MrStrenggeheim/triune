@@ -18,17 +18,10 @@ struct WebShellView: View {
   @EnvironmentObject private var router: AppRouter
   @EnvironmentObject private var managedConfiguration: ManagedConfigurationProvider
   @StateObject private var model = WebViewModel()
-  /// A deep-link path that arrived while the page was still loading — emitted
-  /// to the SPA once `isLoading` flips false, so a cold-start / mid-load deep
-  /// link to the current server isn't lost (its `onOpenPath` subscriber isn't
-  /// mounted until the SPA finishes booting).
-  @State private var deferredOpenPath: String?
-  @State private var deferredNotificationPath: String?
   @State private var connectionID = UUID()
   @State private var recoveryPage: RecoveryPage?
   @State private var needsReauthentication = false
   @State private var reauthenticationMessage = ""
-  @State private var pageLoaded = false
 
   func showsServerSwitcher(for model: WebViewModel) -> Bool { !model.serverSwitcherHidden }
 
@@ -37,6 +30,10 @@ struct WebShellView: View {
       serverSwitcher(maxWidth: .infinity).toolbarMenu
     } detail: { native in
       workspaceView(native: native)
+    }
+    .onChange(of: router.pending, initial: true) { _, pending in
+      guard !pending.isEmpty else { return }
+      model.enqueueRoutes(router.takeRoutes(for: initialURL.triuneOrigin))
     }
   }
 
@@ -63,10 +60,7 @@ struct WebShellView: View {
           model: model,
           settings: settings,
           loadFailed: loadFailed,
-          loadSucceeded: {
-            pageLoaded = true
-            loadSucceeded()
-          },
+          loadSucceeded: loadSucceeded,
           openServerSetup: connectToNewServer,
           recoveryPageURL: recoveryPage?.url(for: initialURL),
           serverURL: serverURL,
@@ -143,36 +137,17 @@ struct WebShellView: View {
     }
     .alert("Sign in again?", isPresented: $needsReauthentication) {
       Button("Sign In") {
-        pageLoaded = false
         connectionID = UUID()
       }
       Button("Cancel", role: .cancel) { loadFailed(initialURL, nil) }
     } message: {
       Text(reauthenticationMessage)
     }
-    .onChange(of: router.pendingNotification, initial: true) { _, _ in
-      if let path = router.consumeNotificationPath(for: initialURL.triuneOrigin) {
-        deferredNotificationPath = path
-        flushDeferredNavigation()
-      }
-    }
-    .onChange(of: router.pendingOpen, initial: true) { _, _ in
-      guard let path = router.consumeOpenPath(for: initialURL.triuneOrigin) else { return }
-      // If the SPA is still booting (a cold-start deep link to the current
-      // server, or one that arrived mid-navigation), defer the path until the
-      // page finishes loading — emitting now would fire into a page whose
-      // `onOpenPath` subscriber isn't mounted yet and be lost.
-      deferredOpenPath = path
-      flushDeferredNavigation()
-    }
-    .onChange(of: model.isLoading) { _, _ in flushDeferredNavigation() }
     // A page recorded for another destination must not resurface on a later load.
     .onChange(of: initialURL) { _, _ in
       recoveryPage = nil
-      deferredNotificationPath = nil
-      deferredOpenPath = nil
+      model.resetRoutes(discardPending: true)
     }
-    .onChange(of: pageLoaded) { _, _ in flushDeferredNavigation() }
     .onChange(of: model.isLoading) { _, loading in
       if !loading {
         model.emitInsets(
@@ -180,20 +155,6 @@ struct WebShellView: View {
           bottomBar: InsetMetrics.bottomBarFootprint
         )
       }
-    }
-  }
-
-  private func flushDeferredNavigation() {
-    guard !model.isLoading, !model.isAuthenticating, !needsReauthentication,
-      pageLoaded, model.webView?.url?.triuneOrigin == initialURL.triuneOrigin
-    else { return }
-    if let path = deferredOpenPath {
-      deferredOpenPath = nil
-      model.emitOpenPath(path)
-    }
-    if let path = deferredNotificationPath {
-      deferredNotificationPath = nil
-      model.emitNotificationActivation(path)
     }
   }
 

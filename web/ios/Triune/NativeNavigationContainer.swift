@@ -32,35 +32,45 @@ private struct WorkspaceDetail<Content: View>: UIViewControllerRepresentable {
 }
 
 struct NativeNavigationContainer<Content: View, ServerMenu: View>: View {
-  @ObservedObject var workspace: NativeWorkspace
+  let workspace: NativeWorkspace
   let openSettings: () -> Void
   @ViewBuilder let serverMenu: () -> ServerMenu
   @ViewBuilder let content: () -> Content
 
   @StateObject private var host = WorkspaceHost<Content>()
   @State private var visibility: NavigationSplitViewVisibility = .all
-  @State private var column: NavigationSplitViewColumn = .detail
+  @State private var compact = NativeCompactNavigation()
   @State private var viewsToken: String?
-  @State private var firstRow: Int?
+  @State private var chatPosition: NativeChatPosition?
   @Environment(\.horizontalSizeClass) private var width
 
   private var slot: NativeSlot<NativeNavigationState>? {
     workspace.suspended ? nil : workspace.navigation
   }
 
+  private var preferredColumn: Binding<NavigationSplitViewColumn> {
+    guard let token = slot?.token else { return .constant(.detail) }
+    return Binding(
+      get: { compact.showsChats ? .sidebar : .detail },
+      set: { column in
+        compact.systemChanged(
+          showsChats: column == .sidebar, compact: width == .compact, active: slot?.token == token)
+      })
+  }
+
   var body: some View {
     NavigationSplitView(
       columnVisibility: slot == nil ? .constant(.detailOnly) : $visibility,
-      preferredCompactColumn: slot == nil ? .constant(.detail) : $column
+      preferredCompactColumn: preferredColumn
     ) {
       if let slot {
         NativeChats(
           state: slot.state,
           send: workspace.sender(.navigation, token: slot.token),
-          showDetail: { column = .detail },
+          showDetail: { compact.showsChats = false },
           openSettings: workspace.settings == nil ? nil : openSettings,
           serverMenu: serverMenu,
-          firstRow: $firstRow
+          position: $chatPosition
         )
       }
     } detail: {
@@ -80,12 +90,9 @@ struct NativeNavigationContainer<Content: View, ServerMenu: View>: View {
         }
     }
     .navigationSplitViewStyle(.balanced)
-    .onChange(of: slot?.token) {
-      viewsToken = nil
-      column = .detail
-    }
-    .onChange(of: width) {
-      if width == .compact { column = .detail }
+    .onChange(of: slot?.token) { viewsToken = nil }
+    .onChange(of: slot?.state.views.focusedViewID, initial: true) { _, id in
+      compact.focusChanged(to: id)
     }
     .onChange(of: workspace.approval?.token) { viewsToken = nil }
     .onChange(of: workspace.model?.state.open) { viewsToken = nil }
@@ -119,6 +126,7 @@ private struct NativeNavigationBar: ToolbarContent {
         }
       }
       .foregroundStyle(.primary)
+      .accessibilityIdentifier("workspace-views")
       .accessibilityHint("Switch, open or split views")
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -140,6 +148,7 @@ private struct NativeNavigationBar: ToolbarContent {
           }
         }
         .accessibilityLabel("Usage")
+        .accessibilityIdentifier("workspace-usage")
         .accessibilityValue(
           meters.map { meter in
             "\(meter.label) \(meter.percent.rounded().formatted())% used"

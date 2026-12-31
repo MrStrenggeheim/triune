@@ -163,8 +163,14 @@ struct TriuneWebView: UIViewRepresentable {
       }
       const callbacks = new Set();
       const openPathCallbacks = new Set();
-      let pendingNotification = null;
-      let pendingOpen = null;
+      let routeDocument = null;
+      let routeGeneration = 0;
+      let routeViewer;
+      let revokingViewer = false;
+      let awaitingViewer = false;
+      let routePaused = false;
+      let pageHidden = false;
+      const receivedRoutes = new Set();
       let workspaceListener = null;
       const viewModeCallbacks = new Set();
       const defineEmit = (name, fn) => {
@@ -175,19 +181,48 @@ struct TriuneWebView: UIViewRepresentable {
           value: fn,
         });
       };
-      defineEmit("__triuneNativeEmitNotificationActivated", (path) => {
-        if (typeof path !== "string" || !path.startsWith("/")) return;
-        pendingNotification = callbacks.size === 0 ? path : null;
-        for (const callback of callbacks) {
-          try { callback(path); } catch {}
-        }
+      const canRoute = () => !pageHidden && !document.hidden && !routePaused &&
+        !revokingViewer && !awaitingViewer && routeViewer !== null;
+      const publishRoutes = () => {
+        if (!routeDocument || revokingViewer) return;
+        window.webkit.messageHandlers.triuneNative.postMessage({
+          method: "routeState", document: routeDocument, token: String(++routeGeneration),
+          viewer: routeViewer || "", revoked: routeViewer === null,
+          notifications: canRoute() && callbacks.size > 0,
+          links: canRoute() && openPathCallbacks.size > 0,
+        });
+      };
+      const subscribeRoute = (listeners, callback) => {
+        if (typeof callback !== "function") return () => {};
+        const listener = path => callback(path);
+        listeners.add(listener);
+        publishRoutes();
+        return () => { if (listeners.delete(listener)) publishRoutes(); };
+      };
+      window.addEventListener("pagehide", event => {
+        pageHidden = true;
+        awaitingViewer = event.persisted && !!routeViewer;
+        publishRoutes();
       });
-      defineEmit("__triuneNativeEmitOpenPath", (path) => {
-        if (typeof path !== "string" || !path.startsWith("/")) return;
-        pendingOpen = openPathCallbacks.size === 0 ? path : null;
-        for (const callback of openPathCallbacks) {
-          try { callback(path); } catch {}
-        }
+      window.addEventListener("pageshow", () => { pageHidden = false; publishRoutes(); });
+      document.addEventListener("visibilitychange", publishRoutes);
+      defineEmit("__triuneNativeBindRoutes", (doc) => {
+        routeDocument = doc;
+        publishRoutes();
+      });
+      defineEmit("__triuneNativeActivate", (doc, token, id, notification, path) => {
+        if (doc !== routeDocument || token !== String(routeGeneration) || !canRoute() ||
+            (notification && !routeViewer)) return "unavailable";
+        const listeners = notification ? callbacks : openPathCallbacks;
+        const listener = Array.from(listeners).at(-1);
+        if (!listener) return "unavailable";
+        if (typeof id !== "string" || typeof path !== "string" ||
+            !/^[/]c[/][A-Za-z0-9_-]+$/.test(path)) return "invalid";
+        if (receivedRoutes.has(id)) return id;
+        receivedRoutes.add(id);
+        if (receivedRoutes.size > 128) receivedRoutes.delete(receivedRoutes.values().next().value);
+        listener(path);
+        return id;
       });
       defineEmit("__triuneNativeEmitViewModeChanged", (mode) => {
         if (mode !== "chat" && mode !== "terminal") return;
@@ -276,36 +311,51 @@ struct TriuneWebView: UIViewRepresentable {
           });
         },
         notify(params) {
+          if (!routeDocument || routeViewer === null || revokingViewer || awaitingViewer ||
+              typeof params?.title !== "string" || !params.title) return Promise.resolve(false);
           window.webkit.messageHandlers.triuneNative.postMessage({
-            method: "notify",
+            method: "notify", document: routeDocument, token: String(routeGeneration),
             params: {
-              title: params && typeof params.title === "string" ? params.title : "",
-              body: params && typeof params.body === "string" ? params.body : "",
               navigatePath:
                 params && typeof params.navigatePath === "string" ? params.navigatePath : "",
             },
           });
           return Promise.resolve(true);
         },
-        onNotificationActivated(callback) {
-          if (typeof callback !== "function") return () => {};
-          callbacks.add(callback);
-          if (pendingNotification !== null) {
-            const path = pendingNotification;
-            pendingNotification = null;
-            callback(path);
+        setRoutePaused(paused) {
+          routePaused = paused !== false;
+          publishRoutes();
+        },
+        setRouteViewer(viewer) {
+          // A cached page disconnects the bridge but keeps its mounted React listeners.
+          if (viewer === null && pageHidden && awaitingViewer) return;
+          if (typeof viewer !== "string" || !viewer) {
+            // Block now. A synchronous StrictMode remount may retain the same listeners.
+            revokingViewer = true;
+            Promise.resolve().then(() => {
+              if (!revokingViewer) return;
+              callbacks.clear();
+              openPathCallbacks.clear();
+              routeViewer = null;
+              revokingViewer = false;
+              publishRoutes();
+            });
+            return;
           }
-          return () => callbacks.delete(callback);
+          if (routeViewer && routeViewer !== viewer) {
+            callbacks.clear();
+            openPathCallbacks.clear();
+          }
+          routeViewer = viewer;
+          revokingViewer = false;
+          awaitingViewer = false;
+          publishRoutes();
+        },
+        onNotificationActivated(callback) {
+          return subscribeRoute(callbacks, callback);
         },
         onOpenPath(callback) {
-          if (typeof callback !== "function") return () => {};
-          openPathCallbacks.add(callback);
-          if (pendingOpen !== null) {
-            const path = pendingOpen;
-            pendingOpen = null;
-            callback(path);
-          }
-          return () => openPathCallbacks.delete(callback);
+          return subscribeRoute(openPathCallbacks, callback);
         },
         onSidebarDrag(callback) {
           if (typeof callback !== "function") return () => {};
@@ -417,6 +467,15 @@ struct TriuneWebView: UIViewRepresentable {
     func attach(_ webView: WKWebView) {
       webView.scrollView.delegate = self
       self.webView = webView
+      parent.model.routeAdmitted = { [weak self, weak webView] in
+        guard let self, let webView, self.isCurrent(webView), let url = webView.url,
+          self.isAdmittedPage(url), !self.oidcSignInRequired, !self.oidcReloadRequested
+        else { return false }
+        let mount = OidcWebSession.mountPath(of: self.serverURL)
+        let route = url.path(percentEncoded: true).dropFirst(mount.count)
+        let component = route.split(separator: "/").first?.lowercased() ?? ""
+        return !["login", "register", "setup", "auth", "approve"].contains(component)
+      }
       parent.model.workspace.exchange = { [weak self, weak webView] json in
         guard let self, let webView, self.isCurrent(webView),
           webView.url.map(self.isAdmittedPage) == true, !self.oidcSignInRequired
@@ -460,6 +519,8 @@ struct TriuneWebView: UIViewRepresentable {
       detachedWebView?.uiDelegate = nil
       let model = parent.model
       if model.webView === detachedWebView {
+        model.routeAdmitted = nil
+        model.resetRoutes()
         model.workspace.exchange = nil
         model.cancelServerSwitcherWatchdog()
         model.cancelAuthentication = nil
@@ -813,6 +874,7 @@ struct TriuneWebView: UIViewRepresentable {
     /// reload it, unless it asked again right after a renewal.
     private func recoverOidcSession() {
       guard let connection = oidcConnection, !oidcSignInRequired else { return }
+      parent.model.resetRoutes()
       parent.model.workspace.reset()
       guard oidcRenewalGuard.shouldRenew(now: Date(), renewalPending: oidcRenewalTask != nil)
       else {
@@ -888,6 +950,7 @@ struct TriuneWebView: UIViewRepresentable {
         return
       }
       oidcSignInRequired = true
+      parent.model.resetRoutes()
       parent.model.workspace.reset()
       oidcRenewalTimer?.cancel()
       oidcRenewalTimer = nil
@@ -907,6 +970,7 @@ struct TriuneWebView: UIViewRepresentable {
         let store = webView?.configuration.websiteDataStore.httpCookieStore
       else { return }
       OidcSignOutGenerations.shared.signOut(origin: connection.origin)
+      parent.model.resetRoutes(discardPending: true)
       parent.model.workspace.reset()
       var complete = true
       do {
@@ -1032,17 +1096,37 @@ struct TriuneWebView: UIViewRepresentable {
       case "setBadgeCount":
         let count = (body["count"] as? NSNumber)?.intValue ?? 0
         NativeNotificationManager.shared.setBadgeCount(count)
-      case "notify":
-        guard let params = body["params"] as? [String: Any],
-          let title = params["title"] as? String,
-          !title.isEmpty
+      case "routeState":
+        let model = parent.model
+        guard model.routeAdmitted?() == true,
+          body["document"] as? String == model.routeDocument.uuidString,
+          let token = body["token"] as? String, let generation = UInt64(token),
+          generation > (model.subscription.flatMap { UInt64($0.token) } ?? 0),
+          let viewer = body["viewer"] as? String, let revoked = body["revoked"] as? Bool,
+          let notifications = body["notifications"] as? Bool, let links = body["links"] as? Bool
         else { return }
-        guard let pinnedOrigin else { return }
-        NativeNotificationManager.shared.notify(
-          origin: pinnedOrigin, title: title,
-          body: params["body"] as? String,
-          navigatePath: params["navigatePath"] as? String
-        )
+        let audience = ServerRoute.audience(server: serverURL, viewer: viewer)
+        let blocked = revoked || (!viewer.isEmpty && audience == nil)
+        model.updateRoutes(
+          RouteSubscription(
+            document: model.routeDocument, token: token, audience: blocked ? nil : audience,
+            notifications: !blocked && notifications, links: !blocked && links),
+          revoked: blocked)
+      case "notify":
+        let model = parent.model
+        guard let pinnedOrigin, model.routeAdmitted?() == true, !model.routesRevoked,
+          let subscription = model.subscription,
+          body["document"] as? String == subscription.document.uuidString,
+          body["token"] as? String == subscription.token,
+          let params = body["params"] as? [String: Any]
+        else { return }
+        let route = (params["navigatePath"] as? String).flatMap {
+          ServerRoute(origin: pinnedOrigin, path: $0, audience: subscription.audience)
+        }
+        NativeNotificationManager.shared.notify(route: route) { [weak model] in
+          model?.routeAdmitted?() == true && model?.subscription?.document == subscription.document
+            && model?.subscription?.audience == subscription.audience
+        }
       case "setServerSwitcherHidden":
         // Badge and theme messages can arrive even if the page never mounts navigation.
         guard let hidden = body["hidden"] as? Bool else { return }
@@ -1089,6 +1173,8 @@ struct TriuneWebView: UIViewRepresentable {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
       guard isCurrent(webView) else { return }
+      parent.model.resetRoutes()
+      parent.model.bindRoutes()
       parent.model.workspace.reset()
       // Failed or cancelled provisional loads leave the old document's lock intact.
       webView.scrollView.isScrollEnabled = true
@@ -1102,6 +1188,7 @@ struct TriuneWebView: UIViewRepresentable {
       parent.model.isLoading = false
       parent.model.currentURL = webView.url ?? parent.model.currentURL
       if webView.url.map(isAdmittedPage) == true {
+        parent.model.bindRoutes()
         (webView as? AccessoryFreeWebView)?.emitKeyboardViewport(force: true)
         parent.loadSucceeded()
       }
@@ -1120,6 +1207,7 @@ struct TriuneWebView: UIViewRepresentable {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
       guard isCurrent(webView) else { return }
+      parent.model.resetRoutes()
       parent.model.workspace.reset()
       webView.reload()
     }

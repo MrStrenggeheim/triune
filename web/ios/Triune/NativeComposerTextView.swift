@@ -8,6 +8,7 @@ struct NativeComposerTextView: UIViewRepresentable {
   let text: String
   let placeholder: String
   let focus: Int
+  let suspended: Bool
   let maxLength: Int
   let canStop: Bool
   let onStop: () -> Void
@@ -102,6 +103,14 @@ struct NativeComposerTextView: UIViewRepresentable {
     editor.interrupt = canStop ? onStop : nil
     editor.heightChanged = onHeight
     editor.accessibilityHint = placeholder
+    if suspended {
+      if editor.isFirstResponder {
+        Task { @MainActor [weak editor, weak coordinator] in
+          if coordinator?.owner.suspended == true { editor?.resignFirstResponder() }
+        }
+      }
+      return
+    }
     if editor.markedTextRange == nil && !editor.text.utf16.elementsEqual(text.utf16) {
       coordinator.applying = true
       editor.text = text
@@ -111,8 +120,10 @@ struct NativeComposerTextView: UIViewRepresentable {
     }
     if coordinator.focus != focus {
       coordinator.focus = focus
-      Task { @MainActor [weak editor] in
-        if let editor, editor.window != nil { editor.becomeFirstResponder() }
+      Task { @MainActor [weak editor, weak coordinator] in
+        if let editor, editor.window != nil, coordinator?.owner.suspended == false {
+          editor.becomeFirstResponder()
+        }
       }
     }
   }

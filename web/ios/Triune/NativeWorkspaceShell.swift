@@ -5,7 +5,7 @@ import SwiftUI
 /// The browser stays in one SwiftUI position, including when a native pane
 /// temporarily relinquishes a rich message, dialog or unsupported control.
 struct NativeWorkspaceShell<ServerMenu: View, Detail: View>: View {
-  @ObservedObject var workspace: NativeWorkspace
+  let workspace: NativeWorkspace
   @ViewBuilder let serverMenu: () -> ServerMenu
   @ViewBuilder let detail: (Bool) -> Detail
 
@@ -57,7 +57,7 @@ private struct WorkspacePresentation: Identifiable, Equatable {
 }
 
 private struct WorkspaceSheet: View {
-  @ObservedObject var workspace: NativeWorkspace
+  let workspace: NativeWorkspace
   let request: WorkspacePresentation
 
   var body: some View {
@@ -84,30 +84,40 @@ private struct WorkspaceSheet: View {
 /// Reserve space in the existing dock. A sibling file, a toolbar and a queue
 /// shelf remain interactive even when the active conversation is native.
 struct NativeWorkspaceLayers: View {
-  @ObservedObject var workspace: NativeWorkspace
+  let workspace: NativeWorkspace
 
   var body: some View {
     GeometryReader { geometry in
-      if !workspace.suspended {
-        if let slot = workspace.transcript, let rect = slot.bounds(in: geometry.size) {
-          NativeTranscriptView(
-            state: slot.state, send: workspace.sender(.transcript, token: slot.token)
-          )
-          .id(slot.token)
-          .frame(width: rect.width, height: rect.height)
-          .clipped()
-          .contentShape(Rectangle())
-          .position(x: rect.midX, y: rect.midY)
-        }
-        if let slot = workspace.composer, let rect = slot.bounds(in: geometry.size) {
-          NativeComposerView(
-            state: slot.state, send: workspace.sender(.composer, token: slot.token)
-          )
-          .id(slot.token)
-          .frame(width: rect.width, height: rect.height)
-          .contentShape(Rectangle())
-          .position(x: rect.midX, y: rect.midY)
-        }
+      if let slot = workspace.transcript {
+        let rect = slot.bounds(in: geometry.size) ?? .zero
+        let hidden = workspace.suspended || rect.isEmpty
+        NativeTranscriptView(
+          state: slot.state, send: workspace.sender(.transcript, token: slot.token)
+        )
+        .id(slot.token)
+        .frame(width: rect.width, height: rect.height)
+        .clipped()
+        .contentShape(Rectangle())
+        .opacity(hidden ? 0 : 1)
+        .allowsHitTesting(!hidden)
+        .accessibilityHidden(hidden)
+        .position(x: rect.midX, y: rect.midY)
+      }
+      // A web popover temporarily covers this editor. Its uncommitted input
+      // belongs to the existing token until the matching draft echo arrives.
+      if let slot = workspace.composer {
+        let rect = slot.bounds(in: geometry.size) ?? .zero
+        let hidden = workspace.suspended || rect.isEmpty
+        NativeComposerView(
+          state: slot.state, send: workspace.sender(.composer, token: slot.token),
+          suspended: hidden
+        )
+        .id(slot.token)
+        .frame(width: rect.width, height: rect.height)
+        .contentShape(Rectangle())
+        .opacity(hidden ? 0 : 1)
+        .allowsHitTesting(!hidden)
+        .position(x: rect.midX, y: rect.midY)
       }
     }
     .clipped()

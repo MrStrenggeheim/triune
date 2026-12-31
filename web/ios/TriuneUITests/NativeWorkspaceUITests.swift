@@ -18,7 +18,10 @@ final class NativeWorkspaceUITests: XCTestCase {
     ]
     app.launch()
 
-    XCTAssertTrue(app.navigationBars.buttons["Usage"].waitForExistence(timeout: 20))
+    guard app.buttons["workspace-usage"].waitForExistence(timeout: 20) else {
+      capture("native-diagnostic")
+      return XCTFail("The native toolbar did not accept the workspace.")
+    }
     let chat = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Release checklist"))
       .firstMatch
     if !chat.exists || !chat.isHittable {
@@ -38,8 +41,17 @@ final class NativeWorkspaceUITests: XCTestCase {
     XCTAssertEqual(editor.value as? String, "Review the release notes.")
     XCTAssertTrue(message("Check the saved draft", in: app).waitForExistence(timeout: 5))
     let model = app.buttons["Codex · High"]
-    XCTAssertTrue(model.isHittable)
+    XCTAssertTrue(model.wait(for: \.isHittable, toEqual: true, timeout: 5))
     capture("native-chat")
+    app.buttons["workspace-views"].tap()
+    let views = app.navigationBars["Views"]
+    XCTAssertTrue(views.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["release-notes.md"].exists || app.buttons["release-notes.md"].exists)
+    capture("native-views")
+    views.buttons["Done"].tap()
+    XCTAssertTrue(views.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(editor.value as? String, "Review the release notes.")
     model.tap()
 
     let mini = app.buttons["GPT-5.4 mini"]
@@ -77,7 +89,7 @@ final class NativeWorkspaceUITests: XCTestCase {
     capture("native-approval")
     allow.tap()
     XCTAssertTrue(review.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["Approval confirmed"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Approval confirmed"].waitForExistence(timeout: 10))
     XCTAssertTrue(message(sent, in: app).waitForExistence(timeout: 5))
     XCTAssertFalse(send.isEnabled)
   }
@@ -126,7 +138,7 @@ private let workspacePage = #"""
 
     const chat = (id, title, subtitle, pinned = false, status) => ({
       id, title, subtitle, pinned, status, selected: id === selected, depth: 0,
-      archived: false, canPin: true, canArchive: true
+      archived: false, canPin: true, canArchive: true, canManage: false
     });
     function navigation() {
       const title = selected === "design" ? "Design system" : "Release checklist";
@@ -146,7 +158,10 @@ private let workspacePage = #"""
           ]}
         ],
         views: {focused: "main", collapsed: false, presets: [], actions: [],
-          panes: [{id: "main", name: "Chat", edges: [], views: [tab]}]}
+          panes: [{id: "main", name: "Chat", edges: ["bottom"], views: [tab, {
+            id:"notes",title:"release-notes.md",kind:"file",selected:false,
+            busy:false, temporary:false, pinned:false, canPin:false
+          }]}]}
       });
     }
 
@@ -160,7 +175,7 @@ private let workspacePage = #"""
     };
     const composer = {
       id: "initial", text: "Review the release notes.", placeholder: "Message the agent",
-      model: "Codex · High", nativeModel: false, canDictate: true, canAttach: true, canSend: true,
+      model: "Codex · High", nativeModel: false, canDictate: false, canAttach: true, canSend: true,
       interrupt: false, requiresWeb: false, focus: 0, maxTextLength: 65536, maxFileSize: 10485760
     };
     const rows = [

@@ -110,6 +110,10 @@ for family in iPhone iPad; do
   udid=$created
   echo "$runtime $device $udid"
   xcrun simctl bootstatus "$udid" -b
+  # Capture both appearances without changing a developer's personal simulator.
+  appearance=light
+  if [[ $family == iPad ]]; then appearance=dark; fi
+  xcrun simctl ui "$udid" appearance "$appearance"
   # Debug runners use local ad-hoc signing for simulator installation.
   debug=(-configuration Debug -destination "platform=iOS Simulator,id=$udid"
          CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -collect-test-diagnostics on-failure
