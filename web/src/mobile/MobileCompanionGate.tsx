@@ -172,7 +172,7 @@ function Permission({
   server: string;
   accounts: boolean;
 }) {
-  const { profile, permission, checking, check, pause } = useMobilePermission(
+  const { profile, permission, checking, promptKey, check, pause } = useMobilePermission(
     initial,
     viewer,
     server,
@@ -260,7 +260,11 @@ function Permission({
           </p>
         )}
         <div className="flex flex-col gap-3">
-          <Button disabled={checking} loading={checking} onClick={() => void check(true)}>
+          <Button
+            key={promptKey}
+            loading={checking === "approval"}
+            onClick={() => void check(true)}
+          >
             Allow for this launch
           </Button>
           {permission !== "declined" && (

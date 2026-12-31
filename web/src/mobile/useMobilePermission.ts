@@ -35,34 +35,51 @@ export function useMobilePermission(
 ) {
   const [profile, setProfile] = useState(initial);
   const [permission, setPermission] = useState<Permission>("ask");
-  const [checking, setChecking] = useState(false);
-  const pending = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState<"refresh" | "approval" | null>(null);
+  const [promptKey, setPromptKey] = useState(0);
+  const pending = useRef<{ controller: AbortController; approvalRequested: boolean } | null>(null);
   const suspended = useRef(document.hidden);
 
-  const pause = useCallback((reason: "declined" | "failed" | "review") => {
+  const cancel = useCallback(() => {
     setNativeRoutePaused(true);
-    setMobileChatAccess(() => false);
-    pending.current?.abort();
+    pending.current?.controller.abort();
     pending.current = null;
-    setChecking(false);
-    setPermission(reason);
+    setChecking(null);
+    // A touch that began before suspension or a disclosure change must end on the old button.
+    setPromptKey((key) => key + 1);
   }, []);
 
+  const pause = useCallback(
+    (reason: "declined" | "failed" | "review") => {
+      setMobileChatAccess(() => false);
+      cancel();
+      setPermission(reason);
+    },
+    [cancel],
+  );
+
   const check = useCallback(
-    async (activate: boolean) => {
-      if (pending.current || suspended.current || document.hidden) return;
-      const request = new AbortController();
+    async function verify(activate: boolean) {
+      if (suspended.current || document.hidden) return;
+      if (pending.current) {
+        if (activate) {
+          pending.current.approvalRequested = true;
+          setChecking("approval");
+        }
+        return;
+      }
+      const request = { controller: new AbortController(), approvalRequested: false };
       pending.current = request;
       setNativeRoutePaused(true);
-      setChecking(true);
+      setChecking(activate ? "approval" : "refresh");
       const timer = window.setTimeout(() => {
         if (pending.current === request) pause("failed");
       }, 15000);
       try {
         // Do not replace the identity that owns the open document and its drafts.
-        const { viewer: current, info } = await probeMobileCompanion(request.signal);
+        const { viewer: current, info } = await probeMobileCompanion(request.controller.signal);
         if (pending.current !== request) return;
-        request.signal.throwIfAborted();
+        request.controller.signal.throwIfAborted();
         const next = privateProfile(info);
         if (
           !next ||
@@ -78,6 +95,10 @@ export function useMobilePermission(
           setProfile(next);
         } else if (activate && !document.hidden) {
           setPermission("allowed");
+        } else if (request.approvalRequested && !document.hidden) {
+          // A tap during refresh needs its own post-tap probe, only if the refresh still matches.
+          pending.current = null;
+          void verify(true);
         } else {
           setPermission((previous) => (previous === "failed" ? "review" : previous));
         }
@@ -87,7 +108,7 @@ export function useMobilePermission(
         clearTimeout(timer);
         if (pending.current === request) {
           pending.current = null;
-          setChecking(false);
+          setChecking(null);
           if (!suspended.current && mobileChatAllowed()) setNativeRoutePaused(false);
         }
       }
@@ -98,10 +119,7 @@ export function useMobilePermission(
   useLayoutEffect(() => {
     const suspend = () => {
       suspended.current = true;
-      setNativeRoutePaused(true);
-      pending.current?.abort();
-      pending.current = null;
-      setChecking(false);
+      cancel();
     };
     const resume = () => {
       if (document.hidden) return;
@@ -118,7 +136,7 @@ export function useMobilePermission(
     window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
     return () => {
-      pending.current?.abort();
+      pending.current?.controller.abort();
       pending.current = null;
       document.removeEventListener("visibilitychange", visibility, true);
       window.removeEventListener("pagehide", suspend);
@@ -126,7 +144,7 @@ export function useMobilePermission(
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
     };
-  }, [check]);
+  }, [cancel, check]);
 
   useLayoutEffect(() => {
     if (permission !== "allowed") return;
@@ -149,5 +167,5 @@ export function useMobilePermission(
     };
   }, [check, pause, permission, profile, server, viewer]);
 
-  return { profile, permission, checking, check, pause };
+  return { profile, permission, checking, promptKey, check, pause };
 }

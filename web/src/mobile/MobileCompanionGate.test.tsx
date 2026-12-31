@@ -2,6 +2,7 @@
 // Required Notice: Copyright 2026 MrStrenggeheim. Triune (https://github.com/MrStrenggeheim/triune).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BubbleView } from "@/components/chat/chatBubbleParts";
@@ -44,6 +45,7 @@ beforeEach(() => {
   viewer = "alice";
   server = info;
   vi.stubGlobal("triuneNative", { kind: "ios", storeRelease: true, openServerSetup: setup });
+  setMobileChatAccess(() => false);
   vi.stubGlobal("fetch", transport);
   transport.mockImplementation(async (path) => {
     if (String(path).endsWith("/v1/me")) return Response.json({ user_id: viewer });
@@ -254,6 +256,96 @@ it.each(["/auth/login", null])(
   },
 );
 
+function delayViewerProbe() {
+  let resolve!: (response: Response) => void;
+  transport.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  return async (userId: string | null) =>
+    act(async () => resolve(Response.json({ user_id: userId })));
+}
+
+it("honors one demo tap during a focus probe only after a fresh account and disclosure check", async () => {
+  viewer = "synthetic-guest";
+  server = demo;
+  render(tree(demo));
+  const focus = delayViewerProbe();
+  fireEvent.focus(window);
+  const approval = delayViewerProbe();
+  await allow();
+  expect(mobileChatAllowed()).toBe(false);
+  expect(screen.getByRole("button", { name: "Allow for this launch" })).toBeDisabled();
+  await focus(viewer);
+  expect(start).not.toHaveBeenCalled();
+  expect(transport.mock.calls.map(([url]) => url)).toEqual([
+    "/v1/me",
+    "/v1/info",
+    "/v1/me",
+    "/v1/info",
+  ]);
+  await approval(viewer);
+  expect(start).toHaveBeenCalledOnce();
+  expect(mobileChatAllowed()).toBe(true);
+  expect(screen.getByTestId("message-bubble")).toBeVisible();
+});
+
+it.each(["viewer", "disclosure"])(
+  "discards a tap when focus finds a changed %s",
+  async (change) => {
+    render(tree());
+    const focus = delayViewerProbe();
+    if (change === "disclosure") {
+      server = { ...info, mobile_companion: { ...profile, revision: "b".repeat(64) } };
+    }
+    fireEvent.focus(window);
+    await allow();
+    await focus(change === "viewer" ? "bob" : viewer);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(start).not.toHaveBeenCalled();
+    expect(mobileChatAllowed()).toBe(false);
+    expect(screen.getByRole(change === "viewer" ? "alert" : "status")).toBeVisible();
+  },
+);
+
+it("drops a tap during focus when the page becomes hidden and resumes without consent", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  render(tree());
+  const focus = delayViewerProbe();
+  fireEvent.focus(window);
+  await allow();
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event("visibilitychange"));
+  expect(transport.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await focus(viewer);
+  expect(start).not.toHaveBeenCalled();
+  expect(mobileChatAllowed()).toBe(false);
+  await allow();
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it("does not apply a touch started on the old disclosure to a replacement", async () => {
+  const user = userEvent.setup();
+  render(tree());
+  const button = screen.getByRole("button", { name: "Allow for this launch" });
+  await user.pointer({ target: button, keys: "[TouchA>]" });
+  server = { ...info, mobile_companion: { ...profile, recipients: ["Provider C"] } };
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(screen.getByText("Provider C")).toBeVisible();
+  await user.pointer("[/TouchA]");
+  expect(start).not.toHaveBeenCalled();
+  expect(mobileChatAllowed()).toBe(false);
+  await allow();
+  expect(start).toHaveBeenCalledOnce();
+});
+
 it("requires a second click on a changed disclosure even after withdrawal", async () => {
   render(tree());
   await allow();
@@ -340,35 +432,25 @@ it.each([
 
 it("ignores an activation that settles after declining, even if the transport ignores abort", async () => {
   render(tree());
-  let resolve!: (response: Response) => void;
-  transport.mockReturnValueOnce(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const approval = delayViewerProbe();
   click("Allow for this launch");
   expect(screen.getByRole("button", { name: "Allow for this launch" })).toBeDisabled();
   click("Don’t allow");
   expect(transport.mock.calls[0][1]?.signal?.aborted).toBe(true);
-  await act(async () => resolve(Response.json({ user_id: viewer })));
+  await approval(viewer);
   expect(start).not.toHaveBeenCalled();
   expect(mobileChatAllowed()).toBe(false);
 });
 
 it("discards a late activation after the viewer changes", async () => {
   const { unmount } = render(tree());
-  let resolve!: (response: Response) => void;
-  transport.mockReturnValueOnce(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const approval = delayViewerProbe();
   click("Allow for this launch");
   act(() => {
     viewer = "bob";
     viewerChanged.forEach((notify) => notify());
   });
-  await act(async () => resolve(Response.json({ user_id: "alice" })));
+  await approval("alice");
   expect(start).not.toHaveBeenCalled();
   expect(screen.getByText("b•••")).toBeVisible();
   await allow();
@@ -380,12 +462,7 @@ it("discards a late activation after the viewer changes", async () => {
 it("cannot resume when a suspended check returns after withdrawal", async () => {
   render(tree());
   await allow();
-  let resolve!: (response: Response) => void;
-  transport.mockReturnValueOnce(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const refresh = delayViewerProbe();
   act(() => {
     window.dispatchEvent(new Event("online"));
     window.dispatchEvent(new Event("focus"));
@@ -393,7 +470,7 @@ it("cannot resume when a suspended check returns after withdrawal", async () => 
   expect(transport).toHaveBeenCalledTimes(4);
   expect(mobileChatAllowed()).toBe(false);
   click("Withdraw permission");
-  await act(async () => resolve(Response.json({ user_id: viewer })));
+  await refresh(viewer);
   expect(screen.getByRole("status")).toHaveTextContent("Your unsent drafts stay here");
   expect(mobileChatAllowed()).toBe(false);
 });
