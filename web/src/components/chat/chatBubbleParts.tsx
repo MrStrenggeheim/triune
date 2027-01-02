@@ -753,31 +753,38 @@ export function partitionAwaitingAgentBubbles(bubbles: Bubble[]) {
   return { streamBubbles, awaitingAgentBubbles };
 }
 
-/** Marks a message in the chat that the agent has not read yet. */
-function UnreadMark({ className }: { className?: string }) {
+/** Mark an unread message or the group of pending follow-ups below the running turn. */
+function UnreadMark({ count = 1 }: { count?: number }) {
   return (
     <div
       role="status"
       className={cn(
         "flex items-center gap-1 text-[11px] leading-4 text-muted-foreground",
-        className,
+        count > 1 && "ml-auto max-w-[95%]",
       )}
       data-testid="message-awaiting-agent"
     >
       <ClockIcon size={12} className="shrink-0" aria-hidden />
-      Waiting for the agent to read this
+      {count > 1
+        ? `Waiting for the agent to read these ${count} messages`
+        : "Waiting for the agent to read this"}
     </div>
   );
 }
 
+const SharedUnreadMarkContext = createContext(false);
+
 export function AwaitingAgentMessages({ bubbles }: { bubbles: Bubble[] }) {
   if (!bubbles.length) return null;
+  const shared = bubbles.length > 1;
   return (
     <div className="flex w-full flex-col gap-2" data-testid="awaiting-agent-messages">
-      <UnreadMark className="ml-auto max-w-[95%]" />
-      {bubbles.map((bubble) => (
-        <BubbleView key={bubbleKey(bubble)} bubble={bubble} />
-      ))}
+      <SharedUnreadMarkContext.Provider value={shared}>
+        {bubbles.map((bubble) => (
+          <BubbleView key={bubbleKey(bubble)} bubble={bubble} />
+        ))}
+      </SharedUnreadMarkContext.Provider>
+      {shared && <UnreadMark count={bubbles.length} />}
     </div>
   );
 }
@@ -1088,9 +1095,8 @@ function UserBubbleContent({ bubble, origin, recoveryDisabled }: UserBubbleProps
     if (searchRevealRequest) setIsCollapsed(false);
   }, [searchRevealRequest]);
   const visibleText = isCollapsed ? sliceByCodePoint(text, COLLAPSE_THRESHOLD) : text;
-  // Follow-ups grouped below a running turn share the mark above them.
-  const grouped = bubble.pending && bubble.awaitingAgent;
-  const unread = human && !grouped && (bubble.pending || bubble.awaitingAgent);
+  const sharedUnreadMark = useContext(SharedUnreadMarkContext);
+  const unread = human && !sharedUnreadMark && (bubble.pending || bubble.awaitingAgent);
   // Badge OTHER contributors' messages only (never your own).
   const author = bubble.createdBy;
   const showAuthorBadge =

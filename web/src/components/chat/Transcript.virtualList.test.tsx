@@ -304,15 +304,12 @@ it.each([false, true])(
       expect(
         indicator.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
-      const marks = () =>
-        screen
-          .getAllByTestId("message-awaiting-agent")
-          .map((mark) => mark.nextElementSibling?.getAttribute("data-message-id"));
-      expect(marks()).toEqual(["first"]);
+      const mark = () => screen.getByTestId("message-awaiting-agent");
+      expect(mark().previousElementSibling).toHaveAttribute("data-message-id", "second");
       expect(group.querySelectorAll('[data-role="user"]')).toHaveLength(2);
       // The end of a turn does not say whether the agent read them.
       act(() => useChatStore.setState({ sessionStatus: "idle" }));
-      expect(marks()).toEqual(["first"]);
+      expect(mark().previousElementSibling).toHaveAttribute("data-message-id", "second");
       expect(group.querySelectorAll('[data-role="user"]')).toHaveLength(2);
       act(() =>
         useChatStore.setState({
@@ -321,7 +318,7 @@ it.each([false, true])(
           pendingUserMessages: [pending[0]!],
         }),
       );
-      expect(marks()).toEqual(["first"]);
+      expect(mark().closest('[data-role="user"]')).toHaveAttribute("data-message-id", "first");
       expect(
         document.querySelector('[data-message-id="second"]')!.compareDocumentPosition(indicator) &
           Node.DOCUMENT_POSITION_FOLLOWING,

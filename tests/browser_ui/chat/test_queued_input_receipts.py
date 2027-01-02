@@ -583,8 +583,7 @@ def test_offline_queue_target_admission(
             page.get_by_role("button", name="Send", exact=True).click()
         assert accepted.value.status == 200
 
-    # Idle sends carry their own waiting mark. Mid-turn follow-ups share one.
-    waiting = page.locator('[data-testid="awaiting-agent-messages"], [data-role="user"]').filter(
+    waiting = page.locator('[data-role="user"]').filter(
         has=page.get_by_test_id("message-awaiting-agent")
     )
     expect(waiting.get_by_text("Private follow-up", exact=True)).to_be_visible()

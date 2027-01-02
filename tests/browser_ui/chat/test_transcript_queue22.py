@@ -102,8 +102,9 @@ def test_pending_group_receipts_and_permission_copy(
     boxes = [locator.bounding_box() for locator in (working, hint, users.nth(0), users.nth(1))]
     assert all(box is not None for box in boxes)
     working_box, hint_box, first, second = boxes
-    assert working_box["y"] + working_box["height"] <= hint_box["y"]
-    assert hint_box["y"] + hint_box["height"] <= first["y"]
+    assert working_box["y"] + working_box["height"] <= first["y"]
+    assert second["y"] + second["height"] <= hint_box["y"]
+    expect(hint).to_contain_text("2 messages")
     assert second["y"] - first["y"] - first["height"] == pytest.approx(8, abs=1)
     for box in (first, second):
         assert box["x"] == pytest.approx(baseline["x"], abs=1)
@@ -127,6 +128,8 @@ def test_pending_group_receipts_and_permission_copy(
     page.reload()
     chat.wait_for_stream()
     expect(users).to_have_count(2)
+    expect(hint).to_have_count(1)
+    expect(hint).to_contain_text("2 messages")
     committed = []
     for index in (1, 2):
         item = message_item(stable_ids[index - 1], "user", text, response_id="busy-turn")
@@ -152,6 +155,9 @@ def test_pending_group_receipts_and_permission_copy(
         consumed = page.locator(f'[data-message-id="{stable_ids[index - 1]}"]')
         expect(consumed).to_be_visible()
         expect(users).to_have_count(2 - index)
+        if index == 1:
+            expect(users.get_by_test_id("message-awaiting-agent")).to_have_count(1)
+            expect(hint).not_to_contain_text("2 messages")
         bounds = consumed.bounding_box()
         indicator = working.bounding_box()
         assert bounds is not None and indicator is not None

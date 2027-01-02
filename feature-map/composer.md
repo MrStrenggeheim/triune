@@ -12,7 +12,10 @@ Requests for input and explicit opening remain immediate.
 The shelf waits 900 ms after the last activity in that conversation before exiting.
 Renewed activity cancels the timer, and resolved requests lose their controls immediately.
 When the last control disappears, “No current activity” holds the row height through the exit.
-Unread native follow-ups sit below the working indicator under one shared hint, then return above it on individual consumption receipts.
+Show the waiting label below a sent message until the agent reads it.
+Follow-ups sent during a turn sit below the working indicator with one label beneath the group.
+When several remain, include their count.
+Each read receipt moves its own message back into the transcript.
 The chat header can update reported provider usage while the Usage popup stays closed.
 On desktop and phone, choose Reply after a short answer, then repeat with one trailing newline.
 Both drafts should show the same small gap before the quote.

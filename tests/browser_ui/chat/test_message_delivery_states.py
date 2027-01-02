@@ -261,7 +261,12 @@ def test_shelf_waiting_and_read_are_three_places(
             for action in actions.all():
                 expect(action).to_have_css("height", f"{target}px")
                 expect(action).to_have_css("width", f"{target}px")
-            bounds, first, last = box(slot), box(actions.first), box(actions.last)
+            # Measure in one frame while the composer settles after the density change.
+            bounds, first, last = (
+                slot.or_(actions.first)
+                .or_(actions.last)
+                .evaluate_all("nodes => nodes.map(node => node.getBoundingClientRect().toJSON())")
+            )
             inset = 5 if density == "comfortable" else 3
             assert first["x"] - bounds["x"] == right_inset(bounds, last) == inset
             assert first["y"] - bounds["y"] == inset
@@ -274,15 +279,17 @@ def test_shelf_waiting_and_read_are_three_places(
         other.goto(chat.url)
         for tab in (page, other):
             strip = tab.get_by_test_id("composer-queued-strip")
-            # Follow-ups to a running turn share one mark above them.
-            marked = tab.locator('[data-testid="awaiting-agent-messages"], [data-role="user"]')
-            marked = marked.filter(has=tab.get_by_test_id("message-awaiting-agent"))
+            mark = tab.get_by_test_id("message-awaiting-agent")
+            marked = tab.locator('[data-role="user"]').filter(has=mark)
             for text, place in zip(texts, places, strict=True):
                 for container, here in ((strip, "shelf"), (marked, "waiting")):
                     expect(container.get_by_text(text, exact=True)).to_have_count(
                         1 if place == here else 0
                     )
                 expect(tab.get_by_text(text, exact=True)).to_have_count(1)
+            if "waiting" in places:
+                body = box(marked.locator('[data-slot="message-content"]'))
+                assert body["y"] + body["height"] <= box(mark)["y"]
             for container, label, here in (
                 (strip, _ON_SHELF, "shelf"),
                 (tab.get_by_role("main"), _WAITING, "waiting"),
