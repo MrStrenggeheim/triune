@@ -111,20 +111,32 @@ def main() -> None:
 
         with contextlib.ExitStack() as lifetime:
             if server_url is None:
+                import click
+
                 from triune.host.local_server import ensure_local_triune_server
 
+                plan = None
                 if args.serve_tailscale:
                     from triune.host.tailscale_serve import ServePlan
-                    from triune.host.tailscale_session import serve_for_host
 
                     hostname, port, node_id = args.serve_tailscale
                     plan = ServePlan(hostname, int(port), node_id)
-                    server_url = ensure_local_triune_server(share=plan).url
+                try:
+                    server_url = ensure_local_triune_server(
+                        share=plan, guarded=args.private_access
+                    ).url
+                except click.ClickException as exc:
+                    if plan is None and not args.private_access:
+                        raise
+                    exc.show()
+                    if plan is not None:
+                        click.echo("Run `tailscale serve status` before retrying.", err=True)
+                    raise SystemExit(exc.exit_code) from None
+
+                if plan is not None:
+                    from triune.host.tailscale_session import serve_for_host
+
                     lifetime.enter_context(serve_for_host(plan, server_url))
-                elif args.private_access:
-                    server_url = ensure_local_triune_server(guarded=True).url
-                else:
-                    server_url = ensure_local_triune_server().url
 
             from triune.host.connect import run_host_process
 

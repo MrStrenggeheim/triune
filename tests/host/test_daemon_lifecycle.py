@@ -9,6 +9,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -276,6 +277,57 @@ def test_background_daemon_claims_record_before_connecting(
     released = DaemonLifecycleLock.for_target(target, base_dir=tmp_path)
     assert released.try_acquire() is True
     released.release()
+
+
+@pytest.mark.parametrize(
+    ("flags", "crash"),
+    [
+        (["--serve-tailscale", "node.example.ts.net", "443", "node-id"], False),
+        (["--private-access"], False),
+        (["--private-access"], True),
+        ([], False),
+    ],
+)
+def test_background_daemon_local_startup_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    crash: bool,
+) -> None:
+    from triune.host import _daemon_entry, local_server
+    from triune.process_logging import DATA_DIR_ENV_VAR
+
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["triune.host._daemon_entry", "--local", *flags])
+    monkeypatch.setattr("triune.host.crash_reporting.install_host_crash_hooks", Mock())
+    monkeypatch.setattr(
+        "triune.process_logging.configure_process_logging",
+        Mock(return_value=tmp_path / "host.log"),
+    )
+    monkeypatch.setattr(
+        "triune.host.identity.load_or_create_host_identity",
+        Mock(return_value=HostIdentity(host_id=_HOST_ID, name="local")),
+    )
+    failure = (
+        RuntimeError("crash") if crash else local_server.LocalServerStartupError("Route changed.")
+    )
+    monkeypatch.setattr(local_server, "ensure_local_triune_server", Mock(side_effect=failure))
+
+    if flags and not crash:
+        with pytest.raises(SystemExit) as stopped:
+            _daemon_entry.main()
+        assert stopped.value.code == 1
+        error = capsys.readouterr().err
+        assert "Error: Route changed." in error
+        assert "Traceback" not in error and "401" not in error
+        if "--serve-tailscale" in flags:
+            assert "tailscale serve status" in error
+    else:
+        with pytest.raises(type(failure)) as caught:
+            _daemon_entry.main()
+        assert caught.value is failure
+    assert record_flock_is_held(daemon_record_path("local", base_dir=tmp_path)) is False
 
 
 def test_background_daemon_loser_exits_before_connecting(
