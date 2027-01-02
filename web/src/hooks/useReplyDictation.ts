@@ -57,6 +57,7 @@ export function useReplyDictation(
       edit(activeId, next);
     },
     input,
+    JSON.stringify([owner, activeId]),
   );
   return {
     ...insert,

@@ -1,3 +1,4 @@
+// Modified for Triune.
 // Shared composer glue for dictation transcripts.
 //
 // The mic button emits two kinds of text (see ComposerMicButton):
@@ -42,9 +43,8 @@ import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
  *    after it. Preferred over the DOM caret because several transcripts can
  *    land in one batch, before the caret this hook requested has been applied.
  *
- *  Valid only while the live draft still equals ``value``. */
+ *  Valid only while this hook owns the same field and draft. */
 interface Produced {
-  value: string;
   region: { start: number; text: string } | null;
   tail: number;
 }
@@ -91,6 +91,7 @@ export function useDictationInsert(
   draft: string,
   setDraft: (next: string) => void,
   textareaRef?: RefObject<HTMLTextAreaElement | null>,
+  fieldKey?: string,
 ): {
   /** Pin a final utterance, replacing any pending interim region. */
   appendFinal: (text: string) => void;
@@ -109,20 +110,24 @@ export function useDictationInsert(
   // would resurrect a spent region whose characters are by then the user's own
   // and slice them out of the middle of the draft.
   const producedRef = useRef<Produced | null>(null);
-  if (draftRef.current !== draft) {
-    // The draft changed under us. Released here rather than in an effect so a
-    // transcript arriving before effects flush can't act on a dead region.
-    if (producedRef.current?.value !== draft) producedRef.current = null;
+  const fieldRef = useRef(fieldKey);
+  const revisionRef = useRef(0);
+  const wantCaretRef = useRef<number | null>(null);
+  if (draftRef.current !== draft || fieldRef.current !== fieldKey) {
+    // Invalidate callbacks still held by a pending utterance or Stop, even
+    // when an undo or a switch to an identical reply restores the same text.
+    revisionRef.current++;
+    producedRef.current = null;
+    wantCaretRef.current = null;
+    fieldRef.current = fieldKey;
     draftRef.current = draft;
   }
+  const revision = revisionRef.current;
   // Whether the textarea has EVER held focus. Until it has, its selectionStart
   // is 0 by default rather than a caret the user placed and can see. Never
   // reset on blur, deliberately: clicking the mic button blurs the composer,
   // and the caret the user left behind is still the one they can see and mean.
   const focusedRef = useRef(false);
-  // Caret this hook has asked for but not yet applied, or null when none is
-  // outstanding. Non-null means the DOM caret is stale.
-  const wantCaretRef = useRef<number | null>(null);
 
   // Applied in a layout effect because the draft is React state: setting the
   // value moves the caret to the end, and the value to select into only
@@ -148,6 +153,7 @@ export function useDictationInsert(
 
   const insert = useCallback(
     (text: string, pin: boolean) => {
+      if (revision !== revisionRef.current) return;
       const current = draftRef.current;
       const mine = producedRef.current;
       const region = mine?.region ?? null;
@@ -170,7 +176,6 @@ export function useDictationInsert(
       const spliced = splice(base, at, text);
 
       const settled: Produced = {
-        value: spliced.next,
         region: pin || !text ? null : spliced.region,
         tail: spliced.caret,
       };
@@ -194,7 +199,7 @@ export function useDictationInsert(
       wantCaretRef.current = spliced.caret;
       setDraft(spliced.next);
     },
-    [setDraft, textareaRef],
+    [revision, setDraft, textareaRef],
   );
 
   return {

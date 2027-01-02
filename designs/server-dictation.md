@@ -223,8 +223,14 @@ A retry uses the same advertised capability.
 
 The button forwards partials to `onInterim` and finals to `onTranscript`.
 `useDictationInsert` revises the pending span at the caret, and `useReplyDictation` tracks edits across reply fields.
-Enter flushes the server tail and Escape discards the take.
-A stream failure preserves the latest partial as final text.
+Enter flushes the server tail.
+Escape removes untouched dictation while preserving typed edits in new chats and replies.
+A stream failure or interrupted Stop preserves the last partial text in its original draft.
+The button waits for actual audio before showing Listening.
+The meter uses the same stream on the server path.
+Three seconds without a frame after capture setup ends the attempt with a warning.
+Speech pauses still produce frames.
+An interrupted Stop leaves the draft available for review.
 Web Speech supplies finals only.
 
 ## Testing

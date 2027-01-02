@@ -3,12 +3,14 @@
 // DictationSession stands in for the server transport and microphone.
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { useReplyDictation } from "@/hooks/useReplyDictation";
 import { CapabilitiesContext } from "@/lib/CapabilitiesContext";
 import { SERVER_INFO_OFFLINE_FALLBACK } from "@/lib/bootCapabilities";
 import { FALLBACK_SERVER_INFO, type ServerInfo } from "@/lib/capabilities";
-import type { DictationSessionEvents } from "@/lib/dictation";
-import { ComposerMicButton } from "./ComposerMicButton";
+import { DictationCaptureError, type DictationSessionEvents } from "@/lib/dictation";
+import { ComposerMicButton, type ComposerMicControl } from "./ComposerMicButton";
 
 // Controllable DictationSession stand-in for the server-mode tests. The
 // factory reads the mutable spies at call time, so each test installs its
@@ -22,11 +24,14 @@ let sessionStopMock: Mock<() => Promise<string>>;
 let sessionCancelMock: Mock<() => void>;
 let sessionEvents: DictationSessionEvents | null;
 
-vi.mock("@/lib/dictation", () => {
-  class DictationBusyError extends Error {}
+let unavailableReason: string | null;
+vi.mock("@/lib/dictation", async (importOriginal) => {
   return {
-    DictationBusyError,
+    ...(await importOriginal<object>()),
     DictationSession: {
+      get unavailableReason() {
+        return unavailableReason;
+      },
       start: (events: DictationSessionEvents) => sessionStartMock(events),
     },
   };
@@ -44,6 +49,7 @@ async function expectTooltip(trigger: HTMLElement, text: string) {
 }
 
 function installDictationSession() {
+  unavailableReason = null;
   sessionEvents = null;
   sessionStopMock = vi.fn(async () => "");
   sessionCancelMock = vi.fn();
@@ -395,7 +401,104 @@ async function clickMic() {
   });
 }
 
+function DraftMic({ owner = "chat" }: { owner?: string }) {
+  const [text, setText] = useState("alpha omega");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const insert = useReplyDictation(owner, { text }, null, (_, next) => setText(next), input);
+  return (
+    <CapabilitiesContext.Provider value={DICTATION_INFO}>
+      <textarea
+        ref={input}
+        onFocus={insert.noteFocus}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <ComposerMicButton
+        onVoiceStart={insert.begin}
+        onVoiceDiscard={insert.discard}
+        onTranscript={insert.appendFinal}
+        onInterim={insert.replaceInterim}
+      />
+    </CapabilitiesContext.Provider>
+  );
+}
+
 describe("ComposerMicButton (server dictation)", () => {
+  it.each([
+    ["interrupted", "alpha server omega"],
+    ["empty", "alpha omega"],
+    ["final", "alpha final omega"],
+    ["typed", "my correction"],
+    ["changed owner", "alpha server omega"],
+  ])("settles the draft at the caret after Stop (%s)", async (outcome, expected) => {
+    let finish!: (tail: string) => void;
+    let interrupt!: (error: Error) => void;
+    sessionStopMock.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = resolve;
+        interrupt = reject;
+      }),
+    );
+    const view = render(<DraftMic />);
+    const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+    act(() => input.focus());
+    input.setSelectionRange(5, 5);
+    await clickMic();
+    act(() => sessionEvents?.onPartial("server"));
+    expect(input).toHaveValue("alpha server omega");
+    await clickMic();
+    if (outcome === "typed") fireEvent.change(input, { target: { value: "my correction" } });
+    if (outcome === "changed owner") view.rerender(<DraftMic owner="another" />);
+    await act(async () => {
+      if (outcome === "interrupted" || outcome === "typed") interrupt(new Error("lost"));
+      else finish(outcome === "empty" ? "" : "final");
+    });
+    expect(input).toHaveValue(expected);
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledTimes(
+      outcome === "interrupted" || outcome === "typed" ? 1 : 0,
+    );
+  });
+
+  it("explains unavailable capture and gates click, shortcut and native start together", async () => {
+    unavailableReason = "Microphone unavailable";
+    const controlRef = { current: null as ComposerMicControl | null };
+    const onStateChange = vi.fn();
+    renderMic({ controlRef, onStateChange, enableHotkey: true });
+    const button = screen.getByRole("button", { name: "Voice dictation" });
+    expect(button).toBeDisabled();
+    expect(onStateChange).toHaveBeenLastCalledWith({ available: false, phase: "idle" });
+    await expectTooltip(screen.getByRole("group", { name: "Voice dictation" }), unavailableReason);
+    fireEvent.click(button);
+    fireEvent.keyDown(window, { code: "KeyV", ctrlKey: true, altKey: true });
+    expect(controlRef.current?.start()).toBe(false);
+    expect(sessionStartMock).not.toHaveBeenCalled();
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("warns about stalled capture, then retries on the server without a second mic", async () => {
+    let stall!: (error: Error) => void;
+    sessionStartMock.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        stall = reject;
+      }),
+    );
+    const onStateChange = vi.fn();
+    renderMic({ onStateChange });
+    await clickMic();
+    await act(async () => stall(new DictationCaptureError()));
+    expect(onStateChange.mock.calls.map(([state]) => state.phase)).toEqual([
+      "idle",
+      "starting",
+      "idle",
+    ]);
+    expect(showToastMock).toHaveBeenCalledWith(expect.stringMatching(/microphone/i));
+    await clickMic();
+    expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "listening" });
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
   it("keeps cancellation pending until a slow handshake releases its microphone", async () => {
     let ready!: (session: SessionStub) => void;
     sessionStartMock.mockReturnValueOnce(
@@ -410,6 +513,7 @@ describe("ComposerMicButton (server dictation)", () => {
     expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "starting" });
     await clickMic();
     expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "stopping" });
+    expect(sessionStartMock.mock.calls[0][0].signal?.aborted).toBe(true);
     await act(async () => ready({ stop: sessionStopMock, cancel: sessionCancelMock }));
     expect(sessionCancelMock).toHaveBeenCalledOnce();
     expect(onStateChange).toHaveBeenLastCalledWith({ available: true, phase: "idle" });
@@ -500,7 +604,7 @@ describe("ComposerMicButton (server dictation)", () => {
     await clickMic();
     act(() => {
       sessionEvents?.onPartial("still here");
-      sessionEvents?.onError("connection lost");
+      sessionEvents?.onError(new Error("connection lost"));
     });
     expect(onTranscript).toHaveBeenCalledWith("still here");
     expect(showToastMock).toHaveBeenCalledTimes(2);
@@ -541,6 +645,32 @@ describe("ComposerMicButton (server dictation)", () => {
     expect(showToastMock).toHaveBeenCalledOnce();
     await clickMic();
     expect(sessionStartMock).toHaveBeenCalledTimes(2);
+    expect(startSpy).not.toHaveBeenCalled();
+  });
+
+  it("retains a final during a failed Stop without duplicating its partial or sending", async () => {
+    const onTranscript = vi.fn();
+    const submit = vi.fn();
+    sessionStopMock.mockImplementationOnce(async () => {
+      sessionEvents?.onFinal("Last words.");
+      throw new Error("closed");
+    });
+    render(
+      <CapabilitiesContext.Provider value={DICTATION_INFO}>
+        <form onSubmit={submit}>
+          <ComposerMicButton onTranscript={onTranscript} />
+        </form>
+      </CapabilitiesContext.Provider>,
+    );
+    await clickMic();
+    act(() => sessionEvents?.onPartial("last"));
+    await act(async () => {
+      expect(fireEvent.keyDown(window, { key: "Enter" })).toBe(false);
+    });
+    act(() => sessionEvents?.onFinal("late"));
+    expect(onTranscript.mock.calls).toEqual([["Last words."]]);
+    expect(showToastMock).toHaveBeenCalledOnce();
+    expect(submit).not.toHaveBeenCalled();
     expect(startSpy).not.toHaveBeenCalled();
   });
 
@@ -673,11 +803,11 @@ describe("ComposerMicButton (server dictation)", () => {
     renderServerMode({ onInterim });
     await clickMic();
 
-    act(() => sessionEvents?.onError("dictation failed"));
+    act(() => sessionEvents?.onError(new Error("dictation failed")));
     const button = screen.getByRole("button", { name: "Voice dictation" });
     expect(button).toHaveAttribute("aria-pressed", "false");
-    await expectTooltip(button, "Voice input failed. Please try again.");
-    expect(showToastMock).toHaveBeenCalledWith("Voice input failed. Please try again.");
+    await expectTooltip(button, "Voice input was interrupted");
+    expect(showToastMock).toHaveBeenCalledOnce();
     // No partial was in flight, so the interim region is just cleared.
     expect(onInterim).toHaveBeenCalledWith("");
   });
@@ -693,7 +823,7 @@ describe("ComposerMicButton (server dictation)", () => {
     act(() => sessionEvents?.onPartial("half a sentence"));
     onInterim.mockClear();
 
-    act(() => sessionEvents?.onError("dictation failed"));
+    act(() => sessionEvents?.onError(new Error("dictation failed")));
     // The partial is pinned as a final rather than blanked, so the words survive.
     expect(onTranscript).toHaveBeenCalledWith("half a sentence");
     expect(onInterim).not.toHaveBeenCalledWith("");

@@ -1003,3 +1003,9 @@ Local/native waiter resolution remains separate; missing receiver evidence keeps
   The microphone and shortcut stay unavailable during a pending or failed probe or when neither engine exists.
   Permission denial and server errors never trigger another recognition service.
   Retry uses the same advertised mode.
+  On the server path, the meter shares the microphone stream.
+  Listening begins with the first audio frame.
+  An unsupported capture path disables recording and explains why.
+  A stalled capture releases the microphone and reports a problem.
+  An interrupted Stop keeps the latest partial words without duplicating them, resending them or replacing other edits.
+  Escape removes untouched dictation and preserves manual corrections in new chats and replies.

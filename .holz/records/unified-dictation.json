@@ -5,8 +5,8 @@
   "status": "active",
   "title": "Use the configured server recognizer consistently in every browser",
   "scope": "Dictation in new and existing chats and side chats",
-  "body": "When the server advertises dictation, use that recognizer even if the browser supplies a speech recognition API. Keep microphone consent and draft ownership with the client.",
-  "source": "Owner request for unified transcription on 2026-12-21 following preview 168ed326b.",
+  "body": "When the server advertises dictation, use that recognizer even if the browser supplies a speech recognition API. Keep microphone consent and draft ownership with the client. Continue to offer automatic browser speech after a successful server response reporting no dictation. Never send a failed recording to another recognizer. Only show Listening when capture starts. Explain unavailable capture and preserve the latest draft words if a recording or Stop is interrupted.",
+  "source": "Owner request for unified transcription on 2026-12-21 following preview 168ed326b. SITE-096 · Owner confirmed both recovery fixes and automatic browser fallback on 2027-01-02 against ef90f3d04.",
   "createdAt": "2026-12-21",
-  "files": ["web/src/components/ComposerMicButton.tsx", "feature-map/composer.md"]
+  "files": ["web/src/components/ComposerMicButton.tsx", "web/src/lib/dictation.ts", "web/src/hooks/useDictationInsert.ts", "web/src/hooks/useReplyDictation.ts", "web/src/shell/NewChatDialog.tsx", "feature-map/composer.md"]
 }

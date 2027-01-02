@@ -190,6 +190,40 @@ it("keeps landing dictation alive when agent discovery finishes during startup",
   expect(start).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["untouched", "original"],
+  ["corrected", "my correction"],
+  ["edited back", "original first second"],
+  ["switched draft", "another draft"],
+])("Escape only undoes dictation still owned by the new chat (%s)", async (scenario, expected) => {
+  vi.mocked(workspace.useNativeAvailable).mockReturnValue(false);
+  const cancel = vi.fn();
+  start.mockResolvedValue({ stop: async () => "", cancel });
+  const view = mount({}, true);
+  const input = () => screen.getByTestId("new-chat-landing-input");
+  const type = (value: string) => fireEvent.change(input(), { target: { value } });
+  type("original");
+  const mic = screen.getByRole("button", { name: "Voice dictation" });
+  fireEvent.click(mic);
+  await waitFor(() => expect(mic).toHaveAttribute("aria-pressed", "true"));
+  const take = start.mock.calls[0][0];
+  act(() => take.onFinal("first"));
+  act(() => take.onPartial("second"));
+  expect(input()).toHaveValue("original first second");
+  if (scenario !== "untouched") type("my correction");
+  if (scenario === "edited back") type("original first second");
+  if (scenario === "switched draft") {
+    const pane = { draftId: "other", active: true, isCurrent: () => true, onCreated: vi.fn() };
+    view.rerender(<NewChatLandingScreen embedded={pane} />);
+    type("another draft");
+    act(() => take.onFinal("late"));
+  }
+  fireEvent.keyDown(input(), { key: "Escape" });
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(input()).toHaveValue(expected);
+  expect(requests).toHaveLength(0);
+});
+
 it("starts from the native mic once and keeps Stop available through a slow launch and final", async () => {
   let ready!: (take: Take) => void;
   let finish!: (tail: string) => void;

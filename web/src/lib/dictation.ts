@@ -1,9 +1,7 @@
 // Modified for Triune.
 // Server-side dictation transport: mic → 16 kHz PCM → WS /v1/dictation/stream.
 //
-// ComposerMicButton uses this as the fallback when the browser Web Speech API
-// has no working backend (Electron, Firefox/Chromium — see
-// web/electron/README.md). One DictationSession is one dictation take: it
+// The server recognizer takes priority whenever advertised. One session
 // owns the microphone stream, an AudioWorklet that downsamples the capture
 // rate to 16 kHz mono s16le, and the WebSocket that streams those frames to
 // the server and receives transcript events back. The wire protocol is
@@ -57,7 +55,9 @@ export interface DictationSessionEvents {
   /** An utterance completed by a pause; append it and clear the partial. */
   onFinal: (text: string) => void;
   /** Fatal error after start. The session has already cleaned itself up. */
-  onError: (message: string) => void;
+  onError: (error: Error) => void;
+  /** Cancels startup before the caller has a session handle. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -66,6 +66,7 @@ export interface DictationSessionEvents {
  * not "unavailable".
  */
 export class DictationBusyError extends Error {}
+export class DictationCaptureError extends Error {}
 
 /**
  * Parse one text frame from the dictation socket into a typed event.
@@ -106,6 +107,8 @@ export function parseDictationEvent(raw: string): DictationEvent | null {
 //   last words even though they were transcribed moments later.
 const READY_TIMEOUT_MS = 40_000;
 const STOP_TIMEOUT_MS = 15_000;
+// Allow 30 missing 100 ms chunks. Silence still produces PCM frames.
+const CAPTURE_TIMEOUT_MS = 3_000;
 
 // How long stop() waits for the worklet to post its final partial chunk
 // before tearing the audio graph down. Message-port turnaround is
@@ -120,8 +123,7 @@ const TARGET_RATE = 16_000;
 // AudioWorklet processor, inlined as a Blob module so no separate asset has
 // to survive the Vite build. Linear-interpolation downsample from the
 // context capture rate to 16 kHz, Float32 → Int16, posted in 100 ms chunks.
-// (When the context already runs at 16 kHz — we ask for that — the step is
-// 1 and the loop degenerates to a plain format conversion.)
+// Use the device's sample rate so the input and context agree on WebKit.
 //
 // Any message on the port means "flush": the partially-filled chunk is
 // posted, then a null marker — so stop() can capture trailing speech that
@@ -192,207 +194,224 @@ function workletUrl(): string {
  */
 export class DictationSession {
   private readonly events: DictationSessionEvents;
-  private readonly ws: WebSocket;
-  private readonly mediaStream: MediaStream;
   private readonly audioContext: AudioContext;
-  private readonly workletNode: AudioWorkletNode;
-  private stopResolve: ((tail: string) => void) | null = null;
-  private flushResolve: (() => void) | null = null;
+  private mediaStream?: MediaStream;
+  private ws?: WebSocket;
+  private workletNode?: AudioWorkletNode;
+  private starting?: {
+    resolve: (session: DictationSession) => void;
+    reject: (error: Error) => void;
+  };
+  private stopping?: { resolve: (tail: string) => void; reject: (error: Error) => void };
+  private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private audioReleased = false;
+  analyser?: AnalyserNode;
 
-  private constructor(
-    events: DictationSessionEvents,
-    ws: WebSocket,
-    mediaStream: MediaStream,
-    audioContext: AudioContext,
-    workletNode: AudioWorkletNode,
-  ) {
+  private constructor(events: DictationSessionEvents) {
     this.events = events;
-    this.ws = ws;
-    this.mediaStream = mediaStream;
-    this.audioContext = audioContext;
-    this.workletNode = workletNode;
-
-    workletNode.port.onmessage = (msg: MessageEvent<Int16Array<ArrayBuffer> | null>) => {
-      if (msg.data === null) {
-        // Flush marker: the worklet has posted everything it had.
-        this.flushResolve?.();
-        this.flushResolve = null;
-        return;
-      }
-      if (ws.readyState === WebSocket.OPEN) ws.send(msg.data.buffer);
-    };
-    ws.onmessage = (msg) => {
-      if (typeof msg.data !== "string") return;
-      const event = parseDictationEvent(msg.data);
-      if (event === null) return;
-      if (event.type === "partial") this.events.onPartial(event.text);
-      else if (event.type === "final") this.events.onFinal(event.text);
-      else if (event.type === "stopped") this.resolveStop(event.text);
-      else if (event.type === "error") this.fail(event.message);
-    };
-    ws.onclose = () => {
-      // A close during stop() is the normal end of a take; any other
-      // close means the server went away mid-dictation.
-      if (this.stopResolve !== null) this.resolveStop("");
-      else if (!this.closed) this.fail("Dictation connection closed");
-    };
+    this.audioContext = new AudioContext();
   }
 
-  /**
-   * Acquire the mic, open the socket, and wait for the server's ready
-   * handshake. Rejects (with everything torn down) when the mic is
-   * denied, the socket fails, the server is at capacity
-   * ({@link DictationBusyError}), or the engine never comes up.
-   */
+  static get unavailableReason(): string | null {
+    if (globalThis.isSecureContext === false)
+      return "Open Triune over HTTPS to use the microphone.";
+    if (
+      typeof navigator === "undefined" ||
+      typeof navigator.mediaDevices?.getUserMedia !== "function"
+    )
+      return "Microphone access is unavailable. Try another browser.";
+    if (
+      typeof AudioContext !== "function" ||
+      !("audioWorklet" in AudioContext.prototype) ||
+      typeof AudioWorkletNode !== "function" ||
+      typeof URL.createObjectURL !== "function" ||
+      typeof WebSocket !== "function"
+    )
+      return "Voice input requires a newer browser.";
+    return null;
+  }
+
   static async start(events: DictationSessionEvents): Promise<DictationSession> {
-    const mediaStream = await navigator.mediaDevices.getUserMedia({
+    const reason = DictationSession.unavailableReason;
+    if (reason) throw new DictationCaptureError(reason);
+    const { signal } = events;
+    signal?.throwIfAborted();
+    const session = new DictationSession(events);
+    const cancel = () => session.cancel();
+    signal?.addEventListener("abort", cancel);
+    try {
+      return await new Promise<DictationSession>((resolve, reject) => {
+        session.starting = { resolve, reject };
+        void session.connect().catch((error) => session.fail(error));
+      });
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  private async connect(): Promise<void> {
+    // Resume inside the initiating gesture. A suspended context can leave
+    // resume() pending indefinitely, so only a real frame confirms capture.
+    if (this.audioContext.state !== "running") {
+      void this.audioContext.resume().catch(() => this.captureFailed());
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
-
-    let ws: WebSocket | null = null;
-    let audioContext: AudioContext | null = null;
-    try {
-      ws = new WebSocket(buildDictationUrl());
-      ws.binaryType = "arraybuffer";
-      await waitForReady(ws);
-      // Detect a close during the async audio-graph setup below: the
-      // handler-swap in the constructor would otherwise never see it and
-      // start() would resolve a dead session that silently drops audio.
-      let closedDuringSetup = false;
-      const markClosed = () => {
-        closedDuringSetup = true;
-      };
-      ws.addEventListener("close", markClosed);
-
-      // Ask for the target rate directly — Chrome/Firefox resample the
-      // capture for us and the worklet's downsampler becomes a no-op.
-      // Some platforms reject the hint; the worklet handles any rate.
-      try {
-        audioContext = new AudioContext({ sampleRate: TARGET_RATE });
-      } catch {
-        audioContext = new AudioContext();
-      }
-      await audioContext.audioWorklet.addModule(workletUrl());
-      const source = audioContext.createMediaStreamSource(mediaStream);
-      const node = new AudioWorkletNode(audioContext, "triune-pcm16-downsampler");
-      // The worklet only renders while it reaches the destination; route
-      // it through a muted gain so nothing is audible.
-      const mute = audioContext.createGain();
-      mute.gain.value = 0;
-      source.connect(node);
-      node.connect(mute);
-      mute.connect(audioContext.destination);
-
-      ws.removeEventListener("close", markClosed);
-      if (closedDuringSetup || ws.readyState !== WebSocket.OPEN) {
-        throw new Error("dictation connection closed during setup");
-      }
-      return new DictationSession(events, ws, mediaStream, audioContext, node);
-    } catch (error) {
-      for (const track of mediaStream.getTracks()) track.stop();
-      if (audioContext && audioContext.state !== "closed") void audioContext.close();
-      ws?.close();
-      throw error;
+    if (this.closed) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
     }
+    this.mediaStream = stream;
+    for (const track of stream.getTracks()) track.onended = () => this.captureFailed();
+
+    const ws = new WebSocket(buildDictationUrl());
+    this.ws = ws;
+    ws.binaryType = "arraybuffer";
+    this.timer = setTimeout(
+      () => this.fail(new Error("Dictation server timed out")),
+      READY_TIMEOUT_MS,
+    );
+    ws.onclose = ({ code }) => {
+      this.fail(
+        code === WS_CLOSE_TRY_AGAIN_LATER
+          ? new DictationBusyError("Dictation is at capacity")
+          : new Error("Dictation connection closed"),
+      );
+    };
+    ws.onerror = () => this.fail(new Error("Dictation connection failed"));
+    let ready = false;
+    ws.onmessage = (msg) => {
+      if (this.closed || typeof msg.data !== "string") return;
+      const event = parseDictationEvent(msg.data);
+      if (event?.type === "error") this.fail(new Error(event.message));
+      else if (event?.type === "ready" && !ready) {
+        ready = true;
+        this.watchCapture();
+        void this.startCapture(stream, ws).catch(() => this.captureFailed());
+      } else if (!this.starting) {
+        if (event?.type === "partial") this.events.onPartial(event.text);
+        else if (event?.type === "final") this.events.onFinal(event.text);
+        else if (event?.type === "stopped" && this.stopping) {
+          this.stopping.resolve(event.text);
+          this.close();
+        }
+      }
+    };
   }
 
-  /**
-   * End the take: flush the worklet's trailing samples (so the last words
-   * make it to the recognizer), release the mic, ask the server to flush,
-   * and resolve with the flushed tail utterance ("" on timeout/close).
-   */
-  async stop(): Promise<string> {
-    if (this.closed) return "";
-    await this.flushWorklet();
-    this.teardownAudio();
-    if (this.ws.readyState !== WebSocket.OPEN) {
-      this.closed = true;
-      return "";
-    }
-    return new Promise<string>((resolve) => {
-      this.stopResolve = resolve;
-      this.ws.send(JSON.stringify({ type: "stop" }));
-      setTimeout(() => this.resolveStop(""), STOP_TIMEOUT_MS);
+  private async startCapture(stream: MediaStream, ws: WebSocket): Promise<void> {
+    const context = this.audioContext;
+    await context.audioWorklet.addModule(workletUrl());
+    if (this.closed) return;
+    const source = context.createMediaStreamSource(stream);
+    this.analyser = context.createAnalyser();
+    source.connect(this.analyser);
+    const node = new AudioWorkletNode(context, "triune-pcm16-downsampler");
+    this.workletNode = node;
+    node.onprocessorerror = () => this.captureFailed();
+    node.port.onmessage = (msg: MessageEvent<Int16Array<ArrayBuffer> | null>) => {
+      if (this.closed) return;
+      if (msg.data === null) {
+        if (this.stopping) this.requestTail();
+        return;
+      }
+      if (!msg.data.byteLength || ws.readyState !== WebSocket.OPEN) return;
+      try {
+        ws.send(msg.data.buffer);
+      } catch {
+        this.fail(new Error("Dictation connection failed"));
+        return;
+      }
+      if (!this.stopping) this.watchCapture();
+      this.starting?.resolve(this);
+      this.starting = undefined;
+    };
+    // Keep the processor rendering without playing the input through the speakers.
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    source.connect(node);
+    node.connect(mute);
+    mute.connect(context.destination);
+  }
+
+  private watchCapture(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.captureFailed(), CAPTURE_TIMEOUT_MS);
+  }
+
+  private captureFailed(): void {
+    this.fail(new DictationCaptureError("No audio received from the microphone"));
+  }
+
+  /** Only a stopped acknowledgement can confirm an empty tail. */
+  stop(): Promise<string> {
+    const node = this.workletNode;
+    if (!node || this.closed || this.stopping) return Promise.reject(new Error("Dictation ended"));
+    return new Promise<string>((resolve, reject) => {
+      this.stopping = { resolve, reject };
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.requestTail(), FLUSH_TIMEOUT_MS);
+      try {
+        node.port.postMessage("flush");
+      } catch {
+        this.requestTail();
+      }
     });
+  }
+
+  private requestTail(): void {
+    this.teardownAudio();
+    clearTimeout(this.timer);
+    this.timer = setTimeout(
+      () => this.fail(new Error("Dictation stop timed out")),
+      STOP_TIMEOUT_MS,
+    );
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      this.fail(new Error("Dictation connection closed"));
+      return;
+    }
+    try {
+      this.ws.send(JSON.stringify({ type: "stop" }));
+    } catch {
+      this.fail(new Error("Dictation connection failed"));
+    }
   }
 
   /** Immediate teardown without waiting for the tail (unmount, disable). */
   cancel(): void {
+    this.fail(new DOMException("Dictation cancelled", "AbortError"));
+  }
+
+  private fail(error: Error): void {
+    if (this.closed) return;
+    this.close();
+    if (this.starting) this.starting.reject(error);
+    else if (this.stopping) this.stopping.reject(error);
+    else if (error.name !== "AbortError") this.events.onError(error);
+  }
+
+  private close(): void {
+    this.closed = true;
+    clearTimeout(this.timer);
     this.teardownAudio();
-    this.closed = true;
-    this.ws.close();
-  }
-
-  /** Ask the worklet to post its partial chunk; wait for its marker. */
-  private flushWorklet(): Promise<void> {
-    return new Promise<void>((resolve) => {
-      this.flushResolve = resolve;
-      try {
-        this.workletNode.port.postMessage("flush");
-      } catch {
-        resolve();
-        return;
-      }
-      setTimeout(resolve, FLUSH_TIMEOUT_MS);
-    });
-  }
-
-  private resolveStop(tail: string): void {
-    this.closed = true;
-    const resolve = this.stopResolve;
-    this.stopResolve = null;
-    this.ws.close();
-    resolve?.(tail);
-  }
-
-  private fail(message: string): void {
-    this.closed = true;
-    this.teardownAudio();
-    this.ws.close();
-    this.events.onError(message);
+    this.ws?.close();
   }
 
   private teardownAudio(): void {
-    for (const track of this.mediaStream.getTracks()) track.stop();
+    if (this.audioReleased) return;
+    this.audioReleased = true;
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      this.workletNode.onprocessorerror = null;
+      this.workletNode = undefined;
+    }
+    for (const track of this.mediaStream?.getTracks() ?? []) {
+      track.onended = null;
+      track.stop();
+    }
+    this.mediaStream = undefined;
     if (this.audioContext.state !== "closed") void this.audioContext.close();
   }
-}
-
-/**
- * Resolve when the server sends its ready frame; reject on error frame,
- * close (typed {@link DictationBusyError} for the 1013 at-capacity close),
- * or timeout.
- */
-function waitForReady(ws: WebSocket): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error("dictation server did not become ready"));
-    }, READY_TIMEOUT_MS);
-    ws.onmessage = (msg) => {
-      if (typeof msg.data !== "string") return;
-      const event = parseDictationEvent(msg.data);
-      if (event?.type === "ready") {
-        clearTimeout(timer);
-        resolve();
-      } else if (event?.type === "error") {
-        // The engine failed to initialize; surface its message rather
-        // than the generic close that follows.
-        clearTimeout(timer);
-        reject(new Error(event.message));
-      }
-    };
-    ws.onerror = () => {
-      clearTimeout(timer);
-      reject(new Error("dictation connection failed"));
-    };
-    ws.onclose = (event) => {
-      clearTimeout(timer);
-      reject(
-        event.code === WS_CLOSE_TRY_AGAIN_LATER
-          ? new DictationBusyError("dictation is at capacity")
-          : new Error("dictation connection closed"),
-      );
-    };
-  });
 }

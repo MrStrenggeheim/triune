@@ -291,7 +291,7 @@ import {
 import { useAutoGrowTextarea } from "@/hooks/useAutoGrowTextarea";
 import { useComposerAttachments } from "@/hooks/useComposerAttachments";
 import { useFileDropTarget } from "@/hooks/useFileDropTarget";
-import { useDictationInsert } from "@/hooks/useDictationInsert";
+import { useReplyDictation } from "@/hooks/useReplyDictation";
 import { useRecentHarnesses } from "@/hooks/useRecentHarnesses";
 import { useRecentWorkspaces } from "@/hooks/useRecentWorkspaces";
 import { useDirectorySessions } from "@/hooks/useDirectorySessions";
@@ -2071,16 +2071,19 @@ function LandingComposer({
       { replace: true, state: { ...location.state, resumeLanding: location.key } },
     );
   }, [linkedPrompt, searchParams, location.hash, location.state, location.key, navigate]);
-  // Composer text captured when voice dictation starts, so Esc can revert to it.
-  const voiceSnapshotRef = useRef("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submitTooltipTriggerRef = useRef<HTMLSpanElement>(null);
   const [submitTooltipState, setSubmitTooltipState] = useState<"closed" | "open" | "pinned">(
     "closed",
   );
-  // Declared after textareaRef so dictation can place the caret after the
-  // text it inserts (and insert at the caret rather than the draft's end).
-  const dictation = useDictationInsert(message, setMessage, textareaRef);
+  const dictationOwner = JSON.stringify([draftStore.owner, embedded?.draftId]);
+  const dictation = useReplyDictation(
+    dictationOwner,
+    { text: message },
+    null,
+    (_, next) => setMessage(next),
+    textareaRef,
+  );
   // The CSS max-height keeps the reference's 180px scrolling cap while the
   // shared hook continues to grow from the one-row minimum.
   useAutoGrowTextarea(textareaRef, message, 9);
@@ -6710,15 +6713,13 @@ function LandingComposer({
                     </div>
                     {/* Agent and workspace discovery can finish during a take on the same draft. */}
                     <ComposerMicButton
-                      key={JSON.stringify([draftStore.owner, embedded?.draftId])}
+                      key={dictationOwner}
                       {...nativeComposer.micProps}
                       className="size-8 md:size-7"
                       enableHotkey={dock?.active ?? true}
                       disabled={creating || dock?.active === false}
-                      onVoiceStart={() => {
-                        voiceSnapshotRef.current = message;
-                      }}
-                      onVoiceDiscard={() => setMessage(voiceSnapshotRef.current)}
+                      onVoiceStart={dictation.begin}
+                      onVoiceDiscard={dictation.discard}
                       onTranscript={dictation.appendFinal}
                       onInterim={dictation.replaceInterim}
                     />
