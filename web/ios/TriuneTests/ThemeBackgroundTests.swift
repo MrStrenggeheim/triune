@@ -7,6 +7,27 @@ import XCTest
 
 @MainActor
 final class ThemeBackgroundTests: XCTestCase {
+  func testTranscriptAndWorkspaceShareTheCanvasInBothAppearances() throws {
+    func rgba(_ color: UIColor) -> [Int] {
+      var red: CGFloat = 0
+      var green: CGFloat = 0
+      var blue: CGFloat = 0
+      var alpha: CGFloat = 0
+      XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+      return [red, green, blue, alpha].map { Int(($0 * 255).rounded()) }
+    }
+
+    let controller = NativeTranscriptController()
+    let transcript = try XCTUnwrap(controller.view.backgroundColor)
+    for scheme in [ColorScheme.light, .dark] {
+      let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+      let workspace = UIColor(DesignTokens.background(scheme))
+      let expected = scheme == .dark ? [19, 18, 24, 255] : [255, 255, 255, 255]
+      XCTAssertEqual(rgba(transcript.resolvedColor(with: traits)), expected, "Transcript \(scheme)")
+      XCTAssertEqual(rgba(workspace.resolvedColor(with: traits)), expected, "Workspace \(scheme)")
+    }
+  }
+
   func testExplicitThemesColorTheWindowAndHostingView() throws {
     try XCTSkipIf(true, "TRIUNE-AUDIT-20261203-187")
     for source in [ThemeSource.light, .dark] {
