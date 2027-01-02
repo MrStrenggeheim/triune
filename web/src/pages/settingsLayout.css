@@ -1,3 +1,4 @@
+/* Modified for Triune. */
 .settings-layout {
   display: flex;
   flex: 1;
@@ -23,6 +24,12 @@
   min-width: 0;
 }
 @media (width < 48rem) {
+  .unified-workbench .settings-layout .settings-page-title {
+    display: none;
+  }
+  .settings-detail header:has(> .settings-page-title:only-child) {
+    display: none;
+  }
   .settings-panes {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);

@@ -453,10 +453,13 @@ def test_harness_settings_journey(
     expect(page.get_by_test_id("harness-card-codex-native")).to_have_count(0)
 
     activate(qwen.get_by_role("button", name="Update Qwen Code on Synthetic host", exact=True))
-    expect(
-        page.get_by_test_id("toast").filter(has_text="1.1.0 is ready on Synthetic host")
-    ).to_be_visible()
+    updated = page.get_by_test_id("toast").filter(has_text="1.1.0 is ready on Synthetic host")
+    expect(updated).to_be_visible()
     _capture(page, output_path, "updated")
+    if touch:
+        # The update notice covers the first control on the next phone screen.
+        activate(updated.get_by_role("button", name="Hide notification"))
+        expect(updated).to_be_hidden()
 
     activate(
         claude.get_by_role(
@@ -520,7 +523,8 @@ def test_phone_settings_deep_link_opens_detail(
     target = "harnesses/claude-native" if section == "harnesses" else section
     page.goto(f"{chat.base_url}/settings/{target}?host={chat.host_id}&harness=claude-native")
     detail = page.get_by_role("region", name="Settings detail")
-    heading = detail.get_by_role("heading", level=1).first
+    appbar = page.get_by_role("banner", name="Application")
+    heading = appbar.get_by_role("heading", level=1)
     expect(heading).to_be_visible()
     control = {
         "harnesses": detail.get_by_test_id("settings-default-model"),
@@ -544,9 +548,9 @@ def test_phone_settings_deep_link_opens_detail(
     expect(control).to_be_in_viewport()
     _capture(page, output_path, f"direct-{section}")
     if section == "harnesses":
-        detail.get_by_role("link", name="Harnesses", exact=True).tap()
+        appbar.get_by_role("link", name="Back to Harnesses", exact=True).tap()
         expect(detail.get_by_test_id("harness-card-claude-native")).to_be_visible()
-    detail.get_by_role("button", name="Back to Settings", exact=True).tap()
+    appbar.get_by_role("button", name="Back to Settings", exact=True).tap()
     expect(detail).to_have_count(0)
     expect(directory.get_by_role("link").first).to_be_in_viewport()
 
@@ -672,7 +676,12 @@ def test_customize_inventory_preserves_machine_harness_and_access(
         else:
             expect(page.get_by_test_id("catalog-row-transcribe")).to_be_visible()
             expect(page.get_by_test_id("catalog-row-proofread")).to_have_count(0)
-        _activate(catalog.get_by_role("button", name=section, exact=True), touch)
+        if touch:
+            appbar = page.get_by_role("banner", name="Application")
+            expect(appbar.get_by_role("heading", level=1)).to_have_text(remote_name)
+            appbar.get_by_role("button", name=f"Back to {section}", exact=True).tap()
+        else:
+            catalog.get_by_role("button", name=section, exact=True).click()
         expect(local_row).to_be_visible()
         _activate(filters, touch)
         _activate(catalog.get_by_test_id("catalog-host"), touch)

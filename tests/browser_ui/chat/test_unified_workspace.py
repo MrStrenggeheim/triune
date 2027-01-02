@@ -394,7 +394,8 @@ def test_usage_report_lives_in_settings(
     usage_url = f"{chat.base_url}/settings/usage"
     expect(page).to_have_url(usage_url)
     detail = page.get_by_label("Settings detail")
-    heading = detail.get_by_role("heading", name="Usage", exact=True)
+    title_area = page.get_by_role("banner", name="Application") if touch else detail
+    heading = title_area.get_by_role("heading", name="Usage", exact=True)
     expect(heading).to_be_visible()
     for label in ("Daily cost", "Cost by harness", "Cost by model", "Sessions"):
         expect(detail.get_by_role("heading", name=label, exact=True)).to_be_visible()

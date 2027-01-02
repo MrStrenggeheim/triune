@@ -6,12 +6,13 @@
   "createdAt": "2026-12-24",
   "title": "Navigate mobile Settings one level at a time and return to the workspace",
   "scope": "Settings directory, section routes, direct links and workspace return on phones and desktop",
-  "body": "On phones, open /settings as a list of sections only. Selecting a section replaces the list with its page and one header. Back from a section returns to the list at its previous scroll position. Open direct section links immediately with their query parameters intact. Preserve browser Back and Forward through visited pages. Avoid duplicate headers, section dropdowns and jump links between the list and content.\n\nKeep the desktop directory beside the selected page, with General as the default. The workspace Back control replaces the Settings entry and restores the preceding workbench view. Escape may close Settings even with a field focused if the current interaction leaves the key unhandled.\n\nUnder D02 on desktop, choosing a section from the directory starts its content at the heading, even when revisiting it. Leave the directory in place. Browser Back and Forward restore each visit’s position. Preserve direct links to specific settings.",
+  "body": "On phones, keep Open navigation in the first slot of the shared bar across the workspace, Settings and its sections. Keep Back in the next slot throughout Settings. At the directory Back restores the session or previous workspace, and inside a section it restores the directory. Use one title and one bar in each density. Open /settings as a list of sections only. Selecting a section replaces the list with its page and one header. Back from a section returns to the list at its previous scroll position. Open direct section links immediately with their query parameters intact. Preserve browser Back and Forward through visited pages. Avoid duplicate headers, section dropdowns and jump links between the list and content.\n\nKeep the desktop directory beside the selected page, with General as the default. The workspace Back control replaces the Settings entry and restores the preceding workbench view. Escape may close Settings even with a field focused if the current interaction leaves the key unhandled.\n\nUnder D02 on desktop, choosing a section from the directory starts its content at the heading, even when revisiting it. Leave the directory in place. Browser Back and Forward restore each visit’s position. Preserve direct links to specific settings.",
   "exceptions": ["Back inside the + Add harness dialog returns to the filtered harness list. Cancel ends the active sign-in attempt."],
-  "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526. Owner direction for mobile Settings hierarchy on 2026-12-24 against preview/current 752fdfe56. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5.",
+  "source": "SETTINGS-BACK-40, 061a8c929 and 0f70de526. Owner direction for mobile Settings hierarchy on 2026-12-24 against preview/current 752fdfe56. DESIGN-087 · Owner decision on 2026-12-30 for review 185f6b3ce5. SITE-096 · Owner request on 2027-01-02 against ef90f3d04.",
   "files": [
     "web/src/App.tsx",
     "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchAppBar.tsx",
     "web/src/shell/Sidebar.tsx",
     "web/src/pages/SettingsPage.tsx",
     "web/src/shell/settingsNav.tsx",
@@ -22,11 +23,13 @@
   "links": [
     "harness-gallery-and-new-session-controls",
     "render-settings-navigation",
+    "mobile-workbench-headers",
     "design-087-review",
     "check-settings-controls"
   ],
   "check": {"kind": "scenario", "id": "render-settings-navigation"},
   "evidence": [
-    "Source implementation and historical delivery record."
+    "Prior 402 px Compact comparison SHA-256 0c8f013fb1f2172bd0caec6fd2bc1fd0059146c4b7f25d6ad4c887d4d6078428.",
+    "Prior 402 px Comfortable comparison SHA-256 882d8affe6483fc096dfa1a8d93e085240af22d7577345c29ddcd2cdf62f08e1."
   ]
 }

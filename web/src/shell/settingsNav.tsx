@@ -1,5 +1,7 @@
 // Modified for Triune.
+import { createContext } from "react";
 import {
+  ArrowLeftIcon,
   ArchiveIcon,
   BlocksIcon,
   BookOpenIcon,
@@ -22,7 +24,9 @@ import {
   VectorSquareIcon,
   WalletIcon,
 } from "lucide-react";
-import { Link, useLocation } from "@/lib/routing";
+import { Link, useLocation, useNavigate } from "@/lib/routing";
+import { HeaderActionButton } from "@/components/HeaderActionButton";
+import { Button } from "@/components/ui/button";
 
 import { useServerInfo } from "@/lib/CapabilitiesContext";
 import {
@@ -279,6 +283,74 @@ function useSettingsNavGroups(): SettingsNavGroup[] {
   );
 }
 
+export interface NestedSettingsPage {
+  title?: string;
+  label: string;
+  to?: string;
+  componentId: string;
+  onClick: () => void;
+}
+
+// Nested pages own the selected machine, local catalog depth and unsaved edits.
+export const MobileSettingsContext = createContext<
+  ((page: NestedSettingsPage | null) => void) | null
+>(null);
+
+export function MobileSettingsNavigation({
+  onClose,
+  nested,
+}: {
+  onClose: () => void;
+  nested: NestedSettingsPage | null;
+}) {
+  const { pathname, search, hash, state } = useLocation();
+  const { section, harness, hostId, agentId } = useSettingsRoute();
+  const directory = !harness && !hostId && !agentId && /\/settings\/?$/.test(pathname);
+  const groups = useSettingsNavGroups();
+  const sectionName =
+    groups.flatMap((group) => group.items).find((item) => item.id === section)?.label ?? "Settings";
+  const navigate = useNavigate();
+  const backToDirectory = () => {
+    if (state?.fromSettingsDirectory) void navigate(-1);
+    else void navigate({ pathname: "/settings", search, hash }, { replace: true });
+  };
+  const title = directory ? "Settings" : (nested?.title ?? sectionName);
+  // A bookmarked item may still be loading or no longer exist.
+  const parent = harness || hostId || agentId ? `/settings/${section}${search}${hash}` : undefined;
+  const to = nested ? nested.to : parent;
+  return (
+    <>
+      {to ? (
+        <Button
+          asChild
+          variant="ghost"
+          size="icon-xs"
+          data-header-action-button
+          className="text-muted-foreground"
+        >
+          <Link
+            to={to}
+            componentId={nested?.componentId}
+            aria-label={`Back to ${nested?.label ?? sectionName}`}
+          >
+            <ArrowLeftIcon aria-hidden className="size-4" />
+          </Link>
+        </Button>
+      ) : (
+        <HeaderActionButton
+          aria-label={directory ? "Back" : `Back to ${nested?.label ?? "Settings"}`}
+          aria-description={directory ? "Return to workspace" : undefined}
+          aria-keyshortcuts={directory ? "Escape" : undefined}
+          onClick={directory ? onClose : (nested?.onClick ?? backToDirectory)}
+        >
+          <ArrowLeftIcon aria-hidden />
+        </HeaderActionButton>
+      )}
+      <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
+    </>
+  );
+}
+
 export function SettingsDirectory({
   onNavClick,
   directoryRef,
@@ -304,7 +376,6 @@ export function SettingsDirectory({
       className="settings-directory group/sidebar flex flex-col gap-4 p-3"
       data-input="mouse"
     >
-      {mobile && <h1 className="settings-page-title px-2 font-bold">Settings</h1>}
       {groups.map((group) => (
         <section key={group.title} aria-label={group.title}>
           <h2 className="flex h-7 items-center px-2 text-sm font-normal text-muted-foreground">

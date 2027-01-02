@@ -93,7 +93,8 @@ Use **Filters** to narrow either list.
 The former `?tab=skills`, `?tab=plugins` and `?tab=mcps` links should preserve the machine and harness when redirecting.
 Confirm that viewing inventory leaves existing permissions unchanged.
 On a phone, open each page from a direct link and check the requested controls appear above the fold.
-Use **Back to Settings** to return to the directory.
+Use **Back to Settings** beside the sidebar button to return to the directory.
+Tap the same spot again to return to the previous workspace.
 Choose defaults for new chats in Settings → General → New chats.
 In Harnesses, open a harness’s **General** settings to change **Default model** where supported. Both apply to every machine.
 The [account star](./harness-accounts.md) on a profile row changes only the preferred account for that harness.

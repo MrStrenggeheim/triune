@@ -62,7 +62,10 @@ Conversation and tool views share resizable, dockable panes while keeping their 
 - Use Up before the Finder workspace path to make its parent folder the root.
 - Open Settings from the fixed sidebar footer; reveal navigation first when it is closed.
 - On phones, **Back to Settings** from a [top-level section](./preferences.md#settings-navigation) returns to the section list, including after a direct link.
-- In the sidebar footer, **Back** replaces **Settings**. With navigation closed, look in the application bar on desktop or at the phone section list.
+- The phone bar keeps **Open navigation** first across the workspace, Settings and every section.
+- The next button returns from a section to Settings, then from Settings to the previous workspace.
+- In the sidebar footer, **Back** replaces **Settings**.
+  With navigation closed on desktop, look in the application bar.
 - Leave Settings with workspace **Back** or Escape to restore the prior route, focused Workbench view and draft.
 - Menus, dialogs and controls that handle Escape get the key first.
 - When leaving Settings after a direct link, expect the saved Workbench if it has open views or New session otherwise.

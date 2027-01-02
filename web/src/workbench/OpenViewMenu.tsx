@@ -1,5 +1,5 @@
 // Triune additions: PolyForm Noncommercial 1.0.0; see LICENSING.md.
-import type { ComponentProps, ReactElement } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,19 +14,21 @@ import type { WorkbenchOpenAction } from "./WorkbenchAppBar";
 /** Application, pane and empty-state entry points share one menu. */
 export function OpenViewMenu({
   actions,
+  commands,
   children,
   onSelect,
   open,
   onOpenChange,
 }: {
   actions: WorkbenchOpenAction[];
+  commands?: ReactNode;
   children: ReactElement;
   onSelect?: (action: WorkbenchOpenAction) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={!commands}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -34,6 +36,7 @@ export function OpenViewMenu({
           if (document.activeElement?.closest("[data-workbench-view]")) event.preventDefault();
         }}
       >
+        {commands}
         <DropdownMenuLabel>Open view</DropdownMenuLabel>
         {actions.map((action) => (
           <DropdownMenuItem

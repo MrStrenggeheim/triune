@@ -2,10 +2,11 @@
   "id": "render-settings-navigation",
   "type": "scenario",
   "title": "Open Settings from a draft on desktop and phone",
-  "body": "Open Settings from a chat with a draft. On a phone, follow General from the directory and use browser Back to restore the directory. On desktop check that both panes appear together. Return to the chat and check the draft.",
+  "body": "Open Settings from a chat with a draft. On a phone, compare the sidebar button across chat, directory and section at both densities. Back occupies the same second slot on both Settings levels. Verify the one-level return, browser history and directory scroll position. On desktop check that both panes appear together. Return to the chat and check the draft.",
   "files": [
     "web/src/App.tsx",
     "web/src/workbench/WorkbenchShell.tsx",
+    "web/src/workbench/WorkbenchAppBar.tsx",
     "web/src/shell/Sidebar.tsx",
     "web/src/pages/SettingsPage.tsx",
     "web/src/shell/settingsNav.tsx",

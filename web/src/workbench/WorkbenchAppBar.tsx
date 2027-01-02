@@ -1,7 +1,9 @@
 // Modified for Triune.
 import {
   ArrowLeftIcon,
+  BellIcon,
   Columns2Icon,
+  MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
   CheckIcon,
@@ -12,6 +14,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { dockPresets, type DockPreset } from "./dockLayout";
@@ -23,6 +26,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "rea
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAppName } from "@/lib/branding";
 import { SidebarToggle } from "@/shell/SidebarToggle";
+import { MobileSettingsNavigation, type NestedSettingsPage } from "@/shell/settingsNav";
 
 export interface WorkbenchOpenAction {
   id: string;
@@ -102,6 +106,53 @@ export function MobileToolActions({ onSearch }: { onSearch: () => void }) {
       </HeaderActionButton>
       <NotificationBell />
     </>
+  );
+}
+
+export function MobileSettingsAppBar({
+  actions,
+  nested,
+  onClose,
+  openActions,
+  onOpenMenuChange,
+}: {
+  actions: MobileAppActions;
+  nested: NestedSettingsPage | null;
+  onClose: () => void;
+  openActions: WorkbenchOpenAction[];
+  onOpenMenuChange?: (open: boolean) => void;
+}) {
+  const bar = useRef<HTMLElement>(null);
+  return (
+    <MobileAppBar actions={actions} headerRef={bar}>
+      <MobileSettingsNavigation nested={nested} onClose={onClose} />
+      <NotificationBell />
+      <OpenViewMenu
+        actions={openActions}
+        onOpenChange={onOpenMenuChange}
+        commands={
+          <>
+            <DropdownMenuItem onSelect={() => actions.onSearch()}>
+              <SearchIcon />
+              Search or run a command
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() =>
+                bar.current?.querySelector<HTMLButtonElement>("[data-notification-bell]")?.click()
+              }
+            >
+              <BellIcon />
+              Notifications
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        }
+      >
+        <HeaderActionButton aria-label="More" data-settings-more data-workbench-search>
+          <MoreHorizontalIcon />
+        </HeaderActionButton>
+      </OpenViewMenu>
+    </MobileAppBar>
   );
 }
 

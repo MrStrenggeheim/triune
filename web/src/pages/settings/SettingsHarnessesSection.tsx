@@ -280,9 +280,9 @@ export const SettingsHarnessesSection = () => {
   return (
     <div className="@container flex min-w-0 flex-col gap-5">
       {detail ? (
-        <div>
-          <BackButton label="Harnesses" to={harnessesPath} />
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="max-md:contents">
+          <BackButton label="Harnesses" title={detail.name} to={harnessesPath} />
+          <div className="flex min-w-0 items-center gap-3 max-md:hidden">
             <HarnessIcon entry={detail} />
             <h1 className="settings-page-title min-w-0 text-2xl font-semibold wrap-anywhere">
               {detail.name}

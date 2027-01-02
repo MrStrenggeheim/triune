@@ -856,6 +856,11 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
     for name, width, height in (("desktop", 1440, 1000), ("phone", 390, 844)):
         page.set_viewport_size({"width": width, "height": height})
         _close_navigation(page)
+        sidebar = appbar.get_by_role("button", name="Open navigation", exact=True)
+        if name == "phone":
+            expect(appbar.get_by_role("button", name="Conversation actions")).to_be_visible()
+            chat_sidebar = box(sidebar)
+            chat_bar = box(appbar)
         _navigation(page).get_by_test_id("settings-button").click()
         root = f"{chat.contract.base_url}/settings"
         directory = page.get_by_role("navigation", name="Settings sections")
@@ -867,6 +872,11 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
         if name == "phone":
             expect(page).to_have_url(root)
             expect(detail).to_be_hidden()
+            expect(appbar.get_by_role("heading", name="Settings", level=1)).to_be_visible()
+            assert box(sidebar) == chat_sidebar
+            assert box(appbar) == chat_bar
+            back = box(appbar.get_by_role("button", name="Back", exact=True))
+            assert back["x"] >= chat_sidebar["x"] + chat_sidebar["width"]
             general.click()
             expect(directory).to_be_hidden()
         else:
@@ -881,23 +891,30 @@ def test_settings_from_closed_navigation_retains_draft_and_approved_chrome(
                 {
                     "heading": heading_bounds,
                     "appbar": appbar_bounds,
-                    "open_button": appbar.get_by_role("button", name="Open view").bounding_box(),
+                    "actions": box(
+                        appbar.get_by_role(
+                            "button", name="More" if name == "phone" else "Open view", exact=True
+                        )
+                    ),
                 },
                 indent=2,
             )
             + "\n"
         )
         assert heading_bounds and appbar_bounds
-        assert heading_bounds["y"] >= appbar_bounds["y"] + appbar_bounds["height"], (
-            name,
-            heading_bounds,
-            appbar_bounds,
-        )
         if name == "phone":
+            assert appbar_bounds == chat_bar
+            assert box(sidebar) == chat_sidebar
+            assert box(appbar.get_by_role("button", name="Back to Settings")) == back
+            expect(appbar.get_by_role("heading", name="General", level=1)).to_be_visible()
+            expect(detail.get_by_role("heading", level=1)).to_have_count(0)
+            assert box(detail)["y"] == pytest.approx(appbar_bounds["y"] + appbar_bounds["height"])
             page.go_back()
             expect(page).to_have_url(root)
             expect(general).to_be_in_viewport()
             expect(detail).to_be_hidden()
+        else:
+            assert heading_bounds["y"] >= appbar_bounds["y"] + appbar_bounds["height"]
         page.go_back()
         expect(page).to_have_url(chat.url)
         expect(composer).to_have_value("Draft survives settings on desktop and phone")

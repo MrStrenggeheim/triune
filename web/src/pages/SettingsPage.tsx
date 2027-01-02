@@ -91,7 +91,6 @@ import {
   UserCogIcon,
   XIcon,
   ClockIcon,
-  ChevronLeftIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { PageScroll, PageScrollHistory } from "@/components/PageScroll";
@@ -319,7 +318,7 @@ export function SettingsPage() {
   const hasAuthSession = info !== "loading" && info.login_url !== null;
   const { section, harness, hostId, agentId, redirectTo } = useSettingsRoute();
   const mobile = useIsMobileViewport();
-  const { pathname, search, hash, state, key } = useLocation();
+  const { pathname, search, hash, key } = useLocation();
   const positions = useRef(new Map<string, number>());
   const nested = !!(harness || hostId || agentId);
   // Desktop directory links can reuse the current viewport. Leave targeted links to the section.
@@ -465,20 +464,6 @@ export function SettingsPage() {
             role="region"
             aria-label="Settings detail"
           >
-            {mobile && !nested && (
-              <Button
-                variant="ghost"
-                className="self-start mx-1"
-                aria-label="Back to Settings"
-                onClick={() => {
-                  if (state?.fromSettingsDirectory) void navigate(-1);
-                  else void navigate({ pathname: "/settings", search, hash }, { replace: true });
-                }}
-              >
-                <ChevronLeftIcon aria-hidden />
-                Settings
-              </Button>
-            )}
             <PageScrollHistory.Provider key={section} value={scrollHistory}>
               {content}
             </PageScrollHistory.Provider>
@@ -501,9 +486,10 @@ function Section({
   descriptionClassName?: string;
   children: ReactNode;
 }) {
+  const mobile = useIsMobileViewport();
   return (
     <section>
-      <h1 className="settings-page-title text-2xl font-bold">{title}</h1>
+      {!mobile && <h1 className="settings-page-title text-2xl font-bold">{title}</h1>}
       {description && (
         <p
           className={cn(
@@ -514,7 +500,7 @@ function Section({
           {description}
         </p>
       )}
-      <div className="mt-6">{children}</div>
+      <div className="md:mt-6">{children}</div>
     </section>
   );
 }

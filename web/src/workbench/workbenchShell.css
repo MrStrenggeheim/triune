@@ -129,7 +129,10 @@ html[data-electron-mac] .unified-workbench .sidebar-header-row {
   min-height: 28px;
 }
 
-/* On narrow chats, More opens the same bell and makes its popup anchor visible. */
+/* More opens the same bell and makes its popup anchor visible. */
+.workbench-app-bar:has([data-settings-more]) [data-notification-bell][aria-expanded="false"] {
+  display: none;
+}
 @media (width < 360px) {
   .workbench-app-bar:has([aria-label="Conversation actions"])
     [data-notification-bell][aria-expanded="false"] {

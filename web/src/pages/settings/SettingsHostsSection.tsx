@@ -1,3 +1,4 @@
+// Modified for Triune.
 import { useMemo, useState } from "react";
 import { ArrowUpCircleIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,12 @@ export function SettingsHostsSection() {
   return (
     <div className="@container min-w-0">
       {hostId ? (
-        <BackButton label="Hosts" to={HOSTS_PATH} componentId="settings.hosts.back" />
+        <BackButton
+          label="Hosts"
+          title={host?.name ?? "Host"}
+          to={HOSTS_PATH}
+          componentId="settings.hosts.back"
+        />
       ) : (
         <div className="mb-5 flex min-w-0 items-center gap-2">
           <h1 className="settings-page-title text-2xl font-semibold">Hosts</h1>

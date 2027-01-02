@@ -3,7 +3,17 @@ import { ContentSkeleton } from "@/components/ui/loading";
 import { TooltipButton } from "@/components/ui/tooltip";
 import * as AccordionPrimitive from "radix-ui/accordion";
 import { useMcpServerTools, type McpServerTools } from "@/hooks/useMcpServerTools";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { useStableCallback } from "@/hooks/useStableCallback";
+import { MobileSettingsContext } from "@/shell/settingsNav";
 import {
   ArrowLeftIcon,
   ChevronDownIcon,
@@ -43,18 +53,28 @@ import { Spinner } from "../../components/ui/spinner";
 
 type CatalogKind = "mcps" | "skills" | "plugins";
 
-/** "← label" row above a page title: a link when `to` is set, else a button. */
+/** Keep nested Back in the phone bar while the page owns its navigation. */
 export function BackButton({
   label,
+  title,
   to,
   onClick,
   componentId = "settings.harnesses.back",
 }: {
   label: string;
+  title?: string;
   to?: string;
   onClick?: () => void;
   componentId?: string;
 }) {
+  const setNested = useContext(MobileSettingsContext);
+  const back = useStableCallback(() => onClick?.());
+  useLayoutEffect(() => {
+    if (!setNested) return;
+    setNested({ label, title, to, componentId, onClick: back });
+    return () => setNested(null);
+  }, [setNested, label, title, to, componentId, back]);
+  if (setNested) return null;
   return (
     <Button
       asChild={to !== undefined}
@@ -590,13 +610,13 @@ function PluginPage({
   const skills = pluginSkills(plugin);
   return (
     <>
-      <BackButton label="Plugins" onClick={onBack} />
+      <BackButton label="Plugins" title={plugin.name} onClick={onBack} />
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border">
           <PlugIcon className="size-5 text-muted-foreground" />
         </span>
         <div className="flex min-w-0 flex-col">
-          <h2 className="truncate text-lg font-semibold">{plugin.name}</h2>
+          <h2 className="truncate text-lg font-semibold max-md:hidden">{plugin.name}</h2>
           <span className="text-ui text-muted-foreground">
             {harnessDisplayName(plugin.harness)}
           </span>
@@ -675,8 +695,8 @@ function SkillPage({
   }, [missingRoute, onUnavailable]);
   return (
     <>
-      <BackButton label={backLabel} onClick={onBack} />
-      <h2 className="wrap-anywhere text-lg font-semibold">{name}</h2>
+      <BackButton label={backLabel} title={name} onClick={onBack} />
+      <h2 className="wrap-anywhere text-lg font-semibold max-md:hidden">{name}</h2>
       {query.isPending ? (
         <ContentSkeleton label="Loading skill contents…" rows={5} />
       ) : query.error ? (

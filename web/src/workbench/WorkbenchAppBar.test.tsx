@@ -2,9 +2,47 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileIcon } from "lucide-react";
-import { WorkbenchAppBar } from "./WorkbenchAppBar";
+import { MemoryRouter } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
+import { MobileSettingsAppBar, WorkbenchAppBar } from "./WorkbenchAppBar";
+
+vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => false }));
 
 afterEach(cleanup);
+
+it("keeps the workspace controls reachable from the phone Settings directory", async () => {
+  const user = userEvent.setup();
+  const onSearch = vi.fn();
+  const onToggleSidebar = vi.fn();
+  const onClose = vi.fn();
+  const run = vi.fn();
+  render(
+    <MemoryRouter initialEntries={["/settings"]}>
+      <MobileSettingsAppBar
+        actions={{ sidebarOpen: false, onToggleSidebar, onSearch }}
+        nested={null}
+        onClose={onClose}
+        openActions={[{ id: "files", label: "Files", icon: FileIcon, run }]}
+      />
+    </MemoryRouter>,
+  );
+  const button = (name: string) => screen.getByRole("button", { name });
+  const more = async (name: string) => {
+    await user.click(button("More"));
+    await user.click(await screen.findByRole("menuitem", { name }));
+  };
+  await user.click(button("Open navigation"));
+  expect(onToggleSidebar).toHaveBeenCalledOnce();
+  await more("Search or run a command");
+  expect(onSearch).toHaveBeenCalledOnce();
+  await more("Files");
+  expect(run).toHaveBeenCalledOnce();
+  await more("Notifications");
+  expect(await screen.findByRole("dialog", { name: "Notifications" })).toBeVisible();
+  await user.click(button("Close notifications"));
+  await user.click(button("Back"));
+  expect(onClose).toHaveBeenCalledOnce();
+});
 
 // TRIUNE-FULL-AUDIT-405402b0f658c1
 it.skip("reuses the small leading-icon button without forcing a large mobile face and preserves Open actions", () => {

@@ -88,13 +88,18 @@ export function SettingsCustomAgentsSection() {
   if (!enabled) return null;
   if (!supported) return <UnsupportedServer />;
   const back = (
-    <BackButton label="Custom agents" to={BASE} componentId="settings.custom_agents.back" />
+    <BackButton
+      label="Custom agents"
+      title={agentId === "new" ? "Create custom agent" : "Custom agent"}
+      to={BASE}
+      componentId="settings.custom_agents.back"
+    />
   );
   if (agentId === "new") {
     return (
       <div className="@container">
         {back}
-        <h1 className="mb-6 text-2xl font-semibold">Create custom agent</h1>
+        <h1 className="mb-6 text-2xl font-semibold max-md:hidden">Create custom agent</h1>
         <CreateAgentForm
           submitLabel="Save agent"
           notice="Saving an existing installed agent's name replaces its entire configuration. Sessions using that agent will receive the update. Use a new name to keep both agents."
@@ -141,7 +146,7 @@ export function SettingsCustomAgentsSection() {
           />
         ) : (
           <>
-            <h1 className="mb-6 text-2xl font-semibold">Custom agent</h1>
+            <h1 className="mb-6 text-2xl font-semibold max-md:hidden">Custom agent</h1>
             {detail.isPending ? (
               <ContentSkeleton label="Loading agent…" rows={3} />
             ) : (
@@ -156,7 +161,7 @@ export function SettingsCustomAgentsSection() {
   }
   return (
     <div className="@container">
-      <h1 className="pb-6 text-2xl font-semibold">Custom agents</h1>
+      <h1 className="pb-6 text-2xl font-semibold max-md:hidden">Custom agents</h1>
       <div className="mb-6 flex items-center gap-2">
         <div className="focus-field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-2.5">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -286,7 +291,7 @@ export function SettingsCustomAgentsSection() {
 function UnsupportedServer() {
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold">Custom agents</h1>
+      <h1 className="mb-6 text-2xl font-semibold max-md:hidden">Custom agents</h1>
       <p role="alert" className="text-ui text-muted-foreground">
         Custom agents settings is unavailable on this server. Update the server and reload to enable
         it.
@@ -375,9 +380,16 @@ function AgentDetail({
         <CustomAgentConfigForm id={agent.id} name={agent.name} onDelete={confirmDelete} />
       ) : (
         <>
-          <BackButton label="Custom agents" to={BASE} componentId="settings.custom_agents.back" />
+          <BackButton
+            label="Custom agents"
+            title={agent.name}
+            to={BASE}
+            componentId="settings.custom_agents.back"
+          />
           <div className="flex items-start justify-between gap-4">
-            <h1 className="min-w-0 break-words text-2xl font-semibold">{agent.name}</h1>
+            <h1 className="min-w-0 break-words text-2xl font-semibold max-md:hidden">
+              {agent.name}
+            </h1>
             {owned === true && (
               <Button variant="ghost" size="icon" aria-label="Delete agent" onClick={confirmDelete}>
                 <TrashIcon className="size-4" />

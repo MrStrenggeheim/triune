@@ -102,7 +102,11 @@ import type { WorkbenchWorkspace } from "@/lib/workbenchWorkspace";
 import { authenticatedFetch } from "@/lib/identity";
 import { ApiError, apiErrorFromResponse, interrupt } from "@/lib/sessionsApi";
 import { Sidebar, isMobileViewport } from "@/shell/Sidebar";
-import { useSettingsRoute } from "@/shell/settingsNav";
+import {
+  MobileSettingsContext,
+  type NestedSettingsPage,
+  useSettingsRoute,
+} from "@/shell/settingsNav";
 import { useIsMobileViewport } from "@/hooks/useIsMobileViewport";
 import {
   LandingDockContext,
@@ -131,7 +135,7 @@ import {
   type OpenConversationOptions,
   type WorkbenchViewKind,
 } from "./WorkbenchContext";
-import { WorkbenchAppBar, type WorkbenchOpenAction } from "./WorkbenchAppBar";
+import { MobileSettingsAppBar, WorkbenchAppBar, type WorkbenchOpenAction } from "./WorkbenchAppBar";
 import { ConversationView, conversationBranchSource } from "./ConversationView";
 import { createNavigationBindings, NavigationContext } from "./NativeNavigationBindings";
 import { ActivityView, type ActivitySource } from "./ActivityView";
@@ -467,6 +471,8 @@ function WorkbenchShellBody({
     setDockSize(size);
   }, []);
   const mobileViewport = useIsMobileViewport();
+  const mobileSettings = mobileViewport && inSettings;
+  const [nestedSettings, setNestedSettings] = useState<NestedSettingsPage | null>(null);
   const nativeAvailable = useNativeAvailable();
   const nativeNavigation = useNativeActive("navigation");
   const [webControls, setWebControls] = useState<"sidebar" | "tools" | "popover" | null>(null);
@@ -2681,17 +2687,26 @@ function WorkbenchShellBody({
                 data-ios-native={isIOSShell() || undefined}
                 data-android-native={isAndroidShell() || undefined}
               >
-                {active && !mobileDock && (
+                {active && mobileSettings && (
+                  <MobileSettingsAppBar
+                    actions={{
+                      sidebarOpen,
+                      onToggleSidebar: toggleSidebar,
+                      onSearch: () => openCommandPalette(focusedView?.id),
+                    }}
+                    nested={nestedSettings}
+                    onClose={closeSettings}
+                    openActions={newViewActions}
+                    onOpenMenuChange={(open) => setHeaderSource(open ? focusedView : undefined)}
+                  />
+                )}
+                {active && !mobileDock && !mobileSettings && (
                   <WorkbenchAppBar
                     sidebarOpen={sidebarOpen}
                     onToggleSidebar={toggleSidebar}
                     onSearch={() => openCommandPalette(focusedView?.id)}
                     onBackFromSettings={
-                      inSettings &&
-                      (!sidebarOpen || search.open) &&
-                      (!mobileViewport || /\/settings\/?$/.test(location.pathname))
-                        ? closeSettings
-                        : undefined
+                      inSettings && (!sidebarOpen || search.open) ? closeSettings : undefined
                     }
                     openActions={newViewActions}
                     onOpenMenuChange={(open) => setHeaderSource(open ? focusedView : undefined)}
@@ -2819,7 +2834,11 @@ function WorkbenchShellBody({
                             Restoring session…
                           </div>
                         ) : (
-                          <Outlet />
+                          <MobileSettingsContext.Provider
+                            value={mobileSettings ? setNestedSettings : null}
+                          >
+                            <Outlet />
+                          </MobileSettingsContext.Provider>
                         )}
                       </div>
                     )}

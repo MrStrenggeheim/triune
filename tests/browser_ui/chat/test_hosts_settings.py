@@ -121,10 +121,11 @@ def test_hosts_details_rename_and_harness_target(
     expect(page).to_have_url(f"{chat.base_url}/settings/hosts")
 
     region = page.get_by_role("region", name="Settings detail")
-    heading = region.get_by_role("heading", name="Hosts", exact=True)
+    title_area = page.get_by_role("banner", name="Application") if touch else region
+    heading = title_area.get_by_role("heading", name="Hosts", exact=True)
     add = region.get_by_role("button", name="Add", exact=True)
     expect(heading).to_be_visible()
-    expect(region.get_by_role("heading")).to_have_count(1)
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
     online = _host_link(page, ONLINE_NAME)
     offline = _host_link(page, OFFLINE_NAME)
     no_timestamp = _host_link(page, NO_LAST_SEEN_NAME)
@@ -151,8 +152,11 @@ def test_hosts_details_rename_and_harness_target(
     ).to_have_count(0)
     expect(region.get_by_role("button", name="Update instructions")).to_have_count(0)
     heading.evaluate("node => node.scrollIntoView({block: 'start'})")
-    assert_same_vertical_center(box(heading), box(add))
-    assert box(heading)["x"] < box(add)["x"]
+    if touch:
+        assert box(add)["y"] >= box(title_area)["y"] + box(title_area)["height"]
+    else:
+        assert_same_vertical_center(box(heading), box(add))
+        assert box(heading)["x"] < box(add)["x"]
     _fits_width(page, region)
     _capture(page, output_path, "hosts-list")
     geometry = {
@@ -194,7 +198,7 @@ def test_hosts_details_rename_and_harness_target(
     expect(region.get_by_text("0.1.2", exact=True)).to_be_visible()
     expect(region.get_by_text("Online", exact=True)).to_be_visible()
     expect(region.get_by_role("button", name="Remove", exact=True)).to_have_count(0)
-    region.get_by_role("heading", level=1).evaluate(
+    title_area.get_by_role("heading", level=1).evaluate(
         "node => node.scrollIntoView({block: 'start'})"
     )
     _fits_width(page, region)
@@ -233,13 +237,16 @@ def test_hosts_details_rename_and_harness_target(
 
     chat.contract.json(endpoint, save_rename, method="PATCH")
     _activate(save, touch)
-    expect(region.get_by_role("heading", name=LONG_NAME, exact=True)).to_be_visible()
+    expect(title_area.get_by_role("heading", name=LONG_NAME, exact=True)).to_be_visible()
     assert attempts == [{"name": LONG_NAME}, {"name": LONG_NAME}]
     page.reload()
-    renamed = region.get_by_role("heading", name=LONG_NAME, exact=True)
+    renamed = title_area.get_by_role("heading", name=LONG_NAME, exact=True)
     expect(renamed).to_be_visible()
     _fits_width(page, region)
-    _fits_width(page, renamed)
+    if touch:
+        _fits_width(page, title_area)
+    else:
+        _fits_width(page, renamed)
     _activate(region.get_by_role("link", name="Harnesses", exact=True), touch)
     expect(page).to_have_url(f"{chat.base_url}/settings/harnesses?host={chat.host_id}")
     expect(page.get_by_test_id("harness-card-claude-native")).to_be_visible()

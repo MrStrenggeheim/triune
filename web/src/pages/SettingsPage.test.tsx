@@ -266,6 +266,7 @@ vi.mock("@/lib/mcpRegistry", () => ({
 }));
 
 import { SettingsPage } from "./SettingsPage";
+import { MobileSettingsNavigation } from "@/shell/settingsNav";
 
 function conv(id: string, partial: Partial<Conversation> = {}): Conversation {
   return {
@@ -304,6 +305,11 @@ function renderPage(path = "/settings") {
     >
       <TooltipProvider>
         <MemoryRouter initialEntries={[path]}>
+          {mocks.isMobile && (
+            <header>
+              <MobileSettingsNavigation onClose={vi.fn()} nested={null} />
+            </header>
+          )}
           <SettingsPage />
           <LocationProbe />
         </MemoryRouter>
@@ -536,6 +542,9 @@ describe("SettingsPage", () => {
     mocks.isMobile = true;
     const user = userEvent.setup();
     renderPage("/settings?host=one%2Ftwo#here");
+    const bar = within(screen.getByRole("banner"));
+    expect(bar.getByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(bar.getByRole("button", { name: "Back" })).toBeVisible();
     const directory = () => screen.getByRole("navigation", { name: "Settings sections" });
     expect(screen.queryByRole("region", { name: "Settings detail" })).toBeNull();
     expect(directory().querySelector("[aria-current]")).toBeNull();
@@ -550,7 +559,8 @@ describe("SettingsPage", () => {
     await user.click(screen.getByText("Browser Back"));
     expect(directory().scrollTop).toBe(320);
     await user.click(screen.getByText("Browser Forward"));
-    await user.click(screen.getByRole("button", { name: "Back to Settings" }));
+    expect(bar.getByRole("heading", { name: "Skills" })).toBeVisible();
+    await user.click(bar.getByRole("button", { name: "Back to Settings" }));
     expect(directory()).toHaveFocus();
     expect(directory().scrollTop).toBe(320);
     await user.click(screen.getByText("Browser Forward"));
@@ -578,7 +588,7 @@ describe("SettingsPage", () => {
       mocks.isMobile = true;
       renderPage(`/settings/${section}?host=first`);
       expect(screen.queryByRole("navigation", { name: "Settings sections" })).toBeNull();
-      expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(within(screen.getByRole("banner")).getByRole("heading", { level: 1 })).toBeVisible();
       await userEvent.setup().click(screen.getByRole("button", { name: "Back to Settings" }));
       expect(screen.getByTestId("location").textContent).toBe("/settings?host=first");
     },
@@ -596,6 +606,8 @@ describe("SettingsPage", () => {
       "/settings/harnesses/claude-native?host=second",
     );
     expect(detail.firstElementChild?.scrollTop).toBe(250);
+    await userEvent.setup().click(screen.getByRole("link", { name: "Back to Harnesses" }));
+    expect(screen.getByTestId("location").textContent).toBe("/settings/harnesses?host=second");
   });
 
   it("leaves side-by-side Settings panes in place on direct entry", () => {
@@ -659,7 +671,7 @@ describe("SettingsPage", () => {
     fireEvent.click(within(directory).getByRole("link", { name: "Usage" }));
 
     const detail = within(screen.getByRole("region", { name: "Settings detail" }));
-    expect(detail.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
     const alert = await detail.findByRole("alert");
     expect(alert).toHaveTextContent("Failed to load usage data");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
