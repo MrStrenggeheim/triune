@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest.mock import patch
 
+import click
 import psutil
 import pytest
 from click.testing import CliRunner
@@ -1468,6 +1469,235 @@ def test_wait_for_daemon_claim_only_accepts_a_live_winner_on_the_same_mount(
 
 
 # ── triune start ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("command", [["start"], ["host", "--background"]])
+@pytest.mark.parametrize("ssh", [False, True])
+def test_terminal_start_reports_one_mounted_url_after_registration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    ssh: bool,
+) -> None:
+    spawned, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli_module, "_stdin_is_tty", lambda: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+        monkeypatch.delenv(key, raising=False)
+    if ssh:
+        monkeypatch.setenv("SSH_CONNECTION", "192.0.2.1 54321 192.0.2.2 22")
+    monkeypatch.setenv("TRIUNE_WEB_BASE_PATH", "team/" if ssh else "/team/")
+    monkeypatch.setattr("triune.host.local_server._read_local_server_pid_file", lambda: (1, 8123))
+    monkeypatch.setattr(cli_module, "_discover_local_server_url", lambda: "http://127.0.0.1:8123")
+    statuses = iter(["offline", "online"])
+    monkeypatch.setattr(
+        cli_module,
+        "_daemon_host_status_probe",
+        lambda *args, **kwargs: cli_module._HostHttpResult(200, {"status": next(statuses)}),
+    )
+    with patch("triune.conversation_browser.open_conversation_url") as browser:
+        cli.main(args=[*command, "--server", "", "--no-open"], standalone_mode=False)
+    browser.assert_not_called()
+    assert "--local" in spawned[0]
+    out, err = capsys.readouterr()
+    assert err and "http" not in err
+    assert out.count("http") == 1
+    assert "http://127.0.0.1:8123/team" in out
+    assert len(out.splitlines()) == (2 if ssh else 1)
+    assert ("SSH server only" in out) == ssh
+    assert ("Forward port 8123" in out) == ssh
+
+
+def test_terminal_start_browser_failure_keeps_one_remote_link_over_ssh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli_module, "_stdin_is_tty", lambda: True)
+    monkeypatch.setenv("SSH_TTY", "/dev/pts/1")
+    monkeypatch.setenv("TRIUNE_WEB_BASE_PATH", "/local")
+    monkeypatch.delenv("TRIUNE_HOST_NO_OPEN", raising=False)
+    server = "https://server.example.test/team"
+    with patch(
+        "triune.conversation_browser.open_conversation_url", side_effect=OSError
+    ) as browser:
+        cli.main(args=["start", "--server", server], standalone_mode=False)
+    browser.assert_called_once_with(server)
+    out, err = capsys.readouterr()
+    assert not err
+    assert out.count(server) == 1 and "/local" not in out
+    assert "SSH" not in out and "Forward" not in out
+
+
+@pytest.mark.parametrize("flags", [[], ["--non-interactive"]])
+def test_start_ssh_keeps_redirected_report_separate_from_guidance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    _, log_path = _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setenv("SSH_CLIENT", "192.0.2.1 54321 22")
+    result = CliRunner().invoke(cli, ["start", "--server", "", "--no-open", *flags])
+    assert result.exit_code == 0, result.output
+    assert "pid 4242" in result.stdout and log_path.name in result.stdout
+    assert "server: http://127.0.0.1:6767" in result.stdout
+    assert "triune stop" in result.stdout and "SSH" not in result.stdout
+    if flags:
+        assert not result.stderr
+    else:
+        assert "SSH server" in result.stderr and "Forward port 6767" in result.stderr
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_tailscale_consent_controls_the_daemon_and_verified_url(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    confirm: bool,
+) -> None:
+    from triune.host import local_server
+    from triune.host.tailscale_serve import ServePlan
+
+    spawned, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.delenv("TRIUNE_WEB_BASE_PATH", raising=False)
+    monkeypatch.setattr(local_server, "managed_server_auth", lambda: ("header", True))
+    plan = ServePlan("studio.team.ts.net", 8443, "node")
+    prompts = []
+
+    def approve(message: str, *, default: bool) -> bool:
+        assert not default and not spawned
+        prompts.append(message)
+        return confirm
+
+    with (
+        patch.object(local_server, "local_server_status") as status,
+        patch("triune.host.tailscale_serve.plan_share", return_value=plan),
+        patch("click.prompt", return_value="tailscale"),
+        patch("click.confirm", approve),
+        patch("triune.cli.check_private_access") as check_private,
+        patch("triune.host.tailscale_session.verify_share", return_value=plan.origin) as verify,
+    ):
+        status.return_value.running = False
+        cli.main(
+            args=["start", "--server", "", "--no-open", "--access", "ask"], standalone_mode=False
+        )
+    output = click.unstyle(capsys.readouterr().out)
+    assert len(prompts) == 1
+    assert plan.origin in output and "without a Triune login" in output
+    assert len(spawned) == 1
+    assert ("--serve-tailscale" in spawned[0]) is confirm
+    assert ("--private-access" in spawned[0]) is not confirm
+    if confirm:
+        check_private.assert_not_called()
+        verify.assert_called_once_with(plan, "http://127.0.0.1:6767")
+        assert output.rstrip().endswith(plan.origin)
+    else:
+        assert check_private.call_count == 2
+        check_private.assert_called_with("http://127.0.0.1:6767")
+        verify.assert_not_called()
+        assert "http://127.0.0.1:6767" in output
+
+
+@pytest.mark.parametrize("method", ["ask", "tailscale"])
+def test_unattended_start_cannot_opt_in_to_sharing(method: str) -> None:
+    with (
+        patch("triune.host.tailscale_serve.plan_share") as plan,
+        patch("triune.cli._ensure_host_daemon") as start,
+    ):
+        result = CliRunner().invoke(
+            cli, ["start", "--server", "", "--access", method, "--non-interactive"], input="y\n"
+        )
+    assert result.exit_code == 2 and "interactive terminal" in result.output
+    plan.assert_not_called()
+    start.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("typed", "destination"),
+    [("dev@studio", "dev@studio"), ("dev@[2001:db8::1]", "dev@2001:db8::1")],
+)
+def test_explicit_ssh_gives_a_complete_tunnel_and_never_opens_on_host(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    typed: str,
+    destination: str,
+) -> None:
+    _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("triune.cli._discover_local_server_url", lambda: "http://127.0.0.1:39137")
+    with (
+        patch("click.prompt", return_value=typed),
+        patch("triune.cli.check_private_access") as check_private,
+        patch("triune.conversation_browser.open_conversation_url") as browser,
+        patch("triune.host.tailscale_serve.plan_share") as plan,
+    ):
+        cli.main(args=["start", "--server", "", "--access", "ssh"], standalone_mode=False)
+    out = capsys.readouterr().out
+    check_private.assert_called_with("http://127.0.0.1:39137")
+    assert f"127.0.0.1:8767:127.0.0.1:39137 {destination}" in out
+    assert "http://127.0.0.1:8767" in out
+    browser.assert_not_called()
+    plan.assert_not_called()
+
+
+@pytest.mark.parametrize("method", ["local", "ssh"])
+def test_explicit_private_start_refuses_an_existing_share(method: str) -> None:
+    with (
+        patch("triune.cli.check_private_access", side_effect=click.ClickException("Still shared")),
+        patch("triune.cli._ensure_host_daemon") as ensure,
+    ):
+        result = CliRunner().invoke(cli, ["start", "--server", "", "--access", method])
+    assert result.exit_code == 1
+    assert "Still shared" in result.output
+    assert "Open Triune" not in result.output
+    ensure.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "destination",
+    ["-oX=t", "a; b", "a b", "ssh://foo", "a:p@b", "user@-host", "bad@::1%bad", "2001::::"],
+)
+def test_guided_ssh_rejects_non_destinations(
+    monkeypatch: pytest.MonkeyPatch, destination: str
+) -> None:
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    with (
+        patch("click.prompt", return_value=destination),
+        patch("triune.cli._ensure_host_daemon") as ensure,
+        pytest.raises(click.UsageError, match="SSH"),
+    ):
+        cli.main(args=["start", "--server", "", "--access", "ssh"], standalone_mode=False)
+    ensure.assert_not_called()
+
+
+def test_unavailable_tailscale_can_fall_back_to_guarded_ssh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from triune.host.tailscale_serve import ServeError
+
+    spawned, _ = _patch_background_host_spawn(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.delenv("TRIUNE_WEB_BASE_PATH", raising=False)
+    with (
+        patch("triune.host.local_server.local_server_status") as status,
+        patch("triune.host.local_server.managed_server_auth", return_value=("header", True)),
+        patch("triune.host.tailscale_serve.plan_share", side_effect=ServeError("Unavailable")),
+        patch("click.confirm", return_value=True) as confirm,
+        patch("click.prompt", return_value="studio"),
+        patch("triune.cli.check_private_access") as check_private,
+    ):
+        status.return_value.running = False
+        cli.main(args=["start", "--server", "", "--access", "tailscale"], standalone_mode=False)
+    confirm.assert_called_once_with("Use SSH instead?", default=False)
+    assert check_private.call_count == 2
+    assert "--private-access" in spawned[0] and "--serve-tailscale" not in spawned[0]
+    assert "127.0.0.1:6767 studio" in capsys.readouterr().out
 
 
 def test_start_spawns_background_host_and_suggests_stop(

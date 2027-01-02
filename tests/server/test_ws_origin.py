@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -53,6 +54,7 @@ def _clean_origin_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.delenv(_LOCAL_ENV, raising=False)
     monkeypatch.delenv(_ALLOWLIST_ENV, raising=False)
+    monkeypatch.delenv("TRIUNE_GUIDED_ORIGIN", raising=False)
 
 
 # --------------------------------------------------------------------------
@@ -602,6 +604,97 @@ async def _drive_middleware(
 
     await middleware(scope, receive, send)
     return sent
+
+
+@pytest.mark.parametrize("port", ["", ":8443"])
+async def test_guided_origin_expires_for_websocket_and_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, port: str
+) -> None:
+    from fastapi import HTTPException, Request
+
+    from triune.host import local_server
+    from triune.server.routes._origin import require_trusted_origin
+
+    fcntl = pytest.importorskip("fcntl")
+    origin = f"https://studio.team.ts.net{port}"
+    monkeypatch.setenv(_LOCAL_ENV, "1")
+    monkeypatch.setenv(_ALLOWLIST_ENV, "https://*.example.com")
+    monkeypatch.setenv("TRIUNE_GUIDED_ORIGIN", origin)
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_PID_PATH", tmp_path / "local_server.pid")
+    receipt = local_server.serve_receipt_path(os.getpid())
+    middleware = WebSocketOriginMiddleware(_RecordingASGIApp())
+
+    async def check(value: str, accepted: bool) -> None:
+        scope = _ws_scope(value)
+        messages = await _drive_middleware(middleware, scope)
+        request = Request({"type": "http", "method": "POST", "headers": scope["headers"]})
+        if accepted:
+            assert messages == [{"type": "websocket.accept"}]
+            require_trusted_origin(request)
+        else:
+            assert messages[0]["code"] == FORBIDDEN_ORIGIN_CLOSE_CODE
+            with pytest.raises(HTTPException) as error:
+                require_trusted_origin(request)
+            assert error.value.status_code == 403
+
+    with local_server.serve_receipt_path(os.getpid() + 1).open("wb") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        other.write(b"R1")
+        other.flush()
+        await check(origin, False)
+    with receipt.open("wb", buffering=0) as supervisor:
+        fcntl.flock(supervisor, fcntl.LOCK_EX)
+        await check(origin, False)
+        supervisor.write(b"invitation")
+        await check(origin, True)
+        await check(f"https://other.team.ts.net{port}", False)
+        await check("https://studio.team.ts.net" + ("" if port else ":8443"), False)
+        supervisor.seek(0)
+        supervisor.write(b"R1")
+        supervisor.truncate()
+        await check(origin, True)
+    # A leftover receipt and another concurrent reader confer no trust.
+    with receipt.open("rb") as reader:
+        fcntl.flock(reader, fcntl.LOCK_SH)
+        await check(origin, False)
+    with receipt.open("r+b") as supervisor:
+        fcntl.flock(supervisor, fcntl.LOCK_EX)
+        receipt.unlink()
+        await check(origin, False)
+    await check(origin, False)
+    await check("https://studio.example.com", True)
+    await check("http://127.0.0.1:6767", True)
+    monkeypatch.setenv(_ALLOWLIST_ENV, origin)
+    await check(origin, True)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://*.team.ts.net",
+        "https://studio.team.ts.net,https://other.team.ts.net",
+        "https://studio.team.ts.net:9999",
+        "http://studio.team.ts.net",
+        "https://studio.team.ts.net/path",
+        "https://other.example.com",
+    ],
+)
+def test_guided_origin_cannot_expand_operator_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    from triune.host import local_server
+
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_PID_PATH", tmp_path / "local_server.pid")
+    fcntl = pytest.importorskip("fcntl")
+    monkeypatch.setenv("TRIUNE_GUIDED_ORIGIN", origin)
+    monkeypatch.setenv(_LOCAL_ENV, "1")
+    with local_server.serve_receipt_path(os.getpid()).open("wb", buffering=0) as supervisor:
+        fcntl.flock(supervisor, fcntl.LOCK_EX)
+        supervisor.write(b"R1")
+        assert not parse_allowed_origins()
+        monkeypatch.setenv(_LOCAL_ENV, "0")
+        monkeypatch.setenv("TRIUNE_GUIDED_ORIGIN", "https://studio.team.ts.net")
+        assert not parse_allowed_origins()
 
 
 async def test_middleware_rejects_forbidden_origin_without_calling_route(

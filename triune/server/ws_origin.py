@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import stat
 from collections.abc import Iterable
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -105,8 +107,37 @@ def origin_hostname_is_loopback(origin: str) -> bool:
     return addr.is_loopback or (mapped_ipv4 is not None and mapped_ipv4.is_loopback)
 
 
+def _guided_origin_live(origin: str) -> bool:
+    """Trust only the exact HTTPS origin while this server's supervisor is sharing."""
+    from triune.host.local_server import serve_receipt_path
+    from triune.host.tailscale_serve import _LABEL
+
+    if not re.fullmatch(rf"https://{_LABEL}\.{_LABEL}\.ts\.net(?::8443)?", origin):
+        return False
+    receipt = serve_receipt_path(os.getpid())
+    try:
+        import fcntl
+
+        fd = os.open(receipt, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not info.st_size or info.st_uid != os.geteuid():
+                return False
+            # Concurrent readers must never count one another as a live supervisor.
+            # Only its exclusive lock blocks a shared probe, even during verification.
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return os.path.samestat(info, receipt.lstat())
+            return False
+        finally:
+            os.close(fd)
+    except (ImportError, OSError):
+        return False
+
+
 def parse_allowed_origins() -> frozenset[str]:
-    """Read the optional explicit origin allowlist from the environment.
+    """Read the operator allowlist and any live guided origin for this request.
 
     Reads ``TRIUNE_WS_ALLOWED_ORIGINS`` (comma-separated). Whitespace
     around each entry is stripped and empty entries are dropped. An
@@ -121,9 +152,7 @@ def parse_allowed_origins() -> frozenset[str]:
     origin mysteriously getting rejected with no diagnostic pointing at
     the bad entry.
 
-    :returns: The set of explicitly allowed origins, e.g.
-        ``frozenset({"https://app.example.com", "https://*.ts.net"})``;
-        empty when the env var is unset or blank.
+    :returns: The effective origins for this handshake or protected HTTP request.
     """
     raw = os.environ.get(_ALLOWED_ORIGINS_ENV, "")
     entries = frozenset(part.strip() for part in raw.split(",") if part.strip())
@@ -140,6 +169,9 @@ def parse_allowed_origins() -> frozenset[str]:
                 _ALLOWED_ORIGINS_ENV,
                 entry,
             )
+    guided = os.environ.get("TRIUNE_GUIDED_ORIGIN")
+    if guided and local_single_user_enabled() and _guided_origin_live(guided):
+        return entries.union((guided,))
     return entries
 
 

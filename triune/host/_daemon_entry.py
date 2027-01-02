@@ -17,6 +17,7 @@ Two modes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import os
 import time
@@ -46,7 +47,12 @@ def main() -> None:
         action="store_true",
         help="Start (or reuse) a local Triune server and connect to it.",
     )
+    access = parser.add_mutually_exclusive_group()
+    access.add_argument("--serve-tailscale", nargs=3, help=argparse.SUPPRESS)
+    access.add_argument("--private-access", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if (args.serve_tailscale or args.private_access) and not args.local:
+        parser.error("Guided access is only available for a local server")
 
     from triune.process_logging import (
         configure_process_logging,
@@ -103,19 +109,30 @@ def main() -> None:
         )
         write_daemon_record(record, update_legacy_pidfile=True)
 
-        if server_url is None:
-            # The daemon owns the local server: start/reuse it, then connect.
-            from triune.host.local_server import ensure_local_triune_server
+        with contextlib.ExitStack() as lifetime:
+            if server_url is None:
+                from triune.host.local_server import ensure_local_triune_server
 
-            server_url = ensure_local_triune_server().url
+                if args.serve_tailscale:
+                    from triune.host.tailscale_serve import ServePlan
+                    from triune.host.tailscale_session import serve_for_host
 
-        from triune.host.connect import run_host_process
+                    hostname, port, node_id = args.serve_tailscale
+                    plan = ServePlan(hostname, int(port), node_id)
+                    server_url = ensure_local_triune_server(share=plan).url
+                    lifetime.enter_context(serve_for_host(plan, server_url))
+                elif args.private_access:
+                    server_url = ensure_local_triune_server(guarded=True).url
+                else:
+                    server_url = ensure_local_triune_server().url
 
-        run_host_process(
-            server_url=server_url,
-            daemon_target=daemon_target,
-            lifecycle_lock=lifecycle_lock,
-        )
+            from triune.host.connect import run_host_process
+
+            run_host_process(
+                server_url=server_url,
+                daemon_target=daemon_target,
+                lifecycle_lock=lifecycle_lock,
+            )
     finally:
         lifecycle_lock.release()
 

@@ -15,14 +15,14 @@ import subprocess
 import textwrap
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import click
 import httpx
 import pytest
 
 import triune
-from triune.host import local_server
+from triune.host import local_server, tailscale_serve
 
 
 @pytest.fixture
@@ -654,6 +654,183 @@ def test_server_config_signature_changes_with_version(
     assert sig_old != sig_new
     # Same version → stable signature (no spurious respawns on every call).
     assert sig_new == local_server.server_config_signature()
+
+
+def test_tailscale_trust_is_scoped_to_the_new_local_server(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from triune.server.ws_origin import parse_allowed_origins
+
+    existing = "https://studio.example.com"
+    origin = "https://studio.team.ts.net:8443"
+    monkeypatch.setenv("TRIUNE_WS_ALLOWED_ORIGINS", existing)
+    monkeypatch.delenv("TRIUNE_GUIDED_ORIGIN", raising=False)
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_PID_PATH", managed_home / "local_server.pid")
+    with patch.object(local_server.subprocess, "Popen") as popen:
+        local_server._spawn_local_server(8765, "", share_origin=origin)
+    assert "TRIUNE_GUIDED_ORIGIN" not in os.environ
+    child_env = popen.call_args.kwargs["env"]
+    assert child_env["TRIUNE_WS_ALLOWED_ORIGINS"] == existing
+    assert child_env["TRIUNE_GUIDED_ORIGIN"] == origin
+    with patch.dict(os.environ, child_env, clear=True):
+        assert parse_allowed_origins() == {existing}
+        with patch.object(local_server.subprocess, "Popen") as ordinary:
+            local_server._spawn_local_server(8766, "")
+        ordinary_env = ordinary.call_args.kwargs["env"]
+        assert "TRIUNE_GUIDED_ORIGIN" not in ordinary_env
+        assert ordinary_env["TRIUNE_WS_ALLOWED_ORIGINS"] == existing
+
+
+def test_tailscale_does_not_bind_a_port_under_an_existing_proxy(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from triune.host.tailscale_serve import ServePlan
+
+    monkeypatch.delenv("TRIUNE_WEB_BASE_PATH", raising=False)
+    plan = ServePlan("studio.team.ts.net", 443, "node")
+    with (
+        patch.object(local_server, "local_server_url_if_healthy", return_value=None),
+        patch.object(local_server, "pick_local_port", return_value=8765),
+        patch("triune.host.tailscale_serve.plan_share", return_value=plan),
+        patch("triune.host.tailscale_serve.backend_in_use", return_value=True) as inspect_port,
+        patch.object(local_server, "_spawn_local_server") as spawn,
+        pytest.raises(local_server.LocalServerStartupError, match="already forwards"),
+    ):
+        local_server.ensure_local_triune_server(share=plan)
+    inspect_port.assert_called_once_with(8765)
+    spawn.assert_not_called()
+
+
+def test_private_access_checks_the_discovered_and_actual_backend(managed_home: Path) -> None:
+    with (
+        patch.object(local_server, "local_server_url_if_healthy") as discover,
+        patch.object(local_server, "_read_local_server_pid_file", return_value=None),
+        patch.object(tailscale_serve, "available", return_value=True) as available,
+        patch.object(tailscale_serve, "backend_in_use", side_effect=[False, True]) as inspect,
+    ):
+        discover.return_value = None
+        local_server.check_private_access()
+        available.assert_not_called()
+        discover.return_value = "http://127.0.0.1:6767"
+        local_server.check_private_access()
+        with pytest.raises(click.ClickException, match=r"forwards.*8123"):
+            local_server.check_private_access("http://127.0.0.1:8123")
+    assert discover.call_count == 2
+    assert inspect.call_args_list == [call(6767), call(8123)]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {},
+        {"TCP": {"8443": {"TCPForward": "localhost:9000"}}},
+        {"AllowFunnel": {"work.example.ts.net:443": True}},
+    ],
+)
+def test_private_access_allows_unrelated_routes(
+    managed_home: Path, config: dict[str, object]
+) -> None:
+    with (
+        patch.object(local_server, "_read_local_server_pid_file", return_value=None),
+        patch.object(tailscale_serve.shutil, "which", return_value="/fake/tailscale"),
+        patch.object(tailscale_serve, "_status", return_value=config) as status,
+    ):
+        local_server.check_private_access("http://127.0.0.1:6767")
+    status.assert_called_once_with("/fake/tailscale", "serve")
+
+
+@pytest.mark.parametrize("state", ["NeedsLogin", "Running", "unknown"])
+def test_private_access_requires_positive_logout_when_routes_unreadable(
+    managed_home: Path, state: str
+) -> None:
+    failure = tailscale_serve.ServeError("private details")
+    with (
+        patch.object(local_server, "_read_local_server_pid_file", return_value=None),
+        patch.object(tailscale_serve.shutil, "which", return_value="/fake/tailscale"),
+        patch.object(
+            tailscale_serve,
+            "_status",
+            side_effect=[failure, failure if state == "unknown" else {"BackendState": state}],
+        ),
+    ):
+        if state == "NeedsLogin":
+            local_server.check_private_access("http://127.0.0.1:6767")
+        else:
+            with pytest.raises(click.ClickException, match="Cannot verify private access"):
+                local_server.check_private_access("http://127.0.0.1:6767")
+
+
+@pytest.mark.parametrize("receipt", [b"", b"opaque invitation"])
+def test_private_access_refuses_pending_or_active_share_without_cli(
+    managed_home: Path, monkeypatch: pytest.MonkeyPatch, receipt: bytes
+) -> None:
+    from triune.host import tailscale_session
+
+    record = managed_home / "local_server.pid"
+    record.write_text("9001\n6767\n")
+    monkeypatch.setattr(local_server, "_LOCAL_SERVER_PID_PATH", record)
+    path = tailscale_session._receipt((9001, "installation"))
+    path.write_bytes(receipt)
+    with (
+        patch.object(tailscale_serve, "available", return_value=False),
+        patch.object(tailscale_serve, "backend_in_use") as inspect,
+    ):
+        with pytest.raises(click.ClickException, match="triune stop"):
+            local_server.check_private_access("http://127.0.0.1:6767")
+        assert path.read_bytes() == receipt
+        record.write_text("9002\n6767\n")
+        local_server.check_private_access("http://127.0.0.1:6767")
+    inspect.assert_not_called()
+
+
+def test_private_access_rejects_an_inaccessible_receipt(managed_home: Path) -> None:
+    with (
+        patch.object(local_server, "_read_local_server_pid_file", return_value=(9001, 6767)),
+        patch.object(Path, "lstat", side_effect=PermissionError),
+        patch.object(tailscale_serve, "available", return_value=False),
+        pytest.raises(click.ClickException, match="triune stop"),
+    ):
+        local_server.check_private_access("http://127.0.0.1:6767")
+
+
+def test_guarded_reuse_refuses_forwarding_before_config_replacement(managed_home: Path) -> None:
+    with (
+        patch.object(
+            local_server, "local_server_url_if_healthy", return_value="http://127.0.0.1:8123"
+        ),
+        patch.object(local_server, "_read_local_server_pid_file", return_value=None),
+        patch.object(local_server, "_read_local_server_sig", return_value="old"),
+        patch.object(local_server, "stop_local_triune_server") as stop,
+        patch.object(local_server, "_spawn_local_server") as spawn,
+        patch.object(tailscale_serve, "available", return_value=True),
+        patch.object(tailscale_serve, "backend_in_use", return_value=True) as inspect,
+        pytest.raises(click.ClickException, match=r"forwards.*8123"),
+    ):
+        local_server.ensure_local_triune_server(guarded=True)
+    inspect.assert_called_once_with(8123)
+    stop.assert_not_called()
+    spawn.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [True, tailscale_serve.ServeError("private details")])
+def test_guarded_spawn_rejects_forwarded_or_unverifiable_alternative(
+    managed_home: Path, failure: bool | Exception
+) -> None:
+    with (
+        patch.object(local_server, "local_server_url_if_healthy", return_value=None),
+        patch.object(local_server, "pick_local_port", return_value=6767),
+        patch.object(local_server, "_find_free_local_port", return_value=9111),
+        patch.object(local_server, "_spawn_local_server") as spawn,
+        patch.object(tailscale_serve, "available", return_value=True),
+        patch.object(tailscale_serve, "_executable", return_value="/fake/tailscale"),
+        patch.object(tailscale_serve, "_status", return_value={"BackendState": "Running"}),
+        patch.object(tailscale_serve, "backend_in_use", side_effect=[True, failure]) as inspect,
+        pytest.raises(click.ClickException, match="tailscale serve status") as error,
+    ):
+        local_server.ensure_local_triune_server(guarded=True)
+    assert "private details" not in str(error.value)
+    assert inspect.call_args_list == [call(6767), call(9111)]
+    spawn.assert_not_called()
 
 
 def test_ensure_local_triune_server_spawns_when_none_healthy(
@@ -1308,6 +1485,8 @@ def test_stop_untracked_local_server_kills_orphan_on_default_port(
         )
 
     class _OwnProcess:
+        pid = 93359
+
         def uids(self):
             from types import SimpleNamespace
 
@@ -1317,7 +1496,8 @@ def test_stop_untracked_local_server_kills_orphan_on_default_port(
             return True
 
     monkeypatch.setattr("httpx.get", _healthy)
-    monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(stdout="93359\n93360\n"))
+    monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(stdout="93359\n"))
+    monkeypatch.setattr(local_server.os, "getuid", lambda: 1000, raising=False)
     monkeypatch.setattr(local_server.psutil, "Process", lambda pid: _OwnProcess())
     monkeypatch.setattr(local_server, "systemd_stop_hint", lambda pid: None)
     terminated: list[int] = []
@@ -1327,7 +1507,7 @@ def test_stop_untracked_local_server_kills_orphan_on_default_port(
 
     result = local_server.stop_untracked_local_server(port=8000)
 
-    # The first lsof PID is the listener; it must actually be terminated.
+    # The verified listener must actually be terminated.
     assert result == 93359
     assert terminated == [93359]
 
@@ -1345,7 +1525,7 @@ def test_stop_rejects_another_installation_and_leaves_systemd_to_its_manager(
             "pid": 93359,
         },
     )
-    monkeypatch.setattr(local_server, "_pid_listening_on_port", lambda port: 93359)
+    monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(stdout="93359\n"))
     monkeypatch.setattr(
         local_server, "systemd_stop_hint", lambda pid: "systemctl stop triune.service"
     )
@@ -1413,11 +1593,7 @@ def test_stop_untracked_local_server_noop_on_non_triune_listener(
 def test_stop_untracked_local_server_noop_when_lsof_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A live Triune server but no resolvable PID (lsof missing) → degrade, no kill.
-
-    Without a PID we can't terminate, so the sweep returns ``None`` rather
-    than crashing — the off-switch then leaves a manual hint to the user.
-    """
+    """A bare health response provides no installation or PID for the fallback."""
 
     def _healthy(url: str, *, timeout: float, trust_env: bool) -> _FakeHealthResp:
         assert trust_env is False
@@ -1430,6 +1606,105 @@ def test_stop_untracked_local_server_noop_when_lsof_unavailable(
     monkeypatch.setattr(local_server, "_terminate_pid", _raise_if_called)
 
     assert local_server.stop_untracked_local_server(port=8000) is None
+
+
+@pytest.mark.parametrize("api", ["net_connections", "connections"])
+def test_stop_verifies_loopback_without_lsof(monkeypatch: pytest.MonkeyPatch, api: str) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    identity = "c" * 32
+    health = {"status": "ok", "installation_id": identity, "pid": 93359}
+    listener = SimpleNamespace(status="LISTEN", laddr=SimpleNamespace(ip="127.0.0.1", port=8123))
+    connections = Mock(return_value=[listener])
+    process = SimpleNamespace(
+        pid=93359,
+        uids=lambda: SimpleNamespace(real=1000),
+        is_running=lambda: True,
+        **{api: connections},
+    )
+    monkeypatch.setattr(local_server.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(local_server, "_installation_id", lambda: identity)
+    monkeypatch.setattr(local_server, "_local_server_health", lambda url: health)
+    monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(raises=FileNotFoundError()))
+    monkeypatch.setattr(local_server, "systemd_stop_hint", lambda pid: None)
+    with (
+        patch.object(local_server.psutil, "Process", return_value=process) as lookup,
+        patch.object(local_server, "_terminate_pid") as terminate,
+    ):
+        assert local_server.stop_untracked_local_server(8123) == 93359
+    lookup.assert_called_once_with(93359)
+    connections.assert_called_once_with(kind="tcp")
+    terminate.assert_called_once_with(93359, verified_process=process)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "denied",
+        "other_uid",
+        "other_pid",
+        "process_pid",
+        "other_port",
+        "other_address",
+        "wildcard",
+        "established",
+        "recycled",
+        "changed_health",
+        "changed_installation",
+        "conflicting_lsof",
+        "multiple_listeners",
+        "systemd",
+    ],
+)
+def test_stop_preserves_unverified_server_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    for name in ("PID", "SIG", "BASE_PATH", "LOG_REF"):
+        monkeypatch.setattr(local_server, f"_LOCAL_SERVER_{name}_PATH", tmp_path / name)
+    local_server._write_local_server_record(93359, 8123, "sig", "/team", tmp_path / "log")
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    identity = "c" * 32
+    health = {"status": "ok", "installation_id": identity, "pid": 93359}
+    second = {**health, "pid": 93360} if fault == "changed_health" else health
+    if fault == "changed_installation":
+        second = {**health, "installation_id": "d" * 32}
+    if fault == "other_pid":
+        health["pid"] = 93360
+    address = {"other_address": "127.0.0.2", "wildcard": "0.0.0.0"}.get(fault, "127.0.0.1")
+    listener = SimpleNamespace(
+        status="ESTABLISHED" if fault == "established" else "LISTEN",
+        laddr=SimpleNamespace(ip=address, port=8124 if fault == "other_port" else 8123),
+    )
+    process = Mock(pid=93360 if fault == "process_pid" else health["pid"])
+    process.uids.return_value.real = 1001 if fault == "other_uid" else 1000
+    process.net_connections.return_value = [listener]
+    if fault == "denied":
+        process.net_connections.side_effect = local_server.psutil.AccessDenied(93359)
+    process.is_running.return_value = fault != "recycled"
+    monkeypatch.setattr(local_server.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(local_server, "_installation_id", lambda: identity)
+    monkeypatch.setattr(local_server, "_local_server_health", Mock(side_effect=[health, second]))
+    monkeypatch.setattr(local_server.psutil, "Process", lambda pid: process)
+    hint = "systemctl stop triune.service" if fault == "systemd" else None
+    monkeypatch.setattr(local_server, "systemd_stop_hint", lambda pid: hint)
+    stdout = "93360\n" if fault == "conflicting_lsof" else ""
+    if fault == "multiple_listeners":
+        stdout = "93359\n93360\n"
+    monkeypatch.setattr(local_server, "subprocess", _fake_subprocess(stdout=stdout))
+    with patch.object(local_server, "_terminate_pid") as terminate:
+        if fault == "systemd":
+            assert local_server.stop_local_triune_server(verify_installation=True) is False
+        else:
+            with pytest.raises(click.ClickException, match="8123"):
+                local_server.stop_local_triune_server(verify_installation=True)
+    terminate.assert_not_called()
+    if fault == "conflicting_lsof":
+        process.net_connections.assert_not_called()
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
 def _raise_if_called(pid: int) -> None:
@@ -1483,6 +1758,47 @@ def _proc_cls_with_pids(pids: list[int], polls: list[int | None] | None = None) 
             return self._poll
 
     return _Proc
+
+
+@pytest.mark.parametrize(
+    ("guarded", "forwarded", "checked", "bound"),
+    [
+        (False, 6767, [], [6767]),
+        (True, 1234, [6767], [6767]),
+        (True, 6767, [6767, 9111], [9111]),
+        (True, 9111, [6767, 9111, 9222], [6767, 9222]),
+    ],
+)
+def test_private_port_selection_before_bind_and_contention_retry(
+    managed_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    guarded: bool,
+    forwarded: int,
+    checked: list[int],
+    bound: list[int],
+) -> None:
+    _patch_spawn_env(monkeypatch, managed_home)
+    owners = [4242, None] if len(bound) > 1 else [None]
+    with (
+        patch.object(local_server, "pick_local_port", return_value=6767),
+        patch.object(local_server, "_find_free_local_port", side_effect=[9111, 9222]),
+        patch.object(local_server, "_foreign_port_owner", side_effect=owners),
+        patch.object(local_server.subprocess, "Popen", _proc_cls_with_pids([9001, 9002])),
+        patch.object(
+            local_server, "_spawn_local_server", wraps=local_server._spawn_local_server
+        ) as spawn,
+        patch.object(tailscale_serve, "available", return_value=True) as available,
+        patch.object(
+            tailscale_serve, "backend_in_use", side_effect=lambda port: port == forwarded
+        ) as inspect,
+    ):
+        result = local_server.ensure_local_triune_server(guarded=guarded)
+    if not guarded:
+        available.assert_not_called()
+    assert inspect.call_args_list == [call(port) for port in checked]
+    assert [args.args[0] for args in spawn.call_args_list] == bound
+    assert result.url == f"http://127.0.0.1:{bound[-1]}"
+    assert local_server._read_local_server_pid_file() == (9000 + len(bound), bound[-1])
 
 
 def test_ensure_respawns_on_free_port_when_foreign_server_owns_preferred_port(

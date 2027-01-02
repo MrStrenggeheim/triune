@@ -10,6 +10,8 @@
 #   --source      build main from source (requires Node 22.13+ and pnpm)
 #   --repo URL    build that repository and ref from source, e.g. URL@branch
 #   --extra NAME  install optional extras (repeatable or comma-separated)
+#   --start       start Triune without opening a browser and offer access options in a terminal
+#   --access MODE choose local, ssh or tailscale with --start (sharing needs confirmation)
 #   --non-interactive, --verbose
 #
 # uv and git (only for source builds) are required; the installer offers to install
@@ -36,10 +38,14 @@ PYTHON_VERSION="3.12"
 NODE_MIN_VERSION=22.13
 PNPM_VERSION=11.15.1
 NVM_VERSION=v0.40.3
-LATER_NOTES=
+MISSING_TOOLS=
+SANDBOX_NOTE=
 INSTALL_URL=
 NON_INTERACTIVE=false
+START=false
+ACCESS=
 VERBOSE=false
+CALLER_PATH="$PATH"
 LEDGER_PROFILE=
 ESC=$(printf '\033')
 RESET=
@@ -70,16 +76,22 @@ init_style() {
 # Modified for Triune; the same three tilted strokes identify the product.
 print_banner() {
   use_terminal_ui || return 0
-  printf '\n%s  /// Triune%s\n' "$ACCENT" "$RESET"
-  printf '%s  all your agents, one workspace%s\n\n' "$DIM" "$RESET"
+  printf '%s/// Triune%s\n' "$ACCENT" "$RESET"
 }
 
 usage() {
-  printf 'Usage: install_oss.sh [--non-interactive] [--verbose] [--version X | --source | --repo URL] [--extra NAME]\n'
+  printf 'Usage: install_oss.sh [--start [--access local|ssh|tailscale]] [--non-interactive] [--verbose] [--version X | --source | --repo URL] [--extra NAME]\n'
 }
 
 step() {
   printf '%s==>%s %s\n' "$ACCENT" "$RESET" "$1"
+}
+
+# Keep successful checks in logs and --verbose output.
+detail() {
+  if [ "$VERBOSE" = true ] || ! use_terminal_ui; then
+    step "$1"
+  fi
 }
 
 verbose() {
@@ -148,7 +160,7 @@ run_with_spinner() {
   rm -f "$status_file"
 
   if [ "$status" = 0 ]; then
-    printf '\r\033[K%sok%s %s\n' "$GREEN" "$RESET" "$label"
+    printf '\r\033[K'
     rm -f "$log_file"
     return
   fi
@@ -163,6 +175,16 @@ run_with_spinner() {
 parse_args() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --start)
+        START=true
+        ;;
+      --access)
+        case "${2:-}" in
+          local | ssh | tailscale) ACCESS="$2" ;;
+          *) fail "Choose --access local, ssh or tailscale." ;;
+        esac
+        shift
+        ;;
       --non-interactive)
         NON_INTERACTIVE=true
         ;;
@@ -216,6 +238,15 @@ parse_args() {
     esac
     shift
   done
+
+  if [ -n "$ACCESS" ] && [ "$START" = false ]; then
+    fail "--access requires --start."
+  fi
+  if [ "$START" = true ] && can_prompt_access; then
+    ACCESS="${ACCESS:-ask}"
+  elif [ "$ACCESS" = tailscale ]; then
+    fail "--access tailscale requires an interactive terminal to confirm sharing. Use --access local or --access ssh for unattended setup."
+  fi
 }
 
 normalize_repo_url() {
@@ -271,7 +302,7 @@ github_archive_url() {
 resolve_install_source() {
   if [ -z "$REPO_URL" ] && [ "$FORCE_SOURCE" = false ]; then
     if find_release; then
-      step "Using Triune release $RELEASE_TAG"
+      detail "Using Triune release $RELEASE_TAG"
       return
     fi
     warn "No published Triune release found; building from source instead."
@@ -349,6 +380,14 @@ building_from_source() {
   [ -n "$INSTALL_URL" ]
 }
 
+can_prompt_access() {
+  [ "$NON_INTERACTIVE" = false ] && [ -t 1 ] && { [ -t 0 ] || has_tty; }
+}
+
+has_tty() {
+  [ -t 0 ] 2>/dev/null </dev/tty
+}
+
 prompt_yes_no() {
   prompt="$1"
 
@@ -356,7 +395,7 @@ prompt_yes_no() {
     return 1
   fi
 
-  if ! ( : </dev/tty ) 2>/dev/null; then
+  if ! has_tty; then
     return 1
   fi
 
@@ -392,7 +431,7 @@ check_prerequisites() {
 
 ensure_git() {
   if command -v git >/dev/null 2>&1; then
-    step "git is available"
+    detail "git is available"
     return
   fi
   case "$(uname -s)" in
@@ -417,7 +456,7 @@ ensure_uv() {
   if command -v uv >/dev/null 2>&1; then
     TRIUNE_LEDGER_DEP_UV=preexisting
     export TRIUNE_LEDGER_DEP_UV
-    step "uv is available"
+    detail "uv is available"
     return
   fi
   installer='curl -LsSf https://astral.sh/uv/install.sh | sh'
@@ -456,6 +495,7 @@ require_or_warn() {
     fail "$1"
   fi
   warn "$1"
+  note_missing "$2"
 }
 
 # Node 22.13+ matches setup.py's web UI build floor (pnpm 11 needs it).
@@ -484,7 +524,7 @@ check_node() {
   if node_is_supported; then
     TRIUNE_LEDGER_DEP_NODE=preexisting
     export TRIUNE_LEDGER_DEP_NODE
-    step "Node.js $(node --version) is available"
+    detail "Node.js $(node --version) is available"
     return
   fi
   if command -v node >/dev/null 2>&1; then
@@ -495,18 +535,18 @@ check_node() {
   if install_node_with_nvm && node_is_supported; then
     return
   fi
-  require_or_warn "$problem. Triune needs Node.js $NODE_MIN_VERSION+ for the Claude/Codex CLIs and source builds. Install it from https://nodejs.org or with nvm, then rerun."
+  require_or_warn "$problem. Install Node.js $NODE_MIN_VERSION+ from https://nodejs.org or with nvm for agent CLIs and source builds." "Node.js $NODE_MIN_VERSION+"
 }
 
 # The source build needs pnpm, or corepack to fetch it; Node 25+ dropped corepack.
 check_pnpm() {
   building_from_source || return 0
   if command -v pnpm >/dev/null 2>&1; then
-    step "pnpm is available"
+    detail "pnpm is available"
     return
   fi
   if command -v corepack >/dev/null 2>&1; then
-    step "corepack is available (provides pnpm $PNPM_VERSION)"
+    detail "corepack is available (provides pnpm $PNPM_VERSION)"
     return
   fi
   if command -v npm >/dev/null 2>&1 &&
@@ -521,7 +561,7 @@ check_pnpm() {
     fi
   fi
   if command -v pnpm >/dev/null 2>&1; then
-    step "pnpm $(pnpm --version) is available"
+    detail "pnpm $(pnpm --version) is available"
     return
   fi
   fail "pnpm is required to build the web UI. Install it with: npm install -g pnpm@$PNPM_VERSION (or npm install -g --prefix ~/.local pnpm@$PNPM_VERSION), then rerun."
@@ -531,9 +571,9 @@ check_npm() {
   if command -v npm >/dev/null 2>&1; then
     TRIUNE_LEDGER_DEP_NPM=preexisting
     export TRIUNE_LEDGER_DEP_NPM
-    step "npm is available (installs the Claude/Codex/Pi harness CLIs on first run)"
+    detail "npm is available (installs the Claude/Codex/Pi harness CLIs on first run)"
   else
-    require_or_warn "npm not found — needed to install the Claude/Codex/Pi harness CLIs (https://nodejs.org)."
+    require_or_warn "npm not found. Install npm with Node.js for the Claude/Codex/Pi CLIs." "npm"
   fi
 }
 
@@ -561,7 +601,7 @@ check_tmux() {
   if command -v tmux >/dev/null 2>&1; then
     TRIUNE_LEDGER_DEP_TMUX=preexisting
     export TRIUNE_LEDGER_DEP_TMUX
-    step "tmux is available"
+    detail "tmux is available"
     return
   fi
 
@@ -570,7 +610,7 @@ check_tmux() {
       if command -v brew >/dev/null 2>&1; then
         if prompt_yes_no "tmux is missing (needed for \`triune claude\` / \`triune codex\`). Install it with brew?"; then
           run_with_spinner "brew install tmux" brew install tmux || warn "brew install tmux failed — install tmux manually before \`triune claude\`."
-          return
+          command -v tmux >/dev/null 2>&1 && return
         fi
       fi
       warn "tmux not found — \`triune claude\` / \`triune codex\` need it. Install with: brew install tmux"
@@ -584,8 +624,8 @@ check_tmux() {
           TRIUNE_LEDGER_DEP_TMUX=triune
           export TRIUNE_LEDGER_DEP_TMUX
           step "tmux installed"
+          return
         fi
-        return
       fi
       if [ -n "$install_cmd" ]; then
         warn "tmux not found — \`triune claude\` / \`triune codex\` need it. Install with: $install_cmd"
@@ -594,13 +634,12 @@ check_tmux() {
       fi
       ;;
   esac
-  command -v tmux >/dev/null 2>&1 || note_later "Install tmux; agent terminals do not start without it."
+  note_missing tmux
 }
 
-# Remember a missing optional piece and repeat it after the install summary.
-note_later() {
-  LATER_NOTES="${LATER_NOTES}  - $1
-"
+# Summarize missing tools once, keeping the install commands in their warnings.
+note_missing() {
+  MISSING_TOOLS="${MISSING_TOOLS}${MISSING_TOOLS:+, }$1"
 }
 
 # bwrap can be installed yet unusable, e.g. when AppArmor blocks user namespaces.
@@ -610,11 +649,11 @@ bwrap_is_usable() {
 
 check_bwrap_usable() {
   if bwrap_is_usable; then
-    step "bubblewrap can sandbox agent terminals"
+    detail "bubblewrap can sandbox agent terminals"
     return
   fi
   warn "bubblewrap is installed but cannot create a sandbox for this user (user namespaces are blocked, e.g. by Ubuntu's AppArmor policy)."
-  note_later "Ask an administrator to allow bubblewrap user namespaces; sandboxed agent terminals fail until then."
+  SANDBOX_NOTE="Ask an administrator to allow bubblewrap user namespaces for agent terminals."
 }
 
 # The native `triune claude` / `triune codex` / `pi` harnesses wrap each
@@ -628,7 +667,7 @@ check_bubblewrap() {
   if command -v bwrap >/dev/null 2>&1; then
     TRIUNE_LEDGER_DEP_BWRAP=preexisting
     export TRIUNE_LEDGER_DEP_BWRAP
-    step "bubblewrap (bwrap) is available"
+    detail "bubblewrap (bwrap) is available"
     check_bwrap_usable
     return
   fi
@@ -644,7 +683,7 @@ check_bubblewrap() {
       return
     fi
   fi
-  note_later "Install bubblewrap; sandboxed agent terminals on Linux do not start without it."
+  note_missing bubblewrap
   if [ -n "$install_cmd" ]; then
     warn "bubblewrap (bwrap) not found — native \`triune claude\` / \`triune codex\` terminals need it on Linux. Install with: $install_cmd"
   else
@@ -662,7 +701,7 @@ install_triune() {
   # source package does not, and the SDK then uses the user's own `claude`.
   set -- --force -q --python "$PYTHON_VERSION" --no-binary-package claude-agent-sdk
   if building_from_source; then
-    step "Installing Triune from source${extras_suffix:+ $extras_suffix} (Python $PYTHON_VERSION)"
+    step "Installing Triune from source${extras_suffix:+ $extras_suffix}"
     # Pair the backend with the SDKs from the same source; uv tool install
     # does not apply the checkout's tool.uv.sources mapping.
     set -- "$@" \
@@ -674,14 +713,14 @@ install_triune() {
       export TRIUNE_BUILD_COMMIT
     fi
   else
-    step "Installing Triune $RELEASE_TAG${extras_suffix:+ $extras_suffix} (Python $PYTHON_VERSION)"
-    run_with_spinner "download and verify release" download_release
+    step "Installing Triune ${RELEASE_TAG#triune-v}${extras_suffix:+ $extras_suffix}"
+    run_with_spinner "Downloading and verifying Triune" download_release
     set -- "$@" \
       --with "triune-client @ file://$RELEASE_DIR/$client_wheel" \
       --with "triune-ui-sdk @ file://$RELEASE_DIR/$ui_wheel"
     target="${PACKAGE_NAME}${extras_suffix} @ file://$RELEASE_DIR/$backend_wheel"
   fi
-  run_with_spinner "uv tool install" uv tool install "$@" "$target"
+  run_with_spinner "Installing Triune" uv tool install "$@" "$target"
 }
 
 uv_tool_bin_dir() {
@@ -725,11 +764,12 @@ maybe_add_bin_to_path() {
   bin_dir="$1"
 
   if path_contains "$bin_dir"; then
-    step "$bin_dir is already on PATH"
+    detail "$bin_dir is already on PATH"
     return
   fi
 
-  path_line="export PATH=\"$bin_dir:\$PATH\""
+  escaped_bin="$(printf '%s' "$bin_dir" | sed 's/["$\\`]/\\&/g')"
+  path_line="export PATH=\"$escaped_bin:\$PATH\""
   profile="$(pick_profile)"
   begin_marker="# >>> Triune installer >>>"
   end_marker="# <<< Triune installer <<<"
@@ -767,13 +807,6 @@ maybe_add_bin_to_path() {
 write_install_ledger() {
   bin_dir="$1"
   cli_path="$bin_dir/triune"
-  if [ ! -x "$cli_path" ]; then
-    cli_path="$(command -v triune 2>/dev/null || true)"
-  fi
-  if [ -z "$cli_path" ]; then
-    warn "Could not write install ledger: triune command not found."
-    return 0
-  fi
   if [ -n "$LEDGER_PROFILE" ]; then
     TRIUNE_LEDGER_PROFILE="$LEDGER_PROFILE"
     export TRIUNE_LEDGER_PROFILE
@@ -783,7 +816,7 @@ write_install_ledger() {
     ledger_command_path="$bin_dir:$PATH"
   fi
   if PATH="$ledger_command_path" "$cli_path" _internal write-ledger --from-env >/dev/null 2>&1; then
-    step "Recorded install ledger"
+    detail "Recorded install ledger"
   else
     warn "Could not write install ledger; uninstall can backfill it later."
   fi
@@ -794,40 +827,68 @@ verify_triune() {
   cli_path="$bin_dir/triune"
 
   if [ ! -x "$cli_path" ]; then
-    cli_path="$(command -v triune 2>/dev/null || true)"
+    fail "Expected an executable at $cli_path. Check the uv tool installation."
   fi
 
-  if [ -z "$cli_path" ]; then
-    fail "Triune installed, but the triune command was not found."
-  fi
-
-  "$cli_path" --help >/dev/null
-  step "Verified $cli_path"
+  # Help draws a second banner on interactive stderr. Keep diagnostics visible.
+  TRIUNE_NO_BANNER=1 "$cli_path" --help >/dev/null
+  detail "Verified $cli_path"
 }
 
-# No setup step here by design: the first `triune` run configures a model
-# credential and offers to install the harness CLI you pick.
+# The installer may have put uv on its own PATH without changing the caller's.
 print_next_steps() {
   bin_dir="$1"
   command_prefix=
-
-  if ! path_contains "$bin_dir"; then
-    command_prefix="PATH=\"$bin_dir:\$PATH\" "
+  if [ "$(PATH="$CALLER_PATH" command -v triune || true)" != "$bin_dir/triune" ] && [ -x "$bin_dir/triune" ]; then
+    quoted_bin="$(printf '%s' "$bin_dir" | sed "s/'/'\\\\''/g")"
+    command_prefix="PATH='$quoted_bin':\"\$PATH\" "
+  fi
+  open_flag=
+  if [ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]; then
+    open_flag=" --no-open"
   fi
 
-  printf '\n%sTriune installed successfully.%s\n\n' "$BOLD" "$RESET"
-  printf 'Start Triune and open it in your browser:\n'
-  printf '  %s%striune start --server ""%s\n\n' "$command_prefix" "$ACCENT" "$RESET"
-  printf 'Or launch a specific coding harness:\n'
-  printf '  %striune claude          # Claude Code\n' "$command_prefix"
-  printf '  %striune codex           # Codex\n\n' "$command_prefix"
-  printf 'Manage model credentials any time:\n'
-  printf '  %striune setup\n\n' "$command_prefix"
-  printf 'Uninstall the CLI but keep local history and credentials:\n'
-  printf '  %striune uninstall --yes\n\n' "$command_prefix"
-  if [ -n "$LATER_NOTES" ]; then
-    printf '%sStill needed for agent terminals:%s\n%s\n' "$YELLOW" "$RESET" "$LATER_NOTES"
+  printf 'Start Triune with\n  %s%s%striune start --server ""%s%s\n' "$BOLD" "$ACCENT" "$command_prefix" "$open_flag" "$RESET"
+}
+
+start_triune() {
+  set -- "$1/triune" start --server "" --no-open
+  if [ "$NON_INTERACTIVE" = true ]; then
+    set -- "$@" --non-interactive
   fi
+  if [ -n "$ACCESS" ]; then
+    set -- "$@" --access "$ACCESS"
+  fi
+
+  # With curl | sh, stdin carries the installer body and must never answer a prompt.
+  if [ -z "$ACCESS" ] || [ "$ACCESS" = local ] || ! can_prompt_access; then
+    "$@" </dev/null
+  elif [ -t 0 ]; then
+    "$@"
+  else
+    "$@" </dev/tty
+  fi
+}
+
+finish_install() {
+  bin_dir="$1"
+  printf '%sTriune installed successfully.%s\n' "$GREEN" "$RESET"
+  if [ -n "$MISSING_TOOLS" ]; then
+    printf '%sFor agent terminals, install %s.%s\n' "$YELLOW" "$MISSING_TOOLS" "$RESET"
+  fi
+  if [ -n "$SANDBOX_NOTE" ]; then
+    printf '%s%s%s\n' "$YELLOW" "$SANDBOX_NOTE" "$RESET"
+  fi
+  if [ "$START" = false ]; then
+    print_next_steps "$bin_dir"
+    return
+  fi
+
+  start_triune "$bin_dir" || {
+    status=$?
+    printf '%sERROR:%s Triune failed to start (exit %s).\n' "$RED" "$RESET" "$status" >&2
+    exit "$status"
+  }
 }
 
 main() {
@@ -849,7 +910,7 @@ main() {
   verify_triune "$bin_dir"
   maybe_add_bin_to_path "$bin_dir"
   write_install_ledger "$bin_dir"
-  print_next_steps "$bin_dir"
+  finish_install "$bin_dir"
 }
 
 main "$@"

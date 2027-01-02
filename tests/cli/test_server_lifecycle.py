@@ -333,6 +333,68 @@ def test_server_stop_stops_server_and_local_daemon(monkeypatch: pytest.MonkeyPat
     stop_server.assert_called_once_with(verify_installation=True)
 
 
+@pytest.mark.parametrize("args", [["stop"], ["server", "stop"]])
+@pytest.mark.parametrize("outcome", ["stopped", "hidden", "denied", "replaced"])
+def test_stop_without_lsof_checks_the_registered_listener(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str], outcome: str
+) -> None:
+    import signal
+
+    from triune.host import local_server
+
+    monkeypatch.setattr("triune.cli._find_daemon_record", lambda target: None)
+    monkeypatch.setattr("triune.cli._list_daemon_records", list)
+    for name in ("PID", "SIG", "BASE_PATH", "LOG_REF"):
+        monkeypatch.setattr(local_server, f"_LOCAL_SERVER_{name}_PATH", tmp_path / name)
+    local_server._write_local_server_record(93359, 8123, "sig", "/team", tmp_path / "log")
+    identity = "c" * 32
+    health = {"status": "ok", "installation_id": identity, "pid": 93359}
+    monkeypatch.setattr(local_server, "_installation_id", lambda: identity)
+    monkeypatch.setattr(
+        local_server,
+        "_local_server_health",
+        lambda url: health if url == "http://127.0.0.1:8123" else {},
+    )
+    monkeypatch.setattr(local_server, "_pid_listening_on_port", Mock(return_value=None))
+    monkeypatch.setattr(local_server, "systemd_stop_hint", lambda pid: None)
+    monkeypatch.setattr(local_server.os, "getuid", lambda: 1000, raising=False)
+    process = Mock(pid=93359)
+    process.uids.return_value.real = 1000
+    process.is_running.return_value = True
+    listener = SimpleNamespace(status="LISTEN", laddr=SimpleNamespace(ip="127.0.0.1", port=8123))
+    process.net_connections.return_value = [] if outcome == "hidden" else [listener]
+    monkeypatch.setattr(local_server.psutil, "Process", lambda pid: process)
+    monkeypatch.setattr(local_server.os, "kill", Mock(side_effect=AssertionError("bare PID")))
+
+    def signal_process(signum: int) -> None:
+        assert signum == signal.SIGTERM
+        if outcome == "denied":
+            raise local_server.psutil.AccessDenied(93359)
+        process.is_running.return_value = False
+        if outcome == "replaced":
+            local_server._write_local_server_record(93360, 8124, "next", "/other")
+
+    process.send_signal.side_effect = signal_process
+
+    result = CliRunner().invoke(cli, args)
+    if outcome in ("stopped", "replaced"):
+        assert result.exit_code == 0, result.output
+        assert "Stopped the background server." in result.output
+        process.send_signal.assert_called_once_with(signal.SIGTERM)
+        if outcome == "replaced":
+            assert local_server._read_local_server_pid_file() == (93360, 8124)
+        else:
+            assert not (tmp_path / "PID").exists()
+    else:
+        assert result.exit_code == 1, result.output
+        if outcome == "hidden":
+            assert "Cannot verify" in result.output and "127.0.0.1:8123" in result.output
+            process.send_signal.assert_not_called()
+        else:
+            assert "Cannot signal server PID 93359" in result.output
+        assert local_server._read_local_server_pid_file() == (93359, 8123)
+
+
 def test_server_stop_no_server_running(monkeypatch: pytest.MonkeyPatch) -> None:
     """``server stop`` reports nothing running when no background server exists."""
     monkeypatch.setattr("triune.cli.local_server_url_if_healthy", lambda: None)

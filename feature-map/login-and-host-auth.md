@@ -31,6 +31,7 @@ Keep unauthenticated single-user servers confined to a trusted local machine.
 - `proxy-env`: login detects the right mode even with HTTP proxy variables set.
 - `host-lifecycle`: register in the foreground or background, run as a per-user
   system service, and check status, stop, stop a session, or reset the host ID.
+- `personal-setup` offers a local URL, an SSH forward or an explicitly confirmed [Tailscale link](../docs/custom-fork.md#guided-personal-setup).
 - `daemon-isolation` keeps host records and locks specific to the normalized server URL.
   A different base path is a separate target.
 - `bearer-renewal` uses [load_token and refresh_stored_token](../triune/cli_auth.py) for the selected server.
@@ -130,6 +131,9 @@ Use only temporary homes, synthetic users and isolated servers.
   covers cancellation, stop, replacement, process exit and expiry. The isolated
   header-mode environment has no interactive credential source, so it cannot
   drive an actual browser reauthorization.
+- **Personal setup** — run [installer](../tests/scripts/test_install_oss.py), [host](../tests/host/test_cli_host.py), [server](../tests/host/test_local_server.py), [route](../tests/host/test_tailscale_serve.py) and [lifetime](../tests/host/test_tailscale_session.py) tests.
+  Verify the printed link or SSH command uses the selected port and path.
+  Check decline, unavailable Serve, changed routes, certificate failure and cleanup without modifying a live tailnet.
 - **Host lifecycle** — run [daemon tests](../tests/host/test_daemon_lifecycle.py).
   For a manual check, start a host against an isolated server and verify it appears for the signed-in user.
   Restart with the same home and server URL and check that its host ID is stable.

@@ -627,13 +627,220 @@ def test_explicit_source_pairs_sdks(
 
 
 @pytest.mark.parametrize(
-    ("entry", "args", "download_fails"),
+    ("args", "error"),
     [
-        ("install.sh", [], True),
-        ("install.sh", [], False),
-        ("install_oss.sh", [], False),
-        ("install.sh", ["--source"], False),
-        ("install.sh", ["--extra", "postgres"], False),
+        ("--access local", "requires --start"),
+        ("--start --access", "local, ssh or tailscale"),
+        ("--start --access ask", "local, ssh or tailscale"),
+        ("--start --access public", "local, ssh or tailscale"),
+        ("--non-interactive --start --access tailscale", "confirm sharing"),
+    ],
+)
+def test_invalid_access_stops_before_release_lookup(lib: Path, args: str, error: str) -> None:
+    result = run(lib, f"resolve_install_source() {{ exit 99; }}; main {args}")
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+@pytest.mark.parametrize("tailscale", [False, True])
+def test_start_without_controlling_terminal_ignores_piped_answers(
+    lib: Path, tmp_path: Path, tailscale: bool
+) -> None:
+    _bindir(tmp_path, "triune")
+    (tmp_path / "triune").write_text(
+        """#!/bin/sh
+        printf '%s\\n' "$@" > "$HOME/args"
+        if IFS= read -r answer; then exit 99; fi
+        """
+    )
+    args = ["--start"]
+    if tailscale:
+        args.extend(["--access", "tailscale"])
+    # A terminal on stdout alone does not give the process a /dev/tty.
+    master, slave = os.openpty()
+    try:
+        result = subprocess.run(
+            [SH, "-c", '. "$LIB"; parse_args "$@"; finish_install "$HOME"', SH, *args],
+            env={"PATH": os.defpath, "HOME": str(tmp_path), "LIB": str(lib)},
+            start_new_session=True,
+            input="tailscale\nyes\n",
+            stdout=slave,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+        )
+    finally:
+        os.close(slave)
+        os.close(master)
+    calls = tmp_path / "args"
+    if tailscale:
+        assert result.returncode == 1
+        assert "confirm sharing" in result.stderr
+        assert not calls.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert not result.stderr
+        assert calls.read_text().splitlines() == ["start", "--server", "", "--no-open"]
+
+
+@pytest.mark.parametrize(
+    ("piped", "args", "expected"),
+    [
+        (False, [], ["--access", "ask"]),
+        (True, [], ["--access", "ask"]),
+        (True, ["--access", "tailscale"], ["--access", "tailscale"]),
+        (True, ["--access", "ssh"], ["--access", "ssh"]),
+        (True, ["--non-interactive"], ["--non-interactive"]),
+        (True, ["--access", "tailscale", "--non-interactive"], None),
+    ],
+)
+def test_start_access_in_terminal(
+    lib: Path, tmp_path: Path, piped: bool, args: list[str], expected: list[str] | None
+) -> None:
+    import pexpect
+
+    _bindir(tmp_path, "triune")
+    (tmp_path / "triune").write_text(
+        """#!/bin/sh
+        printf '%s\\n' "$@" > "$HOME/args"
+        if [ "$5" = --non-interactive ]; then exit 0; fi
+        [ -t 0 ] || exit 98
+        echo 'CLI prompt'
+        IFS= read -r answer || exit 99
+        echo "CLI received $answer"
+        """
+    )
+    script = '. "$LIB"\nparse_args "$@"\nfinish_install "$HOME"\n'
+    if piped:
+        script = f'printf %s {shlex.quote(script)} | "$0" -s -- "$@"'
+    with pexpect.spawn(
+        SH,
+        ["-c", script, SH, "--start", *args],
+        env={"PATH": os.defpath, "HOME": str(tmp_path), "LIB": str(lib)},
+        encoding="utf-8",
+        timeout=5,
+    ) as child:
+        if expected is None:
+            child.expect_exact("confirm sharing")
+        elif "--non-interactive" not in args:
+            child.expect_exact("CLI prompt")
+            child.sendline("no")
+            child.expect_exact("CLI received no")
+        child.expect(pexpect.EOF)
+    calls = tmp_path / "args"
+    if expected is None:
+        assert child.exitstatus == 1
+        assert not calls.exists()
+        return
+    assert child.exitstatus == 0
+    assert calls.read_text().splitlines() == ["start", "--server", "", "--no-open", *expected]
+
+
+@pytest.mark.parametrize(("ssh", "start_now"), [(False, False), (True, False), (False, True)])
+def test_terminal_install_starts_or_prints_one_runnable_command(
+    lib: Path, tmp_path: Path, release_env: dict[str, str], ssh: bool, start_now: bool
+) -> None:
+    """Check automatic startup or run the suggested command from the original shell."""
+    tools = tmp_path / "user's tools"
+    tools.mkdir()
+    _bindir(tools, "node", "npm", "tmux", "bwrap", "triune")
+    (tools / "triune").write_text(
+        """#!/bin/sh
+        case "$1" in
+            --help) if [ "$TRIUNE_NO_BANNER" != 1 ]; then echo "help banner" >&2; fi ;;
+            start) printf 'arg=%s\\n' "$@" ;;
+        esac
+        """
+    )
+    env = {**release_env, "BIN": str(tools), "NO_COLOR": "1"}
+    if ssh:
+        env["SSH_TTY"] = "/dev/pts/1"
+    else:
+        env["PATH"] = f"{tools}:{os.defpath}"
+    result = run(
+        lib,
+        _RELEASE_COMMANDS
+        + """
+        use_terminal_ui() { return 0; }
+        PATH="$BIN:$PATH"
+        uv() { if [ "$2" = dir ]; then echo "$BIN"; fi; }
+        """
+        + ("main --start" if start_now else "main --non-interactive"),
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    assert "ledger" not in result.stdout and "uv tool" not in result.stdout
+    assert "is available" not in result.stdout
+    if start_now:
+        assert "triune start" not in result.stdout
+        assert [line for line in result.stdout.splitlines() if line.startswith("arg=")] == [
+            "arg=start",
+            "arg=--server",
+            "arg=",
+            "arg=--no-open",
+        ]
+        return
+    assert result.stdout.count("triune start") == 1
+    command = result.stdout.splitlines()[-1].strip()
+    if not ssh:
+        assert command.startswith("triune start")
+    start = run(lib, command, env=env)
+    assert start.returncode == 0, start.stderr
+    assert start.stdout.splitlines() == [
+        "arg=start",
+        "arg=--server",
+        "arg=",
+        *(["arg=--no-open"] if ssh else []),
+    ]
+
+
+def test_installer_keeps_missing_agent_tools_actionable(lib: Path, tmp_path: Path) -> None:
+    result = run(
+        lib,
+        """
+        NON_INTERACTIVE=true
+        uname() { echo Linux; }
+        check_node
+        check_npm
+        check_tmux
+        check_bubblewrap
+        finish_install "$PATH"
+        """,
+        env={"PATH": _bindir(tmp_path, "apt-get")},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "sudo apt-get install -y tmux" in result.stderr
+    assert "sudo apt-get install -y bubblewrap" in result.stderr
+    for tool in ("Node.js", "npm", "tmux", "bubblewrap"):
+        assert tool in result.stdout
+    assert result.stdout.splitlines()[-1].strip() == 'triune start --server ""'
+
+
+@pytest.mark.parametrize("args", ["", "--start"])
+def test_installer_rejects_stale_cli_on_path(lib: Path, tmp_path: Path, args: str) -> None:
+    result = run(
+        lib,
+        f'parse_args {args}; verify_triune "$HOME/missing"',
+        env={"PATH": _bindir(tmp_path, "triune")},
+    )
+    assert result.returncode != 0
+    assert "missing/triune" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("entry", "args", "download_fails", "start_status"),
+    [
+        ("install.sh", [], True, 0),
+        ("install.sh", [], False, 0),
+        ("install_oss.sh", [], False, 0),
+        ("install.sh", ["--source"], False, 0),
+        ("install.sh", ["--extra", "postgres"], False, 0),
+        ("install.sh", ["--start"], False, 0),
+        ("install.sh", ["--start"], False, 17),
+        ("install_oss.sh", ["--start", "--start"], False, 0),
+        ("install.sh", ["--start", "--access", "local"], False, 0),
+        ("install_oss.sh", ["--access", "ssh", "--start"], False, 0),
     ],
 )
 def test_fork_entry_point_reuses_installer_and_cleans_download(
@@ -642,6 +849,7 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
     entry: str,
     args: list[str],
     download_fails: bool,
+    start_status: int,
 ) -> None:
     """Run the actual entry points with local downloads and a recording uv."""
     tools = tmp_path / "tools"
@@ -654,6 +862,7 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
         "mkdir",
         "mktemp",
         "rm",
+        "sed",
         "sh",
         "grep",
         "tr",
@@ -664,6 +873,23 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
         assert executable
         (tools / command).symlink_to(executable)
     _bindir(tools, "node", "pnpm", "npm", "tmux", "bwrap", "triune")
+    (tools / "triune").write_text("#!/bin/sh\nexit 99\n")
+    installed = tmp_path / """user's "$HOME" tools; $(exit 4)"""
+    installed.mkdir()
+    calls = tmp_path / "calls"
+    _bindir(installed, "triune")
+    (installed / "triune").write_text(
+        """#!/bin/sh
+        printf '%s\\n' "$@" >> "$TEST_CALLS"
+        if [ "$1" = start ]; then
+            echo "CLI output"
+            if [ "$TEST_START_STATUS" != 0 ]; then echo "daemon failed" >&2; fi
+            exit "$TEST_START_STATUS"
+        fi
+        """
+    )
+    if "--start" in args:
+        (tools / "tmux").unlink()
     commit = "a" * 40
     scripts = {
         "curl": _RELEASE_COMMANDS
@@ -678,7 +904,7 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
         "uv": """
             case "$1 $2" in
                 "tool install") printf '%s\\n' "$@" > "$TEST_ARGS" ;;
-                "tool dir") echo "$PATH" ;;
+                "tool dir") printf '%s\\n' "$TEST_BIN" ;;
                 *) exit 1 ;;
             esac
         """,
@@ -699,12 +925,15 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
             "TEST_URL": "https://raw.githubusercontent.com/MrStrenggeheim/triune/main/scripts/install_oss.sh",
             "TEST_STATUS": "22" if download_fails else "0",
             "TEST_ARGS": str(args_file),
+            "TEST_BIN": str(installed),
+            "TEST_CALLS": str(calls),
+            "TEST_START_STATUS": str(start_status),
         },
         capture_output=True,
         text=True,
         timeout=10,
     )
-    assert result.returncode == (22 if download_fails else 0), result.stderr
+    assert result.returncode == (22 if download_fails else start_status), result.stderr
     assert list(downloads.iterdir()) == []
     if download_fails:
         assert not args_file.exists()
@@ -720,3 +949,26 @@ def test_fork_entry_point_reuses_installer_and_cleans_download(
     else:
         assert target.startswith("triune @ file://")
     assert "Triune installed successfully" in result.stdout
+    expected = ["--help", "_internal", "write-ledger", "--from-env"]
+    if "--start" in args:
+        expected.extend(["start", "--server", "", "--no-open", "--non-interactive"])
+        if "--access" in args:
+            expected.extend(["--access", args[args.index("--access") + 1]])
+        assert "CLI output" in result.stdout
+        assert "triune start" not in result.stdout + result.stderr
+        assert "tmux not found" in result.stderr
+        assert "For agent terminals, install tmux" in result.stdout
+        if start_status:
+            assert "daemon failed" in result.stderr
+            assert "failed to start" in result.stderr
+    assert calls.read_text().splitlines() == expected
+    assert not (tmp_path / ".profile").exists()
+    path_hint = result.stderr.split("Add it with: ", 1)[1].splitlines()[0]
+    restored = subprocess.run(
+        [SH, "-ec", path_hint + '\nprintf "%s" "$PATH"'],
+        env={"PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert restored.stdout == f"{installed}:{tools}"

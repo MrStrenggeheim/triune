@@ -30,6 +30,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import psutil  # type: ignore[import-untyped]
@@ -42,6 +43,9 @@ from triune.process_logging import (
     open_process_log_file,
     read_raw_log_tail,
 )
+
+if TYPE_CHECKING:
+    from triune.host.tailscale_serve import ServePlan
 
 _logger = logging.getLogger(__name__)
 
@@ -553,17 +557,24 @@ def _terminate_pid(pid: int, *, verified_process: psutil.Process | None = None) 
             return (
                 verified_process.is_running() and verified_process.status() != psutil.STATUS_ZOMBIE
             )
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except psutil.NoSuchProcess:
             return False
+        except (psutil.AccessDenied, OSError) as exc:
+            raise click.ClickException(f"Cannot confirm shutdown of server PID {pid}.") from exc
 
     def send(signum: int) -> None:
-        with contextlib.suppress(
-            ProcessLookupError, OSError, psutil.NoSuchProcess, psutil.AccessDenied
-        ):
-            if verified_process is None:
+        if verified_process is None:
+            with contextlib.suppress(OSError, psutil.NoSuchProcess, psutil.AccessDenied):
                 os.kill(pid, signum)
-            else:
-                verified_process.send_signal(signum)
+            return
+        try:
+            verified_process.send_signal(signum)
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            return
+        except (psutil.AccessDenied, OSError) as exc:
+            raise click.ClickException(
+                f"Cannot signal server PID {pid}. Check permissions."
+            ) from exc
 
     if not still_running():
         return
@@ -582,6 +593,8 @@ def _terminate_pid(pid: int, *, verified_process: psutil.Process | None = None) 
         if not still_running():
             return
         time.sleep(_STOP_POLL_INTERVAL_S)
+    if verified_process is not None and still_running():
+        raise click.ClickException(f"Server PID {pid} did not exit.")
 
 
 def stop_local_triune_server(*, verify_installation: bool = False) -> bool:
@@ -607,9 +620,11 @@ def stop_local_triune_server(*, verify_installation: bool = False) -> bool:
     if existing is not None:
         pid, port = existing
         if verify_installation:
-            stopped = stop_untracked_local_server(port) is not None
+            stopped = stop_untracked_local_server(port, recorded_pid=pid) is not None
             if not stopped and systemd_stop_hint(pid):
                 return False
+            if _read_local_server_pid_file() != existing:
+                return stopped
         elif not _report_systemd_server(pid):
             stopped = _pid_alive(pid)
             _terminate_pid(pid)
@@ -697,7 +712,72 @@ class LocalServerStartup:
     log_path: Path | None = None
 
 
-def ensure_local_triune_server() -> LocalServerStartup:
+def _port_forwarded(port: int) -> bool:
+    """Inspect only proxies targeting this backend, independent of HTTPS eligibility."""
+    from triune.host import tailscale_serve
+
+    if not tailscale_serve.available():
+        return False
+    try:
+        return tailscale_serve.backend_in_use(port)
+    except tailscale_serve.ServeError as exc:
+        # A logged-out client may have no Serve configuration to report.
+        # An unreadable status alone cannot establish that it is logged out.
+        with contextlib.suppress(tailscale_serve.ServeError):
+            status = tailscale_serve._status(tailscale_serve._executable())
+            if status.get("BackendState") == "NeedsLogin":
+                return False
+        raise LocalServerStartupError(
+            f"Cannot verify private access on port {port}. Check tailscale serve status."
+        ) from exc
+
+
+def serve_receipt_path(pid: int) -> Path:
+    """Return the guided sharing receipt for one local server process."""
+    return _LOCAL_SERVER_PID_PATH.with_suffix(f".{pid}.serve")
+
+
+def check_private_access(url: str | None = None) -> None:
+    """Reject sharing before reusing a managed server or reporting a local or SSH link."""
+    if url is None:
+        url = local_server_url_if_healthy()
+        if url is None:
+            return
+
+    from triune.host.tailscale_serve import ServeError, _target_port
+
+    try:
+        port = _target_port(url)
+    except ServeError as exc:
+        raise LocalServerStartupError(str(exc)) from exc
+
+    # The supervisor creates this receipt before Serve starts and removes it
+    # after teardown. The CLI may have disappeared from PATH in the meantime.
+    record = _read_local_server_pid_file()
+    if record and record[1] == port:
+        receipt = serve_receipt_path(record[0])
+        try:
+            receipt.lstat()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise LocalServerStartupError(
+                "Cannot verify the current Tailscale share. Run triune stop before retrying."
+            ) from exc
+        else:
+            raise LocalServerStartupError(
+                "This server may still be shared on Tailscale. Run triune stop before retrying."
+            )
+    if _port_forwarded(port):
+        raise LocalServerStartupError(
+            f"Tailscale forwards to the running server on port {port}. "
+            "Check tailscale serve status or run triune stop before retrying."
+        )
+
+
+def ensure_local_triune_server(
+    *, share: ServePlan | None = None, guarded: bool = False
+) -> LocalServerStartup:
     """Ensure a persistent background local Triune server is running.
 
     Reuses a healthy server recorded in the pidfile; otherwise spawns a
@@ -710,6 +790,8 @@ def ensure_local_triune_server() -> LocalServerStartup:
     on demand by the connect daemon and authenticate as token-bound
     loopback runners, matching the deployed server posture.
 
+    :param share: An approved HTTPS route for a fresh personal server only.
+    :param guarded: Keep explicit local and SSH launches off forwarded ports.
     :returns: A :class:`LocalServerStartup` carrying the server URL and
         whether this call spawned it (``spawned=True``) or reused an
         already-running one (``spawned=False``). A config-drift respawn
@@ -722,7 +804,11 @@ def ensure_local_triune_server() -> LocalServerStartup:
     desired_sig = server_config_signature()
     desired_base_path = _resolve_effective_base_path()
     reused = local_server_url_if_healthy()
+    if share and (reused or desired_base_path or not managed_server_auth()[1]):
+        raise LocalServerStartupError("Sharing needs a new personal server at the root path.")
     if reused is not None:
+        if guarded:
+            check_private_access(reused)
         if _read_local_server_sig() == desired_sig:
             return LocalServerStartup(
                 url=reused, spawned=False, log_path=_read_local_server_log_path()
@@ -741,7 +827,26 @@ def ensure_local_triune_server() -> LocalServerStartup:
     port = pick_local_port()
     retried = False
     while True:
-        spawned = _spawn_local_server(port, desired_base_path)
+        if share:
+            from triune.host.tailscale_serve import ServeError, backend_in_use, plan_share
+
+            try:
+                if plan_share() != share or backend_in_use(port):
+                    raise LocalServerStartupError(
+                        "A Tailscale route changed or already forwards to this port. Check access."
+                    )
+            except ServeError as exc:
+                raise LocalServerStartupError(str(exc)) from exc
+            spawned = _spawn_local_server(port, desired_base_path, share_origin=share.origin)
+        else:
+            if guarded and _port_forwarded(port):
+                port = _find_free_local_port()
+                if _port_forwarded(port):
+                    raise LocalServerStartupError(
+                        "Tailscale forwards to both candidate ports. "
+                        "Check tailscale serve status before retrying."
+                    )
+            spawned = _spawn_local_server(port, desired_base_path)
         startup_error: click.ClickException | None = None
         try:
             _wait_for_local_triune_server(spawned.base_url, spawned.proc, spawned.log_path)
@@ -845,7 +950,9 @@ def _foreign_port_owner(port: int, own_pid: int) -> int | None:
     return owner
 
 
-def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
+def _spawn_local_server(
+    port: int, base_path: str, *, share_origin: str | None = None
+) -> _SpawnedLocalServer:
     """Spawn the detached background server subprocess on *port*.
 
     Deliberately does NOT write the pidfile record: the caller
@@ -899,6 +1006,11 @@ def _spawn_local_server(port: int, base_path: str) -> _SpawnedLocalServer:
         "TRIUNE_LOCAL_SINGLE_USER": "1" if single_user else "0",
         "TRIUNE_WEB_BASE_PATH": base_path,
     }
+    # Guided trust expires with Serve. Keep the operator's allowlist independent.
+    if share_origin and single_user:
+        child_env["TRIUNE_GUIDED_ORIGIN"] = share_origin
+    else:
+        child_env.pop("TRIUNE_GUIDED_ORIGIN", None)
     if source == "accounts":
         if "TRIUNE_ACCOUNTS_COOKIE_SECRET" not in os.environ:
             from triune.server.accounts_secret import (
@@ -995,20 +1107,22 @@ def pick_local_port(preferred: int = _DEFAULT_LOCAL_PORT) -> int:
         return preferred
 
 
-def _pid_listening_on_port(port: int) -> int | None:
+def _pid_listening_on_port(port: int, *, loopback_only: bool = False) -> int | None:
     """Return the PID listening on loopback *port*, via ``lsof``.
 
     Used to find an untracked local server (one whose pidfile was lost) so
     the off-switch can stop it. Cross-platform across macOS + Linux where
     ``lsof`` is present; returns ``None`` when ``lsof`` is missing, errors,
-    or nothing is listening — the caller then degrades to a manual hint.
+    or nothing is listening. Startup checks for contention on any interface.
 
     :param port: Loopback TCP port, e.g. ``6767``.
+    :param loopback_only: Restrict shutdown lookup to the health probe address.
     :returns: The first listening PID, or ``None``.
     """
+    address = "@127.0.0.1" if loopback_only else ""
     try:
         out = subprocess.run(
-            ["lsof", f"-tiTCP:{port}", "-sTCP:LISTEN"],
+            ["lsof", f"-tiTCP{address}:{port}", "-sTCP:LISTEN"],
             capture_output=True,
             text=True,
             check=False,
@@ -1016,10 +1130,18 @@ def _pid_listening_on_port(port: int) -> int | None:
         ).stdout
     except (FileNotFoundError, OSError, subprocess.SubprocessError):
         return None
+    listener = None
     for line in out.split():
         with contextlib.suppress(ValueError):
-            return int(line)
-    return None
+            pid = int(line)
+            if not loopback_only:
+                return pid
+            if listener is not None and pid != listener:
+                raise click.ClickException(
+                    f"Cannot verify a single listener on 127.0.0.1:{port}. No signal sent."
+                )
+            listener = pid
+    return listener
 
 
 def _local_server_health(base_url: str) -> dict[str, object]:
@@ -1101,22 +1223,33 @@ def _report_systemd_server(pid: int) -> bool:
     return True
 
 
-def stop_untracked_local_server(port: int = _DEFAULT_LOCAL_PORT) -> int | None:
-    """Stop an orphaned local server on *port* that the pidfile doesn't track.
+def _owns_loopback_listener(process: psutil.Process, port: int) -> bool:
+    """Verify the candidate's own TCP socket when lsof cannot identify a listener."""
+    connections = getattr(process, "net_connections", None)
+    if connections is None:
+        connections = process.connections  # psutil 5.9
+    return any(
+        conn.status == psutil.CONN_LISTEN
+        and conn.laddr
+        and conn.laddr.ip == "127.0.0.1"
+        and conn.laddr.port == port
+        for conn in connections(kind="tcp")
+    )
 
-    The pidfile can be lost while the server process lives (a torn/cleared
-    record, a respawn that landed on a different port, a crash). Such a
-    server then escapes :func:`stop_local_triune_server`, which only knows the
-    pidfile PID — so ``triune stop`` / ``server stop`` would leave it
-    running. This sweep covers that hole: if a live Triune server answers
-    ``/health`` on the canonical loopback *port*, find its PID and terminate
-    it. Call it AFTER :func:`stop_local_triune_server` so a normally-tracked
-    server is already gone and ``/health`` no longer answers (this is a
-    no-op). Best-effort: returns ``None`` when nothing untracked is found or
-    ``lsof`` is unavailable.
+
+def stop_untracked_local_server(
+    port: int = _DEFAULT_LOCAL_PORT, *, recorded_pid: int | None = None
+) -> int | None:
+    """Verify and stop this installation's loopback server on *port*.
+
+    Both stop commands check the registered port first, then sweep the
+    default port for an orphan. Raise before clearing a matching registration
+    if the listener's ownership cannot be verified.
 
     :param port: Canonical loopback port to sweep, e.g. ``6767``.
+    :param recorded_pid: Require the same PID when stopping a tracked server.
     :returns: The PID stopped, or ``None`` if there was nothing to stop.
+    :raises click.ClickException: A matching server could not be verified.
     """
     base_url = f"http://127.0.0.1:{port}"
     health = _local_server_health(base_url)
@@ -1124,25 +1257,48 @@ def stop_untracked_local_server(port: int = _DEFAULT_LOCAL_PORT) -> int | None:
         return None
     expected = _installation_id()
     pid = health.get("pid")
-    listener = _pid_listening_on_port(port)
-    if (
-        expected is None
-        or health.get("installation_id") != expected
-        or type(pid) is not int
-        or pid <= 1
-        or listener != pid
-    ):
+    if expected is None or health.get("installation_id") != expected:
+        listener = _pid_listening_on_port(port)
         if listener is not None:
             _report_systemd_server(listener)
         return None
+    unverified = click.ClickException(
+        f"Cannot verify the Triune server listening on 127.0.0.1:{port}. "
+        "No signal sent. Check the listener and retry shutdown."
+    )
+    if type(pid) is not int or not 1 < pid <= 2**31 - 1:
+        raise unverified
+    if recorded_pid is not None and recorded_pid != pid:
+        raise unverified
     try:
+        # Pin the process before listener inspection. is_running and send_signal
+        # check its creation time so a reused PID cannot inherit authorization.
         process = psutil.Process(pid)
-        if hasattr(os, "getuid") and process.uids().real != os.getuid():
+        if process.pid != pid:
+            raise unverified
+        if hasattr(os, "getuid"):
+            if process.uids().real != os.getuid():
+                raise unverified
+        elif process.username() != psutil.Process().username():
+            raise unverified
+        if _report_systemd_server(pid):
             return None
-        if not process.is_running() or _report_systemd_server(pid):
-            return None
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        return None
+        listener = _pid_listening_on_port(port, loopback_only=True)
+        if listener is None:
+            if not _owns_loopback_listener(process, port):
+                raise unverified
+        elif listener != pid:
+            raise unverified
+        current = _local_server_health(base_url)
+        if (
+            current.get("installation_id") != expected
+            or type(current.get("pid")) is not int
+            or current["pid"] != pid
+            or not process.is_running()
+        ):
+            raise unverified
+    except (psutil.Error, OSError, AttributeError, NotImplementedError) as exc:
+        raise unverified from exc
     _terminate_pid(pid, verified_process=process)
     return pid
 

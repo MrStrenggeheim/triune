@@ -660,6 +660,42 @@ def test_main_reports_discovery_failure_without_runner_recovery_hint(
     assert "Traceback" not in output
 
 
+def test_guided_access_failure_does_not_suggest_runner_recovery(
+    isolated_cli_diagnostics: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import click
+
+    from triune.host import local_server, tailscale_serve
+
+    monkeypatch.setattr(sys, "argv", ["triune", "start", "--server", "", "--access", "tailscale"])
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli_module, "_load_global_config", dict)
+    monkeypatch.delenv("TRIUNE_WEB_BASE_PATH", raising=False)
+    monkeypatch.setattr(local_server, "managed_server_auth", lambda: ("header", True))
+    monkeypatch.setattr(
+        local_server, "local_server_status", lambda: SimpleNamespace(running=False)
+    )
+    monkeypatch.setattr(
+        tailscale_serve, "plan_share", Mock(side_effect=tailscale_serve.ServeError("No route"))
+    )
+    monkeypatch.setattr(click, "confirm", Mock(return_value=False))
+    start = Mock()
+    monkeypatch.setattr(cli_module, "_ensure_host_daemon", start)
+    with pytest.raises(SystemExit) as excinfo:
+        cli_module.main()
+    assert excinfo.value.code == 1
+    output = capsys.readouterr()
+    assert "No route" in output.out and "Nothing was shared" in output.err
+    assert "HTTP 401" not in output.err and "stale host processes" not in output.err
+    start.assert_not_called()
+
+
 @pytest.mark.parametrize("configured_server", [False, True])
 @pytest.mark.skipif(
     os.getenv("TRIUNE_RUN_REVIEWED_TESTS") != "1", reason="TRIUNE-FULL-AUDIT-c0246fa4ce272c"

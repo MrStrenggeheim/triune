@@ -61,6 +61,31 @@ For managed services, `triune-ctl status` shows health and host registration.
 Set `TRIUNE_PUBLIC_URL` to print the public address with the status report.
 The helper omits that line by default.
 
+### Guided personal setup
+
+In this source revision, `triune start --server "" --access ask` offers Local, SSH and Tailscale.
+For a specific choice, pass `--access local`, `--access ssh` or `--access tailscale`.
+Plain `triune start` keeps the configured target and does not prompt for sharing.
+The matching `scripts/install_oss.sh` accepts `--start` after installation and an optional `--access` choice.
+Use a matching source revision with `--repo` until the release includes these flags.
+
+Local access uses the printed browser link.
+For SSH, supply the destination you use on your computer.
+Run the printed command there and keep that terminal open.
+Use a local or SSH setup for unattended launches.
+Redirected output retains the server address, log path and stop command.
+
+For Tailscale, use a fresh personal server at the root path on a private machine.
+Sign in to Tailscale on both devices, enable MagicDNS and HTTPS, and allow your user to run [Serve](https://tailscale.com/docs/features/tailscale-serve).
+Limit tailnet access to your own devices.
+Anyone who can reach this workspace can use its files and terminal without another login.
+[Certificate logs](https://tailscale.com/docs/how-to/set-up-https-certificates) include the device’s DNS name.
+Triune checks the available port (443 or 8443), shows the proposed address, then waits for interactive confirmation.
+It starts a foreground Serve route for this host and checks the web app and WebSocket before reporting success.
+Stop the host with `triune stop` to end the route.
+If a check fails, inspect `tailscale serve status` or use SSH.
+For accounts or an existing deployment, see the [operator guide](../deploy/tailscale/README.md).
+
 ### Server access and speech
 
 Administrators can inspect the [server access mode](../feature-map/preferences.md#server-access) and initial setup state under Settings → General.

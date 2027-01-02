@@ -41,6 +41,24 @@ Linux, macOS or WSL2. The installer checks each tool and offers to install missi
 - Build `main` from source instead: add `-s -- --source` after `sh`.
 - It ends with a list of anything still missing.
 
+## Try guided setup on the development branch
+
+For a fresh personal machine, start from the source checkout in [manual installation](#manual-installation-and-development) with the virtual environment active.
+
+```sh
+triune start --server "" --access ask
+```
+
+- **Local** prints a link for the same computer.
+- **SSH** asks for your usual SSH destination and prepares a tunnel command to run on your computer.
+- **Tailscale** checks the private address and asks before sharing.
+  Only approve if your tailnet limits access to your own devices.
+  Everyone who can reach the link can use your files and terminal.
+  Certificate logs include your device’s DNS name.
+  Stop sharing with `triune stop`.
+
+See the [access guide](docs/custom-fork.md#guided-personal-setup) for requirements and unattended use.
+
 ## Run on your machine
 
 ```sh

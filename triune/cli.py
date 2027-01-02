@@ -92,6 +92,7 @@ from triune.host.local_server import (
     _local_server_health,
     _pid_alive,
     check_local_server_replacement,
+    check_private_access,
     consume_failed_server_log_tail,
     ensure_local_triune_server,
     initialize_local_server_identity,
@@ -121,6 +122,8 @@ from triune.util.uuid import normalize_uuid
 if TYPE_CHECKING:
     import httpx
 
+    from triune.host.setup_access import StartupAccess
+    from triune.host.tailscale_serve import ServePlan
     from triune.install_ledger import InstallLedger
     from triune.onboarding.acp_auth import AcpAgentEntry
     from triune.server.auth import AuthProvider
@@ -3315,7 +3318,9 @@ def _load_or_create_host_id() -> str | None:
         return None
 
 
-def _ensure_host_daemon(server_url: str | None) -> bool:
+def _ensure_host_daemon(
+    server_url: str | None, *, share: ServePlan | None = None, guarded: bool = False
+) -> bool:
     """Start or reuse a host daemon for one target.
 
     :param server_url: Triune server URL the daemon connects to, or ``None``
@@ -3344,6 +3349,10 @@ def _ensure_host_daemon(server_url: str | None) -> bool:
             },
         )
 
+    if share and (server_url or process_was_running):
+        raise LocalServerStartupError(
+            "Sharing needs a new personal workspace. Stop the existing host before retrying."
+        )
     decision = _reuse_existing_daemon_record(target)
     if decision.reuse:
         _record_host_state("reused")
@@ -3356,6 +3365,10 @@ def _ensure_host_daemon(server_url: str | None) -> bool:
     # Match runner/zygote startup: keep workspace code out of runtime imports
     # without changing the caller's working directory or agent workspace.
     args = [sys.executable, "-P", "-m", "triune.host._daemon_entry", *mode_args]
+    if share:
+        args.extend(["--serve-tailscale", share.hostname, str(share.port), share.node_id])
+    elif guarded:
+        args.append("--private-access")
     config_sig = server_config_signature(include_features=not server_url)
     daemon_env = _build_host_daemon_env(server_url=server_url)
     daemon_env[DAEMON_CONFIG_SIG_ENV_VAR] = config_sig
@@ -4720,6 +4733,11 @@ def server_status(json_output: bool) -> None:
 @cli.command("start")
 @click.option("--server", default=None, help="Triune server URL to host on.")
 @click.option(
+    "--access",
+    type=click.Choice(["local", "ssh", "tailscale", "ask"]),
+    help="Choose how to reach a personal workspace. Tailscale always requires confirmation.",
+)
+@click.option(
     "--no-open",
     is_flag=True,
     envvar="TRIUNE_HOST_NO_OPEN",
@@ -4733,7 +4751,12 @@ def server_status(json_output: bool) -> None:
     default=False,
     help="Do not open the web UI. Use this in scripts and CI.",
 )
-def start(server: str | None, no_open: bool, non_interactive: bool) -> None:
+def start(
+    server: str | None,
+    no_open: bool,
+    non_interactive: bool,
+    access: str | None = None,
+) -> None:
     """Start Triune on this machine, in the background.
 
     The on switch, and the counterpart of ``triune stop``: brings up the
@@ -4752,11 +4775,18 @@ def start(server: str | None, no_open: bool, non_interactive: bool) -> None:
     :param non_interactive: Suppress automatic browser opening.
     :returns: None.
     """
+    from triune.host.setup_access import choose_access
+
+    resolved = _resolve_host_server(server)
+    if access is not None and resolved:
+        raise click.UsageError('Use --server "" with --access to start on this machine.')
+    choice = choose_access(access, non_interactive=non_interactive) if access else None
     _run_background_host(
-        _resolve_host_server(server),
+        resolved,
         stop_command=f"{cli_invocation()} stop",
         non_interactive=non_interactive,
         no_open=no_open,
+        access=choice,
     )
 
 
@@ -8708,7 +8738,8 @@ def _confirm_background_host_alive(record: _HostDaemonRecord) -> None:
     deadline = time.time() + _BACKGROUND_HOST_GRACE_S
     while True:
         if not _pid_alive(record.pid):
-            raise click.ClickException(
+            error = LocalServerStartupError if record.mode == "local" else click.ClickException
+            raise error(
                 "The host daemon exited immediately after starting."
                 f"{_background_host_log_detail(record.log_path)}"
             )
@@ -8793,7 +8824,9 @@ def _background_registration_timeout(
     )
 
 
-def _confirm_background_host_registered(record: _HostDaemonRecord) -> None:
+def _confirm_background_host_registered(
+    record: _HostDaemonRecord, *, compact: bool = False
+) -> None:
     """Wait until the detached daemon completes server registration."""
     deadline = time.monotonic() + _BACKGROUND_HOST_REGISTRATION_GRACE_S
     announced = False
@@ -8813,16 +8846,16 @@ def _confirm_background_host_registered(record: _HostDaemonRecord) -> None:
         if _host_status_reports_online(result):
             return
         if not announced:
-            # Not registered on the first probe: name what the otherwise
-            # silent wait is for before polling out the grace period. On
-            # stderr, like the nearby progress output, so scripts capturing
-            # the command's result never receive the waiting line.
-            click.echo(
-                "Waiting for the host daemon to register with "
-                f"{_registration_target_display(record)} "
-                f"(up to {_BACKGROUND_HOST_REGISTRATION_GRACE_S:.0f}s)...",
-                err=True,
-            )
+            # Keep progress off stdout. Only show a terminal link after registration.
+            if compact:
+                click.echo("Connecting to Triune...", err=True)
+            else:
+                click.echo(
+                    "Waiting for the host daemon to register with "
+                    f"{_registration_target_display(record)} "
+                    f"(up to {_BACKGROUND_HOST_REGISTRATION_GRACE_S:.0f}s)...",
+                    err=True,
+                )
             announced = True
         if time.monotonic() >= deadline:
             raise _background_registration_timeout(
@@ -8838,36 +8871,73 @@ def _stdin_is_tty() -> bool:
     return sys.stdin.isatty()
 
 
+def _host_web_url(server_url: str) -> str:
+    """Keep the printed link and browser on the same deployment path."""
+    from urllib.parse import urlsplit
+
+    from triune.host.local_server import local_server_base_path
+    from triune.util.server_url import display_server_url
+
+    web_url = display_server_url(server_url)
+    if urlsplit(web_url).path:
+        return web_url
+    base_path = local_server_base_path(server_url).strip("/")
+    return f"{web_url}/{base_path}" if base_path else web_url
+
+
+def _echo_host_access(
+    web_url: str, *, redirected: bool = False, access: StartupAccess | None = None
+) -> None:
+    """Explain where the browser can reach a registered host."""
+    from urllib.parse import urlsplit
+
+    from triune.host.setup_access import in_ssh_session, show_ssh_tunnel
+
+    ssh = access.ssh if access else in_ssh_session()
+    if ssh and _is_loopback_base_url(web_url):
+        if access and access.destination:
+            show_ssh_tunnel(web_url, access.destination)
+            return
+        parts = urlsplit(web_url)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        if not redirected:
+            click.echo(f"SSH server only: {_cli_style(web_url, bold=True)}")
+        else:
+            click.echo("The server address is local to the SSH server.", err=True)
+        click.echo(
+            f"Forward port {port} in your SSH client, then open the forwarded URL.",
+            err=redirected,
+        )
+    elif not redirected:
+        click.echo(f"Open Triune at {_cli_style(web_url, fg='cyan', bold=True)}")
+
+
 def _maybe_open_host_web_ui(
-    server_url: str,
+    web_url: str,
     *,
     non_interactive: bool,
     no_open: bool,
+    show_fallback: bool = True,
     cfg: dict[str, Any] | None = None,  # type: ignore[explicit-any]
 ) -> None:
     """Open the host web UI when interactive and enabled."""
     if no_open or non_interactive or not _stdin_is_tty():
+        return
+    from triune.host.setup_access import in_ssh_session
+
+    if in_ssh_session() and _is_loopback_base_url(web_url):
         return
     if cfg is None:
         cfg = _load_effective_config()
     if _resolve_auto_open_conversation_setting(cfg) is False:
         return
     from triune.conversation_browser import open_conversation_url
-    from triune.host.local_server import local_server_base_path
-    from triune.util.server_url import display_server_url
 
-    web_url = display_server_url(server_url)
-    # A local server started with --base-path serves the UI under that prefix;
-    # opening the bare root renders blank (BrowserRouter basename mismatch).
-    # No-op for a remote --server or an unconfigured/root local server.
-    base_path = local_server_base_path(server_url)
-    if base_path:
-        web_url = web_url.rstrip("/") + base_path
     try:
         opened = open_conversation_url(web_url)
     except OSError:
         opened = False
-    if not opened:
+    if not opened and show_fallback:
         click.echo(f"Open the Triune web UI: {web_url}", err=True)
 
 
@@ -8877,6 +8947,7 @@ def _run_background_host(
     stop_command: str,
     non_interactive: bool,
     no_open: bool,
+    access: StartupAccess | None = None,
 ) -> None:
     """Spawn (or reuse) the detached host daemon and report it.
 
@@ -8897,9 +8968,18 @@ def _run_background_host(
         immediately, fails to register, or (local mode) never serves its local
         Triune server.
     """
+    compact = sys.stdout.isatty() and not non_interactive
     target = _normalize_daemon_target(server)
     previous = _find_daemon_record(target)
-    _ensure_host_daemon(server or None)
+    share = access.share if access else None
+    guarded = access is not None and share is None
+    if share:
+        _ensure_host_daemon(server or None, share=share)
+    elif guarded:
+        check_private_access()
+        _ensure_host_daemon(server or None, guarded=True)
+    else:
+        _ensure_host_daemon(server or None)
     record = _find_daemon_record(target)
     if record is None:
         # A local daemon may already own the requested URL under its local
@@ -8907,10 +8987,12 @@ def _run_background_host(
         if _local_daemon_serves_target(target, server or None):
             local_record = _find_daemon_record(_LOCAL_DAEMON_MARKER)
             if local_record is not None:
-                from triune.util.server_url import display_server_url
-
-                _confirm_background_host_registered(local_record)
-                click.echo(f"The local host daemon already serves {display_server_url(target)}.")
+                _confirm_background_host_registered(local_record, compact=compact)
+                web_url = _host_web_url(target)
+                if not compact:
+                    click.echo(f"The local host daemon already serves {web_url}.")
+                if not non_interactive:
+                    _echo_host_access(web_url, redirected=not compact, access=access)
                 return
         raise click.ClickException(
             "Could not spawn the background host daemon. "
@@ -8927,27 +9009,54 @@ def _run_background_host(
             record = _find_daemon_record(target) or record
         else:
             server_url = _daemon_target_server_url(_normalize_daemon_target(record.target))
-        _confirm_background_host_registered(record)
+        _confirm_background_host_registered(record, compact=compact)
     except click.ClickException:
         if not reused:
             with contextlib.suppress(click.ClickException):
                 _terminate_daemon(record, force=True)
         raise
+    if guarded:
+        check_private_access(server_url)
+    web_url = _host_web_url(server_url)
+    if share:
+        from triune.host.tailscale_serve import ServeError
+        from triune.host.tailscale_session import verify_share
+
+        click.echo("Checking the private link...", err=True)
+        try:
+            web_url = verify_share(share, server_url)
+        except ServeError as exc:
+            raise LocalServerStartupError(
+                f"{exc} Run triune stop to end this session or use SSH."
+            ) from exc
+    if not compact:
+        _echo_background_host_details(record, web_url, reused=reused, stop_command=stop_command)
+    if not non_interactive:
+        _echo_host_access(web_url, redirected=not compact, access=access)
+    _maybe_open_host_web_ui(
+        web_url,
+        non_interactive=non_interactive,
+        no_open=no_open or bool(access and (access.ssh or access.share)),
+        show_fallback=not compact,
+    )
+
+
+def _echo_background_host_details(
+    record: _HostDaemonRecord, web_url: str, *, reused: bool, stop_command: str
+) -> None:
+    """Keep the lifecycle report for scripts and redirected output."""
     headline = _cli_style(
         "Host daemon already running" if reused else "Started the host daemon in the background",
         fg="yellow" if reused else "green",
         bold=True,
     )
     click.echo(f"{headline} (pid {record.pid}).")
-    from triune.util.server_url import display_server_url
-
-    _echo_host_field("server", _cli_style(display_server_url(server_url), fg="cyan"))
+    _echo_host_field("server", _cli_style(web_url, fg="cyan"))
     if record.log_path is not None:
         _echo_host_field("log", _display_path(Path(record.log_path)))
     click.echo()
     click.echo(_cli_style("Stop it with:", dim=True))
     click.echo(f"  {_cli_style(stop_command, bold=True)}")
-    _maybe_open_host_web_ui(server_url, non_interactive=non_interactive, no_open=no_open)
 
 
 def _echo_host_field(label: str, value: str) -> None:
@@ -9095,7 +9204,9 @@ def host(
     # prompt over an error.
     stopped_cleanly = False
     try:
-        _maybe_open_host_web_ui(server, non_interactive=non_interactive, no_open=no_open, cfg=cfg)
+        _maybe_open_host_web_ui(
+            _host_web_url(server), non_interactive=non_interactive, no_open=no_open, cfg=cfg
+        )
         run_host_process(server_url=server, daemon_target=target)
         stopped_cleanly = True
     except KeyboardInterrupt:
